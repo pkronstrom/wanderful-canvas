@@ -103,7 +103,8 @@ export function Composer({ conversation, working, focus }: { conversation: Conve
   useLayoutEffect(() => {
     if (!box.current) return;
     box.current.style.height = "auto";
-    box.current.style.height = `${Math.min(box.current.scrollHeight + 2, 180)}px`;
+    // An empty field is one row, also after the text size changes.
+    if (text) box.current.style.height = `${Math.min(box.current.scrollHeight + 2, 180)}px`;
   }, [text]);
   useLayoutEffect(() => {
     if (focus && !TOUCH) box.current?.focus({ preventScroll: true });

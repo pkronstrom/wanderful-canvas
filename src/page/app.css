@@ -149,3 +149,9 @@ button,.stage{-webkit-tap-highlight-color:transparent}button{touch-action:manipu
 ::-webkit-scrollbar{width:7px;height:7px}::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:none}::-webkit-scrollbar-thumb{background:var(--line);border-radius:4px;border:2px solid transparent;background-clip:padding-box}::-webkit-scrollbar-thumb:hover{border-width:1px;background-color:var(--lit)}
 @supports not selector(::-webkit-scrollbar){*{scrollbar-width:thin;scrollbar-color:var(--line) transparent}}
 .size{display:inline-flex;align-items:center;gap:4px}.menu .size .chip{min-width:34px;justify-content:center}
+/* The question field in a box: one slim line. The paperclip comes with the focus or the pointer, the arrow with the first letter. */
+.node:not(.draft) .cp{padding:1px 22px 1px 3px;gap:2px;align-items:center;border-top-color:var(--hair)}
+.node:not(.draft) .cp textarea{padding:3px 8px;border-color:transparent;background:none;outline:0}
+.node:not(.draft) .cp :is(.go,.clip){order:1;width:22px;height:22px}.node:not(.draft) .cp :is(.go,.clip) .i{width:12px;height:12px}
+.node:not(.draft) .cp:not(:focus-within,:hover) .clip,.node:not(.draft) .cp:has(textarea:placeholder-shown) .go:not(.stop){visibility:hidden}
+@media(pointer:coarse){.node:not(.draft) .cp:is(:focus-within,:has(textarea:not(:placeholder-shown))) :is(.go,.clip),.node:not(.draft) .cp .stop{width:40px;height:40px}}
