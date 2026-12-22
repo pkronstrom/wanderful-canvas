@@ -2,7 +2,8 @@ import { Boxes, MAX_KEPT, readNote } from "./canvas/boxes.ts";
 import { inGit } from "./canvas/folder.ts";
 import { indexOf, transcriptOf } from "./canvas/index-file.ts";
 import { UserError } from "./errors.ts";
-import { basename, join } from "node:path";
+import { webPicture } from "./pictures.ts";
+import { basename, join, resolve } from "node:path";
 import { Engine, ENGINE_VERSION, type Live, projectInstructions } from "./engine/index.ts";
 import { check } from "./engine/checker.ts";
 import type { Models } from "./engine/models.ts";
@@ -13,7 +14,7 @@ import { type Canvas, open as openBox, overview, search, type Seen } from "./ove
 import { dueOf, pathOf } from "./path.ts";
 import { type ConversationRow, type ExchangeRow, ProjectDb } from "./store/project-db.ts";
 import { Leftovers } from "./tools/leftovers.ts";
-import { holdsSecrets, realPath } from "./tools/rules.ts";
+import { holdsSecrets, reading, realPath } from "./tools/rules.ts";
 import { Turn } from "./tools/turn.ts";
 
 export { UserError };
@@ -37,6 +38,7 @@ const toExchange = (row: ExchangeRow): Exchange => ({
 
 const MAX_QUOTE = 4000;
 const GIT = "git";
+const MAX_PICTURE = 20_000_000;
 const shortName = (question: string) => {
   const line = question.trim().replace(/\s+/g, " ");
   return line.length > 60 ? `${line.slice(0, 60).replace(/\s\S*$/, "")}…` : line;
@@ -355,6 +357,27 @@ export class Project {
   }
   file(hash: string): Promise<Uint8Array | undefined> {
     return this.files.read(hash);
+  }
+
+  /** A picture that an answer or a note names: a path from the project or the canvas folder, or a web address that the user asked to see. */
+  async picture(address: string): Promise<Uint8Array> {
+    if (/^https?:/i.test(address)) return webPicture(address);
+    let named = address.replace(/^file:\/\//i, "");
+    try {
+      named = decodeURIComponent(named);
+    } catch {} // a file name with a percent sign
+    const root = realPath(this.info.path);
+    for (const from of [root, this.boxes.dir]) {
+      const path = realPath(resolve(from, named));
+      if (reading(root, path) !== "allowed") continue;
+      const file = Bun.file(path);
+      if (!(await file.exists())) continue;
+      if (file.size > MAX_PICTURE) throw new UserError("this picture is too large.");
+      const bytes = await file.bytes();
+      if (!imageType(bytes)) throw new UserError("this is not a PNG, JPEG, GIF or WebP picture.");
+      return bytes;
+    }
+    throw new UserError("there is no such picture in the project.");
   }
 
   /** Puts something on the map. The page makes the id, so sending it twice is harmless. */

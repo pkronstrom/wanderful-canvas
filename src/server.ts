@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import type { ModelAccess } from "./engine/models.ts";
 import type { Projects } from "./projects.ts";
 import { Changed, UserError } from "./errors.ts";
+import { imageType } from "./items.ts";
 import type { ItemKind, LiveEvent, Mode, ModelRef, NodeLayout, Place, Thinking } from "./shared.ts";
 import type { AppDb } from "./store/app-db.ts";
 
@@ -198,6 +199,11 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
           return new Response(live((send, end) => project.watch({ send, end }), request.signal), {
             headers: { ...SAFE, "content-type": "application/x-ndjson" },
           });
+        }
+        if (path[0] === "projects" && path[2] === "picture" && request.method === "GET") {
+          const project = await projects.get(path[1]!);
+          const bytes = await project.picture(url.searchParams.get("of") ?? "");
+          return new Response(bytes as Uint8Array<ArrayBuffer>, { headers: { ...SAFE, "content-type": imageType(bytes)! } });
         }
         // Files go as they are, in both directions.
         if (path[0] === "projects" && path[2] === "file") {

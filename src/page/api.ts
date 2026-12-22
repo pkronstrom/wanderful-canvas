@@ -44,6 +44,10 @@ export const upload = async (project: string, file: Blob): Promise<string> =>
 export const bytesOf = async (hash: string): Promise<ArrayBuffer> =>
   (await check(await reach(`projects/${new URLSearchParams(location.hash.slice(1)).get("project")}/file/${hash}`, { headers: headers() }))).arrayBuffer();
 
+/** A picture that an answer or a note names, from the project or the web. */
+export const pictureAt = async (address: string): Promise<Blob> =>
+  (await check(await reach(`projects/${new URLSearchParams(location.hash.slice(1)).get("project")}/picture?of=${encodeURIComponent(address)}`, { headers: headers() }))).blob();
+
 /** Follows a conversation until `signal` aborts. Connects again after a drop, which starts with everything. */
 export async function follow(path: string, onEvent: (event: LiveEvent) => void, onLink: (state: "ok" | "lost" | "signed-out") => void, signal: AbortSignal) {
   while (!signal.aborted) {

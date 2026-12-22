@@ -1,8 +1,9 @@
 import DOMPurify from "dompurify";
 import { marked } from "marked";
-import { memo, useMemo, type ReactNode } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import { useCommands } from "./commands.ts";
 import type { Part } from "../shared.ts";
+import { showPictures } from "./pictures.ts";
 
 const ICONS = {
   chev: "m6 3.5 4.5 4.5L6 12.5",
@@ -81,10 +82,17 @@ const NO_MARKS: Mark[] = [];
 /** `breaks`: a new line in the text is a new line on the page, as in a note. */
 export const Markdown = memo(({ text, marks = NO_MARKS, breaks = false }: { text: string; marks?: Mark[]; breaks?: boolean }) => {
   const html = useMemo(() => {
-    const clean = DOMPurify.sanitize(marked.parse(text, { async: false, gfm: true, breaks }), { FORBID_TAGS: ["style", "form", "input", "button", "svg", "math", "img", "video", "audio", "picture"], FORBID_ATTR: ["style", "id", "class"], ALLOW_DATA_ATTR: false });
+    const clean = DOMPurify.sanitize(marked.parse(text, { async: false, gfm: true, breaks }), { FORBID_TAGS: ["style", "form", "input", "button", "svg", "math", "img", "video", "audio", "picture"], FORBID_ATTR: ["style", "id", "class"], ALLOW_DATA_ATTR: false, ADD_ATTR: ["data-picture"] });
     return marks.length ? withMarks(clean, marks) : clean;
   }, [text, marks, breaks]);
-  return <div className="ans" dangerouslySetInnerHTML={{ __html: html }} />;
+  const root = useRef<HTMLDivElement>(null);
+  const own = useRef(new Map<string, string>());
+  useLayoutEffect(() => showPictures(root.current!, own.current), [html]);
+  useEffect(() => () => {
+    for (const address of own.current.values()) URL.revokeObjectURL(address);
+    own.current.clear();
+  }, []);
+  return <div className="ans" ref={root} dangerouslySetInnerHTML={{ __html: html }} />;
 });
 
 type Tool = Extract<Part, { type: "tool" }>;

@@ -148,7 +148,7 @@ function NoteBody({ item, focus, large = false }: { item: Item; focus: boolean; 
       {theirs && <p className="what" role="alert">This note was changed in another program while you were writing. <button className="lk" onClick={() => void save(theirs.stamp)}>Keep mine</button> <button className="lk" onClick={() => take(theirs)}>Use the other</button></p>}
       {!editing && text.trim() ? (
         <div className="nv" tabIndex={0} aria-label="Note. Press Enter to edit" title="Click to edit"
-          onClick={(event) => { if (!(event.target as Element).closest("a") && getSelection()?.isCollapsed !== false) setEditing(true); }}
+          onClick={(event) => { if (!(event.target as Element).closest("a, button") && getSelection()?.isCollapsed !== false) setEditing(true); }}
           onKeyDown={(event) => { if (event.key === "Enter" && event.target === event.currentTarget) { event.preventDefault(); setEditing(true); } }}><Markdown text={text} breaks /></div>
       ) : <textarea ref={field} className="nb" name="note" placeholder="Write a note" aria-label="Note" value={text} spellCheck={false} rows={Math.min(large ? 1000 : 12, Math.max(large ? 12 : 2, text.split("\n").length + Math.floor(text.length / (large ? 85 : 45))))} onFocus={() => setEditing(true)} onBlur={shut}
         onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); event.currentTarget.blur(); } }}

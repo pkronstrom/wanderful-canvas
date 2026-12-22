@@ -42,6 +42,7 @@ input{height:30px;min-width:0;border:1px solid var(--line);background:var(--fiel
 .ans h1,.ans h2,.ans h3,.ans h4{font-size:calc(14.5px*var(--text));line-height:1.35;margin:18px 0 5px}.ans h1{font-size:calc(18px*var(--text))}.ans h2{font-size:calc(16px*var(--text))}
 .ans ul,.ans ol{padding-left:22px}.ans blockquote{padding-left:12px;border-left:2px solid var(--line);color:var(--mut)}
 .ans table{border-collapse:collapse;display:block;overflow-x:auto;font-size:calc(13px*var(--text))}.ans th,.ans td{text-align:left;padding:5px 10px 5px 0;border-bottom:1px solid var(--line)}
+.ans img{display:block;max-width:100%;max-height:460px;margin:4px 0;border-radius:3px}.ans [data-picture] small{color:var(--mut)}
 .ans :not(pre)>code{background:var(--soft2);padding:1px 4px;border-radius:3px}
 pre{margin:0;padding:8px 10px;background:var(--soft2);border-radius:3px;overflow:auto;max-height:320px;white-space:pre-wrap;overflow-wrap:anywhere}
 .tool{margin:0 0 8px}.tool pre{margin-top:4px}.tool .ans{margin-top:6px;color:var(--mut);font-size:calc(13px*var(--text))}
@@ -171,3 +172,4 @@ button,.stage{-webkit-tap-highlight-color:transparent}button{touch-action:manipu
 .node .med:has(+form,+.att){padding-bottom:0}.node .med:has(+form,+.att) p:last-child{margin-bottom:1px}
 
 .menu .where{margin:8px 0 0;padding:0 4px}@media(min-width:561px){.menu .narrow{display:none}}.menu .where label{align-items:flex-start;padding:4px 0}.menu .where span{overflow:visible;white-space:normal}
+.look .ans img{max-height:110px}
