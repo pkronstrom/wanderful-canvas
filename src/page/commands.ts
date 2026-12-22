@@ -21,9 +21,9 @@ export type Commands = {
   restore(conversations: string[]): void;
   /** Can be undone, unless `silent`. `front` keeps its place and the others make room for it. */
   arrange(nodes: NodeLayout[], options?: { silent?: boolean; front?: string }): void;
-  /** Puts something on the map. The place comes from the map. */
-  addItem(made: Made, layout: NodeLayout, attach?: string): Promise<boolean>;
-  editItem(id: string, text: string): void;
+  /** Puts something on the map, or throws. The place comes from the map. */
+  addItem(made: Made, layout: NodeLayout, attach?: string): Promise<void>;
+  editItem(id: string, text: string): Promise<boolean>;
   removeItem(id: string): void;
   /** Whether an item goes with a conversation's next question. */
   attach(id: string, conversation: string, on: boolean): void;

@@ -116,3 +116,33 @@ test("files are stored once and only for this user", async () => {
   expect(statSync(path).mode & 0o777).toBe(0o600);
   expect((await p.project.file(hash))!.length).toBe(50);
 });
+
+test("a question that was never sent gives its attachments back", async () => {
+  const note = await add({ kind: "note", text: "A plan" });
+  await p.project.ask(p.id, "first", "LONG one");
+  await p.project.ask(p.id, "second", "and this?", [note]);
+  expect(item(note).attached).toEqual([]);
+  await p.project.stop(p.id);
+  await p.until("both ended", () => p.view().exchanges.every((exchange) => exchange.closed) && item(note).attached.length);
+  expect(p.view().exchanges[1]).toMatchObject({ sent: false, state: "stopped" });
+  await p.project.close();
+  p = await openProject(base);
+  expect(item(note).attached).toEqual([p.id]);
+});
+
+test("trying again checks that the model can see the picture", async () => {
+  const picture = await add({ kind: "image", name: "a.png", file: { ...p.project.addFile(png()), mime: "" } });
+  const known = p.fake.models.getModel("faux", "faux-1")!;
+  p.fake.fail(true);
+  await p.project.ask(p.id, "q", "What is this?", [picture]);
+  await p.until("the failure", () => p.last()?.state === "failed");
+  p.fake.fail(false);
+  const input = known.input;
+  known.input = ["text"];
+  await expect(p.project.again(p.id)).rejects.toThrow("cannot see pictures");
+  known.input = input;
+  await p.project.again(p.id);
+  await p.until("the answer", () => p.last().closed);
+  expect(heard()).toContain("<picture of 40 bytes>");
+  expect(item(picture).attached).toEqual([]);
+});

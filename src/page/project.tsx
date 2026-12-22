@@ -57,7 +57,7 @@ export function ProjectView({ id }: { id: string }) {
   const [look, setLook] = useState(readLook);
   useEffect(() => keepLook(look), [look]);
 
-  const fail = useCallback((error: unknown) => (error instanceof SignedOut ? setLink("signed-out") : setError(messageOf(error))), []);
+  const fail = useCallback((error: unknown) => (error instanceof SignedOut ? setLink("signed-out") : setError(error === undefined ? undefined : messageOf(error))), []);
   const loadModels = useCallback(() => get<ModelsState>("models").then(setModels, fail), [fail]);
   useEffect(() => {
     const stop = new AbortController();
@@ -72,7 +72,7 @@ export function ProjectView({ id }: { id: string }) {
   const visible = state?.conversations.filter((item) => !item.removed) ?? [];
   const items = useMemo(() => new Map(state?.items.map((item) => [item.id, item])), [state?.items]);
   const chosenItem = items.get(chosen);
-  const none = chosen === NOTHING || (chosenItem && !chosenItem.removed);
+  const none = chosen === NOTHING || !!chosenItem;
   const current = none ? undefined : (visible.find((item) => item.id === chosen) ?? visible[0]);
   const active = current?.id ?? (none ? chosen : "");
   // A conversation from before the sign-in has no model yet.
@@ -150,22 +150,15 @@ export function ProjectView({ id }: { id: string }) {
     return {
       ask: (conversation, question, questionId, items) => to(conversation, "ask", { id: questionId, question, items }),
       addItem: async (made, layout, attach) => {
-        setError(undefined);
         const { id: item } = layout;
-        try {
-          const [file, small] = await Promise.all([made.file && upload(id, made.file), made.small && upload(id, made.small)]);
-          // The place comes first, so the box appears where it was dropped.
-          setState((old) => old && { ...old, layout: put(old.layout, [layout]) });
-          await post(`projects/${id}/item`, { id: item, kind: made.kind, text: made.text, name: made.name, file, mime: made.file?.type, small, attach });
-        } catch (error) {
-          fail(error);
-          return false;
-        }
+        const [file, small] = await Promise.all([made.file && upload(id, made.file), made.small && upload(id, made.small)]);
+        // The place comes first, so the box appears where it was dropped.
+        setState((old) => old && { ...old, layout: put(old.layout, [layout]) });
+        await post(`projects/${id}/item`, { id: item, kind: made.kind, text: made.text, name: made.name, file, mime: made.file?.type, small, attach });
         void send("layout", { by: PAGE, nodes: [layout] });
         remember({ back: () => void send(`item/${item}/remove`), forth: () => void send(`item/${item}/restore`) });
-        return true;
       },
-      editItem: (item, text) => void send(`item/${item}/text`, { text }),
+      editItem: (item, text) => send(`item/${item}/text`, { text }),
       removeItem: (item) => {
         const step = { back: () => void send(`item/${item}/restore`), forth: () => void send(`item/${item}/remove`) };
         step.forth();
@@ -224,7 +217,7 @@ export function ProjectView({ id }: { id: string }) {
   }, []);
   useEffect(() => {
     const keys = (event: KeyboardEvent) => {
-      if ((event.target as HTMLElement).closest?.("input, textarea, select")) return;
+      if ((event.target as HTMLElement).closest?.("input, textarea:not([data-fresh]), select")) return;
       if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "z") return;
       event.preventDefault();
       step(event.shiftKey ? "undone" : "done");

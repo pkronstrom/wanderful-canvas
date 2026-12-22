@@ -108,8 +108,7 @@ export function Composer({ conversation, working, focus }: { conversation: Conve
   const send = async (event?: FormEvent) => {
     event?.preventDefault();
     if (!text.trim() || sending || !canAsk) return;
-    const key = `${attached.join()} ${text}`;
-    if (pending.current?.text !== key) pending.current = { text: key, id: crypto.randomUUID() };
+    if (pending.current?.text !== text) pending.current = { text, id: crypto.randomUUID() };
     setSending(true);
     if (await act.ask(conversation.id, text, pending.current.id, attached)) {
       pending.current = undefined;

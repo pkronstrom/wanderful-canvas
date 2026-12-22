@@ -1,6 +1,7 @@
 import { type PointerEvent as ReactPointer, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { pathOf } from "../path.ts";
 import type { ConversationInfo, Exchange, MapState } from "../shared.ts";
+import { messageOf, SignedOut } from "./api.ts";
 import { useCommands } from "./commands.ts";
 import { beside, type Box, clear, organize, place, type Rect, settle, wire } from "./layout.ts";
 import { huesOf, nameOf, parentOf, useByConversation, useStable } from "./model.ts";
@@ -20,6 +21,7 @@ type Drag =
 type Port = { id: string; exchange?: string; y: number };
 
 const EMPTY: Exchange[] = [];
+const MAX_AT_ONCE = 20;
 const stored = <T,>(key: string): T | undefined => {
   try {
     return JSON.parse(localStorage.getItem(key) ?? "null") ?? undefined;
@@ -34,7 +36,8 @@ export function MapView({ state, active, setActive, fail, goal, front, covered, 
   active: string;
   /** Without an id, nothing is chosen. */
   setActive: (id?: string) => void;
-  fail: (error: unknown) => void;
+  /** Shows an error, or without one takes the last one away. */
+  fail: (error?: unknown) => void;
   /** A conversation to bring into view. A new object asks again. */
   goal?: { id: string };
   /** The conversation that was moved last. Others make room for it. */
@@ -225,9 +228,11 @@ export function MapView({ state, active, setActive, fail, goal, front, covered, 
     const box = stage.current!.getBoundingClientRect();
     const spot = at(from ?? { clientX: box.left + box.width / 2 - 125, clientY: box.top + box.height / 3 });
     const made: string[] = [];
+    const errors: unknown[] = pieces.length > MAX_AT_ONCE ? [new Error(`Only the first ${MAX_AT_ONCE} files were added.`)] : [];
+    fail();
     // Several at once make room for each other, before the map has measured them.
     const placed = new Map<string, Rect>();
-    for (const piece of pieces) {
+    for (const piece of pieces.slice(0, MAX_AT_ONCE)) {
       try {
         const what = await makeOf(piece);
         if (!what) continue;
@@ -237,11 +242,13 @@ export function MapView({ state, active, setActive, fail, goal, front, covered, 
         const wanted = target ? { x: target.x - size.w - 110, y: target.y, ...size } : { ...spot, ...size };
         const rect = clear(wanted, [...new Map([...latest.current, ...placed]).values()]);
         placed.set(id, rect);
-        if (await act.addItem(what, { id, x: Math.round(rect.x), y: Math.round(rect.y), open: true }, conversation?.id)) made.push(id);
+        await act.addItem(what, { id, x: Math.round(rect.x), y: Math.round(rect.y), open: true }, conversation?.id);
+        made.push(id);
       } catch (error) {
-        fail(error);
+        errors.push(error);
       }
     }
+    if (errors.length) fail(errors.find((error) => error instanceof SignedOut) ?? new Error(errors.map(messageOf).join(" ")));
     if (!made.length) return;
     if (blank) setBlanks((all) => all.map((one) => (one.id === blank.id ? { ...one, items: [...(one.items ?? []), ...made] } : one)));
     else if (!conversation) {
@@ -258,7 +265,7 @@ export function MapView({ state, active, setActive, fail, goal, front, covered, 
     const paste = (event: ClipboardEvent) => {
       const { take, active } = latestTake.current;
       const target = event.target as HTMLElement;
-      const field = target.closest?.("input, textarea, select, [contenteditable]");
+      const field = target.closest?.("input, textarea:not([data-fresh]), select, [contenteditable]");
       const pieces = piecesOf(event.clipboardData, shift);
       const files = pieces.some((piece) => piece.file);
       if (!pieces.length || (field && !files)) return;
@@ -266,7 +273,7 @@ export function MapView({ state, active, setActive, fail, goal, front, covered, 
       const question = target.closest?.<HTMLElement>("[data-composer]")?.dataset.composer ?? target.closest?.<HTMLElement>(".node.draft")?.dataset.node;
       if (field && !question && !target.closest(".node.item")) return;
       event.preventDefault();
-      void take(pieces, question ?? active, mouse.current);
+      void take(pieces, question ?? (target.closest?.(".node.item") ? undefined : active), mouse.current);
     };
     const add = (event: Event) => {
       const { pieces, to } = (event as CustomEvent<{ pieces: Piece[]; to: string }>).detail;
@@ -275,12 +282,14 @@ export function MapView({ state, active, setActive, fail, goal, front, covered, 
     // Without this, a file that misses the map would replace the app in this tab.
     const stop = (event: DragEvent) => { if (event.dataTransfer?.types.includes("Files")) event.preventDefault(); };
     document.addEventListener("keydown", key, true);
+    document.addEventListener("keyup", key, true);
     document.addEventListener("paste", paste);
     document.addEventListener("wanderful:add", add);
     document.addEventListener("dragover", stop);
     document.addEventListener("drop", stop);
     return () => {
       document.removeEventListener("keydown", key, true);
+      document.removeEventListener("keyup", key, true);
       document.removeEventListener("paste", paste);
       document.removeEventListener("wanderful:add", add);
       document.removeEventListener("dragover", stop);
@@ -450,7 +459,7 @@ export function MapView({ state, active, setActive, fail, goal, front, covered, 
 
   // Solid: an agent was given it. Dashed: it goes with the next question.
   const itemLines: Line[] = items.flatMap((item) => [
-    ...conversations.filter((one) => own.get(one.id)?.some((exchange) => exchange.used?.some((used) => used.id === item.id))).map((one) => ({ from: item.id, to: one.id, lit: litNodes.has(one.id) })),
+    ...conversations.filter((one) => own.get(one.id)?.some((exchange) => exchange.sent && exchange.used?.some((used) => used.id === item.id))).map((one) => ({ from: item.id, to: one.id, lit: litNodes.has(one.id) })),
     ...item.attached.filter((id) => conversations.some((one) => one.id === id)).map((id) => ({ from: item.id, to: id, lit: id === active, next: true })),
     ...live.filter((blank) => blank.items?.includes(item.id)).map((blank) => ({ from: item.id, to: blank.id, lit: true, next: true })),
   ]);

@@ -10,6 +10,7 @@ type Call = [name: string, args: Record<string, unknown>];
 export function fakeModels(speed = 2000) {
   const faux = fauxProvider({ tokensPerSecond: speed });
   let calls = 0;
+  let failing = false;
   faux.setResponses(
     Array(500).fill((context: { messages: { role: string; content: unknown }[] }) => {
       const text = (message: { content: unknown }) =>
@@ -26,7 +27,7 @@ export function fakeModels(speed = 2000) {
           { stopReason: "toolUse" },
         );
       }
-      if (last.role === "user" && text(last) === "FAIL") return fauxAssistantMessage("", { stopReason: "error", errorMessage: "invalid_api_key" });
+      if (failing || (last.role === "user" && text(last) === "FAIL")) return fauxAssistantMessage("", { stopReason: "error", errorMessage: "invalid_api_key" });
       if (last.role === "toolResult") return fauxAssistantMessage(`The tool said: ${text(last).slice(0, 300)}`);
       if (text(last).startsWith("LONG")) return fauxAssistantMessage("word ".repeat(120) + "END");
       return fauxAssistantMessage(`Seen: ${questions.join(" | ")}`);
@@ -34,5 +35,5 @@ export function fakeModels(speed = 2000) {
   );
   const models = createModels();
   models.setProvider(faux.provider);
-  return { models, model: { provider: "faux", modelId: "faux-1" }, state: faux.state };
+  return { models, model: { provider: "faux", modelId: "faux-1" }, state: faux.state, fail: (on: boolean) => void (failing = on) };
 }

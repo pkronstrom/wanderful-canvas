@@ -68,30 +68,45 @@ function LinkBody({ item }: { item: Item }) {
   );
 }
 
-/** A note is edited in place, and stored when the user pauses or leaves it. */
+/** A note is edited in place, and stored when the user pauses or leaves it. Until then the words are kept in this browser. */
 function NoteBody({ item }: { item: Item }) {
   const act = useCommands();
-  const [text, setText] = useState(item.text);
+  const [draft, setDraft] = useDraft(`note:${item.id}`);
+  const [text, setText] = useState(draft || item.text);
+  const [failed, setFailed] = useState(false);
   const stored = useRef(item.text);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const latest = useRef(text);
-  latest.current = text;
+  const change = (next: string) => {
+    latest.current = next;
+    setText(next);
+  };
   useEffect(() => {
     // Changed on another page, and not here.
-    if (latest.current === stored.current) setText(item.text);
+    if (latest.current === stored.current) change(item.text);
     stored.current = item.text;
   }, [item.text]);
-  const save = () => {
+  const save = async () => {
     clearTimeout(timer.current);
-    if (latest.current !== stored.current) act.editItem(item.id, (stored.current = latest.current));
+    const words = latest.current;
+    if (words === stored.current) return;
+    const done = await act.editItem(item.id, words);
+    setFailed(!done);
+    if (!done) return;
+    stored.current = words;
+    if (latest.current === words) setDraft("");
   };
   const last = useRef(save);
   last.current = save;
-  useEffect(() => () => last.current(), []);
+  useEffect(() => {
+    void last.current(); // what was typed just before the page was closed
+    return () => void last.current();
+  }, []);
   return (
     <>
       <textarea className="nb" name="note" aria-label="Note" value={text} spellCheck={false} rows={Math.min(12, Math.max(2, text.split("\n").length + Math.floor(text.length / 45)))} onBlur={save}
-        onChange={(event) => { setText(event.target.value); clearTimeout(timer.current); timer.current = setTimeout(() => last.current(), 800); }} />
+        onChange={(event) => { change(event.target.value); setDraft(event.target.value); clearTimeout(timer.current); timer.current = setTimeout(() => last.current(), 800); }} />
+      {failed && <p className="what" role="alert">Not saved, so agents get the earlier words. <button className="lk" onClick={save}>Save</button></p>}
       {item.gives === "part" && <p className="what">The agent gets the first 60,000 characters.</p>}
     </>
   );
@@ -110,7 +125,10 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, act
   const pending = useRef<{ text: string; id: string }>(undefined);
   const field = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
-    if (focus && !hidden) field.current?.focus({ preventScroll: true });
+    if (!focus || hidden || !field.current) return;
+    field.current.focus({ preventScroll: true });
+    // Until the user types or clicks here, another paste makes another box, and undo takes this one back.
+    field.current.dataset.fresh = "";
   }, [focus, hidden]);
   const send = async () => {
     if (!text.trim() || sending) return;
@@ -137,7 +155,8 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, act
             {item.kind === "note" ? <NoteBody item={item} /> : item.kind === "image" ? <Picture item={item} /> : item.kind === "link" ? <LinkBody item={item} /> : <FileBody item={item} />}
           </div>
           <form className="cp" onSubmit={(event) => { event.preventDefault(); void send(); }}>
-            <textarea ref={field} rows={1} name="question" value={text} aria-label={`Ask about ${title}`} placeholder="Ask about this" onChange={(event) => setText(event.target.value)}
+            <textarea ref={field} rows={1} name="question" value={text} aria-label={`Ask about ${title}`} placeholder="Ask about this" onChange={(event) => { delete event.target.dataset.fresh; setText(event.target.value); }}
+              onPointerDown={(event) => delete event.currentTarget.dataset.fresh} onBlur={(event) => delete event.target.dataset.fresh}
               onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }} />
             <button className="go" aria-label="Send" title="Send" disabled={!text.trim() || sending}><Icon name="send" /></button>
           </form>

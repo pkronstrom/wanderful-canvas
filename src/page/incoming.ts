@@ -71,7 +71,7 @@ export function piecesOf(data: DataTransfer | null, plain = false): Piece[] {
   const text = data.getData("text/plain") || (data.getData("text/uri-list").split("\n").find((line) => line && !line.startsWith("#")) ?? "");
   // Office apps and browsers add a picture of the text that was copied. The text is what was meant.
   const files = [...data.files];
-  if (files.length && !(text.trim() && files.every((file) => file.type.startsWith("image/")) && data.types.includes("text/html") && !/^https?:\/\/\S+$/.test(text.trim()))) return files.slice(0, 20).map((file) => ({ file }));
+  if (files.length && !(text.trim() && files.every((file) => file.type.startsWith("image/")) && data.types.includes("text/html") && !/^https?:\/\/\S+$/.test(text.trim()))) return files.map((file) => ({ file }));
   return text.trim() ? [{ text, plain }] : [];
 }
 

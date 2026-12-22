@@ -24,7 +24,7 @@ const toExchange = (row: ExchangeRow): Exchange => ({
   tokens: row.tokens,
   createdAt: row.createdAt,
   closed: row.closed,
-  sent: row.firstEntry !== undefined || (!row.closed && row.state !== "queued"),
+  sent: row.firstEntry !== undefined || (!row.closed && row.state !== "queued" && row.state !== "failed"),
   used: row.used.length ? row.used.map(({ id, kind, title, version }) => ({ id, kind, title, version })) : undefined,
 });
 
@@ -342,6 +342,22 @@ export class Project {
     });
   }
 
+  /** Puts what a question was to be sent with back beside its conversation, or takes it off again. */
+  private async setAttachedAll(exchange: ExchangeRow, attached: boolean): Promise<void> {
+    const to = exchange.conversationId;
+    for (const { id } of exchange.used) {
+      const item = this.items.get(id);
+      if (!item || item.attached.includes(to) === attached) continue;
+      await this.db.setAttached(id, to, attached, this.person);
+      const now = this.items.get(id)!;
+      this.setItem({ ...now, attached: attached ? [...now.attached, to] : now.attached.filter((one) => one !== to) });
+    }
+  }
+
+  private mustSee(model: ModelRef | undefined): void {
+    if (model && !this.engine.sees(model)) throw new UserError("This model cannot see pictures. Pick another one, or take the picture off.");
+  }
+
   private setItem(item: Item): void {
     this.items.set(item.id, item);
     this.tell({ type: "item", item });
@@ -361,7 +377,7 @@ export class Project {
       const bytes = item.kind === "file" && item.gives !== "name" ? await this.files.read(item.file!.hash) : undefined;
       given.push(give(item, bytes && textOf(bytes)));
     }
-    if (given.some((one) => one.image) && model && !this.engine.sees(model)) throw new UserError("This model cannot see pictures. Pick another one, or take the picture off.");
+    if (given.some((one) => one.image)) this.mustSee(model);
     return given;
   }
 
@@ -414,6 +430,8 @@ export class Project {
       this.get(conversationId);
       const last = this.exchanges.get(conversationId)!.findLast((item) => !item.closed && item.state === "failed");
       if (!last) throw new UserError("There is nothing to try again.");
+      if (last.used.some((one) => one.image)) this.mustSee(this.get(conversationId).model);
+      if (last.firstEntry === undefined) await this.setAttachedAll(last, false);
       const runId = crypto.randomUUID();
       await this.db.addRun(runId, last.id);
       last.state = "running";
@@ -436,6 +454,8 @@ export class Project {
           this.runExchange.delete(runId);
           Object.assign(exchange, outcome, { error: outcome.error, closed: outcome.state !== "failed" });
           await this.db.endRun(runId, exchange, this.person);
+          // It never reached the agent, so what was attached still goes with the next question.
+          if (exchange.firstEntry === undefined) await this.setAttachedAll(exchange, true);
           conversation.unread = true;
           this.tell({ type: "exchange", exchange: toExchange(exchange) });
           this.tellInfo(conversation);
