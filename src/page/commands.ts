@@ -37,6 +37,8 @@ export type Commands = {
   /** Makes a note of a conversation. */
   saveAsNote(conversation: string, layout: NodeLayout): void;
   removeItem(id: string): void;
+  /** Takes several boxes off the map, as one step to undo. */
+  removeAll(conversations: string[], items: string[]): void;
   /** Whether agents see it when they look over the canvas. */
   setPrivate(id: string, on: boolean): void;
   /** Tells every conversation that this is on the canvas, or stops telling. */

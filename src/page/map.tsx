@@ -5,7 +5,7 @@ import type { ConversationInfo, Exchange, MapState, NodeLayout } from "../shared
 import { messageOf, SignedOut } from "./api.ts";
 import { type Choice, Menu, type MenuAt } from "./menu.tsx";
 import { useCommands } from "./commands.ts";
-import { allOnGrid, beside, type Box, clear, GRID, nearest, organize, place, type Rect, route, settle, snapped, toGrid, wire } from "./layout.ts";
+import { allOnGrid, beside, type Box, clear, GRID, inFrame, nearest, organize, place, type Rect, route, settle, shift, snapped, toGrid, wire } from "./layout.ts";
 import { huesOf, nameOf, parentOf, useByConversation, useStable } from "./model.ts";
 import { TOUCH } from "./look.ts";
 import { type Blank, BlankNode, BlankReader, Node, WIDTH } from "./node.tsx";
@@ -21,7 +21,10 @@ type Camera = { x: number; y: number; z: number };
 type Drag =
   | { type: "pan"; x: number; y: number; from: Camera }
   | { type: "pinch" }
-  | { type: "node"; id: string; x: number; y: number; from: Rect; to: Rect }
+  /** `along`: the other chosen boxes, which move too. */
+  | { type: "node"; id: string; x: number; y: number; from: Rect; to: Rect; along: string[] }
+  /** A frame around boxes, on the map. `before`: what was chosen already. */
+  | { type: "frame"; x: number; y: number; from: { x: number; y: number }; to: { x: number; y: number }; before: ReadonlySet<string> }
   | { type: "size"; id: string; x: number; y: number; from: Rect; to: Rect }
   | { type: "link"; id: string; exchange?: string; x: number; y: number; from: { x: number; y: number } };
 /** Without an exchange it is on an item. */
@@ -72,6 +75,8 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
   const [drag, setDragState] = useState<Drag>();
   const dragging = useRef<Drag>(undefined);
   const [port, setPort] = useState<Port>();
+  /** Boxes chosen together, with Shift. */
+  const [group, setGroup] = useState<ReadonlySet<string>>(new Set());
   /** The node the pointer is on. */
   const [pointed, setPointed] = useState<string>();
   const [pointer, setPointer] = useState<{ x: number; y: number }>();
@@ -90,7 +95,11 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     branchList.reduce((all, item) => all.set(item.from!.exchange, [...(all.get(item.from!.exchange) ?? []), item]), new Map<string, ConversationInfo[]>()),
     branchList.map((item) => `${item.id} ${item.name}`).join(),
   );
-  const path = showContext && conversations.some((item) => item.id === active) ? pathOf(active, state.conversations, state.exchanges) : [];
+  const talk = conversations.some((item) => item.id === active);
+  // For a box that an answer made: the way to that answer.
+  const madeIn = state.exchanges.find((one) => one.id === items.find((item) => item.id === active)?.madeBy);
+  const path = !showContext ? [] : talk ? pathOf(active, state.conversations, state.exchanges)
+    : madeIn && conversations.some((item) => item.id === madeIn.conversationId) ? pathOf(madeIn.conversationId, state.conversations, state.exchanges).filter((one) => one.conversationId !== madeIn.conversationId || one.number <= madeIn.number) : [];
   const known = useStable(new Set(path.map((item) => item.id)), path.map((item) => item.id).join());
   const litNodes = useStable(new Set(path.map((item) => item.conversationId)), path.map((item) => item.conversationId).join());
   const litItems = new Set(path.length || showContext ? [...path.flatMap((item) => item.used?.map((one) => one.id) ?? []), ...items.filter((item) => item.attached.includes(active)).map((item) => item.id)] : []);
@@ -121,7 +130,13 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
   const settled = settle(wanted);
   const rects = useStable(settled, JSON.stringify([...settled]));
   if (!drag) still.current = rects;
-  const shown = drag?.type === "node" ? new Map(still.current).set(drag.id, drag.to) : drag?.type === "size" ? new Map(still.current).set(drag.id, drag.to) : rects;
+  const shown = drag?.type === "node" ? moving(drag) : drag?.type === "size" ? new Map(still.current).set(drag.id, drag.to) : rects;
+  /** Everything in its place while one box is dragged, with the boxes that go along. */
+  function moving({ id, from, to, along }: Extract<Drag, { type: "node" }>) {
+    const all = new Map(still.current).set(id, to);
+    for (const one of along) all.set(one, { ...all.get(one)!, x: all.get(one)!.x + to.x - from.x, y: all.get(one)!.y + to.y - from.y });
+    return all;
+  }
   const latest = useRef(shown);
   latest.current = shown;
 
@@ -525,6 +540,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     ]);
     const open = layouts.get(id)?.open ?? true;
     const fold: Choice = { label: open ? "Collapse" : "Expand", icon: "chev", run: () => act.arrange([{ ...layouts.get(id), id, open: !open }]) };
+    if (group.size > 1 && group.has(id)) return choose(`${group.size} boxes`, [{ label: `Remove ${group.size} boxes`, icon: "trash", run: () => latestRemove.current() }]);
     const item = items.find((one) => one.id === id);
     if (item) {
       const to = conversations.find((one) => one.id === lastConversation.current);
@@ -593,6 +609,13 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     if (event.button !== 0) return;
     const target = event.target as Element;
     const finger = event.pointerType !== "mouse";
+    // Shift draws a frame around boxes, or adds the one that is clicked. In words that can be marked it means what it always does.
+    if (event.shiftKey && event.isPrimary && !target.closest("input, textarea, select, .tools, .port, .draft .cp, .on .ans, .on .nv, .on .sk")) {
+      moved.current = false;
+      const focus = document.activeElement as HTMLElement | null;
+      if (stage.current!.contains(focus)) focus!.blur();
+      return setDrag({ type: "frame", x: event.clientX, y: event.clientY, from: at(event), to: at(event), before: group });
+    }
     byFinger.current = event.pointerType === "touch";
     // The second finger of a pinch.
     if (finger && !event.isPrimary) return;
@@ -615,7 +638,9 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     const id = size?.dataset.size ?? handle?.dataset.drag;
     if (id && !target.closest("input, .ib")) {
       const from = latest.current.get(id)!;
-      return setDrag({ type: size ? "size" : "node", id, ...start, from, to: from });
+      if (size) return setDrag({ type: "size", id, ...start, from, to: from });
+      if (!group.has(id) && group.size) setGroup(new Set());
+      return setDrag({ type: "node", id, ...start, from, to: from, along: group.has(id) ? [...group].filter((one) => one !== id && latest.current.has(one)) : [] });
     }
     // With a finger, a box that is not the current one does not hold the map still.
     if (!target.closest(finger ? "input, textarea, .tools" : "[data-node], .tools")) setDrag({ type: "pan", ...start, from: cam.current });
@@ -633,11 +658,16 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
       if (now.type !== "link") setPort(undefined);
     }
     const { z } = cam.current;
-    if (now.type === "pan") move({ ...now.from, x: now.from.x + dx, y: now.from.y + dy });
+    if (now.type === "frame") {
+      const to = at(event);
+      setDrag({ ...now, to });
+      setGroup(new Set([...now.before, ...inFrame(now.from, to, still.current)]));
+    }
+    else if (now.type === "pan") move({ ...now.from, x: now.from.x + dx, y: now.from.y + dy });
     else if (now.type === "node") {
       const line = snap && !event.altKey ? toGrid : (at: number) => at;
       setDrag({ ...now, to: { ...now.from, x: line(now.from.x + dx / z), y: line(now.from.y + dy / z) } });
-      setOver(underBox(now.id, event));
+      setOver(now.along.length ? undefined : underBox(now.id, event));
     }
     else if (now.type === "size") {
       // Its far edges go to the grid.
@@ -667,13 +697,13 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
   const without = (id: string) => [...still.current].flatMap(([one, rect]) => (one === id ? [] : [rect]));
   const spotFor = ({ x, y }: Rect) => ({ x: Math.round(x), y: Math.round(y) });
   /** Stores one box, and the others where they are shown now, so nothing else moves when it is gone from its old place. */
-  const keep = (rects: Map<string, Rect>, box: NodeLayout) => {
+  const keep = (rects: Map<string, Rect>, ...moved: NodeLayout[]) => {
     const others = [...conversations, ...items].flatMap(({ id }) => {
       const [rect, node] = [rects.get(id), layouts.get(id)];
-      if (id === box.id || !rect || (node?.x === rect.x && node.y === rect.y)) return [];
+      if (moved.some((box) => box.id === id) || !rect || (node?.x === rect.x && node.y === rect.y)) return [];
       return [{ ...node, id, x: rect.x, y: rect.y }];
     });
-    act.arrange([box, ...others]);
+    act.arrange([...moved, ...others]);
   };
   const up = (event: ReactPointer) => {
     endPress();
@@ -682,6 +712,14 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     setDrag(undefined);
     setPointer(undefined);
     setOver(undefined);
+    if (now.type === "frame" && !moved.current && event.type !== "pointercancel") {
+      const id = nodeAt(event);
+      press.current.fired = true; // the click that follows does nothing more
+      if (!id) return;
+      const next = new Set(group.size || !latest.current.has(active) ? group : [active]);
+      if (!next.delete(id)) next.add(id);
+      return setGroup(next);
+    }
     if (!moved.current || event.type === "pointercancel") return;
     setTimeout(() => (moved.current = false)); // after the click that may follow
     if (now.type === "link") {
@@ -691,6 +729,14 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
       return nodeAt(event) ? undefined : addBlank(undefined, at(event), [now.id]);
     }
     if (now.type !== "node" && now.type !== "size") return;
+    if (now.type === "node" && now.along.length) {
+      const all = moving(now);
+      const mine = [now.id, ...now.along];
+      const by = shift(mine.map((id) => all.get(id)!), [...all].flatMap(([id, rect]) => (mine.includes(id) ? [] : [rect])));
+      const places = new Map(mine.map((id) => [id, spotFor({ ...all.get(id)!, x: all.get(id)!.x + by.x, y: all.get(id)!.y + by.y })]));
+      setBlanks((all) => all.map((blank) => ({ ...blank, at: places.get(blank.id) ?? blank.at })));
+      return keep(still.current, ...mine.filter((id) => !live.some((blank) => blank.id === id)).map((id) => ({ ...layouts.get(id), id, ...places.get(id)! })));
+    }
     const { x, y, w, h } = now.to;
     if (blanks.some((blank) => blank.id === now.id)) return setBlanks(blanks.map((blank) => (blank.id === now.id ? { ...blank, at: { x, y } } : blank)));
     // Only a box that got larger makes others move, and only what is in its way.
@@ -718,6 +764,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     }
     const target = event.target as HTMLElement;
     if (byFinger.current) pointAt(target);
+    if (group.size && !target.closest(".tools")) setGroup(new Set());
     const id = target.closest<HTMLElement>("[data-node]")?.dataset.node;
     if (!target.closest("[data-node], .tools, .port, .cut, .hit") && active) return setActive(undefined);
     if (id && id !== active && (conversations.some((item) => item.id === id) || items.some((item) => item.id === id)) && !target.closest("button, a, mark")) {
@@ -725,6 +772,28 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
       setActive(id);
     }
   };
+  const chosen = [...group].filter((id) => shown.has(id));
+  const removeChosen = () => {
+    const [talks, others] = [conversations, items].map((all) => all.filter((one) => group.has(one.id)).map((one) => one.id)) as [string[], string[]];
+    setBlanks((all) => all.filter((blank) => !group.has(blank.id)));
+    if (talks.length + others.length) act.removeAll(talks, others);
+    setGroup(new Set());
+  };
+  const latestRemove = useRef(removeChosen);
+  latestRemove.current = removeChosen;
+  useEffect(() => {
+    if (!chosen.length || covered) return;
+    const key = (event: KeyboardEvent) => {
+      if ((event.target as Element).closest?.("input, textarea, select, [contenteditable]")) return;
+      if (event.key === "Escape") setGroup(new Set());
+      else if (event.key === "Delete" || event.key === "Backspace") latestRemove.current();
+      else return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    document.addEventListener("keydown", key, true);
+    return () => document.removeEventListener("keydown", key, true);
+  }, [chosen.length > 0, covered]);
   const keys = (event: React.KeyboardEvent) => {
     const id = (event.target as HTMLElement).dataset.nodeTitle;
     const step = { ArrowLeft: [-24, 0], ArrowRight: [24, 0], ArrowUp: [0, -24], ArrowDown: [0, 24] }[event.key];
@@ -789,7 +858,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
   });
   return (
     <>
-    <div className="stage" ref={stage} inert={covered} onPointerDown={down} onPointerMove={over} onPointerUp={up} onPointerCancel={up} onPointerOver={hover}
+    <div className="stage" ref={stage} inert={covered} onPointerDown={down} onMouseDown={(event) => { if (dragging.current?.type === "frame") event.preventDefault(); }} onPointerMove={over} onPointerUp={up} onPointerCancel={up} onPointerOver={hover}
       onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = "copy"; const to = targetAt(event); if (to !== overNode) setOver(to); }}
       onDragLeave={(event) => { if (!stage.current!.contains(event.relatedTarget as Element)) setOver(undefined); }}
       onDrop={(event) => {
@@ -833,6 +902,8 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
               hidden={!sizes.has(item.id)} active={item.id === active} lit={litItems.has(item.id)} focus={item.id === focusItem && !covered} />
           );
         })}
+        {chosen.map((id) => { const { x, y, w, h } = shown.get(id)!; return <div key={id} className="picked" style={{ left: x, top: y, width: w, height: h }} />; })}
+        {drag?.type === "frame" && <div className="band" style={{ left: Math.min(drag.from.x, drag.to.x), top: Math.min(drag.from.y, drag.to.y), width: Math.abs(drag.to.x - drag.from.x), height: Math.abs(drag.to.y - drag.from.y), borderWidth: 1 / cam.current.z }} />}
         {overNode && shown.get(overNode) && <div className="target" style={{ left: shown.get(overNode)!.x, top: shown.get(overNode)!.y, width: shown.get(overNode)!.w, height: shown.get(overNode)!.h }} />}
         {live.map((blank) => {
           const rect = shown.get(blank.id)!;
@@ -857,7 +928,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
         <button onClick={history.redo} disabled={!history.redo} aria-label="Redo" title="Redo" className="flip"><Icon name="undo" /></button>
       </div>
       <div className="tools right">
-        {path.length > 0 && <span className="ctx" title={`What “${nameOf(conversations.find((item) => item.id === active))}” knows`}>In context: {path.length} {path.length === 1 ? "question" : "questions"}</span>}
+        {talk && path.length > 0 && <span className="ctx" title={`What “${nameOf(conversations.find((item) => item.id === active))}” knows`}>In context: {path.length} {path.length === 1 ? "question" : "questions"}</span>}
         <button className="wide" onClick={() => zoom(1 / 1.25)} aria-label="Zoom out">−</button>
         <button onClick={fit}>Fit</button>
         <button className="wide" onClick={() => zoom(1.25)} aria-label="Zoom in">+</button>

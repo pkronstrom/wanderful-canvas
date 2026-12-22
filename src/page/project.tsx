@@ -248,6 +248,23 @@ export function ProjectView({ id }: { id: string }) {
         remember({ back: () => void send(`item/${layout.id}/remove`), forth: () => void send(`item/${layout.id}/restore`) });
         select(layout.id);
       },
+      removeAll: async (conversations, items) => {
+        setError(undefined);
+        const gone: string[] = [];
+        try {
+          // A conversation takes its branches along, which may be chosen too.
+          for (const one of conversations) if (!gone.includes(one)) gone.push(...(await post<{ removed: string[] }>(`projects/${id}/conversation/${one}/remove`)).removed);
+          for (const item of items) await post(`projects/${id}/item/${item}/remove`);
+        } catch (error) {
+          fail(error);
+        }
+        const step = {
+          back: () => { if (gone.length) restore(gone); for (const item of items) void send(`item/${item}/restore`); },
+          forth: () => { for (const one of conversations) void to(one, "remove"); for (const item of items) void send(`item/${item}/remove`); },
+        };
+        remember(step);
+        setToast({ text: `Removed ${gone.length + items.length} boxes`, label: "Undo", run: () => { step.back(); setPast(({ done, undone }) => ({ done: done.filter((one) => one !== step), undone })); } });
+      },
       removeItem: (item) => {
         const step = { back: () => void send(`item/${item}/restore`), forth: () => void send(`item/${item}/remove`) };
         step.forth();

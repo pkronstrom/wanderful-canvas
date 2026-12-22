@@ -30,6 +30,25 @@ export function snapped(rect: Rect, others: Rect[]): Rect {
   const away = (at: Rect) => Math.hypot(at.x - rect.x, at.y - rect.y);
   return spots.sort((a, b) => away(a) - away(b)).find((at) => !others.some((item) => touches(at, item))) ?? rect;
 }
+/** How far boxes that move as one have to go on so that none is in the way of another. In steps of the grid, the nearest first. */
+export function shift(moving: Rect[], others: Rect[]): { x: number; y: number } {
+  const free = (x: number, y: number) => !moving.some((box) => others.some((item) => touches({ ...box, x: box.x + x, y: box.y + y }, item)));
+  if (free(0, 0)) return { x: 0, y: 0 };
+  for (let far = 1; far <= 40; far++) {
+    const spots: { x: number; y: number }[] = [];
+    for (let a = -far; a <= far; a++) for (const [x, y] of [[a, -far], [a, far], [-far, a], [far, a]] as const) spots.push({ x: x * GRID, y: y * GRID });
+    const spot = spots.sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y)).find(({ x, y }) => free(x, y));
+    if (spot) return spot;
+  }
+  // No room around here: below everything.
+  return { x: 0, y: Math.ceil((Math.max(...others.map((item) => item.y + item.h)) + GAP - Math.min(...moving.map((box) => box.y))) / GRID) * GRID };
+}
+/** The boxes that a frame drawn between two corners touches. */
+export function inFrame(a: { x: number; y: number }, b: { x: number; y: number }, boxes: ReadonlyMap<string, Rect>): string[] {
+  const [left, right, top, bottom] = [Math.min(a.x, b.x), Math.max(a.x, b.x), Math.min(a.y, b.y), Math.max(a.y, b.y)];
+  return [...boxes].flatMap(([id, box]) => (box.x < right && box.x + box.w > left && box.y < bottom && box.y + box.h > top ? [id] : []));
+}
+
 /** Puts all boxes on the grid, from the top down. None goes up, so the order stays and nothing gets too close. */
 export function allOnGrid(boxes: Map<string, Rect>): Map<string, Rect> {
   const done = new Map<string, Rect>();

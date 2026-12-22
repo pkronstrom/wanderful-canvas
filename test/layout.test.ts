@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { allOnGrid, type Box, beside, ends, nearest, organize, place, type Rect, settle, route, snapped } from "../src/page/layout.ts";
+import { allOnGrid, type Box, beside, ends, inFrame, nearest, organize, place, type Rect, settle, shift, route, snapped } from "../src/page/layout.ts";
 
 const overlaps = (rects: Map<string, Rect>) => {
   const all = [...rects.values()];
@@ -127,4 +127,22 @@ test("a line to a box partly below its own never runs under it, and starts where
   // Two branches below do not lie on each other.
   const two = route([{ from: "a", to: "b", y: 130 }, { from: "a", to: "c", y: 100 }], new Map([["a", a], ["b", { x: 200, y: 560, w: 250, h: 40 }], ["c", { x: 200, y: 700, w: 250, h: 40 }]])).map((way) => way!.path);
   expect(touches(two[0]!, two[1]!)).toBe(false);
+});
+
+test("boxes that move together keep their distances and end where nothing is in the way", () => {
+  const box = (x: number, y: number) => ({ x, y, w: 100, h: 100 });
+  const moving = [box(0, 0), box(300, 0)];
+  // Something between them is no reason to move on.
+  expect(shift(moving, [box(150, 0)])).toEqual({ x: 0, y: 0 });
+  const by = shift(moving, [box(310, 50)]);
+  expect([Math.abs(by.x) % 24, Math.abs(by.y) % 24]).toEqual([0, 0]);
+  const at = new Map([...moving.map((one) => ({ ...one, x: one.x + by.x, y: one.y + by.y })), box(310, 50)].map((one, i) => [`${i}`, one]));
+  expect(overlaps(at)).toBe(false);
+  const wall = { x: -5000, y: -5000, w: 10000, h: 10000 };
+  expect(shift(moving, [wall]).y).toBeGreaterThan(5000);
+});
+
+test("a frame takes the boxes it touches, whichever way it is drawn", () => {
+  const boxes = new Map(Object.entries({ a: { x: 0, y: 0, w: 100, h: 100 }, b: { x: 200, y: 0, w: 100, h: 100 }, c: { x: 0, y: 300, w: 100, h: 100 } }));
+  expect([inFrame({ x: -10, y: -10 }, { x: 210, y: 20 }, boxes), inFrame({ x: 50, y: 350 }, { x: 40, y: 50 }, boxes), inFrame({ x: 110, y: 110 }, { x: 150, y: 150 }, boxes)]).toEqual([["a", "b"], ["a", "c"], []]);
 });
