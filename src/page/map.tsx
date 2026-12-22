@@ -685,7 +685,8 @@ export function MapView({ state, active, setActive, fail, goal, covered: reading
     const parent = parentOf(item, state.exchanges);
     return conversations.find((one) => one.id === parent);
   };
-  const portRect = port && !(drag && drag.type !== "link") ? shown.get(port.id) : undefined;
+  // It goes when something is dragged, not at a press: a tap on a phone is dropped when it comes back at the end.
+  const portRect = port && shown.get(port.id);
   const wide = live.find((blank) => blank.id === large);
   const partsOf = (blank: Blank) => ({
     blank: { ...blank, items: blank.items?.filter((id) => items.some((item) => item.id === id)) },
