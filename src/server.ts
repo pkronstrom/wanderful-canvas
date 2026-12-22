@@ -1,3 +1,4 @@
+import { extname } from "node:path";
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { ModelAccess } from "./engine/models.ts";
 import type { Projects } from "./projects.ts";
@@ -101,6 +102,7 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
         return project.branch({ id: conversation, from: optional(body, "from"), quote: optional(body, "quote"), questionId, question, items: list(body.items) }, await defaultModel());
       }
       if (what === "others" && method === "GET") return project.others();
+      if (what === "show-folder" && method === "POST") return showFolder(project.info.path);
       if (what === "git-known" && method === "POST") return project.gitKnown();
       if (what === "place" && method === "POST") return projects.setPlace(id, placeOf(text(body, "place")));
       if (what === "layout" && method === "POST") return project.setLayout(nodes(body), text(body, "by"));
@@ -281,6 +283,16 @@ function live(watch: (send: (event: LiveEvent) => void, end: () => void) => () =
     },
     { highWaterMark: 64_000_000, size: (chunk) => chunk?.byteLength ?? 0 },
   );
+}
+
+/**
+ * Opens a folder in Finder. Not with `-a Finder`: without a window open, that can succeed and show nothing.
+ * A folder with an extension may be an app, which would start, so that one is only pointed at.
+ */
+async function showFolder(path: string): Promise<void> {
+  if (process.platform !== "darwin") throw new UserError("This works only on a Mac.");
+  const child = Bun.spawn(["/usr/bin/open", ...(extname(path) ? ["-R"] : []), path], { stdout: "ignore", stderr: "ignore" });
+  if ((await child.exited) !== 0) throw new UserError("Finder could not open this folder. It may have been moved.");
 }
 
 /** The system's own folder window. Undefined when the user closes it. */

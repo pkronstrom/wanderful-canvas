@@ -344,6 +344,7 @@ export function ProjectView({ id }: { id: string }) {
             <button className="chip narrow" onClick={() => { setMenu(false); setSettings(!settings); }}>Sign-ins</button>
             <PlaceChoice place={state.project.place} git={state.folder.git} pick={setPlace} />
             <p className="path" title={state.folder.path}>{state.folder.path}</p>
+            {ON_THIS_MAC && <button className="chip" title={state.project.path} onClick={() => { setMenu(false); post(`projects/${id}/show-folder`).catch(fail); }}><Icon name="folder" />Open project in Finder</button>}
             {removed.length + removedItems.length > 0 && <h2>Removed</h2>}
             {removed.map((item) => <div key={item.id}><span>{nameOf(item)}</span><button className="chip" onClick={() => act.restore([item.id])}>Restore</button></div>)}
             {removedItems.map((item) => <div key={item.id}><span>{item.title}</span><button className="chip" onClick={() => post(`projects/${id}/item/${item.id}/restore`).catch(fail)}>Restore</button></div>)}
@@ -386,6 +387,9 @@ export function ProjectView({ id }: { id: string }) {
 }
 
 /** Marked passages are part of an answer's text, so their clicks are caught here. */
+/** Finder opens where the app runs, so this is of no use on a phone. */
+const ON_THIS_MAC = ["127.0.0.1", "localhost"].includes(location.hostname) && /Mac/.test(navigator.platform);
+
 function GoTo({ select }: { select: (id: string) => void }) {
   useEffect(() => {
     const go = (event: Event) => {
