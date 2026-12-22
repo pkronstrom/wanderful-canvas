@@ -1,3 +1,4 @@
+import { Boxes } from "./canvas/boxes.ts";
 import { UserError } from "./errors.ts";
 import { join } from "node:path";
 import { Engine, ENGINE_VERSION, type Live, projectInstructions } from "./engine/index.ts";
@@ -5,7 +6,7 @@ import { check } from "./engine/checker.ts";
 import type { Models } from "./engine/models.ts";
 import { REFUSED, type Waiting } from "./engine/tools.ts";
 import { compose, Files, give, type Given, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf } from "./items.ts";
-import type { ConversationInfo, Exchange, FileRef, Item, LiveEvent, MapState, Mode, ModelRef, NewItem, NodeLayout, ProjectInfo, RunningCommand } from "./shared.ts";
+import type { ConversationInfo, Exchange, FileRef, Item, LiveEvent, MapState, Mode, ModelRef, NewItem, NodeLayout, Place, ProjectInfo, RunningCommand } from "./shared.ts";
 import { type Canvas, open as openBox, overview, search, type Seen } from "./overview.ts";
 import { dueOf, pathOf } from "./path.ts";
 import { type ConversationRow, type ExchangeRow, ProjectDb } from "./store/project-db.ts";
@@ -59,9 +60,11 @@ export class Project {
   private commandsSeen = "";
   private timer?: Timer;
   private closing = false;
+  private checking?: Promise<void>;
+  private boxes!: Boxes;
 
   private constructor(
-    readonly info: ProjectInfo,
+    public info: ProjectInfo,
     private db: ProjectDb,
     private engine: Engine,
     private leftovers: Leftovers,
@@ -121,17 +124,56 @@ export class Project {
       await db.db.close();
       throw error;
     }
-    project = new Project(info, db, engine, leftovers, waiting, await db.person(), new Files(join(dir, "files")), turn);
+    const files = new Files(join(dir, "files"), (hash) => project!.boxes.byHash(hash));
+    project = new Project(info, db, engine, leftovers, waiting, await db.person(), files, turn);
     project.stale = stale;
-    await project.recover();
-    project.timer = setInterval(() => project!.watchCommands(), 2000);
+    try {
+      await project.openFolder(dir);
+      await project.recover(onProblem);
+    } catch (error) {
+      await engine.close(); // also closes the database file they share
+      throw error;
+    }
+    project.timer = setInterval(() => {
+      project!.watchCommands();
+      project!.checkSoon();
+    }, 2000);
     return project;
   }
 
+  private async openFolder(dir: string): Promise<void> {
+    this.boxes = await Boxes.open(this.info.path, dir, this.info.place, this.db, this.files, {
+      items: this.items,
+      put: async (item, store) => {
+        if (store) await this.db.setItem(item);
+        this.setItem(item);
+      },
+    });
+  }
+
+  /** Looks at the canvas's files on the timer, one look at a time. */
+  private checkSoon(): void {
+    if (this.checking) return;
+    this.checking = this.inLine(async () => {
+      if (!this.closing) await this.boxes.check();
+    })
+      .catch((error) => void (this.closing || console.error("files", error)))
+      .finally(() => (this.checking = undefined));
+  }
+  /** Looks at them now, for what is about to be sent. */
+  checkFiles(): Promise<void> {
+    return this.inLine(() => this.boxes.check(true));
+  }
+
   /** Reads what is stored and picks up every run that had not ended. */
-  private async recover(): Promise<void> {
+  private async recover(onProblem: (message: string) => void): Promise<void> {
     for (const node of await this.db.layout(this.person)) this.layout.set(node.id, node);
     for (const item of await this.db.items()) this.items.set(item.id, item);
+    await this.boxes.settle().catch((error) => {
+      // A folder that cannot be written now is no reason to keep the conversations closed.
+      if (!(error instanceof UserError)) throw error;
+      onProblem(error.message);
+    });
     for (const row of await this.db.conversations(this.person)) {
       this.conversations.set(row.id, row);
       this.exchanges.set(row.id, await this.db.exchanges(row.id));
@@ -167,6 +209,7 @@ export class Project {
       if (this.conversations.has(b.id)) return;
       if (b.from === undefined) {
         const model = [...this.conversations.values()].findLast((row) => row.model)?.model ?? defaultModel;
+        await this.boxes.check(true);
         // Before anything is made, so a refused question leaves no empty conversation behind.
         await this.gather(b.items, model);
         return this.add(b.id, model, undefined);
@@ -292,7 +335,7 @@ export class Project {
     await this.inLine(async () => {
       if (this.items.has(wanted.id) || this.conversations.has(wanted.id)) return;
       const { id, kind } = wanted;
-      let text = wanted.text ?? "";
+      let text = wanted.text?.replaceAll("\r\n", "\n") ?? "";
       let gives: Item["gives"] = "all";
       let file: FileRef | undefined, small: FileRef | undefined;
       const stored = async (hash: string) => {
@@ -329,21 +372,43 @@ export class Project {
       if (wanted.attach) this.get(wanted.attach);
       const item: Item = { id, kind, title: titleOf(kind, text, wanted.name), text, file, small, version: 1, gives, attached: wanted.attach ? [wanted.attach] : [], removed: false, private: false };
       await this.db.addItem(item, this.person);
-      this.setItem(item);
+      try {
+        await this.boxes.add(item);
+      } catch (error) {
+        await this.db.dropItem(id);
+        throw error;
+      }
+      this.setItem(this.boxes.described(item));
     });
   }
 
-  /** Changes a note. What an agent was already given stays as it was. */
-  async editItem(id: string, text: string): Promise<void> {
-    await this.inLine(async () => {
+  /** Changes a note. What an agent was already given stays as it was. `stamp`: which content of its file was changed. */
+  async editItem(id: string, wanted: string, stamp?: string): Promise<{ stamp?: string }> {
+    return this.inLine(async () => {
       const item = this.item(id);
+      const text = wanted.replaceAll("\r\n", "\n");
       if (item.kind !== "note") throw new UserError("Only notes can be edited.");
       if (text.length > MAX_NOTE) throw new UserError("This text is too long for a note.");
-      if (text === item.text) return;
+      if (text === item.text && !item.problem) return { stamp: item.stamp };
       const given = [...this.exchanges.values()].flat().some((exchange) => exchange.used.some((one) => one.id === id && one.version === item.version));
-      const next: Item = { ...item, text, title: titleOf("note", text), gives: text.length > MAX_SENT ? "part" : "all", version: item.version + (given ? 1 : 0) };
-      await this.db.setItem(next);
-      this.setItem(next);
+      const next: Item = { ...item, text, title: titleOf("note", text), gives: text.length > MAX_SENT ? "part" : "all", version: item.version + (given || this.boxes.wroteElsewhere(item) ? 1 : 0) };
+      await this.boxes.edit(next, stamp);
+      return { stamp: this.items.get(id)!.stamp };
+    });
+  }
+
+  /** Writes the last saved version of a file that is gone. */
+  async recoverItem(id: string): Promise<void> {
+    await this.inLine(() => this.boxes.recover(id));
+  }
+
+  /** Moves the canvas's files. `store` remembers the place in the list of projects. */
+  async setPlace(place: Place, store: () => Promise<unknown>): Promise<void> {
+    await this.inLine(async () => {
+      if (this.turn.taken) throw new UserError("An agent is changing files. Wait until it is done, then move the canvas.");
+      await this.boxes.move(place, async () => void (await store()));
+      this.info = { ...this.info, place };
+      this.tell({ type: "snapshot", ...this.snapshot() });
     });
   }
 
@@ -351,8 +416,16 @@ export class Project {
     await this.inLine(async () => {
       const item = this.items.get(id);
       if (!item) throw new UserError("This is not here.");
-      await this.db.setItemRemoved(id, removed);
-      this.setItem({ ...item, removed });
+      if (item.removed === removed) return;
+      if (removed) {
+        await this.boxes.check(true); // what is in the file now is saved first
+        await this.db.setItemRemoved(id, true);
+        this.boxes.remove(id);
+      } else {
+        await this.boxes.restore(item);
+        await this.db.setItemRemoved(id, false);
+      }
+      this.setItem({ ...this.boxes.described(this.items.get(id)!), removed });
     });
   }
 
@@ -463,6 +536,7 @@ export class Project {
       if (this.find(id)) return;
       if (!question.trim()) throw new UserError("Write a question first.");
       if (!row.model) throw new UserError("Sign in and pick a model first.");
+      await this.boxes.check(true);
       const used = await this.gather(items, row.model, row.id);
       const list = this.exchanges.get(conversationId)!;
       const last = list.at(-1);
@@ -689,6 +763,7 @@ export class Project {
 
   async close(): Promise<void> {
     this.leave();
+    await this.checking;
     await this.engine.close(); // also closes the database file they share
   }
 

@@ -154,12 +154,19 @@ function Steps({ parts, children }: { parts: Exclude<Part, { type: "text" }>[]; 
   );
 }
 
+/** Thinking often starts with a headline of its own, which then is the line. */
+function Thought({ text }: { text: string }) {
+  const [, headline, rest] = text.trim().match(/^\*\*([^*\n]{1,120})\*\*\s*([^]*)$/) ?? [undefined, undefined, text];
+  if (headline && !rest) return <p className="tl">{headline}</p>;
+  return <details className="tool"><summary className="tl"><Icon name="chev" />{headline ?? "Thinking"}</summary><Markdown text={rest!} /></details>;
+}
+
 export const Parts = ({ parts, marks, ...rest }: { parts: Part[]; marks?: Mark[]; decide: Decide; busy: boolean }) => {
   const shown: ReactNode[] = [];
   let quiet: { part: Exclude<Part, { type: "text" }>; view: ReactNode }[] = [];
   const flush = (key: number) => {
-    // One call says more by itself than "1 step" would.
-    if (quiet.length === 1 && quiet[0]!.part.type === "tool") shown.push(quiet[0]!.view);
+    // One of them says more by itself than "1 step" would.
+    if (quiet.length === 1) shown.push(quiet[0]!.view);
     else if (quiet.length) shown.push(<Steps key={`steps ${key}`} parts={quiet.map((one) => one.part)}>{quiet.map((one) => one.view)}</Steps>);
     quiet = [];
   };
@@ -170,7 +177,7 @@ export const Parts = ({ parts, marks, ...rest }: { parts: Part[]; marks?: Mark[]
       shown.push(<Markdown key={index} text={part.text} marks={marks} />);
     } else if (part.type === "thinking") {
       if (!quiet.length) first = index;
-      quiet.push({ part, view: <details className="tool" key={index}><summary className="tl"><Icon name="chev" />Thinking</summary><Markdown text={part.text} /></details> });
+      quiet.push({ part, view: <Thought key={index} text={part.text} /> });
     } else {
       const view = <ToolCall key={part.id} tool={part} {...rest} />;
       if (part.ask || part.note || part.state === "waiting" || part.state === "interrupted") {

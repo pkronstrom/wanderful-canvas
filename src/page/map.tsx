@@ -217,7 +217,24 @@ export function MapView({ state, active, setActive, fail, goal, covered, showCon
   }, [state.exchanges, show]);
   const latestAdd = useRef(addBlank);
   latestAdd.current = addBlank;
-  const onBranch = useCallback((exchange: string) => latestAdd.current(exchange), []);
+  /** Asks an earlier question in other words. What came of it stays, so nothing that branched off loses its place. */
+  const again = (id: string) => {
+    const old = state.exchanges.find((item) => item.id === id)!;
+    const origin = conversations.find((item) => item.id === old.conversationId)!;
+    const before = state.exchanges.filter((item) => item.conversationId === origin.id && item.number < old.number && item.closed && item.sent).at(-1);
+    const from = before?.id ?? origin.from?.exchange;
+    const rect = latest.current.get(origin.id)!;
+    const blank: Blank = {
+      id: crypto.randomUUID(), from, edit: true, label: "", at: from === before?.id && from ? undefined : { x: rect.x + rect.w + 110, y: rect.y },
+      quote: before ? undefined : origin.from?.quote, items: old.used?.map((one) => one.id).filter((one) => items.some((item) => item.id === one)),
+    };
+    localStorage.setItem(`draft:blank:${blank.id}`, old.question);
+    setBlanks((all) => [...all, blank]);
+    setPort(undefined);
+  };
+  const latestAgain = useRef(again);
+  latestAgain.current = again;
+  const onBranch = useCallback((exchange: string, edit?: boolean) => (edit ? latestAgain.current(exchange) : latestAdd.current(exchange)), []);
 
   // ---- things that are pasted, dropped or picked
   const [overNode, setOver] = useState<string>();

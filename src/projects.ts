@@ -94,6 +94,11 @@ export class Projects {
     await this.db.set("canvases", path);
   }
 
+  /** Changes whether a canvas is right in its folder or kept apart in it. */
+  async setPlace(id: string, place: Place): Promise<void> {
+    await (await this.get(id)).setPlace(place, () => this.db.setPlace(id, place));
+  }
+
   get(id: string): Promise<Project> {
     const known = this.open.get(id);
     if (known) return known;

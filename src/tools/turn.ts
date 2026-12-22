@@ -45,6 +45,11 @@ export class Turn {
     await this.save(undefined);
   }
 
+  /** Whether a conversation is changing files now, or a program that it started may be. */
+  get taken(): boolean {
+    return !!this.holder && (!this.holder.ended || !!this.left(this.holder));
+  }
+
   /** Whether other conversations wait for this command. */
   holds(command: string): boolean {
     return this.holder?.commands.has(command) ?? false;

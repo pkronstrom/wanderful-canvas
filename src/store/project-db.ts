@@ -1,3 +1,4 @@
+import type { Stamp } from "../canvas/folder.ts";
 import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { openSqlite, type SqliteDatabase, type SqliteExecutor } from "../engine/sqlite.ts";
@@ -5,6 +6,9 @@ import type { Given } from "../items.ts";
 import type { ExchangeState, FileRef, Item, ItemKind, Mode, ModelRef, NodeLayout, Part, Tokens } from "../shared.ts";
 import { privateDir } from "./paths.ts";
 import { schemaVersion, type Upgrade, upgrade } from "./upgrade.ts";
+
+/** `mine`: Wanderful made the file. `ownName`: the user named it, so it is never renamed. */
+export type BoxFile = { itemId: string; path: string; stamp?: Stamp; mine: boolean; ownName: boolean };
 
 const UPGRADES: Upgrade[] = [
   (tx) =>
@@ -139,6 +143,17 @@ const UPGRADES: Upgrade[] = [
     `),
   // A collapsed box has a size of its own.
   (tx) => tx.exec("ALTER TABLE layout ADD COLUMN low_w REAL; ALTER TABLE layout ADD COLUMN low_h REAL;"),
+  (tx) =>
+    tx.exec(`
+      -- Which file shows what a box holds. Without a hash it was not written yet.
+      CREATE TABLE box_file (
+        item_id TEXT PRIMARY KEY REFERENCES item,
+        path TEXT NOT NULL,
+        hash TEXT, size INTEGER, mtime REAL,
+        mine INTEGER NOT NULL,
+        own_name INTEGER NOT NULL
+      ) STRICT;
+    `),
 ];
 
 /** As stored in allow_changes, which began as a yes or no. */
@@ -202,6 +217,29 @@ export class ProjectDb {
       await db.close();
       throw error;
     }
+  }
+
+  async note(key: string): Promise<string | undefined> {
+    return (await this.db.get<{ value: string }>("SELECT value FROM meta WHERE key = ?", key))?.value;
+  }
+  setNote(key: string, value: string | undefined) {
+    return value === undefined ? this.db.run("DELETE FROM meta WHERE key = ?", key) : this.db.run("INSERT OR REPLACE INTO meta VALUES (?, ?)", key, value);
+  }
+
+  async boxFiles(): Promise<BoxFile[]> {
+    const rows = await this.db.all<{ item_id: string; path: string; hash: string | null; size: number; mtime: number; mine: number; own_name: number }>("SELECT * FROM box_file");
+    return rows.map((row) => ({
+      itemId: row.item_id, path: row.path, stamp: row.hash === null ? undefined : { hash: row.hash, size: row.size, mtime: row.mtime }, mine: row.mine === 1, ownName: row.own_name === 1,
+    }));
+  }
+  setBoxFile({ itemId, path, stamp, mine, ownName }: BoxFile) {
+    return this.db.run("INSERT OR REPLACE INTO box_file VALUES (?, ?, ?, ?, ?, ?, ?)", itemId, path, stamp?.hash ?? null, stamp?.size ?? null, stamp?.mtime ?? null, mine ? 1 : 0, ownName ? 1 : 0);
+  }
+  /** Takes back a box that was just added and whose file could not be written. */
+  dropItem(id: string) {
+    return this.db.transaction(async (tx) => {
+      for (const [table, column] of [["box_file", "item_id"], ["connection", "item_id"], ["item_version", "item_id"], ["item", "id"]]) await tx.run(`DELETE FROM ${table} WHERE ${column} = ?`, id);
+    });
   }
 
   /** The engine's id of the conversation that is changing files. */

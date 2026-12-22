@@ -1,7 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import type { ModelAccess } from "./engine/models.ts";
 import type { Projects } from "./projects.ts";
-import { UserError } from "./runs.ts";
+import { Changed, UserError } from "./errors.ts";
 import type { ItemKind, LiveEvent, Mode, ModelRef, NodeLayout, Place, Thinking } from "./shared.ts";
 import type { AppDb } from "./store/app-db.ts";
 
@@ -99,6 +99,7 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
         const { id: conversation, questionId, question } = { id: text(body, "id"), questionId: text(body, "questionId"), question: text(body, "question") };
         return project.branch({ id: conversation, from: optional(body, "from"), quote: optional(body, "quote"), questionId, question, items: list(body.items) }, await defaultModel());
       }
+      if (what === "place" && method === "POST") return projects.setPlace(id, placeOf(text(body, "place")));
       if (what === "layout" && method === "POST") return project.setLayout(nodes(body), text(body, "by"));
       if (what === "restore" && method === "POST") return project.restore(list(body.ids));
       if (what === "item" && method === "POST") {
@@ -113,7 +114,9 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
         }
         switch (path[4]) {
           case "text":
-            return project.editItem(item, text(body, "text"));
+            return project.editItem(item, text(body, "text"), optional(body, "stamp"));
+          case "recover":
+            return project.recoverItem(item);
           case "attach":
             return project.attach(item, text(body, "to"), body.on === true);
           case "remove":
@@ -211,6 +214,7 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
         return result === NOT_FOUND ? json({ error: "Not found" }, 404) : json(result);
       } catch (error) {
         if (error instanceof URIError) return json({ error: "Wrong address" }, 400);
+        if (error instanceof Changed) return json({ error: error.message, text: error.text, stamp: error.stamp }, 409);
         if (error instanceof UserError) return json({ error: error.message }, 400);
         console.error(error);
         return json({ error: `Something went wrong: ${error instanceof Error ? error.message : error}` }, 500);

@@ -7,7 +7,7 @@ import { nameOf, statusOf } from "./model.ts";
 import { Icon, Markdown } from "./parts.tsx";
 
 export const WIDTH = 330;
-export type Blank = { id: string; from?: string; label: string; at?: { x: number; y: number }; items?: string[] };
+export type Blank = { id: string; from?: string; label: string; at?: { x: number; y: number }; items?: string[]; quote?: string; edit?: boolean };
 
 /** What a collapsed box shows: the newest question and how its answer starts, formatted. Only to look at, so it can be dragged anywhere. */
 const Glimpse = memo(function Glimpse({ last, title }: { last?: Exchange; title: string }) {
@@ -43,7 +43,7 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
   /** The reader is open over the map. */
   covered: boolean;
   focus: boolean;
-  onBranch: (exchange: string) => void;
+  onBranch: (exchange: string, edit?: boolean) => void;
   /** The conversation this one branched off from. */
   origin?: ConversationInfo;
 }) {
@@ -142,7 +142,7 @@ export function BlankNode({ blank, x, y, hidden, drop, detach }: { blank: Blank;
     if (!text.trim() || sending) return;
     setSending(true);
     // The branch keeps this id, so sending it again after a lost reply does not make a second one.
-    if (await act.branch({ id: blank.id, from: blank.from, question: text, questionId: `${blank.id}-1`, items: blank.items }, { x, y })) discard();
+    if (await act.branch({ id: blank.id, from: blank.from, quote: blank.quote, question: text, questionId: `${blank.id}-1`, items: blank.items }, { x, y })) discard();
     else setSending(false);
   };
   return (
@@ -151,7 +151,7 @@ export function BlankNode({ blank, x, y, hidden, drop, detach }: { blank: Blank;
         <Icon name={blank.from ? "branch" : "chat"} /><strong className="nt">{blank.from ? "New branch" : "New conversation"}</strong>
         <button className="ib" onClick={discard} aria-label="Discard" title="Discard"><Icon name="close" /></button>
       </header>
-      <div className="med"><p>{blank.from ? `From “${blank.label}”. The agent knows everything up to there.` : "Starts without any history."}</p></div>
+      <div className="med"><p>{blank.edit ? "Your earlier message, to change and ask again. The old answer and its branches stay as they are." : blank.from ? `From “${blank.label}”. The agent knows everything up to there.` : "Starts without any history."}</p></div>
       <Attached ids={blank.items ?? []} detach={detach} />
       <form className="cp" onSubmit={(event) => { event.preventDefault(); void send(); }}>
         <textarea ref={box} rows={2} name="question" aria-label="First question" placeholder="What do you want to explore?" value={text} onChange={(event) => setText(event.target.value)}

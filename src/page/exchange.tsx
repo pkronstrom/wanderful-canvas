@@ -15,7 +15,8 @@ export const ExchangeView = memo(function ExchangeView({ item, open, toggle, bra
   branches?: ConversationInfo[];
   /** Whether the current conversation knows this exchange. */
   known?: boolean;
-  onBranch?: (exchange: string) => void;
+  /** `edit`: from just before this question, with its words filled in. */
+  onBranch?: (exchange: string, edit?: boolean) => void;
 }) {
   const act = useCommands();
   const id = item.conversationId;
@@ -31,6 +32,7 @@ export const ExchangeView = memo(function ExchangeView({ item, open, toggle, bra
         <span className="t">{item.question}</span>
         {!open && item.state !== "finished" && <span className="cnt">{STATE[item.state]}</span>}
       </button>
+      {onBranch && item.closed && <button className="ib ed" onClick={() => onBranch(item.id, true)} aria-label={`Edit “${item.question.slice(0, 60)}” and ask again`} title="Edit and ask again, in a new branch"><Icon name="edit" /></button>}
       {!open && tags.length > 0 && <div className="acts brs">{tags}</div>}
       {open && (
         <div className="bd" data-answer={item.closed && item.sent ? item.id : undefined}>

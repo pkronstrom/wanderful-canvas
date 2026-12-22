@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { chmodSync, copyFileSync, createReadStream, type Dirent, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, createReadStream, type Dirent, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { UserError } from "../errors.ts";
 import type { Place } from "../shared.ts";
@@ -135,6 +135,29 @@ export class CanvasFolder {
     rmSync(to, { recursive: true, force: true });
     mkdirSync(to, { mode: 0o700 });
     trying(`“${basename(path)}”`, () => move(from, join(to, basename(path))));
+  }
+
+  inBin(id: string, path: string): boolean {
+    return !!info(join(this.bin, id, basename(path)))?.isFile();
+  }
+
+  /** Moves a file here from another canvas folder and says where it is now. */
+  take(from: CanvasFolder, path: string): string {
+    const sub = path.split("/").slice(0, -1).join("/");
+    const to = this.free(basename(path), sub || undefined);
+    trying(`“${basename(path)}”`, () => {
+      this.make(dirname(this.full(to)));
+      move(from.full(path), this.full(to));
+    });
+    return to;
+  }
+
+  /** Removes what is left of an emptied canvas folder: our own folders, only when nothing is in them. */
+  leave(): void {
+    const only = (dir: string, ...names: string[]) => !!info(dir)?.isDirectory() && readdirSync(dir).every((name) => names.includes(name));
+    const files = join(this.dir, "files");
+    if (only(files)) rmdirSync(files);
+    if (this.place === "contained" && only(this.dir, ".gitignore")) rmSync(this.dir, { recursive: true });
   }
 
   /** Puts it back and says where, or nothing when it is not in the bin. */

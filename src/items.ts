@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Item, ItemKind, UsedItem } from "./shared.ts";
 import { privateDir } from "./store/paths.ts";
@@ -37,7 +37,8 @@ export function textOf(bytes: Uint8Array): string | undefined {
 
 /** One project's files, each stored once under the hash of what is in it. */
 export class Files {
-  constructor(private dir: string) {}
+  /** `elsewhere` finds large files, which are only kept in the canvas folder. */
+  constructor(private dir: string, private elsewhere: (hash: string) => Promise<Uint8Array | undefined> = async () => undefined) {}
 
   add(bytes: Uint8Array): string {
     const hash = createHash("sha256").update(bytes).digest("hex");
@@ -53,7 +54,13 @@ export class Files {
   async read(hash: string): Promise<Uint8Array | undefined> {
     if (!HASH.test(hash)) return undefined;
     const file = Bun.file(join(this.dir, hash));
-    return (await file.exists()) ? file.bytes() : undefined;
+    return (await file.exists()) ? file.bytes() : this.elsewhere(hash);
+  }
+
+  has = (hash: string) => HASH.test(hash) && existsSync(join(this.dir, hash));
+  /** Only for what the canvas folder holds too. */
+  drop(hash: string): void {
+    if (HASH.test(hash)) rmSync(join(this.dir, hash), { force: true });
   }
 }
 
@@ -79,7 +86,7 @@ export function give(item: Item, text: string | undefined, changed = false): Giv
   const base = { id, kind, title, version };
   if (kind === "note") return { ...base, sent: quoted(changed ? "Changed since you were given it: note" : "Note", item.text) };
   if (kind === "link") return { ...base, sent: `[Link] ${item.text}\n(Only the address. Its content was not read.)` };
-  if (kind === "image") {
+  if (kind === "image" && item.gives !== "name") {
     const { hash, mime } = item.small ?? item.file!;
     return { ...base, sent: `[Picture "${title}", below]`, image: { hash, mime } };
   }

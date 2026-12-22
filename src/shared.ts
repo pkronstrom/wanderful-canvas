@@ -58,6 +58,12 @@ export type Item = {
   version: number;
   /** How much of it an agent gets. */
   gives: "all" | "part" | "name";
+  /** Its file in the canvas folder, or in the project for one that was there before. Links and empty notes have none. */
+  path?: string;
+  /** Wrong with its file. The last words that were read are kept. */
+  problem?: "missing" | "unreadable";
+  /** The file's content hash as last seen. An edit says which one it is based on. */
+  stamp?: string;
   /** Conversations it is connected to. It goes with their next question; a note also later, each time it has changed. */
   attached: string[];
   removed: boolean;
