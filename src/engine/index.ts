@@ -9,6 +9,7 @@ import {
   AssistantEntry,
   type Conversation,
   type ConversationId,
+  CompactionEntry,
   createRegistry,
   type EntryId,
   type EntryRecord,
@@ -163,6 +164,12 @@ export class Engine {
     const agent = await this.harness.snapshot(AgentDoc, child.id, context);
     await this.track(child.id);
     return { id: child.id, instructionsHash: hashOf(agent?.instructions ?? "") };
+  }
+
+  /** The entry where a conversation was last shortened to a summary, or 0. What came before may be out of the agent's sight. */
+  async shortened(id: number): Promise<number> {
+    const { head } = await this.get(id).context(context);
+    return head && CompactionEntry.is(head) ? head.id : 0;
   }
 
   /** Starts watching a stored conversation. */

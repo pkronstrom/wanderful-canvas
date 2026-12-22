@@ -3,7 +3,7 @@ import type { LiveEvent, MapState, ModelsState, NodeLayout, Place } from "../sha
 import { bytesOf, Conflict, follow, get, messageOf, post, SignedOut, upload } from "./api.ts";
 import { type Commands, CommandsContext } from "./commands.ts";
 import { dueOf, newsOf } from "../path.ts";
-import { DueContext, ItemsContext, NoteReader } from "./item.tsx";
+import { DueContext, ItemsContext, NoteReader, ReaderContext } from "./item.tsx";
 import { MapView } from "./map.tsx";
 import { keepLook, type Look, nextSize, readLook } from "./look.ts";
 import { nameOf, statusOf, useStable } from "./model.ts";
@@ -318,7 +318,7 @@ export function ProjectView({ id }: { id: string }) {
   return (
     <CommandsContext value={act}>
       <ItemsContext value={items}>
-      <DueContext value={due}>
+      <DueContext value={due}><ReaderContext value={shownNote?.id}>
       <div className="page">
         <header id="bar">
           <a href="#">Projects</a><Icon name="chev" /><b title={state.project.path}>{state.project.name}</b>
@@ -375,7 +375,7 @@ export function ProjectView({ id }: { id: string }) {
         <PassageAsk />
         <GoTo select={act.select} />
       </div>
-      </DueContext>
+      </ReaderContext></DueContext>
       </ItemsContext>
     </CommandsContext>
   );

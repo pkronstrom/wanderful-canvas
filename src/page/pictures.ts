@@ -30,6 +30,7 @@ function fetchInto(known: Pictures, address: string): Loaded {
       (error) => void (loaded.error = messageOf(error)),
     )
     .then(() => {
+      if (known.get(address) !== loaded) return;
       for (const draw of loaded.places) draw();
       loaded.places.clear();
     });

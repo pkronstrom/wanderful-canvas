@@ -37,11 +37,17 @@ export function dueOf(items: readonly Item[], conversationId: string, conversati
   return items.filter((item) => item.kind !== "note" || given.get(item.id) !== item.version).map(({ id }) => ({ id, changed: given.has(id) }));
 }
 
-/** Notes that an agent of this conversation made and that changed since it last saw them. It hears of them also when they are not connected. */
+/**
+ * Notes that an agent of this conversation made and that changed since it last saw them. It hears of them also when they
+ * are not connected. A hidden one is only for the conversation that made it, when that is hidden too.
+ */
 export function newsOf(items: readonly Item[], conversationId: string, conversations: readonly Pick<ConversationInfo, "id" | "from" | "private">[], exchanges: readonly Exchange[]): Due[] {
   if (!items.some((item) => item.madeBy)) return [];
-  const line = new Set(lineOf(conversationId, conversations, exchanges).map((one) => one.id));
+  const line = new Map(lineOf(conversationId, conversations, exchanges).map((one) => [one.id, one.conversationId]));
   const hidden = conversations.find((one) => one.id === conversationId)?.private;
-  const made = items.filter((item) => item.kind === "note" && !item.removed && !item.problem && line.has(item.madeBy!) && (!item.private || hidden) && !item.attached.includes(conversationId));
-  return dueOf(made, conversationId, conversations, exchanges).filter((one) => one.changed);
+  const made = items.filter((item) => item.kind === "note" && !item.removed && !item.problem && line.has(item.madeBy!) && (!item.private || (hidden && line.get(item.madeBy!) === conversationId)) && !item.attached.includes(conversationId));
+  return dueOf(made, conversationId, conversations, exchanges)
+    // One it never saw, such as a file it only pointed at, is news from its first change on.
+    .filter((one) => one.changed || made.find((item) => item.id === one.id)!.version > 1)
+    .map((one) => ({ ...one, changed: true }));
 }

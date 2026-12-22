@@ -53,3 +53,15 @@ test("changed lines are short, and very long texts are quick", () => {
   merge(long.join("\n"), long.map((line) => `${line}!`).join("\n"), [...long, "y"].join("\n"));
   expect(performance.now() - start).toBeLessThan(1500);
 });
+
+test("one side can win where they meet, and the rest of both is kept", () => {
+  const mine = "one\nMINE\nthree\nfour\nfive\nsix", theirs = "one\nTHEIRS\nthree\nFOUR\nfive";
+  expect(merge(base, mine, theirs)).toBeUndefined();
+  expect(merge(base, mine, theirs, "one")).toBe("one\nMINE\nthree\nFOUR\nfive\nsix");
+  expect(merge(base, mine, theirs, "other")).toBe("one\nTHEIRS\nthree\nFOUR\nfive\nsix");
+});
+
+test("a line that both added is not there twice", () => {
+  expect(merge("intro\nend", "Intro\nfoo\nend", "intro\nfoo\nend")).toBeUndefined();
+  expect(merge("intro\nend", "Intro\nfoo\nend", "intro\nfoo\nend", "one")).toBe("Intro\nfoo\nend");
+});

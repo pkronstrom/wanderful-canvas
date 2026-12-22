@@ -32,7 +32,7 @@ export function pinsFor(conversationId: string, items: readonly Item[], conversa
     ...pinned.slice(-MAX_PINS).flatMap((one) => {
       const before = told.get(one.id);
       if (!before || before.gone) return [one];
-      const changed = one.version !== undefined && heard.has(one.id) && heard.get(one.id) !== one.version && !given.has(one.id);
+      const changed = one.version !== undefined && heard.get(one.id) !== one.version && !given.has(one.id);
       return changed ? [{ ...one, changed }] : before.title !== one.title ? [one] : [];
     }),
     ...[...told.values()].filter((one) => !one.gone && !now.has(one.id) && one.id !== conversationId).map((one) => ({ ...one, gone: true })),

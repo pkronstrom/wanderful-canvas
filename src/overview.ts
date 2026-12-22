@@ -15,7 +15,20 @@ export type Canvas = {
 /** `from` and `end`: which part of a long text this is. `length`: all of it. */
 export type Seen = { text: string; box?: { id: string; title: string }; part?: { from: number; end: number; length: number } };
 
-const PAGE = 30_000;
+/** The engine cuts what a tool gives at 2,000 lines or 50 KB, so a page stays below that. */
+const PAGE = 30_000, PAGE_LINES = 1_500, PAGE_BYTES = 40_000;
+/** Where the page that starts at `from` ends. */
+function endOf(text: string, from: number): number {
+  let end = from;
+  for (let lines = 0, bytes = 0; end < text.length && end - from < PAGE; ) {
+    const char = text.codePointAt(end)!;
+    bytes += char < 0x80 ? 1 : char < 0x800 ? 2 : char < 0x10000 ? 3 : 4;
+    if (char === 10) lines++;
+    if (lines > PAGE_LINES || bytes > PAGE_BYTES) break;
+    end += char < 0x10000 ? 1 : 2;
+  }
+  return end;
+}
 const MAX_HITS = 40;
 const oneLine = (text: string, length: number) => {
   const line = text.replace(/\s+/g, " ").trim();
@@ -127,7 +140,8 @@ export async function open(canvas: Canvas, id: string, from = 0): Promise<Seen> 
       }),
     ].join("\n\n---\n\n");
   }
-  const at = Math.max(0, Math.floor(from) || 0);
-  const rest = text.length - at - PAGE;
-  return { box: { id: found.id, title }, part: { from: at, end: at + PAGE, length: text.length }, text: `${shortId(found.id)} "${title}"\n\n${text.slice(at, at + PAGE)}${rest > 0 ? `\n[${rest} more characters. Go on with from: ${at + PAGE}]` : ""}` };
+  const at = Math.min(text.length, Math.max(0, Math.floor(from) || 0));
+  const end = endOf(text, at);
+  const rest = text.length - end;
+  return { box: { id: found.id, title }, part: { from: at, end, length: text.length }, text: `${shortId(found.id)} "${title}"\n\n${text.slice(at, end)}${rest > 0 ? `\n[${rest} more characters. Go on with from: ${end}]` : ""}` };
 }

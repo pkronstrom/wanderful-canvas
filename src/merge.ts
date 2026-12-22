@@ -32,16 +32,26 @@ function hunksOf(before: string[], after: string[]): Hunk[] {
 }
 
 const same = (a: Hunk, b: Hunk) => a.from === b.from && a.to === b.to && a.lines.join("\n") === b.lines.join("\n");
-const clash = (a: Hunk, b: Hunk) => (a.from < b.to && b.from < a.to) || (a.from === b.from && a.to === b.to);
+/** Also when they touch and both add the same line: that is one change made twice, not two. */
+const clash = (a: Hunk, b: Hunk) => (a.from < b.to && b.from < a.to) || (a.from === b.from && a.to === b.to)
+  || ((a.to === b.from || b.to === a.from) && a.lines.some((line) => line.trim() && b.lines.includes(line)));
 
-/** Two changes of one text put together, or nothing when both changed the same lines in different ways. */
-export function merge(base: string, one: string, other: string): string | undefined {
+/**
+ * Two changes of one text put together, or nothing when both changed the same lines in different ways. With `prefer`
+ * that side wins there, and what the other changed elsewhere is still kept.
+ */
+export function merge(base: string, one: string, other: string): string | undefined;
+export function merge(base: string, one: string, other: string, prefer: "one" | "other"): string;
+export function merge(base: string, one: string, other: string, prefer?: "one" | "other"): string | undefined {
   if (one === other || other === base) return one;
   if (one === base) return other;
   const lines = base.split("\n");
-  const mine = hunksOf(lines, one.split("\n")), theirs = hunksOf(lines, other.split("\n"));
-  const added = theirs.filter((hunk) => !mine.some((has) => same(has, hunk)));
-  if (added.some((hunk) => mine.some((has) => clash(has, hunk)))) return undefined;
+  let mine = hunksOf(lines, one.split("\n"));
+  let added = hunksOf(lines, other.split("\n")).filter((hunk) => !mine.some((has) => same(has, hunk)));
+  const clashes = (hunk: Hunk, some: Hunk[]) => some.some((has) => clash(has, hunk));
+  if (prefer === "one") added = added.filter((hunk) => !clashes(hunk, mine));
+  else if (prefer === "other") mine = mine.filter((hunk) => !clashes(hunk, added));
+  else if (added.some((hunk) => clashes(hunk, mine))) return undefined;
   for (const { from, to, lines: put } of [...mine, ...added].sort((a, b) => b.from - a.from || b.to - a.to)) lines.splice(from, to - from, ...put);
   return lines.join("\n");
 }

@@ -80,8 +80,8 @@ export type Item = {
 /** What a question said about a pinned box. `gone`: it is not pinned any more. `changed`: the agent knew it before, and it is different now. */
 export type Told = { id: string; what: string; title: string; gone?: boolean; version?: number; changed?: boolean };
 
-/** Up to where an agent has read a version of a note. `all`: to its end. */
-export type SeenItem = { id: string; version: number; end: number; all: boolean };
+/** Up to where an agent has read a version of a note. `all`: to its end. `after`: the last time its conversation had been shortened by then. */
+export type SeenItem = { id: string; version: number; end: number; all: boolean; after?: number };
 
 /** An item as a question was given it. */
 export type UsedItem = Pick<Item, "id" | "kind" | "title" | "version">;

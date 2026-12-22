@@ -14,6 +14,8 @@ export const ITEM_WIDTH = 250;
 export const ItemsContext = createContext<ReadonlyMap<string, Item>>(new Map());
 export const useItems = () => useContext(ItemsContext);
 /** What goes with the next question of each conversation. */
+/** The note that is open over the whole page. Only that editor is there then, so two never work on the same draft. */
+export const ReaderContext = createContext<string | undefined>(undefined);
 export const DueContext = createContext<ReadonlyMap<string, Due[]>>(new Map());
 const NOTHING_DUE: Due[] = [];
 export const useDue = (conversation: string) => useContext(DueContext).get(conversation) ?? NOTHING_DUE;
@@ -80,6 +82,10 @@ function NoteBody({ item, focus, large = false }: { item: Item; focus: boolean; 
   const act = useCommands();
   const [draft, setDraft] = useDraft(`note:${item.id}`);
   const [draftOf, setDraftOf] = useDraft(`note-of:${item.id}`);
+  /** The text that the draft was written on. */
+  const [draftBase, setDraftBase] = useDraft(`note-base:${item.id}`);
+  /** What was on its way to be saved, to recognise it when the page closed before the answer. */
+  const [sent, setSent] = useDraft(`note-sent:${item.id}`);
   const [text, setText] = useState(draft || item.text);
   const [failed, setFailed] = useState(false);
   const [theirs, setTheirs] = useState<{ text: string; stamp: string }>();
@@ -96,13 +102,19 @@ function NoteBody({ item, focus, large = false }: { item: Item; focus: boolean; 
     void save();
   };
   /** What is stored as far as this editor knows, and which content of the file that is. */
-  const stored = useRef(item.text);
-  const based = useRef(draft && draftOf ? (draftOf === "none" ? undefined : draftOf) : item.stamp);
+  const older = !!draft && !!draftOf && sent !== item.text && draftOf !== (item.stamp ?? "none");
+  const stored = useRef(older && draftBase ? draftBase : item.text);
+  const based = useRef(older ? (draftOf === "none" ? undefined : draftOf) : item.stamp);
+  const keepDraft = (words: string) => {
+    setDraft(words);
+    setDraftOf(words && (based.current ?? "none"));
+    setDraftBase(words && stored.current);
+  };
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const latest = useRef(text);
   const saving = useRef(false);
-  /** Whether `stored` is what this draft was written on. Not so for one from before the page was closed, when the note changed since. */
-  const sure = useRef(based.current === item.stamp);
+  /** Whether `stored` is what this draft was written on. */
+  const sure = useRef(!older || !!draftBase);
   const caret = useRef<[number, number]>(undefined);
   /** What came in while saving, to look at once it is known which of these was the own change. */
   const missed = useRef<{ text: string; stamp?: string }[]>([]);
@@ -117,6 +129,8 @@ function NoteBody({ item, focus, large = false }: { item: Item; focus: boolean; 
   /** Puts what somebody else wrote and what was typed here together. Not possible when both changed the same lines: then the user chooses. */
   const weave = (words: { text: string; stamp?: string }): boolean => {
     const mine = latest.current;
+    // The draft is shared with other windows on this note, so only the one that is written in touches it.
+    const wrote = mine !== stored.current;
     const both = mine === words.text ? mine : sure.current ? merge(stored.current, mine, words.text) : undefined;
     if (both === undefined) return false;
     const box = field.current;
@@ -126,11 +140,9 @@ function NoteBody({ item, focus, large = false }: { item: Item; focus: boolean; 
     sure.current = true;
     if (both !== mine) change(both);
     if (both === words.text) {
-      setDraft("");
-      setDraftOf("");
+      if (wrote) keepDraft("");
     } else {
-      setDraft(both);
-      setDraftOf(words.stamp ?? "none");
+      keepDraft(both);
       clearTimeout(timer.current);
       timer.current = setTimeout(() => void last.current(), 800);
     }
@@ -140,13 +152,15 @@ function NoteBody({ item, focus, large = false }: { item: Item; focus: boolean; 
     if (saving.current) missed.current.push({ text: item.text, stamp: item.stamp });
     else if (item.stamp !== based.current || item.text !== stored.current) weave(item);
   }, [item.text, item.stamp]);
-  const save = async (on = based.current): Promise<void> => {
+  const save = async (): Promise<void> => {
     clearTimeout(timer.current);
     const words = latest.current;
     if (words === stored.current || saving.current) return;
     saving.current = true;
-    const done = await act.editItem(item.id, words, on);
+    setSent(words);
+    const done = await act.editItem(item.id, words, based.current);
     saving.current = false;
+    setSent("");
     const came = missed.current;
     missed.current = [];
     setFailed(!done);
@@ -161,18 +175,22 @@ function NoteBody({ item, focus, large = false }: { item: Item; focus: boolean; 
     const newer = own >= 0 ? came.at(-1) : undefined;
     if (newer && newer.stamp !== done.stamp && weave(newer)) return;
     if (latest.current === words) {
-      setDraft("");
-      setDraftOf("");
-    } else timer.current = setTimeout(() => void last.current(), 400);
+      keepDraft("");
+    } else {
+      keepDraft(latest.current);
+      timer.current = setTimeout(() => void last.current(), 400);
+    }
   };
-  const take = (words: { text: string; stamp: string }) => {
+  /** One side wins where both changed the same lines. Everything else that either changed is kept. */
+  const choose = (words: { text: string; stamp: string }, prefer: "one" | "other") => {
+    const text = sure.current ? merge(stored.current, latest.current, words.text, prefer) : prefer === "one" ? latest.current : words.text;
     stored.current = words.text;
     based.current = words.stamp;
     sure.current = true;
-    change(words.text);
-    setDraft("");
-    setDraftOf("");
+    change(text);
+    keepDraft(text === words.text ? "" : text);
     setTheirs(undefined);
+    void save();
   };
   const last = useRef(save);
   last.current = save;
@@ -182,14 +200,14 @@ function NoteBody({ item, focus, large = false }: { item: Item; focus: boolean; 
   }, []);
   return (
     <>
-      {theirs && <p className="what" role="alert">The same lines were changed somewhere else while you were writing. <button className="lk" onClick={() => void save(theirs.stamp)}>Keep mine</button> <button className="lk" onClick={() => take(theirs)}>Use the other</button></p>}
+      {theirs && <p className="what" role="alert">The same lines were changed somewhere else while you were writing. <button className="lk" onClick={() => choose(theirs, "one")}>Keep mine</button> <button className="lk" onClick={() => choose(theirs, "other")}>Use the other</button></p>}
       {!editing && text.trim() ? (
         <div className="nv" tabIndex={0} aria-label="Note. Press Enter to edit" title="Click to edit"
           onClick={(event) => { if (!(event.target as Element).closest("a, button") && getSelection()?.isCollapsed !== false) setEditing(true); }}
           onKeyDown={(event) => { if (event.key === "Enter" && event.target === event.currentTarget) { event.preventDefault(); setEditing(true); } }}><Markdown text={text} breaks /></div>
       ) : <textarea ref={field} className="nb" name="note" placeholder="Write a note" aria-label="Note" value={text} spellCheck={false} rows={Math.min(large ? 1000 : 12, Math.max(large ? 12 : 2, text.split("\n").length + Math.floor(text.length / (large ? 85 : 45))))} onFocus={() => setEditing(true)} onBlur={shut}
         onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); event.currentTarget.blur(); } }}
-        onChange={(event) => { change(event.target.value); setDraft(event.target.value); setDraftOf(based.current ?? "none"); clearTimeout(timer.current); if (!theirs) timer.current = setTimeout(() => void last.current(), 800); }} />}
+        onChange={(event) => { change(event.target.value); keepDraft(event.target.value); clearTimeout(timer.current); if (!theirs) timer.current = setTimeout(() => void last.current(), 800); }} />}
       {failed && <p className="what" role="alert">Not saved, so agents get the earlier words. <button className="lk" onClick={() => void save()}>Save</button></p>}
       {item.gives === "part" && <p className="what">The agent gets the first 60,000 characters.</p>}
     </>
@@ -244,6 +262,7 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, act
   const act = useCommands();
   const { id, title } = item;
   const open = layout?.open ?? true;
+  const reading = useContext(ReaderContext) === id;
   const unsent = [...useContext(DueContext).values()].some((due) => due.some((one) => one.id === id && one.changed));
   const [text, setText] = useDraft(`item:${id}`);
   const [sending, setSending] = useState(false);
@@ -283,7 +302,7 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, act
         <>
           {item.suggested && <p className="what sug">Every conversation should know this? <button className="lk" onClick={() => act.setPinned(id, true)}>Pin</button> <button className="lk" onClick={() => act.setPinned(id, false)}>No</button></p>}
           <div className="ibody">
-            {item.problem ? <Trouble item={item} /> : item.kind === "note" ? <NoteBody item={item} focus={focus && !hidden && !item.text} /> : item.kind === "image" ? <Picture item={item} /> : item.kind === "link" ? <LinkBody item={item} /> : <FileBody item={item} />}
+            {item.problem ? <Trouble item={item} /> : item.kind === "note" ? (reading ? <div className="nv"><Markdown text={item.text} breaks /></div> : <NoteBody item={item} focus={focus && !hidden && !item.text} />) : item.kind === "image" ? <Picture item={item} /> : item.kind === "link" ? <LinkBody item={item} /> : <FileBody item={item} />}
           </div>
           <form className="cp" onSubmit={(event) => { event.preventDefault(); void send(); }}>
             <textarea ref={field} rows={1} name="question" value={text} aria-label={`Ask about ${title}`} placeholder="Ask about this" onChange={(event) => { delete event.target.dataset.fresh; setText(event.target.value); }}

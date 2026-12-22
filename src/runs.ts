@@ -400,7 +400,11 @@ export class Project {
   /** Puts something on the map. The page makes the id, so sending it twice is harmless. */
   async addItem(wanted: NewItem, more: More = {}): Promise<void> {
     await this.inLine(async () => {
-      if (this.items.has(wanted.id) || this.conversations.has(wanted.id)) return;
+      const maker = more.madeBy && this.find(more.madeBy)?.conversationId;
+      const there = this.items.get(wanted.id);
+      // Cut off between making it and remembering that its agent knows it.
+      if (maker && there?.kind === "note" && wanted.kind === "note" && there.text === wanted.text?.replaceAll("\r\n", "\n")) await this.sees(maker, there);
+      if (there || this.conversations.has(wanted.id)) return;
       if (wanted.from !== undefined) return this.addExisting(wanted.id, wanted.from, { ...more, pinned: wanted.pin === true });
       const { id, kind } = wanted;
       let text = wanted.text?.replaceAll("\r\n", "\n") ?? "";
@@ -447,7 +451,6 @@ export class Project {
         throw error;
       }
       this.setItem(this.boxes.described(item));
-      const maker = more.madeBy && this.find(more.madeBy)?.conversationId;
       if (maker && kind === "note") await this.sees(maker, this.items.get(id)!);
     });
   }
@@ -477,6 +480,9 @@ export class Project {
     await this.db.addItem(item, this.person);
     await this.boxes.follow(id, path);
     this.setItem(this.boxes.described(item));
+    // Its agent knows of it, but may not have read it.
+    const maker = more.madeBy && this.find(more.madeBy)?.conversationId;
+    if (maker && item.kind === "note") await this.sees(maker, item, 0);
   }
 
   /** Makes a note of a conversation: what was asked and answered. */
@@ -509,13 +515,28 @@ export class Project {
   private async sees(me: string, { id, version, text }: Item, end = text.length): Promise<void> {
     const exchange = this.running(me);
     if (!exchange) return;
-    exchange.seen = [...(exchange.seen ?? []).filter((one) => one.id !== id || (one.all && end < text.length)), { id, version, end, all: end >= text.length }];
+    exchange.seen = [...(exchange.seen ?? []).filter((one) => one.id !== id || (one.all && end < text.length)), { id, version, end, all: end >= text.length, after: this.cuts.get(me) }];
     this.tell({ type: "exchange", exchange: toExchange(exchange) });
     await this.db.setExchangeSeen(exchange.id, exchange.seen);
   }
   private running = (me: string) => this.exchanges.get(me)!.find((one) => !one.closed && ["running", "waiting", "held"].includes(one.state));
   /** The exchanges that an agent knows, oldest first. */
-  private lineFor = (me: string) => pathOf(me, [...this.conversations.values()], [...this.exchanges.values()].flat().map(toExchange));
+  private lineFor = (me: string) => pathOf(me, [...this.conversations.values()], this.remembered(me));
+  /** Where each conversation was last shortened, as far as was looked. */
+  private cuts = new Map<string, number>();
+  private async lookForCut(me: string): Promise<void> {
+    this.cuts.set(me, await this.engine.shortened(this.get(me).engineId));
+  }
+  /** All exchanges, without what the agent of one conversation got before its conversation was shortened: it may not have that any more. */
+  private remembered(me: string): Exchange[] {
+    const cut = this.cuts.get(me) ?? 0;
+    return [...this.exchanges.values()].flat().map((row) => {
+      const one = toExchange(row);
+      if (!cut) return one;
+      const gone = row.firstEntry !== undefined && row.firstEntry < cut;
+      return { ...one, used: gone ? undefined : one.used, told: gone ? undefined : one.told, seen: one.seen?.filter(({ after = 0 }) => after >= cut) };
+    });
+  }
   /** The newest version of a note that an agent has all of. */
   private lastSeen = (me: string, id: string) => this.lineFor(me).flatMap((one) => one.seen ?? []).findLast((one) => one.id === id && one.all);
 
@@ -618,18 +639,21 @@ export class Project {
   /** What an agent sees when it looks over the canvas. It can only read. */
   async look(engineId: number, what: { search?: string } | { open: string; from?: number }): Promise<Seen> {
     const me = [...this.conversations.values()].find((row) => row.engineId === engineId)!.id;
+    if ("open" in what)
+      // In line, so that nobody changes a note between giving its words and remembering which they were.
+      return this.inLine(async () => {
+        await this.lookForCut(me);
+        const canvas = this.canvas(me);
+        const seen = await openBox(canvas, what.open, what.from);
+        const item = this.items.get(seen.box!.id);
+        if (item?.kind === "note") {
+          const known = Math.max(0, ...this.lineFor(me).flatMap((one) => one.seen ?? []).filter((one) => one.id === item.id && one.version === item.version).map((one) => one.end));
+          // Only what follows on what it had: a gap in the middle is not read.
+          if (seen.part!.from <= known) await this.sees(me, item, Math.max(known, seen.part!.end));
+        }
+        return seen;
+      });
     const canvas = this.canvas(me);
-    if ("open" in what) {
-      const before = new Map(canvas.items.map((item) => [item.id, item]));
-      const seen = await openBox(canvas, what.open, what.from);
-      const item = before.get(seen.box!.id);
-      if (item?.kind === "note" && this.items.get(item.id)?.text === item.text) {
-        const known = Math.max(0, ...this.lineFor(me).flatMap((one) => one.seen ?? []).filter((one) => one.id === item.id && one.version === item.version).map((one) => one.end));
-        // Only what follows on what it had: a gap in the middle is not read.
-        if (seen.part!.from <= known && (seen.part!.end > known || !item.text)) await this.sees(me, item, Math.min(item.text.length, seen.part!.end));
-      }
-      return seen;
-    }
     return { text: what.search ? await search(canvas, me, what.search) : overview(canvas, me) };
   }
 
@@ -639,12 +663,15 @@ export class Project {
   private mayChange = (me: string, item: Item) => !item.pinned && this.makerOf(item) === me;
   /** Whether an agent has read all of a note as it is now. */
   private hasRead(me: string, { id, version, text }: Item): boolean {
-    return this.lineFor(me).some((one) => one.seen?.some((seen) => seen.id === id && seen.version === version && seen.all)
-      // From before that was stored. A longer one was sent only in part.
-      || (!one.seen && text.length <= MAX_SENT && one.used?.some((used) => used.id === id && used.version === version)));
+    const line = this.lineFor(me);
+    // The last it read counts: a question from the queue can tell of an older text than one that was opened before it.
+    if (line.some((one) => one.seen?.some((seen) => seen.id === id))) return this.lastSeen(me, id)?.version === version;
+    // From before that was stored. A longer one was sent only in part.
+    return text.length <= MAX_SENT && line.some((one) => one.used?.some((used) => used.id === id && used.version === version));
   }
 
   private async boxChange(me: string, wanted: Put): Promise<BoxChange> {
+    await this.lookForCut(me);
     const id = String(wanted.id).trim().toLowerCase();
     const found = this.canvas(me).items.filter((item) => id.length >= 4 && item.id.toLowerCase().startsWith(id));
     const item = found[0];
@@ -770,18 +797,23 @@ export class Project {
     // A note that the agent has as it is now does not go again.
     const due = conversationId === undefined
       ? items.map(({ id }) => ({ id, changed: false }))
-      : dueOf(items, conversationId, [...this.conversations.values()], [...this.exchanges.values()].flat().map(toExchange));
-    if (conversationId !== undefined) due.push(...newsOf([...this.items.values()], conversationId, [...this.conversations.values()], [...this.exchanges.values()].flat().map(toExchange)).filter(({ id }) => !items.some((item) => item.id === id)));
+      : dueOf(items, conversationId, [...this.conversations.values()], this.remembered(conversationId));
+    if (conversationId !== undefined) due.push(...newsOf([...this.items.values()], conversationId, [...this.conversations.values()], this.remembered(conversationId)).filter(({ id }) => !items.some((item) => item.id === id)));
     for (const { id, changed } of due) {
       const item = this.item(id);
       if (item.kind === "note") {
         const had = changed ? this.lastSeen(conversationId!, id) : undefined;
         const before = had && (await this.db.textOf(id, had.version));
         const lines = before === undefined ? undefined : changedLines(before, item.text);
+        if (lines === "") {
+          // Changed and changed back.
+          seen.push({ id, version: item.version, end: item.text.length, all: true, after: this.cuts.get(conversationId!) });
+          continue;
+        }
         const only = lines !== undefined && lines.length < Math.min(MAX_SENT, item.text.length / 2);
         given.push(give(item, undefined, changed, only ? lines : undefined));
         const end = only ? item.text.length : Math.min(item.text.length, MAX_SENT);
-        seen.push({ id, version: item.version, end, all: end === item.text.length });
+        seen.push({ id, version: item.version, end, all: end === item.text.length, after: conversationId === undefined ? undefined : this.cuts.get(conversationId) });
         continue;
       }
       const bytes = item.kind === "file" && item.gives !== "name" ? await this.files.read(item.file!.hash) : undefined;
@@ -800,8 +832,9 @@ export class Project {
       if (!row.model) throw new UserError("Sign in and pick a model first.");
       await this.boxes.check(true);
       const seen: SeenItem[] = [];
+      await this.lookForCut(row.id);
       const used = await this.gather(items, row.model, row.id, seen);
-      const told = pinsFor(row.id, [...this.items.values()], [...this.conversations.values()], [...this.exchanges.values()].flat().map(toExchange), new Set(used.map((one) => one.id)));
+      const told = pinsFor(row.id, [...this.items.values()], [...this.conversations.values()], this.remembered(row.id), new Set(used.map((one) => one.id)));
       const list = this.exchanges.get(conversationId)!;
       const last = list.at(-1);
       for (const failed of list.filter((item) => !item.closed && item.state === "failed")) {

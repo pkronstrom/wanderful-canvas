@@ -40,7 +40,7 @@ export function fakeModels(speed = 2000) {
       }
       if (failing || (last.role === "user" && text(last) === "FAIL")) return fauxAssistantMessage("", { stopReason: "error", errorMessage: "invalid_api_key" });
       if (last.role === "toolResult") return fauxAssistantMessage(`The tool said: ${text(last).slice(0, 300)}`);
-      if (text(last).startsWith("LONG")) return fauxAssistantMessage("word ".repeat(120) + "END");
+      if (wish.startsWith("LONG")) return fauxAssistantMessage("word ".repeat(120) + "END");
       return fauxAssistantMessage(`Seen: ${questions.join(" | ")}`);
     }),
   );
