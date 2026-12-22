@@ -6,6 +6,7 @@ import { type Choice, Menu, type MenuAt } from "./menu.tsx";
 import { useCommands } from "./commands.ts";
 import { beside, type Box, clear, ends, nearest, organize, place, type Rect, settle, wire } from "./layout.ts";
 import { huesOf, nameOf, parentOf, useByConversation, useStable } from "./model.ts";
+import { TOUCH } from "./look.ts";
 import { type Blank, BlankNode, BlankReader, Node, WIDTH } from "./node.tsx";
 import { Icon } from "./parts.tsx";
 import { makeOf, type Piece, piecesOf } from "./incoming.ts";
@@ -173,6 +174,32 @@ export function MapView({ state, active, setActive, fail, goal, covered: reading
     const z = Math.max(0.04, Math.min(1, (W - 60) / w, (H - 110) / h));
     move({ x: (W - w * z) / 2 - left * z, y: Math.max(24, (H - 50 - h * z) / 2) - top * z, z });
   }, [move]);
+  /** On a phone: brings the field that is written in to a readable size, above the keyboard and the tools. */
+  const reveal = useCallback(() => {
+    const field = document.activeElement;
+    const node = field?.closest("[data-node]");
+    if (!TOUCH || !node || !stage.current?.contains(node) || !field!.matches("textarea, input")) return;
+    const box = stage.current.getBoundingClientRect();
+    const at = field!.getBoundingClientRect();
+    if (cam.current.z < 0.9) zoom(1 / cam.current.z, at.left - box.left, at.top - box.top);
+    const [near, around] = [field!.getBoundingClientRect(), node.getBoundingClientRect()];
+    let { x, y } = cam.current;
+    y -= Math.max(0, near.bottom - (box.bottom - 60));
+    y += Math.max(0, box.top + 10 - (near.top + y - cam.current.y));
+    x -= Math.max(0, around.right - (box.right - 10));
+    x += Math.max(0, box.left + 10 - (around.left + x - cam.current.x));
+    if (x !== cam.current.x || y !== cam.current.y) move({ ...cam.current, x, y });
+  }, [move, zoom]);
+  // The keyboard makes the map lower, some time after the field has the focus.
+  useEffect(() => {
+    const el = stage.current!;
+    const sizes = new ResizeObserver(reveal);
+    sizes.observe(el);
+    el.addEventListener("focusin", reveal);
+    return () => { sizes.disconnect(); el.removeEventListener("focusin", reveal); };
+  }, [reveal]);
+  // A box that grows, or makes room for another, takes its field along.
+  useLayoutEffect(reveal, [rects, reveal]);
   const show = useCallback((id: string) => {
     const rect = latest.current.get(id);
     if (!rect) return;
@@ -183,7 +210,8 @@ export function MapView({ state, active, setActive, fail, goal, covered: reading
     x += Math.max(0, 24 - (x + rect.x * z));
     y += Math.max(0, 24 - (y + rect.y * z));
     move({ x, y, z });
-  }, [move]);
+    reveal();
+  }, [move, reveal]);
   useLayoutEffect(() => {
     if (!measured) return;
     if (cam.current.z === 0) fit();

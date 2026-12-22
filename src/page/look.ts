@@ -35,5 +35,7 @@ export function followKeyboard(): void {
     scrollTo(0, 0);
   };
   view.addEventListener("resize", fit);
+  // Safari also moves the page up by itself, to where it thinks the field is.
+  view.addEventListener("scroll", () => view.scale === 1 && view.offsetTop + scrollY > 0 && fit());
   fit();
 }

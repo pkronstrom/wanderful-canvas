@@ -4,7 +4,7 @@ import { follow, merge } from "../merge.ts";
 import type { Due } from "../path.ts";
 import { bytesOf } from "./api.ts";
 import { useCommands } from "./commands.ts";
-import { useDraft } from "./exchange.tsx";
+import { AskButton, useAsking, useDraft } from "./exchange.tsx";
 import { canOpen, Found, isPdf, WholeText } from "./found.tsx";
 import { videoOf } from "../video.ts";
 import { TOUCH } from "./look.ts";
@@ -275,6 +275,12 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, act
   /** The same words keep the same ids until they are taken. */
   const pending = useRef<{ text: string; id: string }>(undefined);
   const field = useRef<HTMLTextAreaElement>(null);
+  const { slim, asked, setAsked, toggle } = useAsking(active);
+  // What was just added takes a question right away, except on a phone, where that would open the keyboard.
+  const asking = !slim || asked || !!text || (focus && !TOUCH);
+  useLayoutEffect(() => {
+    if (asked && open) field.current?.focus({ preventScroll: true });
+  }, [asked, open]);
   useLayoutEffect(() => {
     if (!focus || hidden || !field.current || TOUCH || (item.kind === "note" && !item.text)) return;
     field.current.focus({ preventScroll: true });
@@ -301,6 +307,11 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, act
         {item.private && <Private />}
         {unsent && <span className="un" role="img" title="Changed. The agent hears of it with your next question" aria-label="Changed, not sent yet" />}
         <button className="ib pen" onClick={() => act.removeItem(id)} aria-label={`Remove ${title}`} title="Remove from the map"><Icon name="trash" /></button>
+        {slim && <AskButton title={title} on={open && asking} toggle={() => {
+          if (!open) act.arrange([{ ...layout, id, open: true }]);
+          toggle(open ? undefined : true);
+          if (!active) act.select(id);
+        }} />}
         <button className={`ib ${open ? "op" : ""}`} onClick={() => act.arrange([{ ...layout, id, open: !open }])} aria-expanded={open} aria-label={open ? "Collapse" : "Expand"} title={open ? "Collapse" : "Expand"}><Icon name="chev" /></button>
         {canOpen(item) && <button className="ib" onClick={() => act.openReader(id)} aria-label={`Open ${title} full screen`} title="Open full screen"><Icon name="full" /></button>}
       </header>
@@ -310,12 +321,12 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, act
           <div className="ibody">
             {item.problem ? <Trouble item={item} /> : item.kind === "note" ? (reading ? <div className="nv"><Markdown text={item.text} breaks /></div> : <NoteBody item={item} focus={focus && !hidden && !item.text} />) : item.kind === "image" ? <Picture item={item} /> : item.kind === "link" ? <LinkBody item={item} /> : <FileBody item={item} />}
           </div>
-          <form className="cp" onSubmit={(event) => { event.preventDefault(); void send(); }}>
+          {asking && <form className="cp" onSubmit={(event) => { event.preventDefault(); void send(); }}>
             <textarea ref={field} rows={1} name="question" value={text} aria-label={`Ask about ${title}`} placeholder="Ask about this" onChange={(event) => { delete event.target.dataset.fresh; setText(event.target.value); }}
               onPointerDown={(event) => delete event.currentTarget.dataset.fresh} onBlur={(event) => delete event.target.dataset.fresh}
-              onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }} />
+              onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } if (event.key === "Escape" && asked && !text) { event.stopPropagation(); setAsked(false); } }} />
             <button className="go" aria-label="Send" title="Send" disabled={!text.trim() || sending}><Icon name="send" /></button>
-          </form>
+          </form>}
         </>
       )}
       <div className={`rz ${open ? "" : "side"}`} data-size={id} />

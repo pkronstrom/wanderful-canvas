@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { LiveEvent, MapState, ModelsState, NodeLayout, Place } from "../shared.ts";
-import { bytesOf, Conflict, follow, get, messageOf, post, SignedOut, upload } from "./api.ts";
+import { bytesOf, Conflict, follow, get, messageOf, post, postAgain, SignedOut, upload } from "./api.ts";
 import { type Commands, CommandsContext } from "./commands.ts";
 import { dueOf, newsOf } from "../path.ts";
+import { SlimContext } from "./exchange.tsx";
 import { canOpen } from "./found.tsx";
 import { DueContext, ItemsContext, NoteReader, ReaderContext } from "./item.tsx";
 import { MapView } from "./map.tsx";
@@ -66,7 +67,7 @@ export function ProjectView({ id }: { id: string }) {
   useEffect(() => {
     const stop = new AbortController();
     void loadModels();
-    post(`projects/${id}/open`).then(
+    postAgain(`projects/${id}/open`).then(
       () => follow(`projects/${id}/live`, (event) => setState((old) => apply(old, event)), setLink, stop.signal),
       fail,
     );
@@ -318,7 +319,7 @@ export function ProjectView({ id }: { id: string }) {
   const setPlace = (place: Place) => post(`projects/${id}/place`, { place }).catch(fail);
   const asking = visible.filter((item) => item.id !== active && statusOf(item, state.exchanges.filter((one) => one.conversationId === item.id)).kind === "asking");
   return (
-    <CommandsContext value={act}>
+    <CommandsContext value={act}><SlimContext value={look.theme === "minimal"}>
       <ItemsContext value={items}>
       <DueContext value={due}><ReaderContext value={shownNote?.id}>
       <div className="page">
@@ -379,7 +380,7 @@ export function ProjectView({ id }: { id: string }) {
       </div>
       </ReaderContext></DueContext>
       </ItemsContext>
-    </CommandsContext>
+    </SlimContext></CommandsContext>
   );
 }
 

@@ -1,8 +1,8 @@
 import { memo, useLayoutEffect, useRef, useState } from "react";
 import type { ConversationInfo, Exchange, NodeLayout } from "../shared.ts";
 import { useCommands } from "./commands.ts";
-import { Composer, ExchangeView, useDraft, useFollow } from "./exchange.tsx";
-import { Attached, Private, Pin } from "./item.tsx";
+import { AskButton, Composer, ExchangeView, useAsking, useDraft, useFollow } from "./exchange.tsx";
+import { Attached, Private, Pin, useDue } from "./item.tsx";
 import { nameOf, statusOf } from "./model.ts";
 import { Icon, Markdown } from "./parts.tsx";
 
@@ -60,8 +60,13 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
     if (name.trim() && name.trim() !== conversation.name) act.rename(id, name);
   };
   const busy = status.kind === "working" || status.kind === "asking";
-  /** A collapsed box takes a question while it is the current one, in place of its last line. */
-  const asking = active && !covered;
+  const { slim, asked, setAsked, toggle } = useAsking(active);
+  const waits = useDue(id).length > 0;
+  /** In the slim look it shows without a tap only when it holds something: words, what goes along, or Stop. */
+  const needed = (active && (waits || !!localStorage.getItem(`draft:${id}`))) || ((open || active) && (busy || !exchanges.length));
+  /** Otherwise a collapsed box takes a question while it is the current one, in place of its last line. */
+  const asking = !covered && (slim ? asked || needed : open || active);
+  const composer = (sent?: () => void) => <Composer conversation={conversation} working={busy} focus={focus && (!slim || !exchanges.length)} asked={asked} sent={() => { setAsked(true); sent?.(); }} close={slim ? () => setAsked(false) : undefined} />;
   const expand = () => act.arrange([{ ...layout, id, open: true }]);
   const statusLine = <span className={`ns ${status.kind}`}>{status.kind === "working" && <i className="spin" />}{status.label}</span>;
   return (
@@ -84,6 +89,7 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
         <button className="ib pen" onClick={() => setRenaming(true)} aria-label={`Rename ${title}`} title="Rename"><Icon name="edit" /></button>
         <button className="ib pen" onClick={() => act.remove(id)} aria-label={`Remove ${title}`} title="Remove from the map"><Icon name="trash" /></button>
         {(open ? layout?.w || layout?.h : layout?.lowW || layout?.lowH) && <button className="ib pen" onClick={() => act.arrange([{ ...layout, id, ...(open ? { w: undefined, h: undefined } : { lowW: undefined, lowH: undefined }) }])} aria-label="Reset size" title="Reset size"><Icon name="undo" /></button>}
+        {slim && <AskButton title={title} on={asking} toggle={() => { toggle(); if (!active) act.select(id); }} />}
         <button className={`ib ${open ? "op" : ""}`} onClick={() => act.arrange([{ ...layout, id, open: !open }])} aria-expanded={open} aria-label={open ? "Collapse" : "Expand"} title={open ? "Collapse" : "Expand"}><Icon name="chev" /></button>
         <button className="ib" onClick={() => act.openReader(id)} aria-label={`Open ${title} full screen`} title="Open full screen"><Icon name="full" /></button>
       </header>
@@ -101,13 +107,13 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
             })}
           </div>
           <Notes conversation={conversation} />
-          {!covered && <Composer conversation={conversation} working={busy} focus={focus} />}
+          {asking && composer()}
           <div className="rz" data-size={id} />
         </>
       ) : (
         <>
           <div className={`med ${layout?.lowH ? "sized" : ""}`} data-drag={id} onDoubleClick={expand}><Glimpse last={exchanges.at(-1)} title={title} />{(!asking || busy) && statusLine}</div>
-          {asking && <Composer conversation={conversation} working={busy} focus={focus} sent={expand} />}
+          {asking && composer(expand)}
           <div className="rz" data-size={id} />
         </>
       )}

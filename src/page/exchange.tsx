@@ -1,4 +1,5 @@
-import { type FormEvent, memo, useLayoutEffect, useRef, useState } from "react";
+import { createContext, type FormEvent, memo, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { ConversationInfo, Exchange } from "../shared.ts";
 import { useCommands } from "./commands.ts";
 import { Attached, PickFiles, Used, useDue, useItems } from "./item.tsx";
@@ -92,7 +93,25 @@ export function useDraft(key: string) {
   return [text, set] as const;
 }
 
-export function Composer({ conversation, working, focus, sent }: { conversation: ConversationInfo; working: boolean; focus?: boolean; sent?: () => void }) {
+/** Whether boxes keep their question row out of the way, as in the minimal theme. */
+export const SlimContext = createContext(true);
+/** The question row of a box that is only there once it was asked for. It goes again when another box is chosen. */
+export function useAsking(active: boolean) {
+  const slim = useContext(SlimContext);
+  const [asked, setAsked] = useState(false);
+  useEffect(() => {
+    if (!active) setAsked(false);
+  }, [active]);
+  // At once, inside the tap: a phone opens its keyboard only then.
+  const toggle = (on = !asked) => flushSync(() => setAsked(on));
+  return { slim, asked: slim && asked, setAsked, toggle };
+}
+export const AskButton = ({ title, on, toggle }: { title: string; on: boolean; toggle: () => void }) => (
+  <button className={`ib ask ${on ? "act" : ""}`} onClick={toggle} aria-expanded={on} aria-label={`Ask in ${title}`} title="Ask"><Icon name="chat" /></button>
+);
+
+/** `asked`: the user tapped to write here, so it takes the focus on a phone too. `close`: Escape in an empty field. */
+export function Composer({ conversation, working, focus, asked, sent, close }: { conversation: ConversationInfo; working: boolean; focus?: boolean; asked?: boolean; sent?: () => void; close?: () => void }) {
   const act = useCommands();
   const [text, setText] = useDraft(conversation.id);
   const [sending, setSending] = useState(false);
@@ -110,8 +129,8 @@ export function Composer({ conversation, working, focus, sent }: { conversation:
     if (text) box.current.style.height = `${Math.min(box.current.scrollHeight + 2, 180)}px`;
   }, [text]);
   useLayoutEffect(() => {
-    if (focus && !TOUCH) box.current?.focus({ preventScroll: true });
-  }, [focus]);
+    if (asked || (focus && !TOUCH)) box.current?.focus({ preventScroll: true });
+  }, [focus, asked]);
   const send = async (event?: FormEvent) => {
     event?.preventDefault();
     if (!text.trim() || sending || !canAsk) return;
@@ -132,7 +151,7 @@ export function Composer({ conversation, working, focus, sent }: { conversation:
       <PickFiles className="ib clip" label="Add files to the question" take={(files) => act.addFiles(files, conversation.id)} />
       <textarea ref={box} rows={1} value={text} name="question" aria-label={`Question in ${conversation.name || "the new conversation"}`} placeholder={canAsk ? (working ? "Ask next" : "Ask") : "Pick a model first"}
         onChange={(event) => setText(event.target.value)}
-        onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }} />
+        onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } if (event.key === "Escape" && !text && close) { event.stopPropagation(); close(); } }} />
       {working && <button type="button" className="go stop" onClick={() => act.stop(conversation.id)} aria-label="Stop" title="Stop"><Icon name="stop" /></button>}
       <button className="go" aria-label="Send" title="Send" disabled={!text.trim() || sending || !canAsk}><Icon name="send" /></button>
     </form>
