@@ -179,7 +179,7 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, act
     if (!text.trim() || sending) return;
     if (pending.current?.text !== text) pending.current = { text, id: crypto.randomUUID() };
     setSending(true);
-    if (await act.branch({ id: pending.current.id, question: text, questionId: `${pending.current.id}-1`, items: [id] }, { x: x + (layout?.w ?? ITEM_WIDTH) + 110, y })) {
+    if (await act.branch({ id: pending.current.id, question: text, questionId: `${pending.current.id}-1`, items: [id] }, { x: x + ((open ? layout?.w : layout?.lowW) ?? ITEM_WIDTH) + 110, y })) {
       pending.current = undefined;
       setText("");
     }
@@ -187,7 +187,7 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, act
   };
   return (
     <section className={`node item is-${item.kind} ${active ? "on" : ""} ${lit ? "lit" : ""}`} data-node={id} tabIndex={-1} aria-label={title} aria-current={active || undefined}
-      style={{ left: x, top: y, width: layout?.w ?? ITEM_WIDTH, height: open ? layout?.h : undefined, visibility: hidden ? "hidden" : undefined }}>
+      style={{ left: x, top: y, width: (open ? layout?.w : layout?.lowW) ?? ITEM_WIDTH, height: open ? layout?.h : undefined, visibility: hidden ? "hidden" : undefined }}>
       <header className="hd" data-drag={id} onDoubleClick={() => item.kind === "note" && act.openReader(id)}>
         <Icon name={videoOf(item.text) && item.kind === "link" ? "play" : ICON[item.kind]} />
         <button className="nt" data-node-title={id} title={title} onClick={() => act.select(id)}>{title}</button>
@@ -207,9 +207,9 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, act
               onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }} />
             <button className="go" aria-label="Send" title="Send" disabled={!text.trim() || sending}><Icon name="send" /></button>
           </form>
-          <div className="rz" data-size={id} />
         </>
       )}
+      <div className={`rz ${open ? "" : "side"}`} data-size={id} />
     </section>
   );
 });

@@ -138,6 +138,9 @@ test("branches, names, places and unread marks are there after a restart", async
   expect(p.view(a).conversation).toMatchObject({ name: "Second try", from: { exchange: one.id }, unread: true });
   expect(p.view().conversation.unread).toBe(false);
   expect(p.map().layout).toEqual([{ id: a, x: 10, y: 20, open: true }]);
+  // The size of a collapsed box is kept apart from its size when it is open.
+  await p.project.setLayout([{ id: a, w: 500, h: 400, open: false, lowW: 260, lowH: 120 }], "page");
+  expect(p.map().layout).toMatchObject([{ id: a, w: 500, h: 400, open: false, lowW: 260, lowH: 120 }]);
   await ask("go on", a);
   expect(answer(a)).toBe("Seen: one | a | go on");
 });

@@ -33,7 +33,7 @@ const nodes = (body: Body): NodeLayout[] => {
   if (!Array.isArray(body.nodes) || body.nodes.length > 5000) throw new UserError("Nothing to place.");
   const number = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : undefined);
   return body.nodes.map((node: Body) => ({
-    id: text(node, "id"), x: number(node.x), y: number(node.y), w: number(node.w), h: number(node.h),
+    id: text(node, "id"), x: number(node.x), y: number(node.y), w: number(node.w), h: number(node.h), lowW: number(node.lowW), lowH: number(node.lowH),
     open: typeof node.open === "boolean" ? node.open : undefined,
   }));
 };

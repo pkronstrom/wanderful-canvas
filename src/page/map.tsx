@@ -329,11 +329,11 @@ export function MapView({ state, active, setActive, fail, goal, covered, showCon
       return;
     }
     clearTimeout(portTimer.current);
-    const row = target.closest<HTMLElement>("[data-ex]");
-    const exchange = usable.find((item) => item.id === row?.dataset.ex) ?? usable.at(-1)!;
-    // Always beside the answer it branches from, wherever in the node the pointer is. Collapsed, beside the title.
+    // The edge goes on from the newest answer, wherever in the node the pointer is. Earlier ones have a branch button of their own.
+    const exchange = usable.at(-1)!;
+    // Where that answer ends. Collapsed, beside the title.
     const line = node.querySelector(`[data-ex="${escape(exchange.id)}"]`);
-    const y = line ? offsetIn(node, line, cam.current.z) : 18;
+    const y = line ? offsetIn(node, endOf(line), cam.current.z) : 18;
     if (port?.id !== id || port.exchange !== exchange.id || Math.abs(port.y - y) > 1) setPort({ id, exchange: exchange.id, y });
   };
 
@@ -491,12 +491,16 @@ export function MapView({ state, active, setActive, fail, goal, covered, showCon
     const { z } = cam.current;
     if (now.type === "pan") move({ ...now.from, x: now.from.x + dx, y: now.from.y + dy });
     else if (now.type === "node") setDrag({ ...now, to: { ...now.from, x: now.from.x + dx / z, y: now.from.y + dy / z } });
-    else if (now.type === "size") setDrag({ ...now, to: { ...now.from, w: Math.max(200, now.from.w + dx / z), h: Math.max(140, now.from.h + dy / z) } });
+    else if (now.type === "size") setDrag({ ...now, to: { ...now.from, w: Math.max(200, now.from.w + dx / z), h: tall(now.id) ? Math.max(isOpen(now.id) ? 140 : 100, now.from.h + dy / z) : now.from.h } });
     else {
       setPointer(at(event));
       if (!now.exchange) setOver(targetAt(event));
     }
   };
+  const isOpen = (id: string) => layouts.get(id)?.open ?? true;
+  /** Collapsed notes, files and pictures are only their title, so just their width can change. */
+  const tall = (id: string) => isOpen(id) || conversations.some((one) => one.id === id);
+  const sized = (id: string, { w, h }: Rect): NodeLayout => ({ ...layouts.get(id), id, ...(isOpen(id) ? { w, h } : { lowW: w, lowH: tall(id) ? h : undefined }) });
   const without = (id: string) => [...still.current].flatMap(([one, rect]) => (one === id ? [] : [rect]));
   const spotFor = ({ x, y }: Rect) => ({ x: Math.round(x), y: Math.round(y) });
   /** Stores one box, and the others where they are shown now, so nothing else moves when it is gone from its old place. */
@@ -528,7 +532,7 @@ export function MapView({ state, active, setActive, fail, goal, covered, showCon
     const { x, y, w, h } = now.to;
     if (blanks.some((blank) => blank.id === now.id)) return setBlanks(blanks.map((blank) => (blank.id === now.id ? { ...blank, at: { x, y } } : blank)));
     // Only a box that got larger makes others move, and only what is in its way.
-    if (now.type === "size") keep(settle(new Map(still.current).set(now.id, now.to), now.id), { ...layouts.get(now.id), id: now.id, x, y, w, h });
+    if (now.type === "size") keep(settle(new Map(still.current).set(now.id, now.to), now.id), { ...sized(now.id, now.to), x, y });
     else keep(still.current, { ...layouts.get(now.id), id: now.id, ...spotFor(nearest(now.to, without(now.id))) });
   };
   /** A click that ends a drag is not a click. */
@@ -588,6 +592,10 @@ export function MapView({ state, active, setActive, fail, goal, covered, showCon
     }),
     ...live.filter((blank) => blank.items?.includes(item.id)).map((blank) => ({ from: item.id, to: blank.id, lit: true, next: true })),
   ]);
+  const originOf = (item: ConversationInfo) => {
+    const parent = parentOf(item, state.exchanges);
+    return conversations.find((one) => one.id === parent);
+  };
   const portRect = port && !(drag && drag.type !== "link") ? shown.get(port.id) : undefined;
   return (
     <div className="stage" ref={stage} inert={covered} onPointerDown={down} onPointerMove={over} onPointerUp={up} onPointerCancel={up} onPointerOver={hover}
@@ -620,16 +628,16 @@ export function MapView({ state, active, setActive, fail, goal, covered, showCon
           const sizing = drag?.type === "size" && drag.id === item.id;
           return (
             <Node key={item.id} conversation={item} exchanges={own.get(item.id) ?? EMPTY} branches={branches} x={rect.x} y={rect.y}
-              layout={sizing ? { ...layouts.get(item.id), id: item.id, w: rect.w, h: rect.h } : layouts.get(item.id)}
+              layout={sizing ? sized(item.id, rect) : layouts.get(item.id)}
               hidden={!sizes.has(item.id)} active={item.id === active} lit={litNodes.has(item.id)} known={litNodes.has(item.id) ? known : undefined} hue={hues.get(item.id)}
-              covered={covered} focus={item.id === active && sizes.has(item.id) && !live.length} onBranch={onBranch} />
+              covered={covered} focus={item.id === active && sizes.has(item.id) && !live.length} onBranch={onBranch} origin={originOf(item)} />
           );
         })}
         {items.map((item) => {
           const rect = shown.get(item.id)!;
           const sizing = drag?.type === "size" && drag.id === item.id;
           return (
-            <ItemNode key={item.id} item={item} x={rect.x} y={rect.y} layout={sizing ? { ...layouts.get(item.id), id: item.id, w: rect.w, h: rect.h } : layouts.get(item.id)}
+            <ItemNode key={item.id} item={item} x={rect.x} y={rect.y} layout={sizing ? sized(item.id, rect) : layouts.get(item.id)}
               hidden={!sizes.has(item.id)} active={item.id === active} lit={litItems.has(item.id)} focus={item.id === focusItem && !covered} />
           );
         })}
@@ -641,7 +649,7 @@ export function MapView({ state, active, setActive, fail, goal, covered, showCon
         })}
         {port && portRect && (
           <button className="port" style={{ left: portRect.x + portRect.w, top: portRect.y + port.y }} onClick={() => (port.exchange ? addBlank(port.exchange) : addBlank(undefined, { x: portRect.x + portRect.w + 110, y: portRect.y }, [port.id]))}
-            title={port.exchange ? "Branch from here. Drag to choose the place" : "Ask about this. Drag to a conversation to attach it"} aria-label={!port.exchange ? "Ask about this" : `Branch from “${state.exchanges.find((item) => item.id === port.exchange)?.question.slice(0, 60)}”`}><Icon name="plus" /></button>
+            title={port.exchange ? "Branch from the latest answer. Drag to choose the place" : "Ask about this. Drag to a conversation to attach it"} aria-label={!port.exchange ? "Ask about this" : `Branch from “${state.exchanges.find((item) => item.id === port.exchange)?.question.slice(0, 60)}”`}><Icon name="plus" /></button>
         )}
       </div>
       {menu && <Menu menu={menu} close={closeMenu} />}
@@ -666,10 +674,16 @@ export function MapView({ state, active, setActive, fail, goal, covered, showCon
 
 /** How far down in `node` a row is, kept inside the node when the row is scrolled away. */
 function offsetIn(node: HTMLElement, row: Element, z: number): number {
-  const box = row.getBoundingClientRect();
+  const [box, top] = [row.getBoundingClientRect(), node.getBoundingClientRect().top];
   const middle = row.tagName === "MARK" ? box.height / 2 / z : 14;
-  return Math.max(18, Math.min(node.offsetHeight - 18, (box.top - node.getBoundingClientRect().top) / z + middle));
+  // Out of view, it waits at the edge of what can be seen of the conversation.
+  const view = row.closest(".sc")?.getBoundingClientRect();
+  const bottom = Math.min(node.offsetHeight - 18, view ? (view.bottom - top) / z - 14 : Infinity);
+  return Math.max(18, Math.min(bottom, (box.top - top) / z + middle));
 }
+
+/** The end of an answer that is unfolded, or its one line. */
+const endOf = (row: Element) => row.querySelector(".brs") ?? row;
 
 /** Where a line leaves its node. With `left` and `right`, the ends of the passage's last underline at that height. */
 type Start = { y: number; left?: number; right?: number };
@@ -713,7 +727,7 @@ function Edges({ rects, lines, world, tick, zoom, near, dim, loose }: {
         mark.style.setProperty("--bc", line.hue ?? "");
         mark.classList.toggle("lit", near.includes(line.to));
       }
-      next[line.to] = (marks.length > 0 && underline(node, marks.at(-1)!, zoom())) || { y: Math.round(offsetIn(node, marks[0] ?? row, zoom())) };
+      next[line.to] = (marks.length > 0 && underline(node, marks.at(-1)!, zoom())) || { y: Math.round(offsetIn(node, marks[0] ?? endOf(row), zoom())) };
     }
     setStarts((before) => (JSON.stringify(before) === JSON.stringify(next) ? before : next));
   });

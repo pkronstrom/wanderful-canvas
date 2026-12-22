@@ -23,14 +23,15 @@ export const ExchangeView = memo(function ExchangeView({ item, open, toggle, bra
   const markKey = JSON.stringify(marks);
   const stable = useRef({ key: "", marks });
   if (stable.current.key !== markKey) stable.current = { key: markKey, marks };
+  const tags = branches.map((branch) => <button key={branch.id} className="chip br" title={`Go to “${branch.name}”`} onClick={() => act.select(branch.id)}><Icon name="branch" />{branch.name}</button>);
   return (
     <article className={`ck ${open ? "op" : ""} ${known ? "" : "out"}`} data-ex={item.id} title={known ? undefined : "The current conversation does not know this"}>
       <button className="row" onClick={toggle} aria-expanded={open}>
         <Icon name="chev" />
         <span className="t">{item.question}</span>
-        {!open && branches.length > 0 && <span className="cnt"><Icon name="branch" />{branches.length}</span>}
         {!open && item.state !== "finished" && <span className="cnt">{STATE[item.state]}</span>}
       </button>
+      {!open && tags.length > 0 && <div className="acts brs">{tags}</div>}
       {open && (
         <div className="bd" data-answer={item.closed && item.sent ? item.id : undefined}>
           {item.used && <Used used={item.used} />}
@@ -50,7 +51,7 @@ export const ExchangeView = memo(function ExchangeView({ item, open, toggle, bra
           {item.tokens && <p className="tok">{item.tokens.fresh.toLocaleString()} new, {item.tokens.reused.toLocaleString()} reused, {item.tokens.output.toLocaleString()} written tokens</p>}
           {item.closed && item.sent && (
             <div className="acts brs">
-              {branches.map((branch) => <button key={branch.id} className="chip br" onClick={() => act.select(branch.id)}><Icon name="branch" />{branch.name}</button>)}
+              {tags}
               {onBranch && <button className="ib bh" onClick={() => onBranch(item.id)} aria-label="Branch from here" title="Branch from here"><Icon name="branch" /></button>}
             </div>
           )}

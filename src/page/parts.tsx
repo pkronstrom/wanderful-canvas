@@ -24,6 +24,7 @@ const ICONS = {
   file: "M4 2h5l3 3v9H4zM9 2v3h3",
   play: "M5 3.500v9l7-4.500z",
   clip: "m12.500 7.500-5 5a2.800 2.800 0 0 1-4-4l5.500-5.500a1.900 1.900 0 0 1 2.700 2.700l-5.400 5.400a.9.9 0 0 1-1.300-1.300l4.700-4.700",
+  back: "M13 8H3M7 4 3 8l4 4",
   undo: "M3 8a5 5 0 1 0 1.500-3.500L3 6M3 2.500V6h3.500",
 };
 export const Icon = ({ name }: { name: keyof typeof ICONS }) => (

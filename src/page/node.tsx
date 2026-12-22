@@ -4,19 +4,29 @@ import { useCommands } from "./commands.ts";
 import { Composer, ExchangeView, useDraft, useFollow } from "./exchange.tsx";
 import { Attached, Private } from "./item.tsx";
 import { nameOf, statusOf } from "./model.ts";
-import { Icon } from "./parts.tsx";
+import { Icon, Markdown } from "./parts.tsx";
 
 export const WIDTH = 330;
 export type Blank = { id: string; from?: string; label: string; at?: { x: number; y: number }; items?: string[] };
 
-const lastWords = (exchanges: Exchange[]) => {
-  const last = exchanges.at(-1);
-  const text = last?.parts.findLast((part) => part.type === "text")?.text ?? last?.question ?? "";
-  return text.slice(0, 400).replace(/[#*`_>|]+/g, "").replace(/\s+/g, " ").trim();
-};
+/** What a collapsed box shows: the newest question and how its answer starts, formatted. Only to look at, so it can be dragged anywhere. */
+const Glimpse = memo(function Glimpse({ last, title }: { last?: Exchange; title: string }) {
+  const answer = last?.parts.findLast((part) => part.type === "text" && part.text.trim());
+  const text = answer?.type === "text" ? answer.text.trim() : "";
+  // Whole lines, so no link or table row is cut in half.
+  const start = text.length > 3000 ? text.slice(0, Math.max(text.lastIndexOf("\n", 3000), 0) || 3000) : text;
+  // An unnamed conversation is called after its first question.
+  const repeats = last?.question.replace(/\s+/g, " ").trim().startsWith(title.replace(/…$/, "").trim());
+  return (
+    <div className="look" inert>
+      {last && !repeats && <p className="q">{last.question}</p>}
+      {start && <Markdown text={start} />}
+    </div>
+  );
+});
 
 /** One conversation on the map: a title, and either its last words or all of it. */
-export const Node = memo(function Node({ conversation, exchanges, branches, layout, x, y, hidden, active, lit, known, hue, covered, focus, onBranch }: {
+export const Node = memo(function Node({ conversation, exchanges, branches, layout, x, y, hidden, active, lit, known, hue, covered, focus, onBranch, origin }: {
   conversation: ConversationInfo;
   exchanges: Exchange[];
   branches: Map<string, ConversationInfo[]>;
@@ -34,6 +44,8 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
   covered: boolean;
   focus: boolean;
   onBranch: (exchange: string) => void;
+  /** The conversation this one branched off from. */
+  origin?: ConversationInfo;
 }) {
   const act = useCommands();
   const { id } = conversation;
@@ -55,7 +67,7 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
   return (
     <section
       className={`node ${active ? "on" : ""} ${lit ? "lit" : ""}`} data-node={id} tabIndex={-1} aria-label={`${title}. ${status.label}`} aria-current={active || undefined}
-      style={{ left: x, top: y, width: layout?.w ?? WIDTH, height: open ? layout?.h : undefined, maxHeight: open && !layout?.h ? 430 : undefined, visibility: hidden ? "hidden" : undefined, ["--bc" as string]: hue }}
+      style={{ left: x, top: y, width: (open ? layout?.w : layout?.lowW) ?? WIDTH, height: open ? layout?.h : layout?.lowH, maxHeight: open && !layout?.h ? 430 : undefined, visibility: hidden ? "hidden" : undefined, ["--bc" as string]: hue }}
     >
       <header className="hd" data-drag={id} onDoubleClick={() => !renaming && act.openReader(id)}>
         <Icon name={conversation.from ? "branch" : "chat"} />
@@ -70,13 +82,14 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
         {open && statusLine}
         <button className="ib pen" onClick={() => setRenaming(true)} aria-label={`Rename ${title}`} title="Rename"><Icon name="edit" /></button>
         <button className="ib pen" onClick={() => act.remove(id)} aria-label={`Remove ${title}`} title="Remove from the map"><Icon name="trash" /></button>
-        {(layout?.w || layout?.h) && <button className="ib pen" onClick={() => act.arrange([{ ...layout, id, w: undefined, h: undefined }])} aria-label="Reset size" title="Reset size"><Icon name="undo" /></button>}
+        {(open ? layout?.w || layout?.h : layout?.lowW || layout?.lowH) && <button className="ib pen" onClick={() => act.arrange([{ ...layout, id, ...(open ? { w: undefined, h: undefined } : { lowW: undefined, lowH: undefined }) }])} aria-label="Reset size" title="Reset size"><Icon name="undo" /></button>}
         <button className={`ib ${open ? "op" : ""}`} onClick={() => act.arrange([{ ...layout, id, open: !open }])} aria-expanded={open} aria-label={open ? "Collapse" : "Expand"} title={open ? "Collapse" : "Expand"}><Icon name="chev" /></button>
         <button className="ib" onClick={() => act.openReader(id)} aria-label={`Open ${title} full screen`} title="Open full screen"><Icon name="full" /></button>
       </header>
       {open ? (
         <>
           <div className="sc" ref={box} onScroll={onScroll}>
+            {origin && <div className="acts brs"><button className="chip br" title={`Go to “${nameOf(origin)}”, where this branched off`} onClick={() => act.select(origin.id)}><Icon name="back" />{nameOf(origin)}</button></div>}
             {exchanges.length === 0 && <p className="empty">Ask something about this project. The agent can read its files. It asks you before it changes a file or runs a command.</p>}
             {exchanges.map((item, index) => {
               const shown = folds[item.id] ?? (index === exchanges.length - 1 || !item.closed);
@@ -92,8 +105,9 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
         </>
       ) : (
         <>
-          <div className="med" data-drag={id} onDoubleClick={expand}><p>{lastWords(exchanges)}</p>{(!asking || busy) && statusLine}</div>
+          <div className={`med ${layout?.lowH ? "sized" : ""}`} data-drag={id} onDoubleClick={expand}><Glimpse last={exchanges.at(-1)} title={title} />{(!asking || busy) && statusLine}</div>
           {asking && <Composer conversation={conversation} working={busy} focus={focus} sent={expand} />}
+          <div className="rz" data-size={id} />
         </>
       )}
     </section>

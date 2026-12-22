@@ -121,7 +121,8 @@ export type ConversationInfo = {
 };
 
 /** Where a conversation is on the map. Without a place or size, the page decides. */
-export type NodeLayout = { id: string; x?: number; y?: number; w?: number; h?: number; open?: boolean };
+/** `lowW` and `lowH`: its size while it is collapsed. */
+export type NodeLayout = { id: string; x?: number; y?: number; w?: number; h?: number; open?: boolean; lowW?: number; lowH?: number };
 
 /** Where a canvas keeps its files: right in the project's folder, or apart in `.wanderful` inside it. */
 export type Place = "expanded" | "contained";

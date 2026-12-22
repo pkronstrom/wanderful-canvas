@@ -137,6 +137,8 @@ const UPGRADES: Upgrade[] = [
       ALTER TABLE conversation ADD COLUMN private INTEGER NOT NULL DEFAULT 0;
       ALTER TABLE item ADD COLUMN private INTEGER NOT NULL DEFAULT 0;
     `),
+  // A collapsed box has a size of its own.
+  (tx) => tx.exec("ALTER TABLE layout ADD COLUMN low_w REAL; ALTER TABLE layout ADD COLUMN low_h REAL;"),
 ];
 
 /** As stored in allow_changes, which began as a yes or no. */
@@ -279,23 +281,23 @@ export class ProjectDb {
 
   async layout(person: string): Promise<NodeLayout[]> {
     const rows = await this.db.all<Record<string, string | number | null>>(
-      "SELECT node_id AS id, x, y, w, h, open FROM layout WHERE person_id = ? AND layout = ?",
+      "SELECT node_id AS id, x, y, w, h, open, low_w, low_h FROM layout WHERE person_id = ? AND layout = ?",
       person,
       LAYOUT,
     );
     const number = (value: unknown) => (value as number | null) ?? undefined;
     return rows.map((row) => ({
-      id: row.id as string, x: number(row.x), y: number(row.y), w: number(row.w), h: number(row.h),
+      id: row.id as string, x: number(row.x), y: number(row.y), w: number(row.w), h: number(row.h), lowW: number(row.low_w), lowH: number(row.low_h),
       open: row.open === null ? undefined : row.open === 1,
     }));
   }
 
   async setLayout(nodes: NodeLayout[], person: string): Promise<void> {
     await this.db.transaction(async (tx) => {
-      for (const { id, x, y, w, h, open } of nodes)
+      for (const { id, x, y, w, h, open, lowW, lowH } of nodes)
         await tx.run(
-          "INSERT OR REPLACE INTO layout VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-          person, LAYOUT, id, x ?? null, y ?? null, w ?? null, h ?? null, open === undefined ? null : open ? 1 : 0,
+          "INSERT OR REPLACE INTO layout (person_id, layout, node_id, x, y, w, h, open, low_w, low_h) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          person, LAYOUT, id, x ?? null, y ?? null, w ?? null, h ?? null, open === undefined ? null : open ? 1 : 0, lowW ?? null, lowH ?? null,
         );
     });
   }
