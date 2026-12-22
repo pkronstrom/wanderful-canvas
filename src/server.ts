@@ -14,10 +14,23 @@ type Body = Record<string, unknown>;
 const SAFE = {
   // The page may load nothing from elsewhere, so an answer cannot send text out through a picture address.
   "content-security-policy":
-    "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src https://www.youtube-nocookie.com; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src 'self' https://www.youtube-nocookie.com; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   "x-content-type-options": "nosniff",
   "referrer-policy": "no-referrer",
   "cache-control": "no-store",
+};
+
+/**
+ * Where a page that an agent wrote is shown. It gets its text from our page, and can neither load, send nor open anything,
+ * nor reach our page: the sandbox gives it an origin of its own, also when somebody opens this address by itself.
+ */
+const FRAME = `<!doctype html><meta charset="utf-8"><script>addEventListener("message", (event) => { if (event.source !== parent || parent === window) return; document.open(); document.write(event.data); document.close(); }, { once: true })</script>`;
+const FRAMED = {
+  ...SAFE,
+  "content-security-policy":
+    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; webrtc 'block'; sandbox allow-scripts",
+  "x-dns-prefetch-control": "off",
+  "content-type": "text/html; charset=utf-8",
 };
 
 const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
@@ -141,6 +154,8 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
         switch (path[4]) {
           case "text":
             return project.editItem(item, text(body, "text"), optional(body, "stamp"));
+          case "sketch":
+            return project.redraw(item, text(body, "file"), text(body, "small"), text(body, "stamp"));
           case "read":
             return project.readItem(item);
           case "recover":
@@ -216,6 +231,7 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
         if (url.searchParams.get("v") === file.version) headers["cache-control"] = "private, max-age=31536000, immutable";
         return new Response(zip ? file.zipped : file.text, { headers });
       }
+      if (request.method === "GET" && url.pathname === "/frame") return new Response(FRAME, { headers: FRAMED });
       if (!url.pathname.startsWith("/api/")) return json({ error: "Not found" }, 404);
       if (!same(request.headers.get("authorization") ?? "", `Bearer ${secret}`)) return json({ error: "Not signed in" }, 401);
 

@@ -35,6 +35,10 @@ test("only a caller with the secret, the right address and no foreign website ge
   const front = await fetch(origin);
   expect(await front.text()).not.toContain(key);
   expect(front.headers.get("content-security-policy")).toContain("default-src 'none'");
+  // Pages that agents write have an origin of their own, whoever opens the frame, and cannot load or send anything.
+  const frame = (await fetch(`${origin}/frame`)).headers.get("content-security-policy")!;
+  expect(frame).toMatch(/^default-src 'none'.*frame-ancestors 'self'.*sandbox allow-scripts$/);
+  expect(frame).not.toMatch(/connect-src|https?:|allow-same-origin/);
 });
 
 test("one more address is let in when it is set, over HTTPS only", async () => {

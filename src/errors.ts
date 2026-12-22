@@ -3,7 +3,7 @@ export class UserError extends Error {}
 
 /** Somebody else changed it in the meantime. Carries what it says now. */
 export class Changed extends UserError {
-  constructor(readonly text: string, readonly stamp: string) {
-    super("This note was changed in another program.");
+  constructor(readonly text: string, readonly stamp: string, what = "note") {
+    super(`This ${what} was changed in another program.`);
   }
 }

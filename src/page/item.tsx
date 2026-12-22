@@ -1,3 +1,5 @@
+import { isSketch, Sketch } from "./sketch.tsx";
+import { isPage, pageWidth, WebPage } from "./web.tsx";
 import { tick } from "./tick.ts";
 import { useFirstModel } from "./picker.tsx";
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -252,6 +254,9 @@ export function Pin({ id }: { id: string }) {
   return <button className="ib pn1" title="Every conversation is told that this is here. Click to unpin" aria-label="Unpin" onClick={() => act.setPinned(id, false)}><Icon name="pin" /></button>;
 }
 
+/** Sketches and pages are known by their name alone. */
+const nameOf = (item: Item) => (isSketch(item) || isPage(item) ? item.title.replace(/\.(svg|html?)$/i, "") : item.title);
+
 /** A note over the whole page. */
 export function NoteReader({ item, conversations, close }: { item: Item; conversations: { id: string; name: string }[]; close: () => void }) {
   const act = useCommands();
@@ -263,10 +268,10 @@ export function NoteReader({ item, conversations, close }: { item: Item; convers
   return (
     <section className="reader" ref={root} tabIndex={-1} aria-label={item.title} onKeyDown={(event) => { if (event.key === "Escape") close(); }}>
       <header className="rh">
-        <nav aria-label="Note"><span><button aria-current>{item.title}</button></span></nav>{item.pinned && <Pin id={item.id} />}{item.private && <Private />}
+        <nav aria-label="Note"><span><button aria-current>{nameOf(item)}</button></span></nav>{item.pinned && <Pin id={item.id} />}{item.private && <Private />}
         <button className="ib" onClick={close} aria-label="Back to the map" title="Back to the map"><Icon name="close" /></button>
       </header>
-      <div className="rs"><div className="col doc">{item.problem ? <Trouble item={item} /> : item.kind !== "note" ? <WholeText item={item} /> : <NoteBody item={item} focus={!item.text && !TOUCH} large />}</div></div>
+      <div className="rs"><div className={`col ${isSketch(item) || isPage(item) ? "paper" : "doc"}`}>{item.problem ? <Trouble item={item} /> : isSketch(item) ? <Sketch item={item} active large /> : isPage(item) ? <WebPage item={item} large /> : item.kind !== "note" ? <WholeText item={item} /> : <NoteBody item={item} focus={!item.text && !TOUCH} large />}</div></div>
       {item.kind === "note" && connected.length > 0 && <div className="note calm"><span>Changes go with the next question in {connected.map((one, index) => <span key={one.id}>{index > 0 && ", "}<button className="lk" onClick={() => act.openReader(one.id)}>{one.name || "New conversation"}</button></span>)}</span></div>}
     </section>
   );
@@ -277,7 +282,8 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, act
   item: Item; layout?: NodeLayout; x: number; y: number; hidden: boolean; active: boolean; lit: boolean; focus: boolean;
 }) {
   const act = useCommands();
-  const { id, title } = item;
+  const { id } = item;
+  const title = nameOf(item);
   const open = layout?.open ?? true;
   const reading = useContext(ReaderContext) === id;
   const unsent = [...useContext(DueContext).values()].some((due) => due.some((one) => one.id === id && one.changed));
@@ -311,10 +317,10 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, act
     setSending(false);
   };
   return (
-    <section className={`node item is-${item.kind} ${active ? "on" : ""} ${lit ? "lit" : ""}`} data-node={id} tabIndex={-1} aria-label={title} aria-current={active || undefined}
-      style={{ left: x, top: y, width: (open ? layout?.w : layout?.lowW) ?? ITEM_WIDTH, height: open ? layout?.h : undefined, visibility: hidden ? "hidden" : undefined }}>
+    <section className={`node item is-${isSketch(item) ? "sketch" : isPage(item) ? "page" : item.kind} ${active ? "on" : ""} ${lit ? "lit" : ""}`} data-node={id} tabIndex={-1} aria-label={title} aria-current={active || undefined}
+      style={{ left: x, top: y, width: (open ? layout?.w : layout?.lowW) ?? (open && isPage(item) ? pageWidth(item) : ITEM_WIDTH), height: open ? layout?.h : undefined, visibility: hidden ? "hidden" : undefined }}>
       <header className="hd" data-drag={id} onDoubleClick={() => canOpen(item) && act.openReader(id)}>
-        <Icon name={videoOf(item.text) && item.kind === "link" ? "play" : ICON[item.kind]} />
+        <Icon name={videoOf(item.text) && item.kind === "link" ? "play" : isSketch(item) ? "sketch" : isPage(item) ? "page" : ICON[item.kind]} />
         <button className="nt" data-node-title={id} title={item.path ?? title} onClick={() => act.select(id)}>{title}</button>
         {item.pinned && <Pin id={id} />}
         {item.private && <Private />}
@@ -332,7 +338,7 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, act
         <>
           {item.suggested && <p className="what sug">Every conversation should know this? <button className="lk" onClick={() => act.setPinned(id, true)}>Pin</button> <button className="lk" onClick={() => act.setPinned(id, false)}>No</button></p>}
           <div className="ibody">
-            {item.problem ? <Trouble item={item} /> : item.kind === "note" ? (reading ? <div className="nv" data-passage={item.id}><Markdown text={item.text} breaks /></div> : <NoteBody item={item} focus={focus && !hidden && !item.text} />) : item.kind === "image" ? <Picture item={item} /> : item.kind === "link" ? <LinkBody item={item} /> : <FileBody item={item} />}
+            {item.problem ? <Trouble item={item} /> : item.kind === "note" ? (reading ? <div className="nv" data-passage={item.id}><Markdown text={item.text} breaks /></div> : <NoteBody item={item} focus={focus && !hidden && !item.text} />) : isSketch(item) && !reading ? <Sketch item={item} active={active} /> : item.kind === "image" ? <Picture item={item} /> : item.kind === "link" ? <LinkBody item={item} /> : isPage(item) ? <WebPage item={item} /> : <FileBody item={item} />}
           </div>
           {asking && <div className={`qa ${text || picked ? "has" : ""}`}><form className="cp" onSubmit={(event) => { event.preventDefault(); void send(); }}>
             <textarea ref={field} rows={1} name="question" value={text} aria-label={`Ask about ${title}`} placeholder="Ask about this" onChange={(event) => { delete event.target.dataset.fresh; setText(event.target.value); }}

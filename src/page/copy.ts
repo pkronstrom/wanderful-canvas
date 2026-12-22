@@ -13,7 +13,9 @@ const words = async (hash: string) => new TextDecoder().decode(await bytesOf(has
 
 /** Browsers take only PNG pictures. */
 async function png(item: Item): Promise<Blob> {
-  const picture = await createImageBitmap(new Blob([await bytesOf(item.file!.hash)], { type: item.file!.mime }));
+  // Not every browser can draw an SVG here, so its copy is used.
+  const from = item.file!.mime === "image/svg+xml" && item.small ? item.small : item.file!;
+  const picture = await createImageBitmap(new Blob([await bytesOf(from.hash)], { type: from.mime }));
   const canvas = document.createElement("canvas");
   canvas.width = picture.width;
   canvas.height = picture.height;

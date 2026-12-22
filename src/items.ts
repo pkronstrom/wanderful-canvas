@@ -71,6 +71,14 @@ export const titleOf = (kind: ItemKind, text: string, name?: string): string => 
   return line.length > 60 ? `${line.slice(0, 60)}…` : line || "Empty note";
 };
 
+/** How wide an HTML page says it is, as `<meta name="viewport" content="width=390">`. */
+export const pageWidth = (html: string): string => {
+  const tag = [...html.slice(0, 20_000).matchAll(/<meta\b[^>]*>/gi)].find(([one]) => /name\s*=\s*["']?viewport/i.test(one))?.[0] ?? "";
+  const width = Number(/width\s*=\s*(\d{3,4})\b/i.exec(tag)?.[1]);
+  return width >= 200 && width <= 4000 ? String(width) : "";
+};
+export const isHtml = (name: string | undefined) => /\.html?$/i.test(name ?? "");
+
 const size = (bytes: number) => (bytes < 1000 ? `${bytes} bytes` : bytes < 1e6 ? `${Math.round(bytes / 1000)} kB` : `${(bytes / 1e6).toFixed(1)} MB`);
 
 /** A PDF. Its text is not in its bytes, but is made from them. */

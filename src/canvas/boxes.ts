@@ -281,6 +281,26 @@ export class Boxes {
     await this.show(this.host.items.get(next.id)!);
   }
 
+  /** Writes a sketch that was drawn on. `based`: the content that was drawn on. */
+  async redraw(next: Item, bytes: Uint8Array, based: string): Promise<void> {
+    let row = this.rows.get(next.id)!;
+    this.walked.clear();
+    let now = this.at(row).read(row.path);
+    const moved = !now && row.stamp && (await this.find(row));
+    if (moved) {
+      await this.set((row = { ...row, path: moved }));
+      now = this.at(row).read(moved);
+    }
+    if (now && now.stamp.hash !== based) {
+      await this.adopt(row, now.bytes, now.stamp);
+      throw new Changed("", now.stamp.hash, "sketch");
+    }
+    row = { ...row, stamp: this.at(row).write(row.path, bytes) };
+    await this.show(next, true);
+    await this.set(row);
+    await this.show(this.item(row));
+  }
+
   /** Takes over what another program wrote, as a new version. */
   private async adopt(row: BoxFile, bytes: Uint8Array | undefined, stamp: Stamp): Promise<void> {
     const item = this.item(row);
@@ -300,7 +320,7 @@ export class Boxes {
       await this.set({ ...row, stamp });
       return this.show(item);
     }
-    const mime = (bytes && imageType(bytes)) || (item.kind === "image" ? "unknown type" : item.file!.mime);
+    const mime = (bytes && imageType(bytes)) || (item.kind === "image" && item.file!.mime !== "image/svg+xml" ? "unknown type" : item.file!.mime);
     const words = (item.kind === "file" || item.kind === "link") && bytes && !isPdf(item) ? textOf(bytes) : undefined;
     const gives = item.kind === "image" ? (bytes && imageType(bytes) && stamp.size <= MAX_IMAGE ? "all" : "name") : words === undefined ? "name" : words.length > MAX_SENT ? "part" : "all";
     if (bytes && stamp.size <= MAX_KEPT) this.files.add(bytes);

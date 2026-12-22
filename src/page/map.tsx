@@ -11,6 +11,8 @@ import { TOUCH } from "./look.ts";
 import { type Blank, BlankNode, BlankReader, Node, WIDTH } from "./node.tsx";
 import { Icon } from "./parts.tsx";
 import { makeOf, type Piece, piecesOf } from "./incoming.ts";
+import { isSketch, newSketch } from "./sketch.tsx";
+import { isPage } from "./web.tsx";
 import { FromFolder } from "./place.tsx";
 import { textAgain } from "./found.tsx";
 import { DueContext, ITEM_WIDTH, ItemNode, PickFiles } from "./item.tsx";
@@ -478,6 +480,19 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
       fail(error instanceof DOMException ? new Error("The browser did not allow pasting.") : error);
     }
   };
+  const addSketch = async (from: { clientX: number; clientY: number }) => {
+    const id = crypto.randomUUID();
+    const w = 480;
+    const rect = clear({ ...at(from), w, h: 440 }, [...latest.current.values()]);
+    try {
+      const number = Math.max(0, ...state.items.map((item) => Number(/^Sketch (\d+)\.svg$/.exec(item.title)?.[1] ?? 0))) + 1;
+      await act.addItem(await newSketch(number), { id, x: Math.round(rect.x), y: Math.round(rect.y), w, open: true });
+      setActive(id);
+      setTimeout(() => show(id), 80);
+    } catch (error) {
+      fail(error);
+    }
+  };
   const newNote = async (from: { clientX: number; clientY: number }) => {
     const id = crypto.randomUUID();
     const rect = clear({ ...at(from), w: ITEM_WIDTH, h: 120 }, [...latest.current.values()]);
@@ -502,6 +517,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     if (!id) return choose("Canvas", [
       { label: "New conversation here", icon: "chat", run: () => addBlank(undefined, at(from)) },
       { label: "New note here", icon: "note", run: () => void newNote(from) },
+      { label: "New sketch here", icon: "sketch", run: () => void addSketch(from) },
       { label: "Paste", icon: "file", run: () => void pasteAt(from) },
       { label: "Add files…", icon: "clip", run: () => addFiles(undefined, from) },
       { label: "Add from the folder…", icon: "folder", run: () => setFolder({ from }) },
@@ -514,7 +530,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
       const to = conversations.find((one) => one.id === lastConversation.current);
       return choose(item.title, [
         { label: "Ask about this", icon: "chat", run: () => { const rect = latest.current.get(id)!; addBlank(undefined, { x: rect.x + rect.w + 110, y: rect.y }, [id]); } },
-        item.kind === "note" && { label: "Open full screen", icon: "full", run: () => act.openReader(id) },
+        (item.kind === "note" || isSketch(item) || isPage(item)) && { label: "Open full screen", icon: "full", run: () => act.openReader(id) },
         to && !item.attached.includes(to.id) && { label: `${item.kind === "note" ? "Connect" : "Attach"} to “${nameOf(to)}”`, icon: "link", run: () => connect(id, to.id) },
         ...conversations.filter((one) => item.attached.includes(one.id)).slice(0, 5).map((one): Choice => ({ label: `Disconnect from “${nameOf(one)}”`, icon: "close", run: () => act.attach(id, one.id, false) })),
         textAgain(item) && { label: "Get the text again", icon: "file", run: () => act.readItem(id) },
@@ -834,6 +850,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
       <div className="tools left">
         <button onClick={() => addBlank(undefined)} title="New conversation"><Icon name="plus" /><span>New conversation</span></button>
         <button onClick={() => { const box = stage.current!.getBoundingClientRect(); void newNote({ clientX: box.left + box.width / 2 - 125, clientY: box.top + box.height / 3 }); }} title="New note"><Icon name="note" /><span>New note</span></button>
+        <button onClick={() => { const box = stage.current!.getBoundingClientRect(); void addSketch({ clientX: box.left + box.width / 2 - 240, clientY: box.top + box.height / 5 }); }} title="New sketch"><Icon name="sketch" /><span>Sketch</span></button>
         <PickFiles label="Add files" take={(files) => void take(files.map((file) => ({ file })), active)}><span>Add files</span></PickFiles>
         <button onClick={tidy} title="Organize" disabled={conversations.length + items.length < 2}><Icon name="tidy" /><span>Organize</span></button>
         <button onClick={history.undo} disabled={!history.undo} aria-label="Undo" title="Undo a change to the map"><Icon name="undo" /></button>

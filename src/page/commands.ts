@@ -28,6 +28,8 @@ export type Commands = {
   addItem(made: Made, layout: NodeLayout, attach?: string): Promise<void>;
   /** `based`: which content of its file was changed. Gives the new one, what somebody else wrote in between, or nothing when it failed. */
   editItem(id: string, text: string, based?: string): Promise<{ stamp?: string; theirs?: { text: string; stamp: string } } | undefined>;
+  /** Gives the new content's hash, or nothing when it was not saved. */
+  saveSketch(id: string, files: { file: Blob; small: Blob }, based: string): Promise<string | undefined>;
   /** Writes the last saved version of a file that is gone. */
   recoverItem(id: string): void;
   /** Gets the text of a link or a PDF, again when it is there already. */

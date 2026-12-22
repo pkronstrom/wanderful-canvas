@@ -1,3 +1,5 @@
+import { isSketch } from "./sketch.tsx";
+import { isPage } from "./web.tsx";
 import { useEffect, useState } from "react";
 import type { FileRef, Item } from "../shared.ts";
 import { bytesOf } from "./api.ts";
@@ -15,7 +17,7 @@ export const textRef = (item: Item) => (item.kind === "link" || isText(item) ? i
 const isPlain = (item: Item) => isText(item) && !/\.(md|markdown)$/i.test(item.title) && !/markdown/i.test(item.file!.mime);
 const Words = ({ item, text }: { item: Item; text: string }) => <div className="nv still" data-passage={item.id}>{isPlain(item) ? <pre className="ft">{text}</pre> : <Markdown text={text} />}</div>;
 /** Boxes that open over the whole page. */
-export const canOpen = (item: Item) => item.kind === "note" || !!textRef(item);
+export const canOpen = (item: Item) => item.kind === "note" || isSketch(item) || isPage(item) || !!textRef(item);
 /** Whether a link has text that can be fetched again. */
 export const textAgain = (item: Item) => item.kind === "link" && !!item.file && !item.reading;
 const PREVIEW = 300;

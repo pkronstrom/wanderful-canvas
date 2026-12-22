@@ -14,7 +14,7 @@ import { Engine, ENGINE_VERSION, type Live, projectInstructions } from "./engine
 import { check } from "./engine/checker.ts";
 import type { Models } from "./engine/models.ts";
 import { type BoxChange, type Passed, type Put, type WebPicture, REFUSED, type Waiting } from "./engine/tools.ts";
-import { compose, Files, give, type Given, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf, isPdf } from "./items.ts";
+import { compose, Files, give, type Given, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf, isHtml, isPdf, pageWidth } from "./items.ts";
 import type { ConversationInfo, Exchange, FileRef, Item, LiveEvent, MapState, Mode, ModelRef, NewItem, NodeLayout, Place, ProjectInfo, RunningCommand, SeenItem, Tab } from "./shared.ts";
 import { type Canvas, open as openBox, overview, search, type Seen } from "./overview.ts";
 import { type Readable, readApart } from "./parse.ts";
@@ -69,6 +69,7 @@ const wording = (exchange: ExchangeRow, from: ConversationRow["from"]) =>
 const NOTHING_ELSE = "(From Wanderful: there is nothing else on the canvas yet, so do not look there for this question.)";
 
 const MAX_GALLERY = 24;
+const MAX_PAGE = 400_000;
 const MAX_TABS = 200;
 const tabName = (wanted: string) => wanted.replace(/\s+/g, " ").trim().slice(0, 60) || "Canvas";
 /** One part of an address in Markdown, where brackets would end it. */
@@ -320,7 +321,9 @@ export class Project {
       throw new UserError(error instanceof Error ? error.message : String(error));
     });
     const path = own.items.find((one) => one.id === box?.id)?.path;
-    return path ? `File: ${path}\n${text}` : text;
+    const item = own.items.find((one) => one.id === box?.id);
+    const by = item && [item.id === briefOf(tab) ? "the brief" : item.madeBy ? "made by an agent" : "added by the user", item.pinned && item.id !== briefOf(tab) && "pinned by the user"].filter(Boolean).join(", ");
+    return [path && `File: ${path}`, by && `[${by}]`, text].filter(Boolean).join("\n");
   }
   async renameTab(id: string, wanted: string): Promise<void> {
     await this.inLine(async () => {
@@ -622,7 +625,8 @@ export class Project {
         text = address.href;
         gives = "name";
       } else {
-        text = "";
+        // A picture that can be drawn on is told apart by this word.
+        text = kind === "image" && text === "sketch" && wanted.small ? text : "";
         const bytes = await stored(wanted.file?.hash ?? "");
         const seen = imageType(bytes);
         file = { hash: wanted.file!.hash, mime: seen ?? (wanted.file!.mime.slice(0, 100) || "unknown type"), size: bytes.length };
@@ -637,6 +641,7 @@ export class Project {
         } else {
           const words = isPdf({ kind, file, title: titleOf(kind, "", wanted.name) }) ? undefined : textOf(bytes);
           gives = words === undefined ? "name" : words.length > MAX_SENT ? "part" : "all";
+          if (words !== undefined && isHtml(wanted.name)) text = pageWidth(words);
         }
       }
       if (wanted.attach) this.get(wanted.attach);
@@ -756,7 +761,7 @@ export class Project {
       const text = bytes && !picture && !/\.pdf$/i.test(name) ? textOf(bytes) : undefined;
       const gives = picture ? (stamp.size > MAX_IMAGE ? "name" : "all") : text === undefined ? "name" : text.length > MAX_SENT ? "part" : "all";
       if (bytes && stamp.size <= MAX_KEPT) this.files.add(bytes);
-      item = { ...base, kind: picture ? "image" : "file", title: name, text: "", file: { hash: stamp.hash, mime: picture ?? (Bun.file(name).type || "unknown type"), size: stamp.size }, gives };
+      item = { ...base, kind: picture ? "image" : "file", title: name, text: text !== undefined && isHtml(name) ? pageWidth(text) : "", file: { hash: stamp.hash, mime: picture ?? (Bun.file(name).type || "unknown type"), size: stamp.size }, gives };
     }
     await this.db.addItem(item, this.person);
     await this.boxes.follow(id, path);
@@ -787,6 +792,25 @@ export class Project {
     });
   }
   /** `keep`: the words before stay as a version. */
+  /** Takes what was drawn on a sketch: the file with its strokes, and the picture of it that agents are sent. */
+  async redraw(id: string, hash: string, small: string, based: string): Promise<{ hash: string }> {
+    return this.inLine(async () => {
+      const item = this.item(id);
+      if (item.kind !== "image" || item.text !== "sketch") throw new UserError("Only sketches can be drawn on.");
+      const [bytes, picture] = await Promise.all([this.files.read(hash), this.files.read(small)]);
+      if (!bytes || !picture) throw new UserError("This sketch did not arrive. Draw something to try again.");
+      if (!textOf(bytes)?.startsWith("<svg ") || imageType(picture) !== "image/png" || picture.length > MAX_IMAGE) throw new UserError("This sketch cannot be saved.");
+      const given = [...this.exchanges.values()].flat().flatMap((exchange) => exchange.used);
+      const known = given.some((one) => one.id === id && one.version === item.version);
+      const next: Item = { ...item, file: { hash, mime: "image/svg+xml", size: bytes.length }, small: { hash: small, mime: "image/png", size: picture.length }, gives: "all", version: item.version + (known ? 1 : 0) };
+      await this.boxes.redraw(next, bytes, based);
+      // Nobody was given what was there before, and it would be one more copy for every pause of the pen.
+      const used = new Set([...[...this.items.values()].flatMap((one) => [one.file?.hash, one.small?.hash]), ...given.map((one) => one.image?.hash)]);
+      if (!known) for (const old of [item.file, item.small]) if (old && !used.has(old.hash)) this.files.drop(old.hash);
+      return { hash };
+    });
+  }
+
   private async write(item: Item, text: string, stamp: string | undefined, keep: boolean): Promise<void> {
     if (text.length > MAX_NOTE) throw new UserError("This text is too long for a note.");
     await this.boxes.edit({ ...item, text, title: titleOf("note", text), gives: text.length > MAX_SENT ? "part" : "all", version: item.version + (keep ? 1 : 0) }, stamp);
@@ -970,7 +994,7 @@ export class Project {
     if (item.kind !== "note") return { refuse: "Only the text of notes can be changed. Make a new box instead." };
     if (item.problem) return { refuse: "The file of this note is gone or cannot be read. Tell the user." };
     if (this.boxes.isProjects(item.id)) return { refuse: `This box shows ${item.path}, a file of the project. Change that file with edit or write.` };
-    if (wanted.link !== undefined || wanted.path !== undefined || wanted.pictures || (wanted.text === undefined) === (wanted.replace === undefined)) return { refuse: "To change a note, give either text or replace." };
+    if (wanted.link !== undefined || wanted.path !== undefined || wanted.pictures || wanted.page || (wanted.text === undefined) === (wanted.replace === undefined)) return { refuse: "To change a note, give either text or replace." };
     let after = (wanted.text ?? item.text).replaceAll("\r\n", "\n");
     const whole = this.hasRead(me, item);
     if (wanted.text === undefined) {
@@ -1022,8 +1046,9 @@ export class Project {
   /** What an agent puts on the canvas. The id follows from the call, so running it again after a crash makes nothing twice. */
   private async put(me: string, call: string, wanted: Put, passed?: Passed): Promise<{ id: string; title: string; merged?: boolean; missing?: string[] }> {
     if (wanted.id !== undefined) return this.change(me, wanted.id, passed!);
-    const { text, link, path, pictures } = wanted;
-    if (wanted.replace || [pictures ?? text, link, path].filter((one) => one !== undefined).length !== 1) throw new UserError("Give exactly one of text, pictures, link and path. Only pictures can have text too.");
+    const { text, link, path, pictures, page } = wanted;
+    if (wanted.replace || [pictures ?? text, link, path, page].filter((one) => one !== undefined).length !== 1) throw new UserError("Give exactly one of text, page, pictures, link and path. Only pictures can have text too.");
+    if (page && (!page.html.trim() || page.html.length > MAX_PAGE)) throw new UserError(`A page takes 1 to ${MAX_PAGE} characters of HTML.`);
     let id: string;
     let missing: string[] | undefined;
     {
@@ -1036,6 +1061,12 @@ export class Project {
           const made = await this.gallery(id, text ?? "", pictures);
           missing = made.missing;
           await this.addItem({ id, kind: "note", text: made.text }, more);
+        }
+      } else if (page) {
+        if (!this.items.has(id)) {
+          const name = `${page.name.replace(/\.html?$/i, "").replace(/\s+/g, " ").trim().slice(0, 80) || "Page"}.html`;
+          const { hash } = this.addFile(new TextEncoder().encode(page.html));
+          await this.addItem({ id, kind: "file", name, file: { hash, mime: "text/html" } }, more);
         }
       } else if (path !== undefined) {
         const root = realPath(this.info.path);

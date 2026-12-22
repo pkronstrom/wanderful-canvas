@@ -230,6 +230,16 @@ export function ProjectView({ id }: { id: string }) {
           return undefined;
         }
       },
+      saveSketch: async (item, files, based) => {
+        try {
+          const [file, small] = await Promise.all([upload(id, files.file), upload(id, files.small)]);
+          return (await post<{ hash: string }>(`projects/${id}/item/${item}/sketch`, { file, small, stamp: based })).hash;
+        } catch (error) {
+          // The newer one arrives by itself, and what was drawn here is added to it.
+          if (!(error instanceof Conflict)) fail(error);
+          return undefined;
+        }
+      },
       readItem: (item) => void send(`item/${item}/read`),
       recoverItem: (item) => void send(`item/${item}/recover`),
       saveAsNote: async (conversation, layout) => {

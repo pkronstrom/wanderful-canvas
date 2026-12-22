@@ -40,6 +40,18 @@ test("an agent makes a document, a link and a box for a file, without a question
   expect(item(file.box!.id).suggested).toBe(false);
 });
 
+test("an agent makes a page, which stays a file of its own and says how wide it is", async () => {
+  const html = '<!doctype html><meta name="viewport" content="width=390, initial-scale=1"><h1>Calm</h1>';
+  const made = await put({ page: { name: "Calm: one thing at a time", html } });
+  expect(made.state).toBe("done");
+  const page = item(made.box!.id);
+  expect(page).toMatchObject({ kind: "file", text: "390", gives: "all", madeBy: p.last().id, file: { mime: "text/html" } });
+  expect(page.title).toEndWith(".html");
+  expect(readFileSync(join(box, page.path!), "utf8")).toBe(html);
+  expect(item((await put({ page: { name: "Dense", html: "<h1>Dense</h1>" } })).box!.id).text).toBe("");
+  for (const bad of [{ page: { name: "Empty", html: " " } }, { page: { name: "Both", html }, text: "x" }]) expect(["failed", "refused"]).toContain((await put(bad)).state);
+});
+
 test("what is not in the project, or is not one thing, is not made", async () => {
   writeFileSync(join(base, "far.txt"), "far");
   writeFileSync(join(root, ".env"), "KEY=1");

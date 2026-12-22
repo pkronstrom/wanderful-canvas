@@ -11,6 +11,7 @@
     "dompurify": "3.5.2",
     "linkedom": "0.18.15",
     "marked": "18.4.4",
+    "perfect-freehand": "1.2.3",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "turndown": "7.2.5",
