@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Choice, Place, ProjectInfo, ProjectListItem } from "../shared.ts";
-import { get, messageOf, post, SignedOut } from "./api.ts";
+import { get, messageOf, post, postAgain, SignedOut } from "./api.ts";
 import { followKeyboard, HERE, readLook, showLook } from "./look.ts";
 import { Icon } from "./parts.tsx";
 import { PlaceChoice } from "./place.tsx";
@@ -36,11 +36,19 @@ function Home() {
   const [moving, setMoving] = useState<string>();
   const [error, setError] = useState<string>();
   const [gone, setGone] = useState(false);
+  /** The folder that was clicked, until its canvas is there. */
+  const [opening, setOpening] = useState<string>();
   const fail = (error: unknown) => (error instanceof SignedOut ? setGone(true) : setError(messageOf(error)));
   useEffect(() => {
     document.title = "Wanderful";
-    const load = () => get<ProjectListItem[]>("projects").then(setProjects, fail);
-    load();
+    let asking = false;
+    const load = async () => {
+      if (asking) return;
+      asking = true;
+      await get<ProjectListItem[]>("projects").then(setProjects, fail);
+      asking = false;
+    };
+    void load();
     get<{ canvases: string }>("settings").then(({ canvases }) => setCanvases(canvases), fail);
     const timer = setInterval(load, 3000);
     return () => clearInterval(timer);
@@ -48,12 +56,15 @@ function Home() {
   const go = ({ id }: ProjectInfo) => void (location.hash = `project=${id}`);
   const open = async (folder: string, place?: Place) => {
     setError(undefined);
+    setOpening(folder);
     try {
-      const found = await post<ProjectInfo | Choice>("projects", { path: folder, place });
+      const found = await postAgain<ProjectInfo | Choice>("projects", { path: folder, place });
       if ("choose" in found) setChoice({ ...found, place: found.suggested });
       else go(found);
     } catch (error) {
       fail(error);
+    } finally {
+      setOpening(undefined);
     }
   };
   const start = async (about: string) => {
@@ -99,7 +110,7 @@ function Home() {
             <button className="pj" disabled={item.missing} onClick={() => open(item.path)}>
               <Icon name="folder" />
               <span className="pn"><b>{item.name}</b><small>{item.path}</small></span>
-              <span className="ps">{item.missing ? "Folder not found" : item.status === "asking" ? "Needs your answer" : item.status === "working" ? <><i className="spin" />Working</> : ""}</span>
+              <span className="ps">{opening === item.path ? <><i className="spin" />Opening</> : item.missing ? "Folder not found" : item.status === "asking" ? "Needs your answer" : item.status === "working" ? <><i className="spin" />Working</> : ""}</span>
               <span className="pw">{day(item.openedAt)}</span>
             </button>
           </li>

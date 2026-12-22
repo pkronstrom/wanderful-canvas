@@ -27,13 +27,35 @@ async function check(response: Response): Promise<Response> {
   return response;
 }
 
+class Unreachable extends Error {}
 const reach = (path: string, options: RequestInit) =>
   fetch(`/api/${path}`, options).catch((error) => {
     if (options.signal?.aborted) throw error;
-    throw new Error("Wanderful is not running.");
+    throw new Unreachable("Wanderful is not running.");
   });
 
-export const get = async <T>(path: string): Promise<T> => (await check(await reach(path, { headers: headers() }))).json();
+/** How long each try may take. Several connections can be dead, so the first ones are short. The last one gets time for a slow network. */
+const TRIES = [1200, 1500, 2500, 5000, 20_000];
+/**
+ * For calls that may be sent twice. A phone that slept can send them into a connection that is dead without knowing it,
+ * and would wait there for half a minute.
+ */
+async function again<T>(path: string, options: RequestInit): Promise<T> {
+  for (const [at, time] of TRIES.entries()) {
+    const signal = AbortSignal.timeout(time);
+    try {
+      return await (await check(await reach(path, { ...options, signal }))).json();
+    } catch (error) {
+      if (!signal.aborted && !(error instanceof Unreachable)) throw error;
+      if (at === TRIES.length - 1) throw signal.aborted ? new Error("Wanderful does not answer. Check the connection.") : error;
+    }
+  }
+  throw new Error("unreachable");
+}
+
+export const get = <T>(path: string): Promise<T> => again(path, { headers: headers() });
+/** Like `post`, for what does no harm when it arrives twice. */
+export const postAgain = <T>(path: string, body: unknown = {}): Promise<T> => again(path, { method: "POST", headers: headers(), body: JSON.stringify(body) });
 export const post = async <T>(path: string, body: unknown = {}): Promise<T> =>
   (await check(await reach(path, { method: "POST", headers: headers(), body: JSON.stringify(body) }))).json();
 
@@ -50,15 +72,20 @@ export const pictureAt = async (address: string): Promise<Blob> =>
 
 /** Follows a conversation until `signal` aborts. Connects again after a drop, which starts with everything. */
 export async function follow(path: string, onEvent: (event: LiveEvent) => void, onLink: (state: "ok" | "lost" | "signed-out") => void, signal: AbortSignal) {
+  // How long it may take to answer. It does at once when the connection is alive, and longer on a slow network.
+  let first = 2500;
   while (!signal.aborted) {
     // A phone that slept can keep a dead connection open. The server says something every 15 seconds.
     const quiet = new AbortController();
     let heard = Date.now();
-    const look = () => void (Date.now() - heard > 35_000 && quiet.abort());
-    const timer = setInterval(look, 5000);
+    let patience = first;
+    first = Math.min(first * 2, 35_000);
+    const look = () => void (Date.now() - heard > patience && quiet.abort());
+    const timer = setInterval(look, 500);
     document.addEventListener("visibilitychange", look);
     try {
       const response = await check(await reach(path, { headers: headers(), signal: AbortSignal.any([signal, quiet.signal]) }));
+      [heard, patience, first] = [Date.now(), 35_000, 2500];
       onLink("ok");
       const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
       for (let rest = ""; ; ) {
