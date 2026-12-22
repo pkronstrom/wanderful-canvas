@@ -516,6 +516,26 @@ export class ProjectDb {
     });
   }
 
+  /**
+   * Takes a conversation back to before one of its questions. That question and what follows go to `old`, which gets the
+   * place in time of the first one, so that a conversation still comes before everything that branched from it.
+   */
+  async rewind(row: ConversationRow, old: ConversationRow, number: number, workingCopy: string, person: string): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      await tx.run(
+        `INSERT INTO conversation (id, map_id, name, engine_id, working_copy, model, instructions_hash, created_by, created_at, head_id, from_exchange, from_quote, removed_at, private)
+         SELECT ?, map_id, ?, ?, ?, model, ?, ?, created_at, head_id, ?, ?, ?, private FROM conversation WHERE id = ?`,
+        old.id, old.name, old.engineId, workingCopy, old.instructionsHash, person, old.from?.exchange ?? null, old.from?.quote ?? null, old.removed ? Date.now() : null, row.id,
+      );
+      await tx.run("UPDATE exchange SET conversation_id = ?, closed_at = coalesce(closed_at, ?) WHERE conversation_id = ? AND number >= ?", old.id, Date.now(), row.id, number);
+      await tx.run(
+        `UPDATE conversation SET engine_id = ?, instructions_hash = ?, name = ?,
+         head_id = coalesce((SELECT id FROM exchange WHERE conversation_id = conversation.id ORDER BY number DESC LIMIT 1), from_exchange) WHERE id = ?`,
+        row.engineId, row.instructionsHash, row.name, row.id,
+      );
+    });
+  }
+
   /** Runs that had not ended when we last stopped, oldest question first. */
   async openRuns(): Promise<RunRow[]> {
     const rows = await this.db.all<{ id: string; exchangeId: string; again: number }>(

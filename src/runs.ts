@@ -347,6 +347,55 @@ export class Project {
     await this.ask(b.id, b.questionId, b.question, b.items);
   }
 
+  /**
+   * Asks a question again with other words, in its place. The conversation goes back to just before it. What was
+   * answered from there on moves to a conversation of its own: out of sight, unless something visible branched from it.
+   * Files that an agent changed stay changed. Sending the same one twice is harmless.
+   */
+  async rewind(exchangeId: string, b: { questionId: string; question: string; items?: string[] }): Promise<{ earlier?: string; removed?: boolean }> {
+    if (!b.question.trim()) throw new UserError("Write a question first.");
+    await this.textsOf(b.items);
+    return this.inLine(async () => {
+      if (this.find(b.questionId)) return {};
+      const first = this.find(exchangeId);
+      if (!first) throw new UserError("This question is not here.");
+      const row = this.get(first.conversationId);
+      const all = this.exchanges.get(row.id)!;
+      if (all.some((item) => !item.closed && item.state !== "failed")) throw new UserError("An agent is still working there. Stop it first.");
+      if (!row.model) throw new UserError("Sign in and pick a model first.");
+      // Before anything is changed, so a refused question leaves all as it was.
+      await this.boxes.check(true);
+      await this.gather(b.items, row.model);
+      const stay = all.filter((item) => item.number < first.number);
+      const go = all.filter((item) => item.number >= first.number);
+      const before = stay.findLast((item) => item.lastEntry !== undefined);
+      const origin = row.from && this.find(row.from.exchange);
+      let made: { id: number; instructionsHash: string };
+      if (before) made = await this.engine.fork(row.engineId, before.lastEntry!, row.model);
+      else if (origin) made = await this.engine.fork(this.conversations.get(origin.conversationId)!.engineId, origin.lastEntry!, row.model);
+      else {
+        const { text, hash } = projectInstructions(realPath(this.info.path));
+        made = { id: await this.engine.create(row.model, text), instructionsHash: hash };
+      }
+      const moved = new Set(go.map((item) => item.id));
+      const branched = [...this.conversations.values()].some((one) => !one.removed && one.from && moved.has(one.from.exchange));
+      const old: ConversationRow = { ...row, id: crypto.randomUUID(), name: shortName(first.question), from: before ? { exchange: before.id } : row.from, mode: "ask", unread: false, pinned: false, removed: !branched };
+      // One that was named after its first question gets its name from the new one.
+      const name = !stay.length && row.name === shortName(first.question) ? "" : row.name;
+      const next: ConversationRow = { ...row, engineId: made.id, instructionsHash: made.instructionsHash, name };
+      await this.db.rewind(next, old, first.number, this.info.path, this.person);
+      Object.assign(row, next);
+      this.cuts.delete(row.id);
+      for (const item of go) Object.assign(item, { conversationId: old.id, closed: true });
+      this.exchanges.set(row.id, stay);
+      this.exchanges.set(old.id, go);
+      this.conversations = new Map([...this.conversations].flatMap(([id, one]) => (id === row.id ? [[id, one], [old.id, old]] : [[id, one]]) as [string, ConversationRow][]));
+      this.tell({ type: "snapshot", ...this.snapshot() });
+      await this.takeNow(row.id, b.questionId, b.question, b.items);
+      return { earlier: old.id, removed: old.removed };
+    });
+  }
+
   private async add(id: string, wanted: ModelRef | undefined, from: { exchange: ExchangeRow; quote?: string } | undefined, tab: string): Promise<string> {
     const model = wanted && this.engine.complete(wanted);
     let made: { id: number; instructionsHash: string };
@@ -1056,61 +1105,62 @@ export class Project {
     }
   }
   private asking = new Map<string, Promise<void>>();
-  private async take(conversationId: string, id: string, question: string, items?: string[]): Promise<void> {
-    await this.inLine(async () => {
-      const row = this.get(conversationId);
-      if (this.find(id)) return;
-      if (!question.trim()) throw new UserError("Write a question first.");
-      if (!row.model) throw new UserError("Sign in and pick a model first.");
-      await this.boxes.check(true);
-      const seen: SeenItem[] = [];
-      await this.lookForCut(row.id);
-      const used = await this.gather(items, row.model, row.id, seen);
-      const told = pinsFor(row.id, [...this.items.values()].filter((one) => one.tab === row.tab), [...this.conversations.values()].filter((one) => one.tab === row.tab), this.remembered(row.id), new Set(used.map((one) => one.id)));
-      const list = this.exchanges.get(conversationId)!;
-      const last = list.at(-1);
-      for (const failed of list.filter((item) => !item.closed && item.state === "failed")) {
-        await this.db.closeExchange(failed.id);
-        failed.closed = true;
-        this.tell({ type: "exchange", exchange: toExchange(failed) });
-      }
-      if (!last && !row.name) {
-        row.name = shortName(question);
-        await this.db.setName(row.id, row.name);
-        this.tellInfo(row);
-      }
-      const exchange: ExchangeRow = {
-        id,
-        conversationId,
-        number: (last?.number ?? 0) + 1,
-        question,
-        state: list.some((item) => !item.closed) ? "queued" : "running",
-        parts: [],
-        createdAt: Date.now(),
-        closed: false,
-        used,
-        told: told.length ? told : undefined,
-        seen: seen.length ? seen : undefined,
-      };
-      const runId = crypto.randomUUID();
-      await this.db.addExchange(exchange, runId, this.person, new Set(items));
-      list.push(exchange);
-      for (const { id } of used.filter((one) => one.kind !== "note" || items?.includes(one.id))) {
-        const item = this.items.get(id)!;
-        const others = item.attached.filter((one) => one !== conversationId);
-        const attached = item.kind === "note" ? [...others, conversationId] : others;
-        if (attached.length !== item.attached.length) this.setItem({ ...item, attached });
-      }
-      // A note the agent already has as it is now is connected all the same, for when it changes.
-      for (const id of new Set(items)) {
-        const item = this.items.get(id)!;
-        if (item.kind !== "note" || item.attached.includes(conversationId)) continue;
-        await this.db.setAttached(id, conversationId, true, this.person);
-        this.setItem({ ...item, attached: [...item.attached, conversationId] });
-      }
-      this.tell({ type: "exchange", exchange: toExchange(exchange) });
-      await this.start(runId, exchange, false);
-    });
+  private take(conversationId: string, id: string, question: string, items?: string[]): Promise<void> {
+    return this.inLine(() => this.takeNow(conversationId, id, question, items));
+  }
+  private async takeNow(conversationId: string, id: string, question: string, items?: string[]): Promise<void> {
+    const row = this.get(conversationId);
+    if (this.find(id)) return;
+    if (!question.trim()) throw new UserError("Write a question first.");
+    if (!row.model) throw new UserError("Sign in and pick a model first.");
+    await this.boxes.check(true);
+    const seen: SeenItem[] = [];
+    await this.lookForCut(row.id);
+    const used = await this.gather(items, row.model, row.id, seen);
+    const told = pinsFor(row.id, [...this.items.values()].filter((one) => one.tab === row.tab), [...this.conversations.values()].filter((one) => one.tab === row.tab), this.remembered(row.id), new Set(used.map((one) => one.id)));
+    const list = this.exchanges.get(conversationId)!;
+    const last = list.at(-1);
+    for (const failed of list.filter((item) => !item.closed && item.state === "failed")) {
+      await this.db.closeExchange(failed.id);
+      failed.closed = true;
+      this.tell({ type: "exchange", exchange: toExchange(failed) });
+    }
+    if (!last && !row.name) {
+      row.name = shortName(question);
+      await this.db.setName(row.id, row.name);
+      this.tellInfo(row);
+    }
+    const exchange: ExchangeRow = {
+      id,
+      conversationId,
+      number: (last?.number ?? 0) + 1,
+      question,
+      state: list.some((item) => !item.closed) ? "queued" : "running",
+      parts: [],
+      createdAt: Date.now(),
+      closed: false,
+      used,
+      told: told.length ? told : undefined,
+      seen: seen.length ? seen : undefined,
+    };
+    const runId = crypto.randomUUID();
+    await this.db.addExchange(exchange, runId, this.person, new Set(items));
+    list.push(exchange);
+    for (const { id } of used.filter((one) => one.kind !== "note" || items?.includes(one.id))) {
+      const item = this.items.get(id)!;
+      const others = item.attached.filter((one) => one !== conversationId);
+      const attached = item.kind === "note" ? [...others, conversationId] : others;
+      if (attached.length !== item.attached.length) this.setItem({ ...item, attached });
+    }
+    // A note the agent already has as it is now is connected all the same, for when it changes.
+    for (const id of new Set(items)) {
+      const item = this.items.get(id)!;
+      if (item.kind !== "note" || item.attached.includes(conversationId)) continue;
+      await this.db.setAttached(id, conversationId, true, this.person);
+      this.setItem({ ...item, attached: [...item.attached, conversationId] });
+    }
+    this.tell({ type: "exchange", exchange: toExchange(exchange) });
+    await this.start(runId, exchange, false);
   }
 
   /** Tries the failed question again. Questions after it were never sent, so it is still the last one the agent knows. */

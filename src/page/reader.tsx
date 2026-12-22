@@ -55,7 +55,7 @@ export function Reader({ state, id, exchange, close }: { state: MapState; id: st
               {index < path.length - 1 && <p className="earl">Earlier, in {nameOf(step)}</p>}
               {index > 0 && step.from?.quote && <p className="from">About “{step.from.quote.slice(0, 300)}”</p>}
               {exchanges.map((item) => (
-                <ExchangeView key={item.id} item={item} open={isOpen(item)} toggle={() => setFolds({ ...folds, [item.id]: !isOpen(item) })}
+                <ExchangeView key={item.id} own={step.id === id} item={item} open={isOpen(item)} toggle={() => setFolds({ ...folds, [item.id]: !isOpen(item) })}
                   branches={state.conversations.filter((branch) => !branch.removed && branch.from?.exchange === item.id)} />
               ))}
             </section>

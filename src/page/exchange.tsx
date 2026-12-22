@@ -9,18 +9,21 @@ import { Icon, type Mark, Parts } from "./parts.tsx";
 const NONE: ConversationInfo[] = [];
 
 /** One question with everything that came of it. It can be folded to one line. */
-export const ExchangeView = memo(function ExchangeView({ item, open, toggle, branches = NONE, known = true, onBranch }: {
+export const ExchangeView = memo(function ExchangeView({ item, open, toggle, branches = NONE, known = true, onBranch, own }: {
   item: Exchange;
   open: boolean;
   toggle: () => void;
   branches?: ConversationInfo[];
   /** Whether the current conversation knows this exchange. */
   known?: boolean;
-  /** `edit`: from just before this question, with its words filled in. */
-  onBranch?: (exchange: string, edit?: boolean) => void;
+  /** `edit`: from just before this question, with these words filled in. */
+  onBranch?: (exchange: string, edit?: string) => void;
+  /** It belongs to the conversation it is shown in, so it can be asked again there. */
+  own?: boolean;
 }) {
   const act = useCommands();
   const id = item.conversationId;
+  const [editing, setEditing] = useState(false);
   const marks: Mark[] = branches.flatMap((branch) => (branch.from?.quote ? [{ conversation: branch.id, name: branch.name, quote: branch.from.quote }] : []));
   const markKey = JSON.stringify(marks);
   const stable = useRef({ key: "", marks });
@@ -28,12 +31,13 @@ export const ExchangeView = memo(function ExchangeView({ item, open, toggle, bra
   const tags = branches.map((branch) => <button key={branch.id} className="chip br" title={`Go to “${branch.name}”`} onClick={() => act.select(branch.id)}><Icon name="branch" />{branch.name}</button>);
   return (
     <article className={`ck ${open ? "op" : ""} ${known ? "" : "out"}`} data-ex={item.id} title={known ? undefined : "The current conversation does not know this"}>
-      <button className="row" onClick={toggle} aria-expanded={open}>
+      {editing && <EditQuestion item={item} close={() => setEditing(false)} toBranch={onBranch && ((words) => { setEditing(false); onBranch(item.id, words); })} />}
+      {!editing && <button className="row" onClick={toggle} aria-expanded={open}>
         <Icon name="chev" />
         <span className="t">{item.question}</span>
         {!open && item.state !== "finished" && <span className="cnt">{STATE[item.state]}</span>}
-      </button>
-      {onBranch && item.closed && <button className="ib ed" onClick={() => onBranch(item.id, true)} aria-label={`Edit “${item.question.slice(0, 60)}” and ask again`} title="Edit and ask again, in a new branch"><Icon name="edit" /></button>}
+      </button>}
+      {own && !editing && (item.closed || item.state === "failed") && <button className="ib ed" onClick={() => setEditing(true)} aria-label={`Edit “${item.question.slice(0, 60)}” and ask again`} title="Edit and ask again from here"><Icon name="edit" /></button>}
       {!open && tags.length > 0 && <div className="acts brs">{tags}</div>}
       {open && (
         <div className="bd" data-answer={item.closed && item.sent ? item.id : undefined}>
@@ -63,6 +67,48 @@ export const ExchangeView = memo(function ExchangeView({ item, open, toggle, bra
     </article>
   );
 });
+
+/** An earlier question, to change where it stands. The conversation then goes on from there. */
+function EditQuestion({ item, close, toBranch }: { item: Exchange; close: () => void; toBranch?: (words: string) => void }) {
+  const act = useCommands();
+  const items = useItems();
+  const [text, setText] = useState(item.question);
+  const [sending, setSending] = useState(false);
+  // Sending it again after a lost reply finds the first one.
+  const [questionId] = useState(() => crypto.randomUUID());
+  const field = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const el = field.current!;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight + 2, 260)}px`;
+  }, [text]);
+  useEffect(() => {
+    field.current!.focus({ preventScroll: true });
+    field.current!.setSelectionRange(text.length, text.length);
+  }, []);
+  const send = async () => {
+    if (!text.trim() || sending) return;
+    setSending(true);
+    const used = item.used?.map((one) => one.id).filter((one) => items.get(one)?.removed === false) ?? [];
+    if (await act.rewind(item.id, text, questionId, used)) close();
+    else setSending(false);
+  };
+  return (
+    <form className="eq" onSubmit={(event) => { event.preventDefault(); void send(); }}>
+      <textarea ref={field} name="edit" aria-label="Edit this question" value={text} onChange={(event) => setText(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); }
+          if (event.key === "Escape") { event.stopPropagation(); close(); }
+        }} />
+      <p>Replaces this answer and what follows. Changes to files stay.</p>
+      <div className="acts">
+        <button className="chip pri" disabled={!text.trim() || sending}>Ask again</button>
+        {toBranch && <button type="button" className="chip" disabled={sending} onClick={() => toBranch(text)}>In a new branch</button>}
+        <button type="button" className="chip" disabled={sending} onClick={close}>Cancel</button>
+      </div>
+    </form>
+  );
+}
 
 export const STATE: Record<Exchange["state"], string> = {
   queued: "Waiting", running: "Working", waiting: "Needs your answer", held: "Needs your answer", finished: "", failed: "Failed", stopped: "Stopped",

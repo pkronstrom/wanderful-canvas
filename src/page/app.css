@@ -203,3 +203,5 @@ button,.stage{-webkit-tap-highlight-color:transparent}button{touch-action:manipu
 .mk{display:inline-block;width:7px;height:7px;margin-right:6px;border-radius:50%;background:var(--mag)}.mk.working{background:none;border:1.5px solid var(--mut)}.mk.new{background:var(--deep)}
 [data-theme=minimal] .tabs{background:var(--sea);border-bottom-color:var(--hair)}#bar .nwt{display:inline-flex;align-items:center;gap:5px}
 @media(pointer:coarse){.tabs{height:42px}.tab button{padding:0 12px}.tab .x{padding:0 12px 0 2px}.tab input{height:34px}.tabs .add{padding:0 16px}}
+/* An earlier question, being changed where it stands */
+.eq{padding:8px 10px}.eq textarea{display:block;width:100%;min-height:48px;padding:6px 8px;resize:none;font-weight:500}.eq p{margin:5px 0;color:var(--mut);font-size:calc(11.5px*var(--text))}

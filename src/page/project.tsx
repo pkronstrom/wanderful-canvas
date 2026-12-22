@@ -281,6 +281,17 @@ export function ProjectView({ id }: { id: string }) {
         select(branch.id);
         return true;
       },
+      rewind: async (exchange, question, questionId, items) => {
+        setError(undefined);
+        try {
+          const { earlier, removed } = await post<{ earlier?: string; removed?: boolean }>(`projects/${id}/rewind/${exchange}`, { question, questionId, items });
+          if (earlier) setToast(removed ? { text: "Went back to this question. The earlier answers are under View, Removed", label: "Bring back as a branch", run: () => restore([earlier]) } : { text: "Went back to this question. The earlier answers have branches, so they stay as one too", label: "Show", run: () => select(earlier) });
+          return true;
+        } catch (error) {
+          fail(error);
+          return false;
+        }
+      },
       again: (conversation) => void to(conversation, "again"),
       decide: (conversation, action, key, allow, forConversation) => void to(conversation, "decide", { action, key, allow, forConversation }),
       goOn: (conversation, go) => void to(conversation, "go-on", { go }),

@@ -44,7 +44,7 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
   /** The reader is open over the map. */
   covered: boolean;
   focus: boolean;
-  onBranch: (exchange: string, edit?: boolean) => void;
+  onBranch: (exchange: string, edit?: string) => void;
   /** The conversation this one branched off from. */
   origin?: ConversationInfo;
 }) {
@@ -105,7 +105,7 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
               const shown = folds[item.id] ?? (index === exchanges.length - 1 || !item.closed);
               return (
                 <ExchangeView key={item.id} item={item} open={shown} toggle={() => setFolds({ ...folds, [item.id]: !shown })}
-                  branches={branches.get(item.id)} known={!known || known.has(item.id)} onBranch={onBranch} />
+                  branches={branches.get(item.id)} known={!known || known.has(item.id)} onBranch={onBranch} own />
               );
             })}
           </div>

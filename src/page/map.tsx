@@ -305,7 +305,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
   const latestAdd = useRef(addBlank);
   latestAdd.current = addBlank;
   /** Asks an earlier question in other words. What came of it stays, so nothing that branched off loses its place. */
-  const again = (id: string) => {
+  const again = (id: string, words: string) => {
     const old = state.exchanges.find((item) => item.id === id)!;
     const origin = conversations.find((item) => item.id === old.conversationId)!;
     const before = state.exchanges.filter((item) => item.conversationId === origin.id && item.number < old.number && item.closed && item.sent).at(-1);
@@ -315,13 +315,13 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
       id: crypto.randomUUID(), from, edit: true, label: "", at: from === before?.id && from ? undefined : { x: rect.x + rect.w + 110, y: rect.y },
       quote: before ? undefined : origin.from?.quote, items: old.used?.map((one) => one.id).filter((one) => items.some((item) => item.id === one)),
     };
-    localStorage.setItem(`draft:blank:${blank.id}`, old.question);
+    localStorage.setItem(`draft:blank:${blank.id}`, words);
     setBlanks((all) => [...all, blank]);
     setPort(undefined);
   };
   const latestAgain = useRef(again);
   latestAgain.current = again;
-  const onBranch = useCallback((exchange: string, edit?: boolean) => (edit ? latestAgain.current(exchange) : latestAdd.current(exchange)), []);
+  const onBranch = useCallback((exchange: string, edit?: string) => (edit !== undefined ? latestAgain.current(exchange, edit) : latestAdd.current(exchange)), []);
 
   // ---- things that are pasted, dropped or picked
   const [overNode, setOver] = useState<string>();

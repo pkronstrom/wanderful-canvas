@@ -163,3 +163,62 @@ test("the first question of a branch or a new conversation goes to the model pic
   await ask("two");
   expect(answer(p.id)).toBe("Seen: one | two");
 });
+
+test("a question asked again takes the conversation back, and the old answers can return as a branch", async () => {
+  const one = await ask("one");
+  const two = await ask("two");
+  await ask("three");
+  const { earlier, removed } = await p.project.rewind(two.id, { questionId: "again", question: "two, better" });
+  await done(p.id);
+  expect([answer(p.id), removed]).toEqual(["Seen: one | two, better", true]);
+  expect(p.view().exchanges.map((item) => [item.question, item.number])).toEqual([["one", 1], ["two, better", 2]]);
+  // Sent twice, it is asked once.
+  expect(await p.project.rewind(two.id, { questionId: "again", question: "two, better" })).toEqual({});
+  await p.project.restore([earlier!]);
+  await ask("four", earlier!);
+  expect([answer(earlier!), answer(earlier!)]).toEqual([known(earlier!), "Seen: one | two | three | four"]);
+  // What it went back to is still a place to branch from and to go back to, also after a restart.
+  await p.project.close();
+  p = await openProject(base);
+  expect(p.view(earlier!).conversation).toMatchObject({ from: { exchange: one.id }, removed: false });
+  await done(await branch(one.id, "side", "s"));
+  expect(answer("s")).toBe("Seen: one | side");
+  await p.project.rewind("again", { questionId: "third", question: "two, best" });
+  await done(p.id);
+  await ask("on");
+  expect(answer(p.id)).toBe("Seen: one | two, best | on");
+  expect(answer(p.id)).toBe(known(p.id));
+});
+
+test("going back to the first question renames the conversation, and answers with branches stay in sight", async () => {
+  const one = await ask("one");
+  const side = await branch(one.id, "side");
+  await done(side);
+  const { earlier, removed } = await p.project.rewind(one.id, { questionId: "a", question: "uno" });
+  await done(p.id);
+  expect([answer(p.id), p.view().conversation.name, removed]).toEqual(["Seen: uno", "uno", false]);
+  await ask("deeper", side);
+  expect([answer(side), known(side)]).toEqual(["Seen: one | side | deeper", "Seen: one | side | deeper"]);
+  // The first question of a branch goes back to where it branched off.
+  const first = p.view(side).exchanges[0]!;
+  await p.project.rewind(first.id, { questionId: "b", question: "other side" });
+  await done(side);
+  expect(answer(side)).toBe("Seen: one | other side");
+  // Removing takes along what branched from it, and only that.
+  await p.project.remove(earlier!);
+  expect([p.view(side).conversation.removed, p.view().conversation.removed]).toEqual([true, false]);
+});
+
+test("no going back while an agent works there, and a failed question can be changed", async () => {
+  const one = await ask("one");
+  await p.do(["bash", { command: "echo hi" }]);
+  await p.asked();
+  await expect(p.project.rewind(one.id, { questionId: "x", question: "uno" })).rejects.toThrow("still working");
+  expect(p.view().exchanges.length).toBe(2);
+  await p.project.stop(p.id);
+  const stopped = await done(p.id);
+  await expect(p.project.rewind(stopped.id, { questionId: "x", question: " " })).rejects.toThrow("Write a question");
+  await p.project.rewind(stopped.id, { questionId: "x", question: "just words" });
+  await done(p.id);
+  expect(answer(p.id)).toBe("Seen: one | just words");
+});

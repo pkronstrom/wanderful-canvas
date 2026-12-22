@@ -8,6 +8,8 @@ export type Branch = { id: string; from?: string; quote?: string; question: stri
 export type Commands = {
   /** These resolve to whether it worked. A failure is shown to the user. */
   ask(conversation: string, question: string, id: string, items: string[]): Promise<boolean>;
+  /** Asks an earlier question again with other words, in its place. */
+  rewind(exchange: string, question: string, questionId: string, items: string[]): Promise<boolean>;
   branch(branch: Branch, at?: { x: number; y: number }): Promise<boolean>;
   again(conversation: string): void;
   decide(conversation: string, action: string, key: string, allow: boolean, forConversation: boolean): void;
