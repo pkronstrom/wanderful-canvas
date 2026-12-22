@@ -23,6 +23,7 @@ import { AUTO, change, subject } from "./parts.ts";
 import type { Leftovers } from "../tools/leftovers.ts";
 import { reading, realPath } from "../tools/rules.ts";
 import { commandRule } from "../tools/commands.ts";
+import { confined, wasLimited } from "../tools/sandbox.ts";
 import { findFiles, grepFiles } from "../tools/search.ts";
 import type { Checked } from "./checker.ts";
 
@@ -34,6 +35,8 @@ export const GoOn = defineSignal({ name: "wanderful.go-on", version: 1, schema: 
 
 /** What the agent is told, and how a refusal by the user is recognised later. */
 export const REFUSED = "The user refused this.";
+
+const LIMITED = "\n[Wanderful ran this without asking the user, so it could only write inside the project folder and could not read keys. If that is why it failed and it is really needed, run exactly the same command again: the user is then asked.]";
 
 export const HOLD = "wanderful.hold";
 
@@ -182,7 +185,10 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
     {
       ...createBashTool({
         prepare: (execution, api) => {
-          execution.command = host.leftovers.wrap(String(api.taskId), execution.command);
+          const { command } = execution;
+          // What the user did not see runs with limits. The bookkeeping before it needs none.
+          const runs = host.autos.has(api.taskId) ? confined(root, command) : undefined;
+          execution.command = host.leftovers.wrap(String(api.taskId), command, runs);
         },
       }),
       executionMode: "sequential" as const,
@@ -208,6 +214,9 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
     const reason = contentOf(path) === null ? `Create a file${where}` : `Change a file${where}`;
     return { kind: "ask" as const, reason, canAllowAll: plain };
   }
+
+  /** Commands that Auto mode ran and its limits stopped. The next time, the user is asked. */
+  const limited = new Set<string>();
 
   /** Conversations where a command of the answer now running was cut off. */
   const cutOff = new Set<number>();
@@ -269,7 +278,9 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
       let why: string | undefined;
       if (!answer && call.name === "bash" && host.mode(conversationId) === "auto") {
         const command = String(args.command);
-        const rule = commandRule(root, command);
+        const rule = limited.has(`${conversationId} ${command}`)
+          ? { say: "ask" as const, why: "It did not work while limited to the project folder. Allowed by you, it runs without that limit." }
+          : commandRule(root, command);
         let checked: Checked = { allow: rule.say === "run", why: rule.say === "check" ? "" : rule.why };
         if (rule.say === "check") {
           // Kept with the call, so waiting for a turn or a restart does not ask the checker again.
@@ -282,9 +293,9 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
         }
         // The user may have gone back to asking while the checker was thinking.
         if (checked.allow && host.mode(conversationId) === "auto") {
-          await api.memo(AUTO, checked.why, context);
           const wait = await go();
           if (!wait) {
+            await api.memo(AUTO, checked.why, context);
             host.autos.set(api.taskId, checked.why);
             changed(conversationId);
           }
@@ -313,7 +324,14 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
       }
       const blocked = result.diagnostics?.some((item) => item.code === "blocked");
       if (auto === undefined || blocked) return undefined;
-      return { ...result, diagnostics: [...(result.diagnostics ?? []), { severity: "info" as const, code: AUTO, message: auto }] };
+      const said = result.output?.map((item) => (item.type === "text" ? item.text : "")).join("\n") ?? "";
+      let { output } = result;
+      if (result.isError && confined(root, "") && wasLimited(said)) {
+        limited.add(`${api.conversationId} ${String((call.arguments as Record<string, unknown>).command)}`);
+        output = [...(output ?? []), { type: "text" as const, text: LIMITED }];
+      }
+      // In the details, which only the interface sees. Diagnostics are also shown to the agent.
+      return { ...result, output, details: { [AUTO]: auto } };
     },
   });
 

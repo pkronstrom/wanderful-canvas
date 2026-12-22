@@ -26,7 +26,7 @@ const ASKS: [RegExp, string][] = [
   [/\|\s*(?:\S*\/)?(?:env\s+)?(?:ba|z|da|fi|k)?sh\b|\|\s*(?:\S*\/)?(?:python\d?|node|bun|perl|ruby|osascript)\b/, "It runs what another command prints."],
   [word("eval|source|exec"), "It runs text as a command."],
   [word("printenv|security|pbpaste|pbcopy|secret|op|pass"), "It can show secrets or the clipboard."],
-  [/^\s*env\s*$|[;&|]\s*env\s*(?:$|[;&|])/, "It shows the environment, which can hold secrets."],
+  [/(?:^|[;&|({\n`])\s*(?:\S*\/)?(?:env(?:\s+-\S+)*|export(?:\s+-p)?|declare(?:\s+-\w+)?|typeset(?:\s+-\w+)?|set)\s*(?:$|[;&|<>)}\n`]|\d>)/, "It shows the environment, which can hold secrets."],
   [word("kill|killall|pkill|shutdown|reboot|halt"), "It can end other programs."],
 ];
 /** Programs of the system, which are only run from there. */
@@ -41,10 +41,12 @@ export function commandRule(root: string, command: string): Rule {
   for (const [rule, why] of ASKS) if (rule.test(line)) return { say: "ask", why };
   // Every word that could be a path, also inside --option=path and "HEAD:path".
   for (const raw of line.split(/[\s'"`;&|<>(){}=,]+/)) {
+    if (/^file:/i.test(raw)) return { say: "ask", why: "It opens a file by its address." };
     if (/^[a-z][a-z+.-]*:\/\//i.test(raw)) continue;
     for (const piece of raw.includes(":") ? [raw, ...raw.split(":")] : [raw]) {
       if (!piece || SYSTEM.test(piece)) continue;
       if (/^~|^\$\{?HOME\b/.test(piece)) return { say: "ask", why: `It uses ${piece}, which is outside the project.` };
+      if (/^\$.*(?:^|\/)\.\.(?:\/|$)/.test(piece)) return { say: "ask", why: `${piece} may be outside the project.` };
       if (piece.split("/").includes(".git")) return { say: "ask", why: "It uses Git's own folder, and Git runs programs named there." };
       if (/(?:^|\/)\.[^/]*[*?[]/.test(piece)) return { say: "ask", why: `${piece} can match files that hold secrets.` };
       const place = reading(root, realPath(resolve(root, piece.replace(/^@/, ""))));

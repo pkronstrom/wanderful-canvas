@@ -64,7 +64,7 @@ export function toParts(entries: readonly EntryRecord[], live?: LiveState, waiti
                 : result.message.isError
                   ? "failed"
                   : "done";
-          const auto = result.entry.data.diagnostics.find((item) => item.code === AUTO)?.message;
+          const auto = (result.message.details as Record<string, string> | undefined)?.[AUTO];
           parts.push({ ...part, state, output: output.slice(-MAX_OUTPUT), auto });
           continue;
         }

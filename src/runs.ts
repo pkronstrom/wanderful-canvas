@@ -485,17 +485,19 @@ export class Project {
         .catch((error) => {
           if (this.closing) return placed();
           console.error("run", error);
+          // The others must not wait for an answer whose end could not be stored.
+          void this.turn.end(conversation.engineId).catch(() => {});
           refused(error);
         });
     });
   }
 
-  /** What the user said and refused up to now, also before a branch. Only their own words, never an answer or a passage from one. */
+  /** What the user said and refused up to now, also before a branch, without what they took back. Only their own words, never an answer or a passage from one. */
   private told(row: ConversationRow): { questions: string[]; refused: string[] } {
     let known: ExchangeRow[] = [];
     let last = Infinity;
     for (let at: ConversationRow | undefined = row; at; ) {
-      known = [...this.exchanges.get(at.id)!.filter((item) => item.number <= last && item.state !== "queued"), ...known];
+      known = [...this.exchanges.get(at.id)!.filter((item) => item.number <= last && item.state !== "queued" && !(item.closed && item.firstEntry === undefined)), ...known];
       const from: ExchangeRow | undefined = at.from && this.find(at.from.exchange);
       last = from?.number ?? 0;
       at = from && this.conversations.get(from.conversationId);
