@@ -1,0 +1,123 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { confined } from "../src/tools/sandbox.ts";
+import { folders, openProject } from "./helpers.ts";
+
+let base: string, root: string, box: string, p: Awaited<ReturnType<typeof openProject>>;
+beforeEach(async () => {
+  ({ base, root } = folders());
+  box = join(root, ".wanderful");
+  p = await openProject(base);
+});
+afterEach(async () => {
+  await p.project.close();
+  rmSync(base, { recursive: true, force: true });
+});
+type Tool = { state: string; output: string; box?: { id: string; title: string }; ask?: { reason: string; canAllowAll: boolean; action: string; key: string }; change?: unknown };
+const tools = () => p.last().parts.filter((part) => part.type === "tool") as Tool[];
+const put = async (args: Record<string, unknown>) => (await p.do(["canvas_put", args]), await p.ended(), tools()[0]!);
+const items = () => p.map().items;
+const item = (id: string) => items().find((one) => one.id === id)!;
+const mine = async (text: string, pin = false) => {
+  const id = crypto.randomUUID();
+  await p.project.addItem({ id, kind: "note", text, pin });
+  return id;
+};
+
+test("an agent makes a document, a link and a box for a file, without a question", async () => {
+  const made = await put({ text: "# Pond plan\n\nDig first." });
+  expect([made.state, made.box?.title]).toEqual(["done", "Pond plan"]);
+  expect(item(made.box!.id)).toMatchObject({ kind: "note", madeBy: p.last().id, pinned: false, suggested: false });
+  expect(readFileSync(join(box, "Pond plan.md"), "utf8")).toBe("# Pond plan\n\nDig first.");
+  expect((await put({ link: "https://example.com/a" })).box?.title).toBe("example.com/a");
+  writeFileSync(join(root, "data.csv"), "a,b");
+  const file = await put({ path: "data.csv", suggest_pin: true });
+  expect(item(file.box!.id)).toMatchObject({ kind: "file", path: "data.csv", suggested: true });
+  expect(existsSync(join(box, "files"))).toBe(false);
+  expect((await put({ path: "./data.csv" })).box?.id).toBe(file.box!.id);
+  await p.project.setPinned(file.box!.id, false);
+  expect(item(file.box!.id).suggested).toBe(false);
+});
+
+test("what is not in the project, or is not one thing, is not made", async () => {
+  writeFileSync(join(base, "far.txt"), "far");
+  writeFileSync(join(root, ".env"), "KEY=1");
+  for (const bad of [{ path: "../far.txt" }, { path: join(base, "far.txt") }, { path: ".env" }, { path: "gone.txt" }, {}, { text: "a", link: "https://a.example" }, { link: "javascript:alert(1)" }]) expect([bad, ["failed", "refused"].includes((await put(bad)).state)]).toEqual([bad, true]);
+  expect(items().length).toBe(0);
+});
+
+test("an agent changes its own box freely, but never over words it has not seen", async () => {
+  const id = (await put({ text: "# Plan\n\none" })).box!.id;
+  expect((await put({ id: id.slice(0, 8), text: "# Plan\n\ntwo" })).state).toBe("done");
+  expect(item(id).text).toBe("# Plan\n\ntwo");
+  await p.project.editItem(id, "# Plan\n\nthe user's words", item(id).stamp);
+  const refused = await put({ id, text: "# Plan\n\nthree" });
+  expect([refused.state, item(id).text]).toEqual(["refused", "# Plan\n\nthe user's words"]);
+  await p.do(["canvas_open", { id }]);
+  await p.ended();
+  const before = item(id).version;
+  expect((await put({ id, text: "# Plan\n\nthree" })).state).toBe("done");
+  expect(item(id).version).toBeGreaterThan(before);
+});
+
+test("a pinned box, and one that somebody else made, is changed only after a question, in every mode", async () => {
+  const theirs = await mine("The user's plan");
+  const own = (await put({ text: "# Own" })).box!.id;
+  await p.project.setPinned(own, true);
+  await p.project.setMode(p.id, "auto");
+  await p.ask("Hello"); // takes the news about the pin, so the next ones are only the calls
+  await p.ended();
+  for (const id of [theirs, own]) {
+    await p.do(["canvas_open", { id }]);
+    await p.ended();
+    await p.do(["canvas_put", { id, text: "changed" }]);
+    const { ask, change } = await p.asked();
+    expect([ask!.canAllowAll, change]).toEqual([false, [{ before: item(id).text, after: "changed" }]]);
+    await p.project.decide(p.id, ask!.action, ask!.key, id === theirs, false);
+    await p.ended();
+  }
+  expect([item(theirs).text, item(own).text]).toEqual(["changed", "# Own"]);
+});
+
+test("the ordinary tools follow the same rule for the files of boxes", async () => {
+  await mine("Plan");
+  const own = (await put({ text: "# Own" })).box!.id;
+  await p.project.setMode(p.id, "edits");
+  await p.do(["write", { path: ".wanderful/Plan.md", content: "taken over" }]);
+  const { ask } = await p.asked();
+  expect([ask!.reason, ask!.canAllowAll]).toEqual(["Change “Plan” on the canvas", false]);
+  await p.project.decide(p.id, ask!.action, ask!.key, false, false);
+  await p.ended();
+  expect(readFileSync(join(box, "Plan.md"), "utf8")).toBe("Plan");
+  await p.do(["write", { path: ".wanderful/Own.md", content: "# Own\n\nmore" }]);
+  await p.ended();
+  await p.project.checkFiles();
+  expect(item(own).text).toBe("# Own\n\nmore");
+});
+
+test.if(process.platform === "darwin")("a command that Auto lets through cannot change a box", async () => {
+  await mine("Plan");
+  const run = (command: string) => Bun.spawnSync(["/bin/bash", "-c", confined(root, command, [], undefined, [join(box, "Plan.md")])!], { cwd: root }).exitCode;
+  for (const command of ["echo x > .wanderful/Plan.md", "rm .wanderful/Plan.md", "mv .wanderful w", "sed -i '' s/P/x/ .wanderful/Plan.md"]) expect([command, run(command) === 0]).toEqual([command, false]);
+  expect([run("cat .wanderful/Plan.md"), run("echo x > other.txt")]).toEqual([0, 0]);
+  expect(readFileSync(join(box, "Plan.md"), "utf8")).toBe("Plan");
+});
+
+test("what a hidden conversation makes is hidden, and its own agent can still read it", async () => {
+  await p.project.setPrivate(p.id, true);
+  const id = (await put({ text: "# Secret plan" })).box!.id;
+  expect(item(id).private).toBe(true);
+  await p.do(["canvas_open", { id }]);
+  await p.ended();
+  expect(tools()[0]!.state).toBe("done");
+});
+
+test("boxes made by agents are the same after a restart", async () => {
+  const id = (await put({ text: "# Plan", suggest_pin: true })).box!.id;
+  const before = item(id);
+  await p.project.close();
+  p = await openProject(base);
+  expect(item(id)).toEqual(before);
+  expect(readdirSync(box).filter((name) => name.startsWith("Plan"))).toEqual(["Plan.md"]);
+});

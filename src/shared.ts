@@ -71,6 +71,10 @@ export type Item = {
   private: boolean;
   /** Every conversation is told that it is there. */
   pinned: boolean;
+  /** The question whose answer made it, for a box that an agent made. */
+  madeBy?: string;
+  /** The agent that made it suggests a pin, and the user has not said yes or no. */
+  suggested?: boolean;
 };
 
 /** What a question said about a pinned box. `gone`: it is not pinned any more. */

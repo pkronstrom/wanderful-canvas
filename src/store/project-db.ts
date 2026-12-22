@@ -162,6 +162,12 @@ const UPGRADES: Upgrade[] = [
       ALTER TABLE exchange ADD COLUMN told TEXT;
       ALTER TABLE box_file ADD COLUMN ino INTEGER;
     `),
+  // Boxes that agents made.
+  (tx) =>
+    tx.exec(`
+      ALTER TABLE item ADD COLUMN made_by TEXT REFERENCES exchange;
+      ALTER TABLE item ADD COLUMN suggested INTEGER NOT NULL DEFAULT 0;
+    `),
 ];
 
 /** As stored in allow_changes, which began as a yes or no. */
@@ -354,20 +360,21 @@ export class ProjectDb {
   async items(): Promise<Item[]> {
     const attached = await this.db.all<{ item_id: string; conversation_id: string }>("SELECT item_id, conversation_id FROM connection ORDER BY rowid");
     const rows = await this.db.all<Record<string, string | number | null>>(
-      `SELECT item.id, item.kind, item.removed_at, item.private, item.pinned, version.* FROM item JOIN item_version AS version ON version.item_id = item.id
+      `SELECT item.id, item.kind, item.removed_at, item.private, item.pinned, item.made_by, item.suggested, version.* FROM item JOIN item_version AS version ON version.item_id = item.id
        WHERE number = (SELECT max(number) FROM item_version WHERE item_id = item.id) ORDER BY item.created_at, item.rowid`,
     );
     const file = (value: unknown): FileRef | undefined => (value ? JSON.parse(value as string) : undefined);
     return rows.map((row) => ({
       id: row.id as string, kind: row.kind as ItemKind, title: row.title as string, text: row.text as string, file: file(row.file), small: file(row.small),
       version: row.number as number, gives: row.gives as Item["gives"], removed: row.removed_at !== null, private: row.private === 1, pinned: row.pinned === 1,
+      madeBy: (row.made_by as string) ?? undefined, suggested: row.suggested === 1,
       attached: attached.filter((one) => one.item_id === row.id).map((one) => one.conversation_id),
     }));
   }
 
   async addItem(item: Item, person: string): Promise<void> {
     await this.db.transaction(async (tx) => {
-      await tx.run("INSERT INTO item (id, map_id, kind, created_by, created_at, pinned, private) VALUES (?, ?, ?, ?, ?, ?, ?)", item.id, await mapOf(tx, person), item.kind, person, Date.now(), item.pinned ? 1 : 0, item.private ? 1 : 0);
+      await tx.run("INSERT INTO item (id, map_id, kind, created_by, created_at, pinned, private, made_by, suggested) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", item.id, await mapOf(tx, person), item.kind, person, Date.now(), item.pinned ? 1 : 0, item.private ? 1 : 0, item.madeBy ?? null, item.suggested ? 1 : 0);
       await putVersion(tx, item);
       for (const id of item.attached) await tx.run("INSERT INTO connection VALUES (?, ?, ?)", item.id, id, person);
     });
@@ -383,6 +390,7 @@ export class ProjectDb {
   setShown(id: string, seen: { private: boolean; pinned: boolean }) {
     // Both kinds have ids of their own, so only one of these finds anything.
     return this.db.transaction(async (tx) => {
+      await tx.run("UPDATE item SET suggested = 0 WHERE id = ?", id);
       for (const table of ["conversation", "item"]) await tx.run(`UPDATE ${table} SET private = ?, pinned = ? WHERE id = ?`, seen.private ? 1 : 0, seen.pinned ? 1 : 0, id);
     });
   }

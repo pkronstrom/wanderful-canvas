@@ -99,7 +99,7 @@ export const Markdown = memo(({ text, marks = NO_MARKS, breaks = false }: { text
 type Tool = Extract<Part, { type: "tool" }>;
 export type Decide = (tool: Tool, allow: boolean, forConversation: boolean) => void;
 
-const VERBS: Record<string, string> = { bash: "Run", read: "Read", find: "Find", grep: "Search", canvas: "Look at", canvas_open: "Read", write: "Write", edit: "Edit" };
+const VERBS: Record<string, string> = { bash: "Run", read: "Read", find: "Find", grep: "Search", canvas: "Look at", canvas_open: "Read", canvas_put: "Put on the canvas", write: "Write", edit: "Edit" };
 const STATES: Record<Tool["state"], string> = {
   waiting: "Waiting", running: "Working", done: "Done", failed: "Failed", refused: "Not done", interrupted: "Cut off", stopped: "Stopped",
 };

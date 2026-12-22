@@ -25,6 +25,7 @@ import { type Hidden, reading, realPath } from "../tools/rules.ts";
 import { commandRule } from "../tools/commands.ts";
 import { confined, wasLimited } from "../tools/sandbox.ts";
 import { findFiles, grepFiles } from "../tools/search.ts";
+import { shortId } from "../items.ts";
 import type { Seen } from "../overview.ts";
 import type { Checked } from "./checker.ts";
 
@@ -37,7 +38,7 @@ export const GoOn = defineSignal({ name: "wanderful.go-on", version: 1, schema: 
 /** What the agent is told, and how a refusal by the user is recognised later. */
 export const REFUSED = "The user refused this.";
 
-const LIMITED = "\n[Wanderful ran this without asking the user, so it could only write inside the project folder and could not read keys. If that is why it failed and it is really needed, run exactly the same command again: the user is then asked.]";
+const LIMITED = "\n[Wanderful ran this without asking the user, so it could only write inside the project folder and could not read keys or change boxes on the canvas. If that is why it failed and it is really needed, run exactly the same command again: the user is then asked.]";
 
 export const HOLD = "wanderful.hold";
 
@@ -72,6 +73,10 @@ export type Waiting = {
   note?: string;
 };
 
+/** What an agent wants on the canvas: words, a web address or a file of the project. With `id` the words of a box that is there. */
+export type Put = { id?: string; text?: string; link?: string; path?: string; pin?: boolean };
+export type BoxChange = { refuse: string } | { id: string; title: string; before: string; ask: boolean };
+
 export type ToolHost = {
   /** The project folder, as a real path. */
   root: string;
@@ -86,6 +91,14 @@ export type ToolHost = {
   look(conversationId: number, what: { search?: string } | { open: string; from?: number }): Promise<Seen>;
   /** Files behind boxes that are hidden from this conversation. */
   hidden(conversationId: number): Hidden;
+  /** Files that belong to boxes. */
+  boxFiles(): string[];
+  /** The name of the box behind a file, when this conversation may not change that box without a question. */
+  keptBox(conversationId: number, path: string): string | undefined;
+  /** What has to happen before this conversation changes a box. */
+  boxChange(conversationId: number, id: string): BoxChange;
+  /** Makes a box, or changes the words of a note. `call` is the same when a call is run again. */
+  put(conversationId: number, call: string, wanted: Put): Promise<{ id: string; title: string }>;
   /** Commands that Auto mode let through and that run now, with the reason. */
   autos: Map<number, string>;
   mode(conversationId: number): Mode;
@@ -104,7 +117,7 @@ const PREAMBLE = `You are an agent in Wanderful, an app where conversations live
   - When the user mentions something you do not have ("the plan", "what we decided", a name you do not know), look on the canvas before you ask or guess.
   - Open what matters with canvas_open before you rely on it. The overview shows only the beginning. Say which box something came from, and point out where boxes disagree.
   - Skip it when the question is small or this conversation already has the answer, and do not look twice for the same thing.
-  - You can only read the canvas. If the user wants something kept there, write it so that it can be pasted into a note, and say so.
+  - Put things there with canvas_put when the user wants something to keep, or the result is a document, a picture or a collection of links. Change your own box instead of making a second one.
 - Answers and notes can show pictures. Use them where seeing helps:
   - ![what it shows](charts/growth.png) shows a PNG, JPEG, GIF or WebP file from the project folder. Give the path from that folder.
   - ![what it shows](https://…) offers a picture from the web, which the user opens with a click. Use only addresses you have seen, never guessed ones, and put nothing from the project in them.
@@ -212,6 +225,24 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
         return { output: [{ type: "text", text }], details: { [BOX]: box! } };
       },
     }),
+    defineTool({
+      name: "canvas_put",
+      description:
+        "Put a box on the user's canvas, linked to this answer: a Markdown document, a web link, or a picture or other file that is in the project. Use it when the user asks for something to keep, or when the result is clearly a document, a picture or a list to come back to. Ordinary answers stay answers. With id, replaces the whole text of a note that is there; the user is asked first when it is pinned or not made in this conversation. Then say in a sentence what you made, and do not repeat its content.",
+      parameters: obj({
+        text: opt(str({ description: "Markdown. Begin with a # heading, which becomes its name" })),
+        link: opt(str({ description: "A web address" })),
+        path: opt(str({ description: "A file in the project. The box follows that file" })),
+        id: opt(str({ description: "The note to change, as canvas gives it. Open it with canvas_open first" })),
+        suggest_pin: opt(bool({ description: "Suggest to the user that every conversation should know of this box. Only for what the whole project depends on" })),
+      }),
+      replay: "safe",
+      execute: async (args, api) => {
+        const { suggest_pin: pin, ...wanted } = args;
+        const box = await host.put(api.conversationId, String(api.taskId), { ...wanted, pin });
+        return { output: [{ type: "text", text: `${args.id ? "Changed" : "Made"} ${shortId(box.id)} "${box.title}".` }], details: { [BOX]: box } };
+      },
+    }),
     // One of these makes its whole round run in order, so two changes from one answer never overlap.
     { ...inGuard(createWriteTool()), executionMode: "sequential" as const },
     { ...inGuard(createEditTool()), executionMode: "sequential" as const },
@@ -220,7 +251,7 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
         prepare: (execution, api) => {
           const { command } = execution;
           // What the user did not see runs with limits. The bookkeeping before it needs none.
-          const runs = host.autos.has(api.taskId) ? confined(root, command, host.hidden(api.conversationId).paths) : undefined;
+          const runs = host.autos.has(api.taskId) ? confined(root, command, host.hidden(api.conversationId).paths, undefined, host.boxFiles()) : undefined;
           execution.command = host.leftovers.wrap(String(api.taskId), command, runs);
         },
       }),
@@ -232,10 +263,12 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
   function judge(name: string, path: string | undefined, conversationId: number) {
     if (["find", "grep", "canvas", "canvas_open"].includes(name)) return { kind: "allow" as const };
     if (name === "bash") return { kind: "ask" as const, reason: "Run a command", canAllowAll: false };
+    if (name === "canvas_put" && path === undefined) return { kind: "allow" as const };
     if (path === undefined) return { kind: "refuse" as const, why: "This tool needs a path." };
     if (host.hidden(conversationId).has(path)) return { kind: "refuse" as const, why: "The user hid this from agents." };
     const verdict = reading(root, path);
     if (verdict === "refused") return { kind: "refuse" as const, why: "Wanderful's own files are off limits." };
+    if (name === "canvas_put") return verdict === "allowed" ? { kind: "allow" as const } : { kind: "refuse" as const, why: "Only files inside the project that hold no secrets can be put on the canvas." };
     if (name === "read") {
       if (verdict === "allowed") return { kind: "allow" as const };
       const reason = verdict === "secret" ? "Read a file that may hold secrets" : "Read a file outside the project";
@@ -245,6 +278,8 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
     const inGit = relative(root, path).split("/").includes(".git");
     const plain = verdict === "allowed" && !inGit;
     const where = verdict === "outside" ? " outside the project" : verdict === "secret" ? " that may hold secrets" : "";
+    const box = host.keptBox(conversationId, path);
+    if (box !== undefined) return { kind: "ask" as const, reason: `Change “${box}” on the canvas`, canAllowAll: false };
     const reason = contentOf(path) === null ? `Create a file${where}` : `Change a file${where}`;
     return { kind: "ask" as const, reason, canAllowAll: plain };
   }
@@ -295,17 +330,27 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
         path = absolute === undefined ? undefined : realPath(absolute);
         if (path !== absolute) target = path;
       }
-      const verdict = judge(call.name, path, conversationId);
+      let verdict: ReturnType<typeof judge> = judge(call.name, path, conversationId);
+      let box: string | undefined;
+      if (call.name === "canvas_put" && args.id !== undefined) {
+        const found = host.boxChange(conversationId, String(args.id));
+        if ("refuse" in found) return { block: found.refuse };
+        // Exactly these words are replaced. If they change while the question waits, nothing is done.
+        box = found.before;
+        shows.subject = found.title;
+        shows.change = [{ before: found.before, after: String(args.text ?? "") }];
+        if (found.ask) verdict = { kind: "ask", reason: `Change “${found.title}” on the canvas`, canAllowAll: false };
+      }
       if (verdict.kind === "refuse") return { block: verdict.why };
       if (verdict.kind === "allow") return undefined;
 
       // The approval is for this action on this file as it is now. The first look decides what "now" means.
-      const key = digest([call.name, args, path ?? null, changes && path ? contentOf(path) : null]);
+      const key = digest([call.name, args, path ?? null, changes && path ? contentOf(path) : (box ?? null)]);
       const first = await api.memo("wanderful.key", key, context);
       if (path !== undefined) await api.memo("wanderful.path", path, context);
       if (first !== key) {
         waiting.delete(api.taskId);
-        return { block: `${args.path} changed while this was waiting, so nothing was done. Look at it again first.` };
+        return { block: `${args.path ?? shows.subject} changed while this was waiting, so nothing was done. Look at it again first.` };
       }
       if (verdict.canAllowAll && host.mode(conversationId) !== "ask") return go();
       const answer = await api.readSignal(Decision, key, context);

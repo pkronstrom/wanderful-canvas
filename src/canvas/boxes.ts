@@ -110,6 +110,13 @@ export class Boxes {
     return { path: moved ? join(this.project.dir, moved) : path, ino };
   }
 
+  /** The box that a file in the canvas folder belongs to. Files that were in the project before are the project's. */
+  ownerOf(path: string): string | undefined {
+    return this.live().find((row) => row.mine && sameName(join(this.at(row).dir, row.path)) === sameName(path))?.itemId;
+  }
+  /** Every file of the canvas's own, as full paths. */
+  ownFiles = () => this.live().filter((row) => row.mine).map((row) => join(this.at(row).dir, row.path));
+
   /** Where a box's file is, from the canvas folder. */
   linkTo(id: string): string | undefined {
     const path = this.pathOf(id);

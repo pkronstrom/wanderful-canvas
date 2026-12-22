@@ -3,11 +3,12 @@ import { inGit } from "./canvas/folder.ts";
 import { indexOf, transcriptOf } from "./canvas/index-file.ts";
 import { UserError } from "./errors.ts";
 import { webPicture } from "./pictures.ts";
-import { basename, join, resolve } from "node:path";
+import { createHash } from "node:crypto";
+import { basename, join, relative, resolve } from "node:path";
 import { Engine, ENGINE_VERSION, type Live, projectInstructions } from "./engine/index.ts";
 import { check } from "./engine/checker.ts";
 import type { Models } from "./engine/models.ts";
-import { REFUSED, type Waiting } from "./engine/tools.ts";
+import { type BoxChange, type Put, REFUSED, type Waiting } from "./engine/tools.ts";
 import { compose, Files, give, type Given, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf } from "./items.ts";
 import type { ConversationInfo, Exchange, FileRef, Item, LiveEvent, MapState, Mode, ModelRef, NewItem, NodeLayout, Place, ProjectInfo, RunningCommand } from "./shared.ts";
 import { type Canvas, open as openBox, overview, search, type Seen } from "./overview.ts";
@@ -40,6 +41,8 @@ const toExchange = (row: ExchangeRow): Exchange => ({
 
 const MAX_QUOTE = 4000;
 const GIT = "git";
+/** What only Wanderful itself says about a new box. */
+type More = Partial<Pick<Item, "private" | "pinned" | "madeBy" | "suggested">>;
 const MAX_PICTURE = 20_000_000;
 const shortName = (question: string) => {
   const line = question.trim().replace(/\s+/g, " ");
@@ -71,6 +74,8 @@ export class Project {
   /** Whether the index may say something else now. */
   private changed = true;
   private boxes!: Boxes;
+  /** The words of a box as a conversation last saw them, so an agent never writes over others it has not read. */
+  private read = new Map<string, string>();
   /** Whether the user knows that this canvas is in a repository, or chose it that way. */
   private knowsGit = true;
 
@@ -114,6 +119,13 @@ export class Project {
           autos: new Map(),
           look: (id, what) => project!.look(id, what),
           hidden: (id) => project!.hidden(byEngine(id)!.id),
+          boxFiles: () => project!.boxes.ownFiles(),
+          keptBox: (id, path) => {
+            const item = project!.items.get(project!.boxes.ownerOf(path) ?? "");
+            return item && !project!.mayChange(byEngine(id)!.id, item) ? item.title : undefined;
+          },
+          boxChange: (id, box) => project!.boxChange(byEngine(id)!.id, box),
+          put: (id, call, wanted) => project!.put(byEngine(id)!.id, call, wanted),
           mode: (id) => byEngine(id)?.mode ?? "ask",
           check: async (id, command, signal) => {
             const row = byEngine(id);
@@ -386,10 +398,10 @@ export class Project {
   }
 
   /** Puts something on the map. The page makes the id, so sending it twice is harmless. */
-  async addItem(wanted: NewItem, isPrivate = false): Promise<void> {
+  async addItem(wanted: NewItem, more: More = {}): Promise<void> {
     await this.inLine(async () => {
       if (this.items.has(wanted.id) || this.conversations.has(wanted.id)) return;
-      if (wanted.from !== undefined) return this.addExisting(wanted.id, wanted.from, wanted.pin === true);
+      if (wanted.from !== undefined) return this.addExisting(wanted.id, wanted.from, { ...more, pinned: wanted.pin === true });
       const { id, kind } = wanted;
       let text = wanted.text?.replaceAll("\r\n", "\n") ?? "";
       let gives: Item["gives"] = "all";
@@ -426,7 +438,7 @@ export class Project {
         }
       }
       if (wanted.attach) this.get(wanted.attach);
-      const item: Item = { id, kind, title: titleOf(kind, text, wanted.name), text, file, small, version: 1, gives, attached: wanted.attach ? [wanted.attach] : [], removed: false, private: isPrivate, pinned: wanted.pin === true };
+      const item: Item = { id, kind, title: titleOf(kind, text, wanted.name), text, file, small, version: 1, gives, attached: wanted.attach ? [wanted.attach] : [], removed: false, private: false, pinned: wanted.pin === true, ...more };
       await this.db.addItem(item, this.person);
       try {
         await this.boxes.add(item);
@@ -444,13 +456,13 @@ export class Project {
   }
 
   /** Puts a file that is already in the project on the map. It stays where it is, and the box follows it. */
-  private async addExisting(id: string, path: string, pinned: boolean): Promise<void> {
+  private async addExisting(id: string, path: string, more: More): Promise<void> {
     const found = this.others().includes(path) ? await this.boxes.inProject(path) : undefined;
     if (!found) throw new UserError("This file is not in the project any more, or is already on the canvas.");
     const { bytes, stamp } = found;
     const name = basename(path);
     const words = bytes && /\.(md|markdown)$/i.test(name) ? readNote(bytes) : undefined;
-    const base = { id, version: 1, attached: [], removed: false, private: false, pinned };
+    const base = { id, version: 1, attached: [], removed: false, private: false, pinned: false, ...more };
     let item: Item;
     if (words !== undefined) item = { ...base, kind: "note", title: titleOf("note", words), text: words, gives: words.length > MAX_SENT ? "part" : "all" };
     else {
@@ -470,11 +482,12 @@ export class Project {
     const text = transcriptOf(this.get(conversationId).name, this.exchanges.get(conversationId)!.map(toExchange));
     if (text.length > MAX_NOTE) throw new UserError("This conversation is too long for one note.");
     // A note of a hidden conversation is hidden too.
-    await this.addItem({ id, kind: "note", text }, this.get(conversationId).private);
+    await this.addItem({ id, kind: "note", text }, { private: this.get(conversationId).private });
   }
 
   /** Changes a note. What an agent was already given stays as it was. `stamp`: which content of its file was changed. */
-  async editItem(id: string, wanted: string, stamp?: string): Promise<{ stamp?: string }> {
+  /** `keep`: the words before stay as a version, because somebody else wrote them. */
+  async editItem(id: string, wanted: string, stamp?: string, keep = false): Promise<{ stamp?: string }> {
     return this.inLine(async () => {
       const item = this.item(id);
       const text = wanted.replaceAll("\r\n", "\n");
@@ -482,7 +495,7 @@ export class Project {
       if (text.length > MAX_NOTE) throw new UserError("This text is too long for a note.");
       if (text === item.text && !item.problem) return { stamp: item.stamp };
       const given = [...this.exchanges.values()].flat().some((exchange) => exchange.used.some((one) => one.id === id && one.version === item.version));
-      const next: Item = { ...item, text, title: titleOf("note", text), gives: text.length > MAX_SENT ? "part" : "all", version: item.version + (given || this.boxes.wroteElsewhere(item) ? 1 : 0) };
+      const next: Item = { ...item, text, title: titleOf("note", text), gives: text.length > MAX_SENT ? "part" : "all", version: item.version + (given || keep || this.boxes.wroteElsewhere(item) ? 1 : 0) };
       await this.boxes.edit(next, stamp);
       return { stamp: this.items.get(id)!.stamp };
     });
@@ -549,7 +562,7 @@ export class Project {
       if (!row && !item) throw new UserError("This is not here.");
       const seen = change((item ?? row)!);
       await this.db.setShown(id, seen);
-      if (item) return this.setItem({ ...item, ...seen });
+      if (item) return this.setItem({ ...item, ...seen, suggested: false });
       Object.assign(row!, seen);
       this.tellInfo(row!);
     });
@@ -568,7 +581,7 @@ export class Project {
     const seen = conversations.filter((row) => !row.private || row.id === me);
     // A private one that this conversation was given as it is now can be read on: long ones are sent only in part.
     const given = new Set((me === undefined ? [] : pathOf(me, [...this.conversations.values()], [...this.exchanges.values()].flat().map(toExchange))).flatMap((one) => one.used?.map(({ id, version }) => `${id} ${version}`) ?? []));
-    const open = items.filter((item) => !item.private || given.has(`${item.id} ${item.version}`));
+    const open = items.filter((item) => !item.private || (me !== undefined && this.makerOf(item) === me) || given.has(`${item.id} ${item.version}`));
     return {
       name: this.info.name,
       conversations: seen.map(({ id, name, from }) => ({ id, name, from })),
@@ -588,8 +601,59 @@ export class Project {
   async look(engineId: number, what: { search?: string } | { open: string; from?: number }): Promise<Seen> {
     const me = [...this.conversations.values()].find((row) => row.engineId === engineId)!.id;
     const canvas = this.canvas(me);
-    if ("open" in what) return openBox(canvas, what.open, what.from);
+    if ("open" in what) {
+      const seen = await openBox(canvas, what.open, what.from);
+      const item = this.items.get(seen.box!.id);
+      if (item) this.read.set(`${me} ${item.id}`, item.text);
+      return seen;
+    }
     return { text: what.search ? await search(canvas, me, what.search) : overview(canvas, me) };
+  }
+
+  /** The conversation whose agent made a box. */
+  private makerOf = (item: Item) => (item.madeBy === undefined ? undefined : this.find(item.madeBy)?.conversationId);
+  /** Whether an agent may change a box without a question: its own, while the rest of the canvas does not rely on it. */
+  private mayChange = (me: string, item: Item) => !item.pinned && this.makerOf(item) === me;
+
+  private boxChange(me: string, wanted: string): BoxChange {
+    const id = wanted.trim().toLowerCase();
+    const found = this.canvas(me).items.filter((item) => id.length >= 4 && item.id.toLowerCase().startsWith(id));
+    const item = found[0];
+    if (!item || found.length > 1) return { refuse: `There is no single box ${wanted} on the canvas. Look at the canvas for the ids.` };
+    if (item.kind !== "note") return { refuse: "Only the text of notes can be changed. Make a new box instead." };
+    if (item.problem) return { refuse: "The file of this note is gone or cannot be read. Tell the user." };
+    const given = pathOf(me, [...this.conversations.values()], [...this.exchanges.values()].flat().map(toExchange)).some((one) => one.used?.some((used) => used.id === item.id && used.version === item.version));
+    if (!given && this.read.get(`${me} ${item.id}`) !== item.text) return { refuse: "This is not the text you last saw. Open it with canvas_open, and then change what it says now." };
+    return { id: item.id, title: item.title, before: item.text, ask: !this.mayChange(me, item) };
+  }
+
+  /** What an agent puts on the canvas. The id follows from the call, so running it again after a crash makes nothing twice. */
+  private async put(me: string, call: string, wanted: Put): Promise<{ id: string; title: string }> {
+    const { text, link, path } = wanted;
+    if ([text, link, path].filter((one) => one !== undefined).length !== 1) throw new UserError("Give exactly one of text, link and path.");
+    let id: string;
+    if (wanted.id !== undefined) {
+      if (!text?.trim()) throw new UserError("Give the whole new text of the note.");
+      const now = this.boxChange(me, wanted.id);
+      if ("refuse" in now) throw new UserError(now.refuse);
+      ({ id } = now);
+      await this.editItem(id, text, this.items.get(id)!.stamp, true);
+    } else {
+      const hash = createHash("sha256").update(`${me} ${call}`).digest("hex");
+      id = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-${hash.slice(12, 16)}-${hash.slice(16, 20)}-${hash.slice(20, 32)}`;
+      const madeBy = this.exchanges.get(me)!.find((one) => !one.closed && ["running", "waiting", "held"].includes(one.state))?.id;
+      const more = { madeBy, private: this.get(me).private, suggested: wanted.pin === true };
+      if (path !== undefined) {
+        const root = realPath(this.info.path);
+        const from = relative(root, realPath(resolve(root, path)));
+        const there = [...this.items.values()].find((item) => !item.removed && this.boxes.pathOf(item.id) === join(root, from));
+        if (there) return { id: there.id, title: there.title };
+        await this.addItem({ id, kind: "file", from }, more);
+      } else await this.addItem(link === undefined ? { id, kind: "note", text } : { id, kind: "link", text: link }, more);
+    }
+    const item = this.items.get(id)!;
+    if (item.kind === "note") this.read.set(`${me} ${id}`, item.text);
+    return { id, title: item.title };
   }
 
   /** Whether an item goes with the next question of a conversation. */

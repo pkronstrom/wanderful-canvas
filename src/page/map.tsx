@@ -97,7 +97,7 @@ export function MapView({ state, active, setActive, fail, goal, covered, showCon
     }),
     ...items.map((item) => {
       const node = layouts.get(item.id);
-      return { id: item.id, ...sizeOf(item.id), at: node?.x !== undefined && node.y !== undefined ? { x: node.x, y: node.y } : undefined };
+      return { id: item.id, parent: item.madeBy && ownerOf(item.madeBy), ...sizeOf(item.id), at: node?.x !== undefined && node.y !== undefined ? { x: node.x, y: node.y } : undefined };
     }),
     ...live.map((blank) => ({ id: blank.id, parent: blank.from && ownerOf(blank.from), ...sizeOf(blank.id), at: blank.at })),
   ];
@@ -602,7 +602,8 @@ export function MapView({ state, active, setActive, fail, goal, covered, showCon
   };
 
   const tidy = () => {
-    const isItem = new Set(items.map((item) => item.id));
+    // What an answer made stands beside it, like a branch.
+    const isItem = new Set(items.filter((item) => !madeLines.some((line) => line.to === item.id)).map((item) => item.id));
     const places = organize(boxes.filter((box) => !isItem.has(box.id)));
     beside(boxes.filter((box) => isItem.has(box.id)).map((box) => ({ ...box, to: itemLines.find((line) => line.from === box.id)?.to })), places);
     act.arrange([...conversations, ...items].map(({ id }) => ({ ...layouts.get(id), id, x: places.get(id)!.x, y: places.get(id)!.y })));
@@ -620,6 +621,10 @@ export function MapView({ state, active, setActive, fail, goal, covered, showCon
     }),
     ...live.filter((blank) => blank.items?.includes(item.id)).map((blank) => ({ from: item.id, to: blank.id, lit: true, next: true })),
   ]);
+  const madeLines: Line[] = items.flatMap((item) => {
+    const from = item.madeBy && ownerOf(item.madeBy);
+    return from && conversations.some((one) => one.id === from) ? [{ from, exchange: item.madeBy, to: item.id, lit: known.has(item.madeBy!), made: true }] : [];
+  });
   const originOf = (item: ConversationInfo) => {
     const parent = parentOf(item, state.exchanges);
     return conversations.find((one) => one.id === parent);
@@ -648,6 +653,7 @@ export function MapView({ state, active, setActive, fail, goal, covered, showCon
           lines={[
             ...branchList.map((item) => ({ from: parentOf(item, state.exchanges)!, exchange: item.from!.exchange, to: item.id, hue: hues.get(item.id), lit: litNodes.has(item.id) && known.has(item.from!.exchange) })),
             ...live.filter((blank) => blank.from).map((blank) => ({ from: ownerOf(blank.from!)!, exchange: blank.from!, to: blank.id, hue: undefined, lit: true })),
+            ...madeLines,
             ...itemLines,
           ]}
           near={[pointed, active]} dim={litNodes.size > 0} loose={drag?.type === "link" && pointer ? { from: drag.from, to: pointer } : undefined} />
@@ -728,7 +734,7 @@ function underline(node: HTMLElement, mark: HTMLElement, z: number): Start | und
 }
 
 /** `next`: it goes with the next question and was not sent yet. Without an exchange it starts at an item. */
-type Line = { from: string; exchange?: string; to: string; hue?: string; lit: boolean; next?: boolean };
+type Line = { from: string; exchange?: string; to: string; hue?: string; lit: boolean; next?: boolean; /** The answer at its start made this box. */ made?: boolean };
 const keyOf = (line: Line) => (line.exchange ? line.to : `${line.from} ${line.to} ${line.next ?? ""}`);
 
 /** Lines from the question or passage a branch is about to the branch. */
@@ -769,7 +775,7 @@ function Edges({ rects, lines, world, tick, zoom, near, dim, loose }: {
         if (!a || !b) return null;
         const { x1, y1, x2, y2 } = ends(a, b, line.exchange ? (starts[line.to]?.y ?? 16) : undefined);
         return (
-          <g key={keyOf(line)} className={`${line.lit ? "lit" : ""} ${line.next ? "next" : ""}`} style={{ ["--bc" as string]: line.hue }}>
+          <g key={keyOf(line)} className={`${line.lit ? "lit" : ""} ${line.next ? "next" : ""} ${line.made ? "made" : ""}`} style={{ ["--bc" as string]: line.hue }}>
             <path d={wire(x1, y1, x2, y2, ((index % 5) - 2) * 9)} />
             <circle cx={x1} cy={y1} r="4" />
           </g>

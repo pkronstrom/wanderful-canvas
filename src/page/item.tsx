@@ -242,6 +242,7 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, act
       </header>
       {open && (
         <>
+          {item.suggested && <p className="what sug">Every conversation should know this? <button className="lk" onClick={() => act.setPinned(id, true)}>Pin</button> <button className="lk" onClick={() => act.setPinned(id, false)}>No</button></p>}
           <div className="ibody">
             {item.problem ? <Trouble item={item} /> : item.kind === "note" ? <NoteBody item={item} focus={focus && !hidden && !item.text} /> : item.kind === "image" ? <Picture item={item} /> : item.kind === "link" ? <LinkBody item={item} /> : <FileBody item={item} />}
           </div>
