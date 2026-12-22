@@ -61,6 +61,9 @@ const wording = (exchange: ExchangeRow, from: ConversationRow["from"]) =>
     ? `About this passage from your earlier answer:\n\n${from.quote.replace(/^/gm, "> ")}\n\n${exchange.question}`
     : exchange.question;
 
+/** Said with the first question on an empty canvas, so its agent does not look there in vain. */
+const NOTHING_ELSE = "(From Wanderful: there is nothing else on the canvas yet, so do not look there for this question.)";
+
 /** One open project: its conversations, what is running in them, and who is watching. */
 export class Project {
   private conversations = new Map<string, ConversationRow>();
@@ -1015,11 +1018,20 @@ export class Project {
     });
   }
 
+  /** Whether a conversation starts on a canvas with nothing on it but itself and what goes along. Then there is nothing to look for. */
+  private nothingElse(exchange: ExchangeRow): boolean {
+    const me = exchange.conversationId;
+    if (exchange.number !== 1 || this.get(me).from) return false;
+    const { conversations, exchanges, items, private: hidden } = this.canvas(me);
+    const given = new Set(exchange.used.map((one) => one.id));
+    return !hidden && conversations.every((one) => one.id === me || !exchanges.some((it) => it.conversationId === one.id)) && items.every((one) => given.has(one.id));
+  }
+
   /** Hands a run to the engine, returns once the engine has stored it, and stores the result when it ends. */
   private async start(runId: string, exchange: ExchangeRow, again: boolean): Promise<void> {
     this.runExchange.set(runId, exchange.id);
     const conversation = this.conversations.get(exchange.conversationId)!;
-    const question = await compose(wording(exchange, conversation.from), exchange.used, this.files, pinText(exchange.told ?? []));
+    const question = await compose(wording(exchange, conversation.from), exchange.used, this.files, [this.nothingElse(exchange) ? NOTHING_ELSE : "", pinText(exchange.told ?? [])].filter(Boolean).join("\n\n"));
     return new Promise((placed, refused) => {
       this.engine
         .run(conversation.engineId, { id: runId, question, again, firstEntry: exchange.firstEntry }, placed)

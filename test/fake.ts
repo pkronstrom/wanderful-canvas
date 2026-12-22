@@ -11,16 +11,21 @@ type Call = [name: string, args: Record<string, unknown>];
 export function fakeModels(speed = 2000) {
   const faux = fauxProvider({ tokensPerSecond: speed });
   const checks: Check[] = [];
+  /** The newest question as it was sent, with what the app says before it. */
+  const sent: string[] = [];
   let calls = 0;
   let failing = false;
   faux.setResponses(
     Array(500).fill((context: { messages: { role: string; content: unknown }[] }) => {
-      const text = (message: { content: unknown }) =>
+      const whole = (message: { content: unknown }) =>
         typeof message.content === "string"
           ? message.content
           : (message.content as { type?: string; text?: string; data?: string }[]).map((block) => (block.type === "image" ? `<picture of ${Buffer.from(block.data!, "base64").length} bytes>` : (block.text ?? ""))).join("");
+      // Not what the app says about an empty canvas, which goes with every first question.
+      const text = (message: { content: unknown }) => whole(message).replaceAll(/\(From Wanderful: [^)]*\)\n\n(?:The user's question:\n\n)?/g, "");
       const messages = context.messages.filter((message) => message.role !== "system");
       const last = messages.at(-1)!;
+      if (last.role === "user") sent.push(whole(last));
       if (last.role === "user" && text(last).startsWith('{"projectFolder"')) {
         const asked = JSON.parse(text(last)) as Check;
         checks.push(asked);
@@ -46,5 +51,5 @@ export function fakeModels(speed = 2000) {
   );
   const models = createModels();
   models.setProvider(faux.provider);
-  return { models, model: { provider: "faux", modelId: "faux-1" }, state: faux.state, checks, fail: (on: boolean) => void (failing = on) };
+  return { models, model: { provider: "faux", modelId: "faux-1" }, state: faux.state, checks, sent, fail: (on: boolean) => void (failing = on) };
 }

@@ -89,3 +89,19 @@ test("only the newest are told when there are very many, and pins are kept", asy
   expect((await db.exchanges(open.id))[0]!.told?.length).toBe(MAX_PINS);
   await db.db.close();
 });
+
+test("only the first question on an empty canvas says that there is nothing to look for", async () => {
+  const said = () => open.fake.sent.at(-1)!.includes("nothing else on the canvas");
+  await told();
+  expect(said()).toBe(true);
+  await told();
+  expect(said()).toBe(false);
+  await another("33333333-c");
+  expect(said()).toBe(false);
+});
+
+test("a first question does not call a canvas empty that has a box on it", async () => {
+  await note("11111111-a", "Loose", false);
+  await told();
+  expect(open.fake.sent.at(-1)).not.toContain("nothing else on the canvas");
+});
