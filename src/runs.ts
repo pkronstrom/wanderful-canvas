@@ -311,7 +311,9 @@ export class Project {
   /** What is on one canvas, for an agent in another program. It sees no more than the agents here. */
   async pickup(tab: string, what: { all: boolean } | { open: string; from?: number }): Promise<string> {
     await this.inLine(() => this.boxes.check(true));
-    const canvas = this.canvas();
+    // Full paths: the one that reads this does not know where the canvas keeps its files.
+    const seen = this.canvas();
+    const canvas = { ...seen, items: seen.items.map((one) => ({ ...one, path: this.boxes.pathOf(one.id) })) };
     if ("all" in what) return treeOf(canvas, tab, what.all);
     const own = { ...canvas, conversations: canvas.conversations.filter((one) => one.tab === tab), items: canvas.items.filter((one) => one.tab === tab) };
     const { text, box } = await openBox(own, what.open, what.from).catch((error) => {

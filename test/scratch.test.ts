@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { folders, openProject } from "./helpers.ts";
 
@@ -32,7 +32,7 @@ test("a scratch canvas starts with its brief, sends it with the first question, 
     expect(tree).toMatch(/└─ Conversation bbbbbbbb .*\n(.*\n)*.*└─ Added note \w{8} "Friction" \[made by an agent\]/);
     expect(tree).toContain("1 more is hidden from agents by the user.");
     for (const not of ["Surprise", "another canvas", "brief "]) expect(tree).not.toContain(not);
-    expect(await p.project.pickup(tab, { open: "cccccccc" })).toMatch(/^File: .*Mine\.md\n/);
+    expect(await p.project.pickup(tab, { open: "cccccccc" })).toStartWith(`File: ${realpathSync(join(root, ".wanderful", "Mine.md"))}\n`);
     for (const not of ["dddddddd", "eeeeeeee"]) await expect(p.project.pickup(tab, { open: not })).rejects.toThrow("There is no");
     await p.project.editItem(`${tab}-brief`, "# Brief: Checkout redesign\n\nNew goal");
     expect(await changed()).toContain("Revised brief");
