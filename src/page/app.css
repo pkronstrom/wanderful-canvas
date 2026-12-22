@@ -191,7 +191,7 @@ button,.stage{-webkit-tap-highlight-color:transparent}button{touch-action:manipu
 .big{margin:auto;max-width:96vw;max-height:96vh;padding:0;border:0;background:none;color:#fff;overflow:visible}.big::backdrop{background:#000c}.big img{display:block;max-width:92vw;max-height:86vh;margin:auto;border-radius:3px}.big p{margin:8px 0 0;text-align:center}.big button{position:fixed;top:50%;width:44px;height:60px;margin-top:-30px;font-size:34px;color:#fff;background:none;border:0;left:4px}.big button:last-child{left:auto;right:4px}
 .qa{flex:none}.fm{display:flex;flex:none;gap:4px;padding:0 24px 5px 6px;color:var(--mut)}.fm select{min-width:0;flex:0 1 auto;border:0;background:none;padding:2px;font-size:calc(11.5px*var(--text))}.fm option,.fm optgroup{color:var(--ink);background:var(--paper)}.qa:not(.has):not(:focus-within) .fm{display:none}
 .reader .fm{padding:0 max(16px,calc((100% - 640px)/2)) 8px}@media(pointer:coarse){.fm select{min-height:36px;font-size:16px}}
-[data-check]{display:inline-block;width:1em;height:1em;margin:0 .35em 0 0;border:1.5px solid var(--mut);border-radius:3px;vertical-align:-.14em;position:relative}[data-check=yes]{background:var(--fill);border-color:var(--fill)}[data-check=yes]::after{content:"";position:absolute;left:30%;top:4%;width:28%;height:62%;border:solid var(--on);border-width:0 2px 2px 0;transform:rotate(42deg)}
+[data-check]{display:inline-block;width:round(1.05em,1px);height:round(1.05em,1px);margin:0 .4em 0 0;border:1.5px solid var(--mut);border-radius:3px;vertical-align:-.2em;position:relative}[data-check=yes]{background:var(--fill);border-color:var(--fill)}[data-check=yes]::after{content:"";position:absolute;inset:-1.5px;background:var(--on);clip-path:polygon(23% 48%,32% 39%,44% 51%,68% 26%,77% 35%,44% 69%)}
 .ans li:has(>[data-check],>p>[data-check]:first-child){list-style:none;margin-left:-1.35em}.nv:not(.still) [data-check]{cursor:pointer}
 /* The first question of something new */
 .node.draft .med{padding:6px 10px 0;color:var(--mut);font-size:calc(11.5px*var(--text))}.node.draft .med p{margin:0}
@@ -209,3 +209,7 @@ button,.stage{-webkit-tap-highlight-color:transparent}button{touch-action:manipu
 .node:not(.draft) .cp:has(textarea:placeholder-shown) .stop+.go{display:none}.node:not(.draft) .cp .stop{border:0;background:none;color:var(--mut)}.node:not(.draft) .cp .stop:hover{background:var(--soft);color:var(--ink)}.stop .i{fill:currentColor}
 /* The field below has a line of its own */
 .node .sc>.ck:last-child{border-bottom:0}
+/* A connection can be ended on its line */
+.edges path.hit{stroke:transparent!important;stroke-width:16!important;stroke-dasharray:none!important;pointer-events:stroke;cursor:pointer}
+.cut{position:absolute;z-index:8;width:20px;height:20px;margin:-10px 0 0 -10px;padding:0;display:grid;place-items:center;border:1px solid var(--line);border-radius:50%;background:var(--paper);color:var(--mut)}.cut:hover{color:var(--ink);border-color:var(--ink)}.cut .i{width:9px;height:9px;stroke-width:2.2}
+@media(pointer:coarse){.cut{width:36px;height:36px;margin:-18px 0 0 -18px}.cut .i{width:13px;height:13px}}

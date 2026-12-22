@@ -13,7 +13,8 @@ const projectInAddress = () => new URLSearchParams(location.hash.slice(1)).get("
 function App() {
   const [project, setProject] = useState(projectInAddress);
   useEffect(() => {
-    const changed = () => setProject(projectInAddress());
+    // A link to one canvas is read when the page starts.
+    const changed = () => (new URLSearchParams(location.hash.slice(1)).has("tab") ? location.reload() : setProject(projectInAddress()));
     addEventListener("hashchange", changed);
     return () => removeEventListener("hashchange", changed);
   }, []);

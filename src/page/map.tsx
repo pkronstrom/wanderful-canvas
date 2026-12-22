@@ -703,7 +703,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     const target = event.target as HTMLElement;
     if (byFinger.current) pointAt(target);
     const id = target.closest<HTMLElement>("[data-node]")?.dataset.node;
-    if (!target.closest("[data-node], .tools, .port") && active) return setActive(undefined);
+    if (!target.closest("[data-node], .tools, .port, .cut, .hit") && active) return setActive(undefined);
     if (id && id !== active && (conversations.some((item) => item.id === id) || items.some((item) => item.id === id)) && !target.closest("button, a, mark")) {
       setFocusItem(undefined);
       setActive(id);
@@ -747,15 +747,17 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     // One line for each conversation it was given to or is connected to: dashed while something waits to be sent.
     ...conversations.flatMap((one) => {
       const next = item.attached.includes(one.id) && !!due.get(one.id)?.some((waits) => waits.id === item.id);
-      // The dotted line from the answer that made it is enough.
-      const given = item.attached.includes(one.id) || (item.madeBy ? ownerOf(item.madeBy) : undefined) !== one.id && own.get(one.id)?.some((exchange) => exchange.sent && exchange.used?.some((used) => used.id === item.id));
-      return next || given ? [{ from: item.id, to: one.id, lit: next ? one.id === active : litNodes.has(one.id), next }] : [];
+      const joined = item.attached.includes(one.id);
+      // A note that is not connected any more was disconnected. A file is given once, and that stays true.
+      const given = joined || item.kind !== "note" && (item.madeBy ? ownerOf(item.madeBy) : undefined) !== one.id && own.get(one.id)?.some((exchange) => exchange.sent && exchange.used?.some((used) => used.id === item.id));
+      return next || given ? [{ from: item.id, to: one.id, lit: next ? one.id === active : litNodes.has(one.id), next, cut: joined ? () => act.attach(item.id, one.id, false) : undefined }] : [];
     }),
     ...live.filter((blank) => blank.items?.includes(item.id)).map((blank) => ({ from: item.id, to: blank.id, lit: true, next: true })),
   ]);
   const madeLines: Line[] = items.flatMap((item) => {
     const from = item.madeBy && ownerOf(item.madeBy);
-    return from && conversations.some((one) => one.id === from) ? [{ from, exchange: item.madeBy, to: item.id, lit: known.has(item.madeBy!), made: true }] : [];
+    // One line is enough when it was also connected to the conversation that made it.
+    return from && !item.attached.includes(from) && conversations.some((one) => one.id === from) ? [{ from, exchange: item.madeBy, to: item.id, lit: known.has(item.madeBy!), made: true }] : [];
   });
   const originOf = (item: ConversationInfo) => {
     const parent = parentOf(item, state.exchanges);
@@ -876,7 +878,7 @@ function underline(node: HTMLElement, mark: HTMLElement, z: number): Start | und
 }
 
 /** `next`: it goes with the next question and was not sent yet. Without an exchange it starts at an item. */
-type Line = { from: string; exchange?: string; to: string; hue?: string; lit: boolean; next?: boolean; /** The answer at its start made this box. */ made?: boolean };
+type Line = { from: string; exchange?: string; to: string; hue?: string; lit: boolean; next?: boolean; /** The answer at its start made this box. */ made?: boolean; /** Ends the connection it shows. */ cut?: () => void };
 const keyOf = (line: Line) => (line.exchange ? line.to : `${line.from} ${line.to} ${line.next ?? ""}`);
 
 /** Lines from the question or passage a branch is about to the branch. */
@@ -908,8 +910,14 @@ function Edges({ rects, lines, world, tick, zoom, near, dim, loose }: {
     }
     setStarts((before) => (JSON.stringify(before) === JSON.stringify(next) ? before : next));
   });
+  const [hot, setHot] = useState<string>();
+  const cooling = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const point = (key: string) => { clearTimeout(cooling.current); setHot(key); };
+  // Long enough to get from the line to its button.
+  const leave = () => { clearTimeout(cooling.current); cooling.current = setTimeout(() => setHot(undefined), 500); };
+  const hotAt = lines.findIndex((line) => line.cut && keyOf(line) === hot);
   void tick;
-  const ways = route(lines.map((line) => ({ from: line.from, to: line.to, y: line.exchange ? (starts[line.to]?.y ?? 16) : undefined })), rects);
+  const ways = route(lines.map((line) => ({ from: line.from, to: line.to, y: line.exchange ? (starts[line.to]?.y ?? 16) : undefined, down: line.made })), rects);
   return (
     <>
     <svg className={`edges ${dim ? "dim" : ""}`} aria-hidden="true">
@@ -919,17 +927,22 @@ function Edges({ rects, lines, world, tick, zoom, near, dim, loose }: {
         return (
           <g key={keyOf(line)} className={`${line.lit ? "lit" : ""} ${line.next ? "next" : ""} ${line.made ? "made" : ""}`} style={{ ["--bc" as string]: line.hue }}>
             <path d={way.path} />
+            {line.cut && <path className="hit" d={way.path} onPointerEnter={() => point(keyOf(line))} onPointerLeave={leave} onClick={() => point(keyOf(line))} />}
             <circle cx={way.x} cy={way.y} r="4" />
           </g>
         );
       })}
       {loose && <path className="loose" d={wire(loose.from.x, loose.from.y, loose.to.x, loose.to.y)} />}
     </svg>
+    {hotAt >= 0 && ways[hotAt] && (
+      <button className="cut" style={{ left: ways[hotAt]!.mid.x, top: ways[hotAt]!.mid.y }} onPointerEnter={() => point(hot!)} onPointerLeave={leave} onPointerDown={(event) => event.stopPropagation()}
+        onClick={() => { setHot(undefined); lines[hotAt]!.cut!(); }} aria-label="Disconnect" title="Disconnect"><Icon name="close" /></button>
+    )}
     <svg className="edges inner" aria-hidden="true">
       {lines.map((line, index) => {
         const [a, b, start] = [rects.get(line.from), rects.get(line.to), line.exchange ? starts[line.to] : undefined];
         if (!a || !b || start?.left === undefined || start.right === undefined || !(near.includes(line.from) || near.includes(line.to))) return null;
-        const right = b.x + b.w / 2 > a.x + a.w / 2;
+        const right = (ways[index]?.x ?? b.x) > a.x + a.w / 2;
         return (
           <g key={line.to} className={line.lit ? "lit" : ""} style={{ ["--bc" as string]: line.hue }}>
             <path d={`M${right ? a.x + a.w : a.x} ${ways[index]?.y ?? a.y + start.y}H${a.x + (right ? start.right : start.left)}`} />

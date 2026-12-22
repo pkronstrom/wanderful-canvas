@@ -109,3 +109,22 @@ test("all boxes on the grid still leave room between them", () => {
   expect([...all.values()].every((one) => one.x % 24 === 0 && one.y % 24 === 0)).toBe(true);
   expect(settle(all)).toEqual(all);
 });
+
+test("a line to a box partly below its own never runs under it, and starts where its dot is", () => {
+  const a = { x: 0, y: 0, w: 300, h: 460 };
+  const hidden = (path: string, box: typeof a) => partsOf(path).some((p) => p.X > box.x + 1 && p.x < box.x + box.w - 1 && p.Y > box.y + 1 && p.y < box.y + box.h - 1);
+  for (const x of [-400, -280, -200, 0, 100, 220, 290, 310]) {
+    const b = { x, y: 560, w: 250, h: 40 };
+    for (const down of [true, false]) {
+      const way = route([{ from: "a", to: "b", y: 100, down }], new Map([["a", a], ["b", b]]))[0]!;
+      expect(hidden(way.path, a)).toBe(false);
+      expect(hidden(way.path, b)).toBe(false);
+      expect(way.path.startsWith(`M${way.x} ${way.y}`)).toBe(true);
+    }
+  }
+  // Made by an answer, and right below: straight down.
+  expect(route([{ from: "a", to: "b", y: 100, down: true }], new Map([["a", a], ["b", { x: 200, y: 560, w: 250, h: 40 }]]))[0]!.path).toBe("M250 460L250 560");
+  // Two branches below do not lie on each other.
+  const two = route([{ from: "a", to: "b", y: 130 }, { from: "a", to: "c", y: 100 }], new Map([["a", a], ["b", { x: 200, y: 560, w: 250, h: 40 }], ["c", { x: 200, y: 700, w: 250, h: 40 }]])).map((way) => way!.path);
+  expect(touches(two[0]!, two[1]!)).toBe(false);
+});

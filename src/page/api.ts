@@ -2,9 +2,12 @@ import type { LiveEvent } from "../shared.ts";
 
 /** The address carries the secret once, after `#`, which browsers never send anywhere. It is then kept for this address only. */
 const given = new URLSearchParams(location.hash.slice(1));
-if (given.has("key")) {
-  localStorage.setItem("key", given.get("key")!);
-  const project = given.get("project");
+if (given.has("key") || given.has("tab")) {
+  if (given.has("key")) localStorage.setItem("key", given.get("key")!);
+  const [project, tab, conversation, ask] = ["project", "tab", "in", "ask"].map((name) => given.get(name));
+  if (project && tab) localStorage.setItem(`tab:${project}`, tab);
+  // A first question that somebody suggests. It waits in the field, and what is being written there already stays.
+  if (conversation && ask && !localStorage.getItem(`draft:${conversation}`)) localStorage.setItem(`draft:${conversation}`, ask);
   history.replaceState(null, "", project ? `/#project=${project}` : "/");
 }
 const headers = () => ({ authorization: `Bearer ${localStorage.getItem("key") ?? ""}` });

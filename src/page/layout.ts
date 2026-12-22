@@ -147,6 +147,8 @@ export function wire(x1: number, y1: number, x2: number, y2: number): string {
 }
 
 const APART = 7;
+/** How far a line goes out before it turns along its box. */
+const OUT = 18;
 /** How many boxes a line runs under. */
 const under = (points: Point[], boxes: Rect[]) =>
   boxes.filter((box) => points.some(([x, y], i) => {
@@ -157,20 +159,48 @@ const lengthOf = (points: Point[]) => points.reduce((sum, [x, y], i) => (i ? sum
 
 /**
  * All lines of the map, planned together: lines from one box do not lie on each other or cross where that can be helped,
- * and go round the boxes in between. `y` is how far down in its first box a line has to start.
+ * and go round the boxes in between. `y` is how far down in its first box a line has to start. `down`: it may start at the
+ * lower or upper edge instead, when the other box is there.
  */
-export function route(lines: { from: string; to: string; y?: number }[], rects: ReadonlyMap<string, Rect>): ({ path: string; x: number; y: number } | undefined)[] {
+export function route(lines: { from: string; to: string; y?: number; down?: boolean }[], rects: ReadonlyMap<string, Rect>): ({ path: string; x: number; y: number; mid: { x: number; y: number } } | undefined)[] {
   const all = lines.map((line) => {
     const [a, b] = [rects.get(line.from), rects.get(line.to)];
     if (!a || !b) return undefined;
-    const at = ends(a, b, line.y);
+    const below = b.y >= a.y + a.h || b.y + b.h <= a.y;
+    const shared = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+    const at = ends(a, b, line.down && below && shared > EDGE * 2 ? undefined : line.y);
     const upright = at.x1 === at.x2 && at.y1 !== at.y2;
     const dir = at.x1 === a.x ? -1 : 1;
     const points: Point[] = [[at.x1, at.y1], [at.x2, at.y2]];
-    return { line, a, b, ...at, upright, dir, turn: (at.x1 + at.x2) / 2, points };
+    // Above or below, and not far enough aside: from side to side it would run back under its own box.
+    const bent = !upright && below && (at.x2 - at.x1) * dir < OUT;
+    return { line, a, b, ...at, upright, bent, dir, turn: (at.x1 + at.x2) / 2, points };
   });
+  const bends = new Map<string, number>();
+  for (const one of all) {
+    if (!one?.bent) continue;
+    const { a, b, y1 } = one;
+    const edge = b.y > a.y ? b.y : b.y + b.h;
+    /** Out at one side, and straight into the box where it sticks out there. */
+    const corner = (dir: number): Point[] | undefined => {
+      const x1 = dir > 0 ? a.x + a.w : a.x;
+      const n = bends.get(`${one.line.from} ${dir}`) ?? 0;
+      const x = dir > 0 ? Math.max(x1 + OUT, b.x + EDGE) + n * APART : Math.min(x1 - OUT, b.x + b.w - EDGE) - n * APART;
+      return x >= b.x + EDGE && x <= b.x + b.w - EDGE ? [[x1, y1], [x, y1], [x, edge]] : undefined;
+    };
+    const round = (dir: number): Point[] => {
+      const n = bends.get(`${one.line.from} ${dir}`) ?? 0;
+      const x = (dir > 0 ? Math.max(a.x + a.w, b.x + b.w) + OUT : Math.min(a.x, b.x) - OUT) + dir * n * APART;
+      const y2 = b.y + Math.min(EDGE, b.h / 2);
+      return [[dir > 0 ? a.x + a.w : a.x, y1], [x, y1], [x, y2], [dir > 0 ? b.x + b.w : b.x, y2]];
+    };
+    one.points = corner(one.dir) ?? corner(-one.dir) ?? round(one.dir);
+    one.dir = one.points[0]![0] === a.x ? -1 : 1;
+    const key = `${one.line.from} ${one.dir}`;
+    bends.set(key, (bends.get(key) ?? 0) + 1);
+  }
   const sides = new Map<string, NonNullable<(typeof all)[number]>[]>();
-  for (const one of all) if (one && !one.upright) sides.set(`${one.line.from} ${one.dir}`, [...(sides.get(`${one.line.from} ${one.dir}`) ?? []), one]);
+  for (const one of all) if (one && !one.upright && !one.bent) sides.set(`${one.line.from} ${one.dir}`, [...(sides.get(`${one.line.from} ${one.dir}`) ?? []), one]);
 
   for (const side of sides.values()) {
     side.sort((a, b) => a.y1 - b.y1 || a.b.y - b.b.y);
@@ -196,7 +226,7 @@ export function route(lines: { from: string; to: string; y?: number }[], rects: 
     if (!one) return undefined;
     const { a, b, dir } = one;
     const others = [...rects].filter(([id]) => id !== one.line.from && id !== one.line.to).map(([, rect]) => rect);
-    if (!one.upright && one.y1 !== one.y2) {
+    if (!one.upright && !one.bent && one.y1 !== one.y2) {
       const [from, to] = [Math.min(one.y1, one.y2), Math.max(one.y1, one.y2)];
       const free = (x: number) => !taken.some((it) => it.box !== one.line.from && Math.abs(it.x - x) < APART - 1 && it.from < to && it.to > from);
       const room = Math.abs(one.x2 - one.x1) / 2 - 12;
@@ -208,9 +238,9 @@ export function route(lines: { from: string; to: string; y?: number }[], rects: 
     if (under(one.points, others)) {
       let best = one.points;
       const ways: Point[][] = [];
-      if (one.upright) {
-        const y = (box: Rect) => box.y + Math.min(EDGE, box.h / 2);
-        for (const x of [Math.max(a.x + a.w, b.x + b.w) + 18, Math.min(a.x, b.x) - 18]) {
+      if (one.upright || one.bent) {
+        const y = (box: Rect) => (box === a && one.bent ? one.y1 : box.y + Math.min(EDGE, box.h / 2));
+        for (const x of [Math.max(a.x + a.w, b.x + b.w) + OUT, Math.min(a.x, b.x) - OUT]) {
           const right = x > a.x;
           ways.push([[right ? a.x + a.w : a.x, y(a)], [x, y(a)], [x, y(b)], [right ? b.x + b.w : b.x, y(b)]]);
         }
@@ -234,6 +264,8 @@ export function route(lines: { from: string; to: string; y?: number }[], rects: 
       if (next[0] === x) taken.push({ x, from: Math.min(y, next[1]), to: Math.max(y, next[1]), box: one.line.from });
       else if (i > 0 && i < one.points.length - 2) channels.push({ y, from: Math.min(x, next[0]), to: Math.max(x, next[0]) });
     });
-    return { path: through(one.points), x: one.points[0]![0], y: one.points[0]![1] };
+    // The middle of its longest part, where something can be put on it.
+    const [from, to] = one.points.slice(1).map((next, i) => [one.points[i]!, next] as const).reduce((best, part) => (lengthOf([...part]) > lengthOf([...best]) ? part : best));
+    return { path: through(one.points), x: one.points[0]![0], y: one.points[0]![1], mid: { x: (from[0] + to[0]) / 2, y: (from[1] + to[1]) / 2 } };
   });
 }
