@@ -9,6 +9,14 @@ const ICONS = {
   stop: "M4.5 4.5h7v7h-7z",
   folder: "M2 4h4.5L8 6h6v7H2z",
   close: "m4 4 8 8M12 4l-8 8",
+  chat: "M3 3.5h10v7H7.5L4.5 13v-2.5H3z",
+  branch: "M4 5.1v5.8M12 7.6c0 2.5-8 .5-8 3.3M5.6 3.5a1.6 1.6 0 1 1-3.2 0 1.6 1.6 0 0 1 3.2 0M5.6 12.5a1.6 1.6 0 1 1-3.2 0 1.6 1.6 0 0 1 3.2 0M13.6 6a1.6 1.6 0 1 1-3.2 0 1.6 1.6 0 0 1 3.2 0",
+  full: "M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5 9 7M2.5 13.5 7 9",
+  trash: "M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.5 8.5h6l.5-8.5M7 7v3.500M9 7v3.500",
+  plus: "M8 3v10M3 8h10",
+  edit: "m3 13 .8-3L11 2.8 13.200 5 6 12.200z",
+  tidy: "M3 3h4v4H3zM9 3h4v4H9zM3 9h4v4H3zM9 9h4v4H9z",
+  undo: "M3 8a5 5 0 1 0 1.500-3.500L3 6M3 2.500V6h3.500",
 };
 export const Icon = ({ name }: { name: keyof typeof ICONS }) => (
   <svg className="i" viewBox="0 0 16 16" aria-hidden="true"><path d={ICONS[name]} /></svg>
@@ -20,11 +28,49 @@ DOMPurify.addHook("afterSanitizeAttributes", (node) => {
   node.setAttribute("rel", "noopener noreferrer");
 });
 
-export const Markdown = memo(({ text }: { text: string }) => {
-  const html = useMemo(
-    () => DOMPurify.sanitize(marked.parse(text, { async: false, gfm: true }), { FORBID_TAGS: ["style", "form", "input", "button", "svg", "math"], FORBID_ATTR: ["style", "id", "class"] }),
-    [text],
-  );
+/** A passage a branch is about, and that branch. */
+export type Mark = { conversation: string; name: string; quote: string };
+
+/** Turns each quoted passage into a link to its branch. Spaces and line breaks may differ from how it was selected. */
+function withMarks(html: string, marks: Mark[]): string {
+  const page = document.createElement("template");
+  page.innerHTML = html;
+  for (const mark of marks) {
+    const walker = document.createTreeWalker(page.content, NodeFilter.SHOW_TEXT);
+    const letters: { node: Text; at: number }[] = [];
+    let plain = "";
+    for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null)
+      for (let at = 0; at < node.data.length; at++)
+        if (/\S/.test(node.data[at]!)) {
+          plain += node.data[at];
+          letters.push({ node, at });
+        }
+    const quote = mark.quote.replace(/\s+/g, "");
+    const start = quote ? plain.indexOf(quote) : -1;
+    if (start < 0) continue;
+    const spans = new Map<Text, [number, number]>();
+    for (const { node, at } of letters.slice(start, start + quote.length)) spans.set(node, [spans.get(node)?.[0] ?? at, at + 1]);
+    for (const [node, [from, to]] of spans) {
+      const range = document.createRange();
+      range.setStart(node, from);
+      range.setEnd(node, to);
+      const link = document.createElement("mark");
+      link.dataset.goto = mark.conversation;
+      link.tabIndex = 0;
+      link.setAttribute("role", "link");
+      link.title = `Go to the branch “${mark.name}”`;
+      range.surroundContents(link);
+    }
+  }
+  return page.innerHTML;
+}
+
+const NO_MARKS: Mark[] = [];
+export const Markdown = memo(({ text, marks = NO_MARKS }: { text: string; marks?: Mark[] }) => {
+  const html = useMemo(() => {
+    const clean = DOMPurify.sanitize(marked.parse(text, { async: false, gfm: true }), { FORBID_TAGS: ["style", "form", "input", "button", "svg", "math", "img", "video", "audio", "picture"], FORBID_ATTR: ["style", "id", "class"], ALLOW_DATA_ATTR: false });
+    return marks.length ? withMarks(clean, marks) : clean;
+  }, [text, marks]);
   return <div className="ans" dangerouslySetInnerHTML={{ __html: html }} />;
 });
 
@@ -43,6 +89,7 @@ export function ToolCall({ tool, decide, busy }: { tool: Tool; decide: Decide; b
       <section className="askbox" aria-label={tool.ask.reason}>
         <h3>{tool.ask.reason}</h3>
         <pre>{tool.subject}</pre>
+        {tool.ask.target && <p>This is a link. It leads to <code>{tool.ask.target}</code></p>}
         <Change change={tool.change} />
         <div className="acts">
           <button className="chip pri" disabled={busy} onClick={() => decide(tool, true, false)}>Allow once</button>
@@ -74,9 +121,9 @@ const Change = ({ change }: { change: Tool["change"] }) => (
   ))}</>
 );
 
-export const Parts = ({ parts, ...rest }: { parts: Part[]; decide: Decide; busy: boolean }) => (
+export const Parts = ({ parts, marks, ...rest }: { parts: Part[]; marks?: Mark[]; decide: Decide; busy: boolean }) => (
   <>{parts.map((part, index) =>
-    part.type === "text" ? <Markdown key={index} text={part.text} />
+    part.type === "text" ? <Markdown key={index} text={part.text} marks={marks} />
     : part.type === "thinking" ? <details className="tool" key={index}><summary className="tl"><Icon name="chev" />Thinking</summary><Markdown text={part.text} /></details>
     : <ToolCall key={part.id} tool={part} {...rest} />,
   )}</>

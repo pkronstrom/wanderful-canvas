@@ -10,6 +10,7 @@ if (given.has("key")) {
 const headers = () => ({ authorization: `Bearer ${localStorage.getItem("key") ?? ""}` });
 
 export class SignedOut extends Error {}
+export const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 async function check(response: Response): Promise<Response> {
   if (response.status === 401) throw new SignedOut("Wanderful was restarted.");

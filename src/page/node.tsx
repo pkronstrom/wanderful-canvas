@@ -1,0 +1,142 @@
+import { memo, useLayoutEffect, useRef, useState } from "react";
+import type { ConversationInfo, Exchange, NodeLayout } from "../shared.ts";
+import { useCommands } from "./commands.ts";
+import { Composer, ExchangeView, useDraft, useFollow } from "./exchange.tsx";
+import { nameOf, statusOf } from "./model.ts";
+import { Icon } from "./parts.tsx";
+
+export const WIDTH = 330;
+export type Blank = { id: string; from?: string; label: string; at?: { x: number; y: number } };
+
+const lastWords = (exchanges: Exchange[]) => {
+  const last = exchanges.at(-1);
+  const text = last?.parts.findLast((part) => part.type === "text")?.text ?? last?.question ?? "";
+  return text.slice(0, 400).replace(/[#*`_>|]+/g, "").replace(/\s+/g, " ").trim();
+};
+
+/** One conversation on the map: a title, and either its last words or all of it. */
+export const Node = memo(function Node({ conversation, exchanges, branches, layout, x, y, hidden, active, lit, known, hue, covered, focus, onBranch }: {
+  conversation: ConversationInfo;
+  exchanges: Exchange[];
+  branches: Map<string, ConversationInfo[]>;
+  layout?: NodeLayout;
+  x: number;
+  y: number;
+  hidden: boolean;
+  active: boolean;
+  /** The current conversation knows some of this. */
+  lit: boolean;
+  /** The exchanges the current conversation knows, when that should show here. */
+  known?: Set<string>;
+  hue?: string;
+  /** The reader is open over the map. */
+  covered: boolean;
+  focus: boolean;
+  onBranch: (exchange: string) => void;
+}) {
+  const act = useCommands();
+  const { id } = conversation;
+  const open = layout?.open ?? true;
+  const [folds, setFolds] = useState<Record<string, boolean>>({});
+  const [renaming, setRenaming] = useState(false);
+  const { box, onScroll } = useFollow(exchanges);
+  const status = statusOf(conversation, exchanges);
+  const title = nameOf(conversation);
+  const rename = (name: string) => {
+    setRenaming(false);
+    if (name.trim() && name.trim() !== conversation.name) act.rename(id, name);
+  };
+  const statusLine = <span className={`ns ${status.kind}`}>{status.kind === "working" && <i className="spin" />}{status.label}</span>;
+  return (
+    <section
+      className={`node ${active ? "on" : ""} ${lit ? "lit" : ""}`} data-node={id} tabIndex={-1} aria-label={`${title}. ${status.label}`} aria-current={active || undefined}
+      style={{ left: x, top: y, width: layout?.w ?? WIDTH, height: open ? layout?.h : undefined, maxHeight: open && !layout?.h ? 430 : undefined, visibility: hidden ? "hidden" : undefined, ["--bc" as string]: hue }}
+    >
+      <header className="hd" data-drag={id} onDoubleClick={() => !renaming && act.openReader(id)}>
+        <Icon name={conversation.from ? "branch" : "chat"} />
+        {renaming ? (
+          <input className="ren" name="name" aria-label="Name" defaultValue={conversation.name} autoFocus onFocus={(event) => event.target.select()}
+            onBlur={(event) => rename(event.target.value)}
+            onKeyDown={(event) => { if (event.key === "Enter") rename(event.currentTarget.value); if (event.key === "Escape") { event.stopPropagation(); setRenaming(false); } }} />
+        ) : (
+          <button className="nt" data-node-title={id} title={title} onClick={() => act.select(id)}>{title}</button>
+        )}
+        {open && statusLine}
+        <button className="ib pen" onClick={() => setRenaming(true)} aria-label={`Rename ${title}`} title="Rename"><Icon name="edit" /></button>
+        <button className="ib pen" onClick={() => act.remove(id)} aria-label={`Remove ${title}`} title="Remove from the map"><Icon name="trash" /></button>
+        {(layout?.w || layout?.h) && <button className="ib pen" onClick={() => act.arrange([{ ...layout, id, w: undefined, h: undefined }], { front: id })} aria-label="Reset size" title="Reset size"><Icon name="undo" /></button>}
+        <button className={`ib ${open ? "op" : ""}`} onClick={() => act.arrange([{ ...layout, id, open: !open }], { front: id })} aria-expanded={open} aria-label={open ? "Collapse" : "Expand"} title={open ? "Collapse" : "Expand"}><Icon name="chev" /></button>
+        <button className="ib" onClick={() => act.openReader(id)} aria-label={`Open ${title} full screen`} title="Open full screen"><Icon name="full" /></button>
+      </header>
+      {open ? (
+        <>
+          <div className="sc" ref={box} onScroll={onScroll}>
+            {exchanges.length === 0 && <p className="empty">Ask something about this project. The agent can read its files. It asks you before it changes a file or runs a command.</p>}
+            {exchanges.map((item, index) => {
+              const shown = folds[item.id] ?? (index === exchanges.length - 1 || !item.closed);
+              return (
+                <ExchangeView key={item.id} item={item} open={shown} toggle={() => setFolds({ ...folds, [item.id]: !shown })}
+                  branches={branches.get(item.id)} known={!known || known.has(item.id)} onBranch={onBranch} />
+              );
+            })}
+          </div>
+          <Notes conversation={conversation} />
+          {!covered && <Composer conversation={conversation} working={status.kind === "working" || status.kind === "asking"} focus={focus} />}
+          <div className="rz" data-size={id} />
+        </>
+      ) : (
+        <div className="med" data-drag={id}><p>{lastWords(exchanges)}</p>{statusLine}</div>
+      )}
+    </section>
+  );
+});
+
+/** What to know before asking more in a conversation. */
+export function Notes({ conversation }: { conversation: ConversationInfo }) {
+  const act = useCommands();
+  return (
+    <>
+      {conversation.instructionsChanged && <div className="note"><span>The project's instruction file has changed since this conversation started.</span><button className="chip" onClick={() => act.useNewInstructions(conversation.id)}>Use the new one</button></div>}
+      {conversation.allowChanges && <div className="note calm"><span>File changes are allowed here.</span><button className="chip" onClick={() => act.askAgain(conversation.id)}>Ask me again</button></div>}
+    </>
+  );
+}
+
+/** A branch that has no question yet. Nothing is stored until it is sent. */
+export function BlankNode({ blank, x, y, hidden, drop }: { blank: Blank; x: number; y: number; hidden: boolean; drop: () => void }) {
+  const act = useCommands();
+  const [text, setText] = useDraft(`blank:${blank.id}`);
+  const [sending, setSending] = useState(false);
+  const box = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    if (!hidden) box.current?.focus({ preventScroll: true });
+  }, [hidden]);
+  const discard = () => {
+    setText("");
+    drop();
+  };
+  const send = async () => {
+    if (!text.trim() || sending) return;
+    setSending(true);
+    // The branch keeps this id, so sending it again after a lost reply does not make a second one.
+    if (await act.branch({ id: blank.id, from: blank.from, question: text, questionId: `${blank.id}-1` }, { x, y })) discard();
+    else setSending(false);
+  };
+  return (
+    <section className="node draft" data-node={blank.id} style={{ left: x, top: y, width: WIDTH, visibility: hidden ? "hidden" : undefined }} aria-label="New branch">
+      <header className="hd" data-drag={blank.id}>
+        <Icon name={blank.from ? "branch" : "chat"} /><strong className="nt">{blank.from ? "New branch" : "New conversation"}</strong>
+        <button className="ib" onClick={discard} aria-label="Discard" title="Discard"><Icon name="close" /></button>
+      </header>
+      <div className="med"><p>{blank.from ? `From “${blank.label}”. The agent knows everything up to there.` : "Starts without any history."}</p></div>
+      <form className="cp" onSubmit={(event) => { event.preventDefault(); void send(); }}>
+        <textarea ref={box} rows={2} name="question" aria-label="First question" placeholder="What do you want to explore?" value={text} onChange={(event) => setText(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); }
+            if (event.key === "Escape" && !text) { event.stopPropagation(); discard(); }
+          }} />
+        <button className="go" aria-label="Send" title="Send" disabled={!text.trim() || sending}><Icon name="send" /></button>
+      </form>
+    </section>
+  );
+}

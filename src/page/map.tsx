@@ -1,0 +1,424 @@
+import { type PointerEvent as ReactPointer, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { pathOf } from "../path.ts";
+import type { ConversationInfo, Exchange, MapState } from "../shared.ts";
+import { useCommands } from "./commands.ts";
+import { type Box, organize, place, type Rect, settle, wire } from "./layout.ts";
+import { huesOf, nameOf, parentOf, useByConversation, useStable } from "./model.ts";
+import { type Blank, BlankNode, Node, WIDTH } from "./node.tsx";
+import { Icon } from "./parts.tsx";
+
+type Camera = { x: number; y: number; z: number };
+type Drag =
+  | { type: "pan"; x: number; y: number; from: Camera }
+  | { type: "pinch"; distance: number }
+  | { type: "node"; id: string; x: number; y: number; from: Rect; to: Rect }
+  | { type: "size"; id: string; x: number; y: number; from: Rect; to: Rect }
+  | { type: "link"; id: string; exchange: string; x: number; y: number; from: { x: number; y: number } };
+type Port = { id: string; exchange: string; y: number };
+
+const EMPTY: Exchange[] = [];
+const stored = <T,>(key: string): T | undefined => {
+  try {
+    return JSON.parse(localStorage.getItem(key) ?? "null") ?? undefined;
+  } catch {
+    return undefined;
+  }
+};
+const escape = (id: string) => CSS.escape(id);
+
+export function MapView({ state, active, setActive, goal, front, covered, showContext, colours, history }: {
+  state: MapState;
+  active: string;
+  setActive: (id: string) => void;
+  /** A conversation to bring into view. A new object asks again. */
+  goal?: { id: string };
+  /** The conversation that was moved last. Others make room for it. */
+  front?: string;
+  covered: boolean;
+  showContext: boolean;
+  colours: boolean;
+  history: { undo?: () => void; redo?: () => void };
+}) {
+  const act = useCommands();
+  const project = state.project.id;
+  const stage = useRef<HTMLDivElement>(null);
+  const world = useRef<HTMLDivElement>(null);
+  const cam = useRef<Camera>(stored<Camera>(`camera:${project}`) ?? { x: 0, y: 0, z: 0 });
+  const [sizes, setSizes] = useState<ReadonlyMap<string, { w: number; h: number }>>(new Map());
+  const [blanks, setBlanks] = useState<Blank[]>(() => stored<Blank[]>(`blanks:${project}`) ?? []);
+  const [drag, setDragState] = useState<Drag>();
+  const dragging = useRef<Drag>(undefined);
+  const [port, setPort] = useState<Port>();
+  const [pointer, setPointer] = useState<{ x: number; y: number }>();
+  const [scrolled, setScrolled] = useState(0);
+  const setDrag = (next: Drag | undefined) => setDragState((dragging.current = next));
+
+  useEffect(() => localStorage.setItem(`blanks:${project}`, JSON.stringify(blanks)), [blanks, project]);
+
+  // ---- what is on the map
+  const conversations = state.conversations.filter((item) => !item.removed);
+  const own = useByConversation(state.exchanges);
+  const layouts = useMemo(() => new Map(state.layout.map((node) => [node.id, node])), [state.layout]);
+  const branchList = conversations.filter((item) => item.from);
+  const branches = useStable(
+    branchList.reduce((all, item) => all.set(item.from!.exchange, [...(all.get(item.from!.exchange) ?? []), item]), new Map<string, ConversationInfo[]>()),
+    branchList.map((item) => `${item.id} ${item.name}`).join(),
+  );
+  const path = showContext && conversations.some((item) => item.id === active) ? pathOf(active, state.conversations, state.exchanges) : [];
+  const known = useStable(new Set(path.map((item) => item.id)), path.map((item) => item.id).join());
+  const litNodes = useStable(new Set(path.map((item) => item.conversationId)), path.map((item) => item.conversationId).join());
+  const structure = state.conversations.map((item) => item.id).join();
+  const hues = useMemo(() => (colours ? huesOf(state) : new Map<string, string>()), [colours, structure]);
+
+  // ---- where it is
+  const live = blanks.filter((blank) => !state.conversations.some((item) => item.id === blank.id) && (!blank.from || conversations.some((item) => item.id === ownerOf(blank.from!))));
+  function ownerOf(exchange: string) {
+    return state.exchanges.find((item) => item.id === exchange)?.conversationId;
+  }
+  const sizeOf = (id: string) => sizes.get(id) ?? { w: WIDTH, h: 120 };
+  const boxes: Box[] = [
+    ...conversations.map((item) => {
+      const node = layouts.get(item.id);
+      return { id: item.id, parent: parentOf(item, state.exchanges), ...sizeOf(item.id), at: node?.x !== undefined && node.y !== undefined ? { x: node.x, y: node.y } : undefined };
+    }),
+    ...live.map((blank) => ({ id: blank.id, parent: blank.from && ownerOf(blank.from), ...sizeOf(blank.id), at: blank.at })),
+  ];
+  const measured = boxes.every((box) => sizes.has(box.id));
+  const still = useRef(new Map<string, Rect>());
+  const wanted = place(boxes);
+  const settled = settle(wanted, front);
+  const rects = useStable(settled, JSON.stringify([...settled]));
+  if (!drag) still.current = rects;
+  const shown = drag?.type === "node" ? new Map(still.current).set(drag.id, drag.to) : drag?.type === "size" ? new Map(still.current).set(drag.id, drag.to) : rects;
+  const latest = useRef(shown);
+  latest.current = shown;
+
+  // A place that was worked out is kept, so nothing moves by itself later.
+  const placedOnce = useRef(new Set<string>());
+  useEffect(() => {
+    if (!measured || drag) return;
+    const fresh = conversations.filter((item) => layouts.get(item.id)?.x === undefined && !placedOnce.current.has(item.id));
+    if (!fresh.length) return;
+    for (const { id } of fresh) placedOnce.current.add(id);
+    act.arrange(fresh.map(({ id }) => ({ ...layouts.get(id), id, x: wanted.get(id)!.x, y: wanted.get(id)!.y })), { silent: true, front });
+  });
+
+  // ---- measuring
+  const observer = useRef<ResizeObserver>(undefined);
+  observer.current ??= new ResizeObserver(() => measure());
+  const measure = useCallback(() => {
+    setSizes((before) => {
+      const next = new Map<string, { w: number; h: number }>();
+      let changed = false;
+      for (const el of world.current?.querySelectorAll<HTMLElement>("[data-node]") ?? []) {
+        const size = { w: el.offsetWidth, h: el.offsetHeight };
+        const old = before.get(el.dataset.node!);
+        changed ||= old?.w !== size.w || old.h !== size.h;
+        next.set(el.dataset.node!, size);
+      }
+      return changed || next.size !== before.size ? next : before;
+    });
+  }, []);
+  const ids = boxes.map((box) => box.id).join();
+  useLayoutEffect(() => {
+    observer.current!.disconnect();
+    for (const el of world.current!.querySelectorAll("[data-node]")) observer.current!.observe(el);
+    measure();
+    return () => observer.current?.disconnect();
+  }, [ids, measure]);
+
+  // ---- the camera. It moves without drawing the map again.
+  const saveTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const move = useCallback((next: Camera) => {
+    cam.current = next;
+    world.current!.style.transform = `translate(${next.x}px,${next.y}px) scale(${next.z})`;
+    stage.current!.style.backgroundPosition = `${next.x}px ${next.y}px`;
+    clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => localStorage.setItem(`camera:${project}`, JSON.stringify(next)), 300);
+  }, [project]);
+  const zoom = useCallback((by: number, cx = stage.current!.clientWidth / 2, cy = stage.current!.clientHeight / 2) => {
+    const { x, y, z } = cam.current;
+    const next = Math.max(0.04, Math.min(2, z * by));
+    move({ x: cx - ((cx - x) * next) / z, y: cy - ((cy - y) * next) / z, z: next });
+  }, [move]);
+  const fit = useCallback(() => {
+    const all = [...latest.current.values()];
+    if (!all.length) return;
+    const [left, top] = [Math.min(...all.map((r) => r.x)), Math.min(...all.map((r) => r.y))];
+    const [w, h] = [Math.max(...all.map((r) => r.x + r.w)) - left, Math.max(...all.map((r) => r.y + r.h)) - top];
+    const { clientWidth: W, clientHeight: H } = stage.current!;
+    const z = Math.max(0.04, Math.min(1, (W - 60) / w, (H - 110) / h));
+    move({ x: (W - w * z) / 2 - left * z, y: Math.max(24, (H - 50 - h * z) / 2) - top * z, z });
+  }, [move]);
+  const show = useCallback((id: string) => {
+    const rect = latest.current.get(id);
+    if (!rect) return;
+    let { x, y, z } = cam.current;
+    const { clientWidth: W, clientHeight: H } = stage.current!;
+    x -= Math.max(0, x + (rect.x + rect.w) * z - (W - 40));
+    y -= Math.max(0, y + (rect.y + rect.h) * z - (H - 64));
+    x += Math.max(0, 24 - (x + rect.x * z));
+    y += Math.max(0, 24 - (y + rect.y * z));
+    move({ x, y, z });
+  }, [move]);
+  useLayoutEffect(() => {
+    if (!measured) return;
+    if (cam.current.z === 0) fit();
+    else move(cam.current);
+  }, [measured, fit, move]);
+  const reached = useRef<object>(undefined);
+  useEffect(() => {
+    if (!goal || !measured || reached.current === goal || !latest.current.has(goal.id)) return;
+    reached.current = goal;
+    show(goal.id);
+  });
+  useEffect(() => {
+    const el = stage.current!;
+    const wheel = (event: WheelEvent) => {
+      if (event.ctrlKey || event.metaKey) {
+        event.preventDefault();
+        const box = el.getBoundingClientRect();
+        zoom(Math.exp(-event.deltaY * 0.01), event.clientX - box.left, event.clientY - box.top);
+        return;
+      }
+      const inside = (event.target as Element).closest<HTMLElement>(".sc, textarea, pre");
+      if (inside && inside.scrollHeight > inside.clientHeight + 1 && Math.abs(event.deltaY) >= Math.abs(event.deltaX)) return;
+      event.preventDefault();
+      move({ ...cam.current, x: cam.current.x - event.deltaX, y: cam.current.y - event.deltaY });
+    };
+    el.addEventListener("wheel", wheel, { passive: false });
+    return () => el.removeEventListener("wheel", wheel);
+  }, [move, zoom]);
+
+  // ---- new branches
+  const addBlank = useCallback((from: string | undefined, at?: { x: number; y: number }) => {
+    const exchange = from && state.exchanges.find((item) => item.id === from);
+    const id = crypto.randomUUID();
+    setBlanks((all) => [...all, { id, from, at, label: exchange ? exchange.question.slice(0, 80) : "" }]);
+    setPort(undefined);
+    setTimeout(() => show(id), 60);
+  }, [state.exchanges, show]);
+  const latestAdd = useRef(addBlank);
+  latestAdd.current = addBlank;
+  const onBranch = useCallback((exchange: string) => latestAdd.current(exchange), []);
+
+  // ---- the plus at the edge
+  const portTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const hover = (event: ReactPointer) => {
+    if (dragging.current) return;
+    const target = event.target as Element;
+    if (target.closest(".port")) return clearTimeout(portTimer.current);
+    const node = target.closest<HTMLElement>("[data-node]");
+    const id = node?.dataset.node;
+    const usable = (id ? own.get(id) : undefined)?.filter((item) => item.closed && item.sent) ?? [];
+    if (!node || !id || !usable.length) {
+      clearTimeout(portTimer.current);
+      portTimer.current = setTimeout(() => setPort(undefined), 450);
+      return;
+    }
+    clearTimeout(portTimer.current);
+    const row = target.closest<HTMLElement>("[data-ex]");
+    const exchange = usable.find((item) => item.id === row?.dataset.ex) ?? usable.at(-1)!;
+    const y = row && exchange.id === row.dataset.ex ? offsetIn(node, row, cam.current.z) : Math.min(node.offsetHeight / 2, 60);
+    if (port?.id !== id || port.exchange !== exchange.id || Math.abs(port.y - y) > 1) setPort({ id, exchange: exchange.id, y });
+  };
+
+  // ---- dragging, panning and pinching
+  const touches = useRef(new Map<number, { x: number; y: number }>());
+  const moved = useRef(false);
+  const at = (event: { clientX: number; clientY: number }) => {
+    const box = stage.current!.getBoundingClientRect();
+    return { x: (event.clientX - box.left - cam.current.x) / cam.current.z, y: (event.clientY - box.top - cam.current.y) / cam.current.z };
+  };
+  const down = (event: ReactPointer) => {
+    if (event.button !== 0) return;
+    const target = event.target as Element;
+    touches.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    moved.current = false;
+    if (touches.current.size === 2) {
+      const [a, b] = [...touches.current.values()] as [Rect, Rect];
+      return setDrag({ type: "pinch", distance: Math.hypot(a.x - b.x, a.y - b.y) });
+    }
+    const start = { x: event.clientX, y: event.clientY };
+    if (target.closest(".port") && port) {
+      const rect = latest.current.get(port.id)!;
+      return setDrag({ type: "link", id: port.id, exchange: port.exchange, ...start, from: { x: rect.x + rect.w, y: rect.y + port.y } });
+    }
+    const size = target.closest<HTMLElement>("[data-size]");
+    const handle = target.closest<HTMLElement>("[data-drag]");
+    const id = size?.dataset.size ?? handle?.dataset.drag;
+    if (id && !target.closest("input, .ib")) {
+      const from = latest.current.get(id)!;
+      return setDrag({ type: size ? "size" : "node", id, ...start, from, to: from });
+    }
+    if (!target.closest("[data-node], .tools")) setDrag({ type: "pan", ...start, from: cam.current });
+  };
+  const over = (event: ReactPointer) => {
+    if (touches.current.has(event.pointerId)) touches.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    const now = dragging.current;
+    if (!now) return;
+    if (now.type === "pinch") {
+      const [a, b] = [...touches.current.values()] as [Rect, Rect];
+      if (!b) return;
+      const distance = Math.hypot(a.x - b.x, a.y - b.y);
+      const box = stage.current!.getBoundingClientRect();
+      zoom(distance / now.distance, (a.x + b.x) / 2 - box.left, (a.y + b.y) / 2 - box.top);
+      now.distance = distance;
+      moved.current = true;
+      return;
+    }
+    const [dx, dy] = [event.clientX - now.x, event.clientY - now.y];
+    if (!moved.current && Math.hypot(dx, dy) < 4) return;
+    if (!moved.current) {
+      moved.current = true;
+      stage.current!.setPointerCapture(event.pointerId);
+      if (now.type !== "link") setPort(undefined);
+    }
+    const { z } = cam.current;
+    if (now.type === "pan") move({ ...now.from, x: now.from.x + dx, y: now.from.y + dy });
+    else if (now.type === "node") setDrag({ ...now, to: { ...now.from, x: now.from.x + dx / z, y: now.from.y + dy / z } });
+    else if (now.type === "size") setDrag({ ...now, to: { ...now.from, w: Math.max(200, now.from.w + dx / z), h: Math.max(140, now.from.h + dy / z) } });
+    else setPointer(at(event));
+  };
+  const up = (event: ReactPointer) => {
+    touches.current.delete(event.pointerId);
+    const now = dragging.current;
+    if (!now) return;
+    setDrag(undefined);
+    setPointer(undefined);
+    if (!moved.current || event.type === "pointercancel") return;
+    setTimeout(() => (moved.current = false)); // after the click that may follow
+    if (now.type === "link") return addBlank(now.exchange, at(event));
+    if (now.type !== "node" && now.type !== "size") return;
+    const { x, y, w, h } = now.to;
+    if (blanks.some((blank) => blank.id === now.id)) return setBlanks(blanks.map((blank) => (blank.id === now.id ? { ...blank, at: { x, y } } : blank)));
+    act.arrange([{ ...layouts.get(now.id), id: now.id, x, y, ...(now.type === "size" ? { w, h } : {}) }], { front: now.id });
+  };
+  /** A click that ends a drag is not a click. */
+  const click = (event: React.MouseEvent) => {
+    if (moved.current) {
+      moved.current = false;
+      event.stopPropagation();
+      event.preventDefault();
+      return;
+    }
+    const target = event.target as HTMLElement;
+    const id = target.closest<HTMLElement>("[data-node]")?.dataset.node;
+    if (id && id !== active && conversations.some((item) => item.id === id) && !target.closest("button, a, mark")) setActive(id);
+  };
+  const keys = (event: React.KeyboardEvent) => {
+    const id = (event.target as HTMLElement).dataset.nodeTitle;
+    const step = { ArrowLeft: [-24, 0], ArrowRight: [24, 0], ArrowUp: [0, -24], ArrowDown: [0, 24] }[event.key];
+    const rect = id && latest.current.get(id);
+    if (!id || !rect) return;
+    if (step) {
+      event.preventDefault();
+      act.arrange([{ ...layouts.get(id), id, x: rect.x + step[0]!, y: rect.y + step[1]! }], { front: id });
+    } else if (event.key === "Delete" || event.key === "Backspace") {
+      event.preventDefault();
+      act.remove(id);
+    }
+  };
+
+  const tidy = () => {
+    const places = organize(boxes);
+    act.arrange(conversations.map(({ id }) => ({ ...layouts.get(id), id, x: places.get(id)!.x, y: places.get(id)!.y })));
+    setBlanks(blanks.map((blank) => ({ ...blank, at: places.get(blank.id) ?? blank.at })));
+    setTimeout(fit, 60);
+  };
+
+  const portRect = port && !(drag && drag.type !== "link") ? shown.get(port.id) : undefined;
+  return (
+    <div className="stage" ref={stage} inert={covered} onPointerDown={down} onPointerMove={over} onPointerUp={up} onPointerCancel={up} onPointerOver={hover}
+      onClickCapture={click} onKeyDown={keys} onScroll={() => { stage.current!.scrollLeft = 0; stage.current!.scrollTop = 0; }}
+      onFocus={(event) => { const id = (event.target as HTMLElement).closest<HTMLElement>("[data-node]")?.dataset.node; if (id && event.target.matches(":focus-visible") && !event.target.matches("textarea")) show(id); }}>
+      <div className="world" ref={world} onScrollCapture={() => setScrolled((n) => n + 1)}>
+        <Edges rects={shown} world={world} tick={scrolled} zoom={() => cam.current.z}
+          lines={[
+            ...branchList.map((item) => ({ from: parentOf(item, state.exchanges)!, exchange: item.from!.exchange, to: item.id, hue: hues.get(item.id), lit: litNodes.has(item.id) && known.has(item.from!.exchange) })),
+            ...live.filter((blank) => blank.from).map((blank) => ({ from: ownerOf(blank.from!)!, exchange: blank.from!, to: blank.id, hue: undefined, lit: true })),
+          ]}
+          dim={litNodes.size > 0} loose={drag?.type === "link" && pointer ? { from: drag.from, to: pointer } : undefined} />
+        {conversations.map((item) => {
+          const rect = shown.get(item.id)!;
+          const sizing = drag?.type === "size" && drag.id === item.id;
+          return (
+            <Node key={item.id} conversation={item} exchanges={own.get(item.id) ?? EMPTY} branches={branches} x={rect.x} y={rect.y}
+              layout={sizing ? { ...layouts.get(item.id), id: item.id, w: rect.w, h: rect.h } : layouts.get(item.id)}
+              hidden={!sizes.has(item.id)} active={item.id === active} lit={litNodes.has(item.id)} known={litNodes.has(item.id) ? known : undefined} hue={hues.get(item.id)}
+              covered={covered} focus={item.id === active && sizes.has(item.id) && !live.length} onBranch={onBranch} />
+          );
+        })}
+        {live.map((blank) => {
+          const rect = shown.get(blank.id)!;
+          return <BlankNode key={blank.id} blank={blank} x={rect.x} y={rect.y} hidden={!sizes.has(blank.id)} drop={() => setBlanks((all) => all.filter((item) => item.id !== blank.id))} />;
+        })}
+        {port && portRect && (
+          <button className="port" style={{ left: portRect.x + portRect.w, top: portRect.y + port.y }} onClick={() => addBlank(port.exchange)}
+            title="Branch from here. Drag to choose the place" aria-label={`Branch from “${state.exchanges.find((item) => item.id === port.exchange)?.question.slice(0, 60)}”`}><Icon name="plus" /></button>
+        )}
+      </div>
+      <div className="tools left">
+        <button onClick={() => addBlank(undefined)}><Icon name="plus" /><span>New conversation</span></button>
+        <button onClick={tidy} disabled={conversations.length < 2}><Icon name="tidy" /><span>Organize</span></button>
+        <button onClick={history.undo} disabled={!history.undo} aria-label="Undo" title="Undo a change to the map"><Icon name="undo" /></button>
+        <button onClick={history.redo} disabled={!history.redo} aria-label="Redo" title="Redo" className="flip"><Icon name="undo" /></button>
+      </div>
+      <div className="tools right">
+        {path.length > 0 && <span className="ctx" title={`What “${nameOf(conversations.find((item) => item.id === active))}” knows`}>In context: {path.length} {path.length === 1 ? "question" : "questions"}</span>}
+        <button onClick={() => zoom(1 / 1.25)} aria-label="Zoom out">−</button>
+        <button onClick={fit}>Fit</button>
+        <button onClick={() => zoom(1.25)} aria-label="Zoom in">+</button>
+      </div>
+    </div>
+  );
+}
+
+/** How far down in `node` a row is, kept inside the node when the row is scrolled away. */
+function offsetIn(node: HTMLElement, row: Element, z: number): number {
+  const box = row.getBoundingClientRect();
+  const middle = row.tagName === "MARK" ? box.height / 2 / z : 14;
+  return Math.max(18, Math.min(node.offsetHeight - 18, (box.top - node.getBoundingClientRect().top) / z + middle));
+}
+
+type Line = { from: string; exchange: string; to: string; hue?: string; lit: boolean };
+
+/** Lines from the question or passage a branch is about to the branch. */
+function Edges({ rects, lines, world, tick, zoom, dim, loose }: {
+  rects: Map<string, Rect>;
+  lines: Line[];
+  world: React.RefObject<HTMLDivElement | null>;
+  tick: number;
+  zoom: () => number;
+  dim: boolean;
+  loose?: { from: { x: number; y: number }; to: { x: number; y: number } };
+}) {
+  const [starts, setStarts] = useState<Record<string, number>>({});
+  useLayoutEffect(() => {
+    const next: Record<string, number> = {};
+    for (const line of lines) {
+      const node = world.current?.querySelector<HTMLElement>(`[data-node="${escape(line.from)}"]`);
+      const row = node?.querySelector(`[data-ex="${escape(line.exchange)}"]`);
+      if (node && row) next[line.to] = Math.round(offsetIn(node, row.querySelector(`mark[data-goto="${escape(line.to)}"]`) ?? row, zoom()));
+    }
+    setStarts((before) => (JSON.stringify(before) === JSON.stringify(next) ? before : next));
+  });
+  void tick;
+  return (
+    <svg className={`edges ${dim ? "dim" : ""}`} aria-hidden="true">
+      {lines.map((line, index) => {
+        const [a, b] = [rects.get(line.from), rects.get(line.to)];
+        if (!a || !b) return null;
+        const right = b.x + b.w / 2 > a.x + a.w / 2;
+        const [x1, y1] = [right ? a.x + a.w : a.x, a.y + (starts[line.to] ?? Math.min(18, a.h / 2))];
+        return (
+          <g key={line.to} className={line.lit ? "lit" : ""} style={{ ["--bc" as string]: line.hue }}>
+            <path d={wire(x1, y1, right ? b.x : b.x + b.w, b.y + 16, ((index % 5) - 2) * 9)} />
+            <circle cx={x1} cy={y1} r="4" />
+          </g>
+        );
+      })}
+      {loose && <path className="loose" d={wire(loose.from.x, loose.from.y, loose.to.x, loose.to.y)} />}
+    </svg>
+  );
+}

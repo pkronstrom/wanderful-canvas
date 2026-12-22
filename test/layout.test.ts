@@ -1,0 +1,31 @@
+import { expect, test } from "bun:test";
+import { type Box, organize, place, type Rect, settle } from "../src/page/layout.ts";
+
+const overlaps = (rects: Map<string, Rect>) => {
+  const all = [...rects.values()];
+  return all.some((a, i) => all.slice(i + 1).some((b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y));
+};
+/** 200 conversations, each branching from an earlier one. */
+const many: Box[] = Array.from({ length: 200 }, (_, i) => ({ id: `${i}`, parent: i ? `${Math.floor(i / 3)}` : undefined, w: 320, h: 60 + ((i * 37) % 300) }));
+
+test("new boxes go beside their parent and never on top of another", () => {
+  const placed = place(many);
+  expect(placed.get("1")).toMatchObject({ x: 430, y: 0 });
+  expect(placed.size).toBe(200);
+  expect(overlaps(placed)).toBe(false);
+});
+
+test("a box that grew pushes others away, and keeps its own place", () => {
+  const placed = place(many);
+  placed.set("5", { ...placed.get("5")!, h: 900 });
+  const settled = settle(placed, "5");
+  expect(settled.get("5")).toEqual(placed.get("5")!);
+  expect(overlaps(settled)).toBe(false);
+});
+
+test("organizing keeps every box apart and branches in order", () => {
+  const tidy = organize(many);
+  expect(tidy.size).toBe(200);
+  expect(overlaps(tidy)).toBe(false);
+  expect(tidy.get("4")!.y).toBeLessThan(tidy.get("5")!.y);
+});

@@ -1,0 +1,126 @@
+import { type FormEvent, memo, useLayoutEffect, useRef, useState } from "react";
+import type { ConversationInfo, Exchange } from "../shared.ts";
+import { useCommands } from "./commands.ts";
+import { Icon, type Mark, Parts } from "./parts.tsx";
+
+const NONE: ConversationInfo[] = [];
+
+/** One question with everything that came of it. It can be folded to one line. */
+export const ExchangeView = memo(function ExchangeView({ item, open, toggle, branches = NONE, known = true, onBranch }: {
+  item: Exchange;
+  open: boolean;
+  toggle: () => void;
+  branches?: ConversationInfo[];
+  /** Whether the current conversation knows this exchange. */
+  known?: boolean;
+  onBranch?: (exchange: string) => void;
+}) {
+  const act = useCommands();
+  const id = item.conversationId;
+  const marks: Mark[] = branches.flatMap((branch) => (branch.from?.quote ? [{ conversation: branch.id, name: branch.name, quote: branch.from.quote }] : []));
+  const markKey = JSON.stringify(marks);
+  const stable = useRef({ key: "", marks });
+  if (stable.current.key !== markKey) stable.current = { key: markKey, marks };
+  return (
+    <article className={`ck ${open ? "op" : ""} ${known ? "" : "out"}`} data-ex={item.id} title={known ? undefined : "The current conversation does not know this"}>
+      <button className="row" onClick={toggle} aria-expanded={open}>
+        <Icon name="chev" />
+        <span className="t">{item.question}</span>
+        {!open && branches.length > 0 && <span className="cnt"><Icon name="branch" />{branches.length}</span>}
+        {!open && item.state !== "finished" && <span className="cnt">{STATE[item.state]}</span>}
+      </button>
+      {open && (
+        <div className="bd" data-answer={item.closed && item.sent ? item.id : undefined}>
+          <Parts parts={item.parts} marks={stable.current.marks} busy={false}
+            decide={(tool, allow, all) => act.decide(id, tool.ask!.action, tool.ask!.key, allow, all)} />
+          {item.state === "queued" && <p className="st">Waiting for its turn</p>}
+          {item.state === "running" && <p className="st" role="status"><i className="spin" />Working</p>}
+          {item.state === "stopped" && <p className="st">{item.error ?? "Stopped"}</p>}
+          {item.state === "held" && (
+            <section className="askbox">
+              <h3>This was cut off when Wanderful closed</h3>
+              <p>It may have partly run, and it will not be repeated by itself. The agent is told this if you continue.</p>
+              <div className="acts"><button className="chip pri" onClick={() => act.goOn(id, true)}>Continue</button><button className="chip" onClick={() => act.goOn(id, false)}>End here</button></div>
+            </section>
+          )}
+          {item.state === "failed" && <div className="acts"><p className="err" role="alert">{item.error}</p>{!item.closed && <button className="chip" onClick={() => act.again(id)}>Try again</button>}</div>}
+          {item.tokens && <p className="tok">{item.tokens.fresh.toLocaleString()} new, {item.tokens.reused.toLocaleString()} reused, {item.tokens.output.toLocaleString()} written tokens</p>}
+          {item.closed && item.sent && (
+            <div className="acts">
+              {branches.map((branch) => <button key={branch.id} className="chip br" onClick={() => act.select(branch.id)}><Icon name="branch" />{branch.name}</button>)}
+              {onBranch && <button className="chip" onClick={() => onBranch(item.id)}><Icon name="branch" />Branch from here</button>}
+            </div>
+          )}
+        </div>
+      )}
+    </article>
+  );
+});
+
+export const STATE: Record<Exchange["state"], string> = {
+  queued: "Waiting", running: "Working", waiting: "Needs your answer", held: "Needs your answer", finished: "", failed: "Failed", stopped: "Stopped",
+};
+
+/** Stays at the newest words while the reader is at the bottom, and keeps still when they scrolled up. */
+export function useFollow(changes: unknown) {
+  const box = useRef<HTMLDivElement>(null);
+  const atEnd = useRef(true);
+  useLayoutEffect(() => {
+    if (atEnd.current && box.current) box.current.scrollTop = box.current.scrollHeight;
+  }, [changes]);
+  const onScroll = () => {
+    const el = box.current!;
+    atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+  };
+  return { box, onScroll, atEnd };
+}
+
+/** Text that survives closing the page. */
+export function useDraft(key: string) {
+  const [text, setText] = useState(() => localStorage.getItem(`draft:${key}`) ?? "");
+  const set = (next: string) => {
+    if (next) localStorage.setItem(`draft:${key}`, next);
+    else localStorage.removeItem(`draft:${key}`);
+    setText(next);
+  };
+  return [text, set] as const;
+}
+
+export function Composer({ conversation, working, focus }: { conversation: ConversationInfo; working: boolean; focus?: boolean }) {
+  const act = useCommands();
+  const [text, setText] = useDraft(conversation.id);
+  const [sending, setSending] = useState(false);
+  const box = useRef<HTMLTextAreaElement>(null);
+  /** The same words keep the same id until they are taken, so a retry after a lost reply is not a second question. */
+  const pending = useRef<{ text: string; id: string }>(undefined);
+  const canAsk = !!conversation.model;
+  useLayoutEffect(() => {
+    if (!box.current) return;
+    box.current.style.height = "auto";
+    box.current.style.height = `${Math.min(box.current.scrollHeight + 2, 180)}px`;
+  }, [text]);
+  useLayoutEffect(() => {
+    if (focus) box.current?.focus({ preventScroll: true });
+  }, [focus]);
+  const send = async (event?: FormEvent) => {
+    event?.preventDefault();
+    if (!text.trim() || sending || !canAsk) return;
+    if (pending.current?.text !== text) pending.current = { text, id: crypto.randomUUID() };
+    setSending(true);
+    if (await act.ask(conversation.id, text, pending.current.id)) {
+      pending.current = undefined;
+      // Something may have been typed meanwhile, here or in the other view of this conversation.
+      if (localStorage.getItem(`draft:${conversation.id}`) === text) setText("");
+    }
+    setSending(false);
+  };
+  return (
+    <form className="cp" onSubmit={send}>
+      <textarea ref={box} rows={1} value={text} name="question" aria-label={`Question in ${conversation.name || "the new conversation"}`} placeholder={canAsk ? (working ? "Ask next" : "Ask") : "Pick a model first"}
+        onChange={(event) => setText(event.target.value)}
+        onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }} />
+      {working && <button type="button" className="go stop" onClick={() => act.stop(conversation.id)} aria-label="Stop" title="Stop"><Icon name="stop" /></button>}
+      <button className="go" aria-label="Send" title="Send" disabled={!text.trim() || sending || !canAsk}><Icon name="send" /></button>
+    </form>
+  );
+}
