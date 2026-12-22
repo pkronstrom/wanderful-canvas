@@ -84,6 +84,23 @@ export function beside(items: (Box & { to?: string })[], tidied: Map<string, Rec
   }
 }
 
+const EDGE = 16;
+/**
+ * Where a line leaves box `a` and enters box `b`, as short as it can be. `y` is how far down in `a` it has to start.
+ * Boxes beside each other get a straight line, boxes above each other one from edge to edge.
+ */
+export function ends(a: Rect, b: Rect, y?: number): { x1: number; y1: number; x2: number; y2: number } {
+  const inside = (box: Rect, at: number) => Math.max(box.y + EDGE, Math.min(box.y + Math.max(EDGE, box.h - EDGE), at));
+  const [left, right] = [Math.max(a.x, b.x), Math.min(a.x + a.w, b.x + b.w)];
+  if (y === undefined && right - left > EDGE * 2) {
+    const x = (left + right) / 2;
+    return a.y < b.y ? { x1: x, y1: a.y + a.h, x2: x, y2: b.y } : { x1: x, y1: a.y, x2: x, y2: b.y + b.h };
+  }
+  const forward = b.x + b.w / 2 > a.x + a.w / 2;
+  const y1 = y === undefined ? inside(a, inside(b, a.y + EDGE)) : a.y + y;
+  return { x1: forward ? a.x + a.w : a.x, y1, x2: forward ? b.x : b.x + b.w, y2: inside(b, y1) };
+}
+
 /** A line with square corners from the side of one box to the side of another. `shift` keeps lines beside each other apart. */
 export function wire(x1: number, y1: number, x2: number, y2: number, shift = 0): string {
   const middle = (x1 + x2) / 2 + (Math.abs(x2 - x1) > 80 ? shift : 0);

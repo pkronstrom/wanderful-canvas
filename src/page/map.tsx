@@ -4,7 +4,7 @@ import type { ConversationInfo, Exchange, MapState, NodeLayout } from "../shared
 import { messageOf, SignedOut } from "./api.ts";
 import { type Choice, Menu, type MenuAt } from "./menu.tsx";
 import { useCommands } from "./commands.ts";
-import { beside, type Box, clear, nearest, organize, place, type Rect, settle, wire } from "./layout.ts";
+import { beside, type Box, clear, ends, nearest, organize, place, type Rect, settle, wire } from "./layout.ts";
 import { huesOf, nameOf, parentOf, useByConversation, useStable } from "./model.ts";
 import { type Blank, BlankNode, Node, WIDTH } from "./node.tsx";
 import { Icon } from "./parts.tsx";
@@ -724,11 +724,10 @@ function Edges({ rects, lines, world, tick, zoom, near, dim, loose }: {
       {lines.map((line, index) => {
         const [a, b] = [rects.get(line.from), rects.get(line.to)];
         if (!a || !b) return null;
-        const right = b.x + b.w / 2 > a.x + a.w / 2;
-        const [x1, y1] = [right ? a.x + a.w : a.x, a.y + ((line.exchange && starts[line.to]?.y) || 16)];
+        const { x1, y1, x2, y2 } = ends(a, b, line.exchange ? (starts[line.to]?.y ?? 16) : undefined);
         return (
           <g key={keyOf(line)} className={`${line.lit ? "lit" : ""} ${line.next ? "next" : ""}`} style={{ ["--bc" as string]: line.hue }}>
-            <path d={wire(x1, y1, right ? b.x : b.x + b.w, b.y + 16, ((index % 5) - 2) * 9)} />
+            <path d={wire(x1, y1, x2, y2, ((index % 5) - 2) * 9)} />
             <circle cx={x1} cy={y1} r="4" />
           </g>
         );

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { type Box, beside, nearest, organize, place, type Rect, settle } from "../src/page/layout.ts";
+import { type Box, beside, ends, nearest, organize, place, type Rect, settle } from "../src/page/layout.ts";
 
 const overlaps = (rects: Map<string, Rect>) => {
   const all = [...rects.values()];
@@ -53,4 +53,18 @@ test("a dropped box takes the nearest free place, also upwards, and nothing else
     // Nothing has to give way for it.
     expect(settle(all)).toEqual(settle(placed).set("dropped", spot));
   }
+});
+
+test("a line enters a box where it is closest", () => {
+  const from = { x: 0, y: 0, w: 300, h: 900 };
+  const beside = { x: 400, y: 200, w: 300, h: 600 };
+  expect(ends(from, beside, 500)).toEqual({ x1: 300, y1: 500, x2: 400, y2: 500 });
+  // Above and below: the nearest end of the side, not always the top.
+  expect(ends(from, { ...beside, y: 0, h: 180 }, 500)).toEqual({ x1: 300, y1: 500, x2: 400, y2: 164 });
+  expect(ends(from, { ...beside, y: 700 }, 500).y2).toBe(716);
+  // From the left side when the other box is on the left.
+  expect(ends(beside, from, 100)).toEqual({ x1: 400, y1: 300, x2: 300, y2: 300 });
+  // Items have no row to start from: straight when they share a height, and straight down when one is below the other.
+  expect(ends({ x: 0, y: 300, w: 250, h: 100 }, beside)).toEqual({ x1: 250, y1: 316, x2: 400, y2: 316 });
+  expect(ends({ x: 420, y: 900, w: 200, h: 100 }, beside)).toEqual({ x1: 520, y1: 900, x2: 520, y2: 800 });
 });
