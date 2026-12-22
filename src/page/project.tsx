@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { LiveEvent, MapState, ModelsState, NodeLayout } from "../shared.ts";
-import { bytesOf, follow, get, messageOf, post, SignedOut, upload } from "./api.ts";
+import type { LiveEvent, MapState, ModelsState, NodeLayout, Place } from "../shared.ts";
+import { bytesOf, Conflict, follow, get, messageOf, post, SignedOut, upload } from "./api.ts";
 import { type Commands, CommandsContext } from "./commands.ts";
 import { dueOf } from "../path.ts";
 import { DueContext, ItemsContext, NoteReader } from "./item.tsx";
@@ -10,6 +10,7 @@ import { nameOf, statusOf, useStable } from "./model.ts";
 import { ModelPicker, ModePicker } from "./picker.tsx";
 import { Icon } from "./parts.tsx";
 import { PassageAsk } from "./passage.tsx";
+import { PlaceChoice } from "./place.tsx";
 import { Reader } from "./reader.tsx";
 import { Gone, SignIns } from "./sign-ins.tsx";
 
@@ -56,6 +57,7 @@ export function ProjectView({ id }: { id: string }) {
   const [goal, setGoal] = useState<{ id: string }>();
   const [past, setPast] = useState<{ done: Step[]; undone: Step[] }>({ done: [], undone: [] });
   const [look, setLook] = useState(readLook);
+  const [toldGit, setToldGit] = useState(false);
   useEffect(() => keepLook(look), [look]);
 
   const fail = useCallback((error: unknown) => (error instanceof SignedOut ? setLink("signed-out") : setError(error === undefined ? undefined : messageOf(error))), []);
@@ -85,6 +87,18 @@ export function ProjectView({ id }: { id: string }) {
   useEffect(() => {
     if (bare && suggested) void post(`projects/${id}/conversation/${bare}/model`, suggested).catch(fail);
   }, [id, bare, suggested, fail]);
+  // The question that this canvas was started with.
+  const first = `first:${id}`;
+  const ready = current?.model && current.id;
+  useEffect(() => {
+    const question = ready && sessionStorage.getItem(first);
+    if (!question) return;
+    sessionStorage.removeItem(first);
+    void post(`projects/${id}/conversation/${ready}/ask`, { id: crypto.randomUUID(), question, items: [] }).catch((error) => {
+      localStorage.setItem(`draft:${ready}`, question);
+      fail(error);
+    });
+  }, [first, ready, id, fail]);
   const shownNote = reader && items.get(reader.id)?.kind === "note" && !items.get(reader.id)!.removed ? items.get(reader.id) : undefined;
   const shownReader = reader && visible.some((item) => item.id === reader.id) ? reader : undefined;
   useEffect(() => {
@@ -156,11 +170,26 @@ export function ProjectView({ id }: { id: string }) {
         const [file, small] = await Promise.all([made.file && upload(id, made.file), made.small && upload(id, made.small)]);
         // The place comes first, so the box appears where it was dropped.
         setState((old) => old && { ...old, layout: put(old.layout, [layout]) });
-        await post(`projects/${id}/item`, { id: item, kind: made.kind, text: made.text, name: made.name, file, mime: made.file?.type, small, attach });
+        await post(`projects/${id}/item`, { id: item, kind: made.kind, text: made.text, name: made.name, file, mime: made.file?.type, small, attach, from: made.from });
         void send("layout", { by: PAGE, nodes: [layout] });
         remember({ back: () => void send(`item/${item}/remove`), forth: () => void send(`item/${item}/restore`) });
       },
-      editItem: (item, text) => send(`item/${item}/text`, { text }),
+      editItem: async (item, text, based) => {
+        try {
+          return await post<{ stamp?: string }>(`projects/${id}/item/${item}/text`, { text, stamp: based });
+        } catch (error) {
+          if (error instanceof Conflict) return { theirs: error.theirs };
+          fail(error);
+          return undefined;
+        }
+      },
+      recoverItem: (item) => void send(`item/${item}/recover`),
+      saveAsNote: async (conversation, layout) => {
+        if (!(await to(conversation, "save", { id: layout.id }))) return;
+        lay([layout]);
+        remember({ back: () => void send(`item/${layout.id}/remove`), forth: () => void send(`item/${layout.id}/restore`) });
+        select(layout.id);
+      },
       removeItem: (item) => {
         const step = { back: () => void send(`item/${item}/restore`), forth: () => void send(`item/${item}/remove`) };
         step.forth();
@@ -267,6 +296,7 @@ export function ProjectView({ id }: { id: string }) {
 
   const removed = state.conversations.filter((item) => item.removed);
   const removedItems = state.items.filter((item) => item.removed);
+  const setPlace = (place: Place) => post(`projects/${id}/place`, { place }).catch(fail);
   const asking = visible.filter((item) => item.id !== active && statusOf(item, state.exchanges.filter((one) => one.conversationId === item.id)).kind === "asking");
   return (
     <CommandsContext value={act}>
@@ -291,9 +321,18 @@ export function ProjectView({ id }: { id: string }) {
             <div className="narrow"><span>Text size</span><TextSize look={look} setLook={setLook} chip /></div>
             {current && <label className="narrow">Permissions <ModePicker name={nameOf(current)} mode={current.mode} pick={(mode) => act.setMode(current.id, mode)} /></label>}
             <button className="chip narrow" onClick={() => { setMenu(false); setSettings(!settings); }}>Sign-ins</button>
+            <PlaceChoice place={state.project.place} git={state.folder.git} pick={setPlace} />
+            <p className="path" title={state.folder.path}>{state.folder.path}</p>
             {removed.length + removedItems.length > 0 && <h2>Removed</h2>}
             {removed.map((item) => <div key={item.id}><span>{nameOf(item)}</span><button className="chip" onClick={() => act.restore([item.id])}>Restore</button></div>)}
             {removedItems.map((item) => <div key={item.id}><span>{item.title}</span><button className="chip" onClick={() => post(`projects/${id}/item/${item.id}/restore`).catch(fail)}>Restore</button></div>)}
+          </div>
+        )}
+        {state.folder.became && !toldGit && (
+          <div className="note" role="status">
+            <span>This folder is now in a git repository, so notes and dropped files can end up in git.</span>
+            <button className="chip" onClick={() => setPlace("contained")}>Keep apart</button>
+            <button className="chip" onClick={() => { setToldGit(true); post(`projects/${id}/git-known`).catch(fail); }}>Leave it</button>
           </div>
         )}
         {link === "lost" && <p className="note" role="status">Not connected. Trying again…</p>}

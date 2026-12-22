@@ -139,6 +139,8 @@ export type ProjectListItem = ProjectInfo & { missing: boolean; status?: "workin
 
 export type MapState = {
   project: ProjectInfo;
+  /** Where the canvas's files are. `git`: the project is in a repository. `became`: it was not at first, and the user was not told yet. */
+  folder: { path: string; git: boolean; became: boolean };
   /** Oldest first, so a branch always comes after what it branched from. */
   conversations: ConversationInfo[];
   exchanges: Exchange[];

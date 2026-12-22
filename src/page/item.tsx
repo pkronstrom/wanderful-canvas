@@ -78,8 +78,10 @@ function LinkBody({ item }: { item: Item }) {
 function NoteBody({ item, focus, large = false }: { item: Item; focus: boolean; large?: boolean }) {
   const act = useCommands();
   const [draft, setDraft] = useDraft(`note:${item.id}`);
+  const [draftOf, setDraftOf] = useDraft(`note-of:${item.id}`);
   const [text, setText] = useState(draft || item.text);
   const [failed, setFailed] = useState(false);
+  const [theirs, setTheirs] = useState<{ text: string; stamp: string }>();
   const [editing, setEditing] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
@@ -92,27 +94,48 @@ function NoteBody({ item, focus, large = false }: { item: Item; focus: boolean; 
     setEditing(false);
     void save();
   };
+  /** What is stored as far as this editor knows, and which content of the file that is. */
   const stored = useRef(item.text);
+  const based = useRef((draft && draftOf) || item.stamp);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const latest = useRef(text);
+  const saving = useRef(false);
   const change = (next: string) => {
     latest.current = next;
     setText(next);
   };
   useEffect(() => {
-    // Changed on another page, and not here.
+    if (saving.current) return; // the answer to it says how it went
+    // Changed somewhere else, and not here. Otherwise saving finds out, and the user chooses.
     if (latest.current === stored.current) change(item.text);
+    else if (latest.current !== item.text) return;
     stored.current = item.text;
-  }, [item.text]);
-  const save = async () => {
+    based.current = item.stamp;
+  }, [item.text, item.stamp]);
+  const save = async (on = based.current): Promise<void> => {
     clearTimeout(timer.current);
     const words = latest.current;
-    if (words === stored.current) return;
-    const done = await act.editItem(item.id, words);
+    if (words === stored.current || saving.current) return;
+    saving.current = true;
+    const done = await act.editItem(item.id, words, on);
+    saving.current = false;
     setFailed(!done);
-    if (!done) return;
+    setTheirs(done?.theirs);
+    if (!done || done.theirs) return;
     stored.current = words;
-    if (latest.current === words) setDraft("");
+    based.current = done.stamp;
+    if (latest.current === words) {
+      setDraft("");
+      setDraftOf("");
+    } else timer.current = setTimeout(() => void last.current(), 400);
+  };
+  const take = (words: { text: string; stamp: string }) => {
+    stored.current = words.text;
+    based.current = words.stamp;
+    change(words.text);
+    setDraft("");
+    setDraftOf("");
+    setTheirs(undefined);
   };
   const last = useRef(save);
   last.current = save;
@@ -122,15 +145,29 @@ function NoteBody({ item, focus, large = false }: { item: Item; focus: boolean; 
   }, []);
   return (
     <>
+      {theirs && <p className="what" role="alert">This note was changed in another program while you were writing. <button className="lk" onClick={() => void save(theirs.stamp)}>Keep mine</button> <button className="lk" onClick={() => take(theirs)}>Use the other</button></p>}
       {!editing && text.trim() ? (
         <div className="nv" tabIndex={0} aria-label="Note. Press Enter to edit" title="Click to edit"
           onClick={(event) => { if (!(event.target as Element).closest("a") && getSelection()?.isCollapsed !== false) setEditing(true); }}
           onKeyDown={(event) => { if (event.key === "Enter" && event.target === event.currentTarget) { event.preventDefault(); setEditing(true); } }}><Markdown text={text} breaks /></div>
       ) : <textarea ref={field} className="nb" name="note" placeholder="Write a note" aria-label="Note" value={text} spellCheck={false} rows={Math.min(large ? 1000 : 12, Math.max(large ? 12 : 2, text.split("\n").length + Math.floor(text.length / (large ? 85 : 45))))} onFocus={() => setEditing(true)} onBlur={shut}
         onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); event.currentTarget.blur(); } }}
-        onChange={(event) => { change(event.target.value); setDraft(event.target.value); clearTimeout(timer.current); timer.current = setTimeout(() => last.current(), 800); }} />}
-      {failed && <p className="what" role="alert">Not saved, so agents get the earlier words. <button className="lk" onClick={save}>Save</button></p>}
+        onChange={(event) => { change(event.target.value); setDraft(event.target.value); setDraftOf(based.current ?? ""); clearTimeout(timer.current); if (!theirs) timer.current = setTimeout(() => void last.current(), 800); }} />}
+      {failed && <p className="what" role="alert">Not saved, so agents get the earlier words. <button className="lk" onClick={() => void save()}>Save</button></p>}
       {item.gives === "part" && <p className="what">The agent gets the first 60,000 characters.</p>}
+    </>
+  );
+}
+
+/** What a box says when its file cannot be shown. A note keeps its last words below. */
+function Trouble({ item }: { item: Item }) {
+  const act = useCommands();
+  return (
+    <>
+      {item.problem === "missing"
+        ? <p className="what" role="alert">The file is gone. <button className="lk" onClick={() => act.recoverItem(item.id)}>Bring it back</button> <button className="lk" onClick={() => act.removeItem(item.id)}>Remove the box</button></p>
+        : <p className="what" role="alert">Another program changed this file, and it cannot be shown here any more.{item.text && " These are the last words that were read."}</p>}
+      {item.kind === "note" && item.text && <div className="nv"><Markdown text={item.text} breaks /></div>}
     </>
   );
 }
@@ -151,7 +188,7 @@ export function NoteReader({ item, conversations, close }: { item: Item; convers
         <nav aria-label="Note"><span><button aria-current>{item.title}</button></span></nav>{item.private && <Private />}
         <button className="ib" onClick={close} aria-label="Back to the map" title="Back to the map"><Icon name="close" /></button>
       </header>
-      <div className="rs"><div className="col doc"><NoteBody item={item} focus={!item.text && !TOUCH} large /></div></div>
+      <div className="rs"><div className="col doc">{item.problem ? <Trouble item={item} /> : <NoteBody item={item} focus={!item.text && !TOUCH} large />}</div></div>
       {connected.length > 0 && <div className="note calm"><span>Changes go with the next question in {connected.map((one, index) => <span key={one.id}>{index > 0 && ", "}<button className="lk" onClick={() => act.openReader(one.id)}>{one.name || "New conversation"}</button></span>)}</span></div>}
     </section>
   );
@@ -190,7 +227,7 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, act
       style={{ left: x, top: y, width: (open ? layout?.w : layout?.lowW) ?? ITEM_WIDTH, height: open ? layout?.h : undefined, visibility: hidden ? "hidden" : undefined }}>
       <header className="hd" data-drag={id} onDoubleClick={() => item.kind === "note" && act.openReader(id)}>
         <Icon name={videoOf(item.text) && item.kind === "link" ? "play" : ICON[item.kind]} />
-        <button className="nt" data-node-title={id} title={title} onClick={() => act.select(id)}>{title}</button>
+        <button className="nt" data-node-title={id} title={item.path ?? title} onClick={() => act.select(id)}>{title}</button>
         {item.private && <Private />}
         <button className="ib pen" onClick={() => act.removeItem(id)} aria-label={`Remove ${title}`} title="Remove from the map"><Icon name="trash" /></button>
         <button className={`ib ${open ? "op" : ""}`} onClick={() => act.arrange([{ ...layout, id, open: !open }])} aria-expanded={open} aria-label={open ? "Collapse" : "Expand"} title={open ? "Collapse" : "Expand"}><Icon name="chev" /></button>
@@ -199,7 +236,7 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, act
       {open && (
         <>
           <div className="ibody">
-            {item.kind === "note" ? <NoteBody item={item} focus={focus && !hidden && !item.text} /> : item.kind === "image" ? <Picture item={item} /> : item.kind === "link" ? <LinkBody item={item} /> : <FileBody item={item} />}
+            {item.problem ? <Trouble item={item} /> : item.kind === "note" ? <NoteBody item={item} focus={focus && !hidden && !item.text} /> : item.kind === "image" ? <Picture item={item} /> : item.kind === "link" ? <LinkBody item={item} /> : <FileBody item={item} />}
           </div>
           <form className="cp" onSubmit={(event) => { event.preventDefault(); void send(); }}>
             <textarea ref={field} rows={1} name="question" value={text} aria-label={`Ask about ${title}`} placeholder="Ask about this" onChange={(event) => { delete event.target.dataset.fresh; setText(event.target.value); }}

@@ -100,6 +100,7 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
         return project.branch({ id: conversation, from: optional(body, "from"), quote: optional(body, "quote"), questionId, question, items: list(body.items) }, await defaultModel());
       }
       if (what === "others" && method === "GET") return project.others();
+      if (what === "git-known" && method === "POST") return project.gitKnown();
       if (what === "place" && method === "POST") return projects.setPlace(id, placeOf(text(body, "place")));
       if (what === "layout" && method === "POST") return project.setLayout(nodes(body), text(body, "by"));
       if (what === "restore" && method === "POST") return project.restore(list(body.ids));

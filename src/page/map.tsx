@@ -9,6 +9,7 @@ import { huesOf, nameOf, parentOf, useByConversation, useStable } from "./model.
 import { type Blank, BlankNode, Node, WIDTH } from "./node.tsx";
 import { Icon } from "./parts.tsx";
 import { makeOf, type Piece, piecesOf } from "./incoming.ts";
+import { FromFolder } from "./place.tsx";
 import { DueContext, ITEM_WIDTH, ItemNode, PickFiles } from "./item.tsx";
 
 type Camera = { x: number; y: number; z: number };
@@ -198,7 +199,7 @@ export function MapView({ state, active, setActive, fail, goal, covered, showCon
         zoom(Math.exp(-event.deltaY * 0.01), event.clientX - box.left, event.clientY - box.top);
         return;
       }
-      const inside = (event.target as Element).closest<HTMLElement>(".sc, .nv, textarea, pre");
+      const inside = (event.target as Element).closest<HTMLElement>(".sc, .nv, .pick, textarea, pre");
       if (inside && inside.scrollHeight > inside.clientHeight + 1 && Math.abs(event.deltaY) >= Math.abs(event.deltaX)) return;
       event.preventDefault();
       move({ ...cam.current, x: cam.current.x - event.deltaX, y: cam.current.y - event.deltaY });
@@ -363,6 +364,7 @@ export function MapView({ state, active, setActive, fail, goal, covered, showCon
   };
   // ---- the menu of a right click or a long press
   const [menu, setMenu] = useState<MenuAt>();
+  const [folder, setFolder] = useState<{ from: { clientX: number; clientY: number } }>();
   const closeMenu = useCallback(() => setMenu(undefined), []);
   const picker = useRef<HTMLInputElement>(null);
   const pickFor = useRef<{ to?: string; from?: { clientX: number; clientY: number } }>({});
@@ -411,6 +413,7 @@ export function MapView({ state, active, setActive, fail, goal, covered, showCon
       { label: "New note here", icon: "note", run: () => void newNote(from) },
       { label: "Paste", icon: "file", run: () => void pasteAt(from) },
       { label: "Add files…", icon: "clip", run: () => addFiles(undefined, from) },
+      { label: "Add from the folder…", icon: "folder", run: () => setFolder({ from }) },
       conversations.some((one) => own.get(one.id)?.length) && { label: "Summarise the canvas", icon: "tidy", run: () => { const id = crypto.randomUUID(); void act.branch({ id, questionId: `${id}-1`, question: SUMMARISE }, at(from)); } },
     ]);
     const open = layouts.get(id)?.open ?? true;
@@ -437,6 +440,11 @@ export function MapView({ state, active, setActive, fail, goal, covered, showCon
       { label: "Open full screen", icon: "full", run: () => act.openReader(id) },
       answer && { label: "Branch from the latest answer", icon: "branch", run: () => addBlank(answer.id) },
       { label: "Add files to the next question…", icon: "clip", run: () => addFiles(id) },
+      answer && { label: "Save as a note", icon: "note", run: () => {
+        const rect = latest.current.get(id)!;
+        const spot = clear({ x: rect.x, y: rect.y + rect.h + 40, w: ITEM_WIDTH, h: 200 }, [...latest.current.values()]);
+        act.saveAsNote(id, { id: crypto.randomUUID(), x: Math.round(spot.x), y: Math.round(spot.y), open: true });
+      } },
       { label: "Rename", icon: "edit", run: () => world.current!.querySelector<HTMLElement>(`[data-node="${escape(id)}"] [title=Rename]`)?.click() },
       hide(id, conversation.private),
       fold,
@@ -670,6 +678,7 @@ export function MapView({ state, active, setActive, fail, goal, covered, showCon
         )}
       </div>
       {menu && <Menu menu={menu} close={closeMenu} />}
+      {folder && <FromFolder project={project} close={() => setFolder(undefined)} add={(paths) => void take(paths.map((path) => ({ path })), undefined, folder.from)} />}
       <input ref={picker} type="file" name="files" multiple hidden onChange={(event) => { const { to, from } = pickFor.current; void take([...event.target.files!].map((file) => ({ file })), to, from); event.target.value = ""; }} />
       <div className="tools left">
         <button onClick={() => addBlank(undefined)} title="New conversation"><Icon name="plus" /><span>New conversation</span></button>

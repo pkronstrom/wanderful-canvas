@@ -23,7 +23,12 @@ export type Commands = {
   arrange(nodes: NodeLayout[], options?: { silent?: boolean }): void;
   /** Puts something on the map, or throws. The place comes from the map. */
   addItem(made: Made, layout: NodeLayout, attach?: string): Promise<void>;
-  editItem(id: string, text: string): Promise<boolean>;
+  /** `based`: which content of its file was changed. Gives the new one, what somebody else wrote in between, or nothing when it failed. */
+  editItem(id: string, text: string, based?: string): Promise<{ stamp?: string; theirs?: { text: string; stamp: string } } | undefined>;
+  /** Writes the last saved version of a file that is gone. */
+  recoverItem(id: string): void;
+  /** Makes a note of a conversation. */
+  saveAsNote(conversation: string, layout: NodeLayout): void;
   removeItem(id: string): void;
   /** Whether agents see it when they look over the canvas. */
   setPrivate(id: string, on: boolean): void;

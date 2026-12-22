@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
+import { inGit } from "./canvas/folder.ts";
 import { fileName, freeName } from "./canvas/names.ts";
 import type { Models } from "./engine/models.ts";
 import { Project, UserError } from "./runs.ts";
@@ -14,14 +15,6 @@ function fullPath(input: string): string {
   const path = input.trim().replace(/^~(?=\/|$)/, homedir());
   if (!isAbsolute(path)) throw new UserError("Give the folder's full path, such as ~/Projects/garden.");
   return realPath(resolve(path));
-}
-
-/** Whether a folder is in a git repository. */
-export function inGit(path: string): boolean {
-  for (let at = path; ; at = dirname(at)) {
-    if (existsSync(join(at, ".git"))) return true;
-    if (dirname(at) === at) return false;
-  }
 }
 
 /** An empty folder is there for the canvas. One with files in it belongs to something else. */

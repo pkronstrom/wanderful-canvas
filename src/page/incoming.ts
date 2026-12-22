@@ -1,9 +1,10 @@
 import type { NewItem } from "../shared.ts";
 
 /** One thing that was pasted, dropped or picked. `plain`: the user asked for text and nothing cleverer. */
-export type Piece = { file?: File; text?: string; plain?: boolean };
+/** `path`: a file that is already in the project. */
+export type Piece = { file?: File; text?: string; plain?: boolean; path?: string };
 /** What to make of it. Files are sent to the project before the box is made. */
-export type Made = Pick<NewItem, "kind" | "text" | "name"> & { file?: Blob; small?: Blob };
+export type Made = Pick<NewItem, "kind" | "text" | "name" | "from"> & { file?: Blob; small?: Blob };
 /** Returns nothing to leave the piece to the next handler. */
 export type Handler = (piece: Piece) => Made | undefined | Promise<Made | undefined>;
 
@@ -55,6 +56,7 @@ const plugins: Handler[] = [];
 export const register = (handler: Handler) => void plugins.unshift(handler);
 
 export async function makeOf(piece: Piece): Promise<Made | undefined> {
+  if (piece.path !== undefined) return { kind: "file", from: piece.path };
   if (piece.file && piece.file.size > MAX_FILE) throw new Error(`“${piece.file.name}” is larger than 50 MB.`);
   // A folder looks like a file until it is read.
   if (piece.file) await piece.file.slice(0, 1).arrayBuffer().catch(() => { throw new Error(`“${piece.file!.name}” cannot be read. Folders cannot be added.`); });

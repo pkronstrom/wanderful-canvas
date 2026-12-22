@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import type { ProjectInfo, ProjectListItem } from "../shared.ts";
+import type { Choice, Place, ProjectInfo, ProjectListItem } from "../shared.ts";
 import { get, messageOf, post, SignedOut } from "./api.ts";
 import { followKeyboard, HERE, readLook, showLook } from "./look.ts";
 import { Icon } from "./parts.tsx";
+import { PlaceChoice } from "./place.tsx";
 import { ProjectView } from "./project.tsx";
 import { Gone } from "./sign-ins.tsx";
 
@@ -27,6 +28,12 @@ const day = (time: number) => {
 function Home() {
   const [projects, setProjects] = useState<ProjectListItem[]>();
   const [path, setPath] = useState("");
+  const [about, setAbout] = useState("");
+  const [starting, setStarting] = useState(false);
+  const [choice, setChoice] = useState<Choice & { place: Place }>();
+  const [canvases, setCanvases] = useState<string>();
+  /** The place for new canvases, while it is being changed. */
+  const [moving, setMoving] = useState<string>();
   const [error, setError] = useState<string>();
   const [gone, setGone] = useState(false);
   const fail = (error: unknown) => (error instanceof SignedOut ? setGone(true) : setError(messageOf(error)));
@@ -34,26 +41,57 @@ function Home() {
     document.title = "Wanderful";
     const load = () => get<ProjectListItem[]>("projects").then(setProjects, fail);
     load();
+    get<{ canvases: string }>("settings").then(({ canvases }) => setCanvases(canvases), fail);
     const timer = setInterval(load, 3000);
     return () => clearInterval(timer);
   }, []);
-  const open = async (folder: string) => {
+  const go = ({ id }: ProjectInfo) => void (location.hash = `project=${id}`);
+  const open = async (folder: string, place?: Place) => {
     setError(undefined);
     try {
-      location.hash = `project=${(await post<ProjectInfo>("projects", { path: folder })).id}`;
+      const found = await post<ProjectInfo | Choice>("projects", { path: folder, place });
+      if ("choose" in found) setChoice({ ...found, place: found.suggested });
+      else go(found);
     } catch (error) {
       fail(error);
     }
   };
-  const pick = () => post<{ path?: string }>("pick-folder").then(({ path }) => (path ? open(path) : undefined), fail);
+  const start = async (about: string) => {
+    if (starting) return;
+    setStarting(true);
+    setError(undefined);
+    try {
+      const made = await post<ProjectInfo>("canvas", { about });
+      if (about.trim()) sessionStorage.setItem(`first:${made.id}`, about.trim());
+      go(made);
+    } catch (error) {
+      setStarting(false);
+      fail(error);
+    }
+  };
+  const pick = (then: (path: string) => unknown) => post<{ path?: string }>("pick-folder").then(({ path }) => (path ? then(path) : undefined), fail);
+  const keepIn = (canvases: string) => post<{ canvases: string }>("settings", { canvases }).then(({ canvases }) => { setCanvases(canvases); setMoving(undefined); }, fail);
   if (gone) return <Gone />;
   return (
     <main className="hin">
-      <h1>Projects</h1>
-      <form className="hs" onSubmit={(event) => { event.preventDefault(); void open(path); }}>
-        <input value={path} onChange={(event) => setPath(event.target.value)} placeholder="~/Projects/garden" aria-label="Folder path" autoFocus={HERE} />
-        {path || !HERE ? <button className="chip pri" disabled={!path}>Open</button> : <button type="button" className="chip pri" onClick={pick}><Icon name="folder" />Open folder</button>}
+      <h1>What do you want to look into?</h1>
+      <form className="hs" onSubmit={(event) => { event.preventDefault(); void start(about); }}>
+        <input name="about" value={about} onChange={(event) => setAbout(event.target.value)} placeholder="Ask something, and it becomes a canvas" aria-label="First question" autoFocus={HERE} />
+        <button className="chip pri" disabled={starting}>{about.trim() ? "Ask" : "Empty canvas"}</button>
       </form>
+      <h2>Projects</h2>
+      {choice ? (
+        <form className="choice" onSubmit={(event) => { event.preventDefault(); void open(choice.path, choice.place); }}>
+          <b>{choice.path}</b>
+          <PlaceChoice place={choice.place} git={choice.git} pick={(place) => setChoice({ ...choice, place })} />
+          <div className="acts"><button className="chip pri" autoFocus>Open</button><button type="button" className="chip" onClick={() => setChoice(undefined)}>Cancel</button></div>
+        </form>
+      ) : (
+        <form className="hs" onSubmit={(event) => { event.preventDefault(); void open(path); }}>
+          <input name="path" value={path} onChange={(event) => setPath(event.target.value)} placeholder="~/Projects/garden" aria-label="Folder path" />
+          {path || !HERE ? <button className="chip" disabled={!path}>Open</button> : <button type="button" className="chip" onClick={() => pick(open)}><Icon name="folder" />Open folder</button>}
+        </form>
+      )}
       {error && <p className="err" role="alert">{error}</p>}
       <ul className="list">
         {projects?.map((item) => (
@@ -66,8 +104,15 @@ function Home() {
             </button>
           </li>
         ))}
-        {projects?.length === 0 && <li className="none">Open a folder to start. It becomes a project.</li>}
+        {projects?.length === 0 && <li className="none">Nothing here yet. Ask something, or open a folder.</li>}
       </ul>
+      {canvases && (moving === undefined
+        ? <p className="keep">New canvases go in <code>{canvases}</code> <button className="lk" onClick={() => setMoving(canvases)}>Change</button></p>
+        : <form className="hs" onSubmit={(event) => { event.preventDefault(); void keepIn(moving); }}>
+            <input name="canvases" value={moving} autoFocus aria-label="Folder for new canvases" onChange={(event) => setMoving(event.target.value)} />
+            {HERE && <button type="button" className="chip" onClick={() => pick(setMoving)}><Icon name="folder" />Pick</button>}
+            <button className="chip pri">Save</button><button type="button" className="chip" onClick={() => setMoving(undefined)}>Cancel</button>
+          </form>)}
     </main>
   );
 }

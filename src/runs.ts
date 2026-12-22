@@ -1,4 +1,5 @@
 import { Boxes, MAX_KEPT, readNote } from "./canvas/boxes.ts";
+import { inGit } from "./canvas/folder.ts";
 import { indexOf, transcriptOf } from "./canvas/index-file.ts";
 import { UserError } from "./errors.ts";
 import { basename, join } from "node:path";
@@ -35,6 +36,7 @@ const toExchange = (row: ExchangeRow): Exchange => ({
 });
 
 const MAX_QUOTE = 4000;
+const GIT = "git";
 const shortName = (question: string) => {
   const line = question.trim().replace(/\s+/g, " ");
   return line.length > 60 ? `${line.slice(0, 60).replace(/\s\S*$/, "")}…` : line;
@@ -65,6 +67,8 @@ export class Project {
   /** Whether the index may say something else now. */
   private changed = true;
   private boxes!: Boxes;
+  /** Whether the user knows that this canvas is in a repository, or chose it that way. */
+  private knowsGit = true;
 
   private constructor(
     public info: ProjectInfo,
@@ -146,6 +150,9 @@ export class Project {
   }
 
   private async openFolder(dir: string): Promise<void> {
+    const before = await this.db.note(GIT);
+    if (before === undefined) await this.gitKnown(inGit(this.info.path));
+    else this.knowsGit = before === "yes";
     this.boxes = await Boxes.open(this.info.path, dir, this.info.place, this.db, this.files, {
       items: this.items,
       put: async (item, store) => {
@@ -153,6 +160,12 @@ export class Project {
         this.setItem(item);
       },
     });
+  }
+
+  /** The user was told that the canvas is in a repository. */
+  async gitKnown(yes = true): Promise<void> {
+    await this.db.setNote(GIT, yes ? "yes" : "no");
+    this.knowsGit = yes;
   }
 
   /** Looks at the canvas's files on the timer, one look at a time. */
@@ -457,6 +470,7 @@ export class Project {
       if (this.turn.taken) throw new UserError("An agent is changing files. Wait until it is done, then move the canvas.");
       await this.boxes.move(place, async () => void (await store()));
       this.info = { ...this.info, place };
+      if (inGit(this.info.path)) await this.gitKnown();
       this.tell({ type: "snapshot", ...this.snapshot() });
     });
   }
@@ -824,8 +838,10 @@ export class Project {
 
   private snapshot(): MapState {
     const { hash } = projectInstructions(realPath(this.info.path));
+    const git = inGit(this.info.path);
     return {
       project: this.info,
+      folder: { path: this.boxes.dir, git, became: git && !this.knowsGit && this.info.place === "expanded" },
       conversations: [...this.conversations.values()].map((row) => this.describe(row, hash)),
       exchanges: [...this.exchanges.values()].flat().map(toExchange),
       items: [...this.items.values()],
