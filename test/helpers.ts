@@ -29,6 +29,7 @@ export async function openProject(base: string, speed?: number, onFailed?: () =>
   const show = (event: LiveEvent) => {
     if (event.type === "snapshot") map = structuredClone(event);
     else if (event.type === "conversation") put(map.conversations, event.conversation);
+    else if (event.type === "item") put(map.items, event.item);
     else if (event.type === "commands") map.commands = event.commands;
     else if (event.type === "layout") for (const node of event.nodes) put(map.layout, node);
     else if (event.type === "exchange") put(map.exchanges, event.exchange);

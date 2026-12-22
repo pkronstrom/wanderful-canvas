@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { type Box, organize, place, type Rect, settle } from "../src/page/layout.ts";
+import { type Box, beside, organize, place, type Rect, settle } from "../src/page/layout.ts";
 
 const overlaps = (rects: Map<string, Rect>) => {
   const all = [...rects.values()];
@@ -28,4 +28,13 @@ test("organizing keeps every box apart and branches in order", () => {
   expect(tidy.size).toBe(200);
   expect(overlaps(tidy)).toBe(false);
   expect(tidy.get("4")!.y).toBeLessThan(tidy.get("5")!.y);
+});
+
+test("tidying puts what is attached left of its conversation, and nothing overlaps", () => {
+  const boxes: Box[] = [{ id: "a", w: 330, h: 300 }, { id: "b", parent: "a", w: 330, h: 200 }];
+  const places = organize(boxes);
+  beside([{ id: "x", w: 250, h: 200, to: "a" }, { id: "y", w: 250, h: 200, to: "a" }, { id: "z", w: 250, h: 100, to: "b" }, { id: "loose", w: 250, h: 100 }], places);
+  expect(places.get("x")!.x).toBeLessThan(places.get("a")!.x - 250);
+  expect(places.get("y")!.y).toBeGreaterThan(places.get("x")!.y);
+  expect(overlaps(places)).toBe(false);
 });

@@ -41,6 +41,9 @@ export const nameOf = (conversation: ConversationInfo | undefined) => conversati
 export const parentOf = (conversation: ConversationInfo, exchanges: Exchange[]) =>
   conversation.from && exchanges.find((item) => item.id === conversation.from!.exchange)?.conversationId;
 
+/** What a conversation was given, in any of its own questions. */
+export const usedBy = (exchanges: Exchange[]) => [...new Set(exchanges.flatMap((item) => item.used?.map((one) => one.id) ?? []))];
+
 /** One colour per branch of a first conversation, shared by everything that grew from it. */
 export function huesOf(state: MapState): Map<string, string> {
   const hues = new Map<string, string>();

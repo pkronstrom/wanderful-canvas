@@ -2,10 +2,12 @@ import { type PointerEvent as ReactPointer, useCallback, useEffect, useLayoutEff
 import { pathOf } from "../path.ts";
 import type { ConversationInfo, Exchange, MapState } from "../shared.ts";
 import { useCommands } from "./commands.ts";
-import { type Box, organize, place, type Rect, settle, wire } from "./layout.ts";
+import { beside, type Box, clear, organize, place, type Rect, settle, wire } from "./layout.ts";
 import { huesOf, nameOf, parentOf, useByConversation, useStable } from "./model.ts";
 import { type Blank, BlankNode, Node, WIDTH } from "./node.tsx";
 import { Icon } from "./parts.tsx";
+import { makeOf, type Piece, piecesOf } from "./incoming.ts";
+import { ITEM_WIDTH, ItemNode, PickFiles } from "./item.tsx";
 
 type Camera = { x: number; y: number; z: number };
 type Drag =
@@ -13,8 +15,9 @@ type Drag =
   | { type: "pinch"; distance: number }
   | { type: "node"; id: string; x: number; y: number; from: Rect; to: Rect }
   | { type: "size"; id: string; x: number; y: number; from: Rect; to: Rect }
-  | { type: "link"; id: string; exchange: string; x: number; y: number; from: { x: number; y: number } };
-type Port = { id: string; exchange: string; y: number };
+  | { type: "link"; id: string; exchange?: string; x: number; y: number; from: { x: number; y: number } };
+/** Without an exchange it is on an item. */
+type Port = { id: string; exchange?: string; y: number };
 
 const EMPTY: Exchange[] = [];
 const stored = <T,>(key: string): T | undefined => {
@@ -26,10 +29,12 @@ const stored = <T,>(key: string): T | undefined => {
 };
 const escape = (id: string) => CSS.escape(id);
 
-export function MapView({ state, active, setActive, goal, front, covered, showContext, colours, history }: {
+export function MapView({ state, active, setActive, fail, goal, front, covered, showContext, colours, history }: {
   state: MapState;
   active: string;
-  setActive: (id: string) => void;
+  /** Without an id, nothing is chosen. */
+  setActive: (id?: string) => void;
+  fail: (error: unknown) => void;
   /** A conversation to bring into view. A new object asks again. */
   goal?: { id: string };
   /** The conversation that was moved last. Others make room for it. */
@@ -59,6 +64,7 @@ export function MapView({ state, active, setActive, goal, front, covered, showCo
 
   // ---- what is on the map
   const conversations = state.conversations.filter((item) => !item.removed);
+  const items = state.items.filter((item) => !item.removed);
   const own = useByConversation(state.exchanges);
   const layouts = useMemo(() => new Map(state.layout.map((node) => [node.id, node])), [state.layout]);
   const branchList = conversations.filter((item) => item.from);
@@ -69,6 +75,7 @@ export function MapView({ state, active, setActive, goal, front, covered, showCo
   const path = showContext && conversations.some((item) => item.id === active) ? pathOf(active, state.conversations, state.exchanges) : [];
   const known = useStable(new Set(path.map((item) => item.id)), path.map((item) => item.id).join());
   const litNodes = useStable(new Set(path.map((item) => item.conversationId)), path.map((item) => item.conversationId).join());
+  const litItems = new Set(path.length || showContext ? [...path.flatMap((item) => item.used?.map((one) => one.id) ?? []), ...items.filter((item) => item.attached.includes(active)).map((item) => item.id)] : []);
   const structure = state.conversations.map((item) => item.id).join();
   const hues = useMemo(() => (colours ? huesOf(state) : new Map<string, string>()), [colours, structure]);
 
@@ -77,11 +84,15 @@ export function MapView({ state, active, setActive, goal, front, covered, showCo
   function ownerOf(exchange: string) {
     return state.exchanges.find((item) => item.id === exchange)?.conversationId;
   }
-  const sizeOf = (id: string) => sizes.get(id) ?? { w: WIDTH, h: 120 };
+  const sizeOf = (id: string) => sizes.get(id) ?? { w: state.items.some((item) => item.id === id) ? ITEM_WIDTH : WIDTH, h: 120 };
   const boxes: Box[] = [
     ...conversations.map((item) => {
       const node = layouts.get(item.id);
       return { id: item.id, parent: parentOf(item, state.exchanges), ...sizeOf(item.id), at: node?.x !== undefined && node.y !== undefined ? { x: node.x, y: node.y } : undefined };
+    }),
+    ...items.map((item) => {
+      const node = layouts.get(item.id);
+      return { id: item.id, ...sizeOf(item.id), at: node?.x !== undefined && node.y !== undefined ? { x: node.x, y: node.y } : undefined };
     }),
     ...live.map((blank) => ({ id: blank.id, parent: blank.from && ownerOf(blank.from), ...sizeOf(blank.id), at: blank.at })),
   ];
@@ -99,7 +110,7 @@ export function MapView({ state, active, setActive, goal, front, covered, showCo
   const placedOnce = useRef(new Set<string>());
   useEffect(() => {
     if (!measured || drag) return;
-    const fresh = conversations.filter((item) => layouts.get(item.id)?.x === undefined && !placedOnce.current.has(item.id));
+    const fresh = [...conversations, ...items].filter((item) => layouts.get(item.id)?.x === undefined && !placedOnce.current.has(item.id));
     if (!fresh.length) return;
     for (const { id } of fresh) placedOnce.current.add(id);
     act.arrange(fresh.map(({ id }) => ({ ...layouts.get(id), id, x: wanted.get(id)!.x, y: wanted.get(id)!.y })), { silent: true, front });
@@ -193,16 +204,99 @@ export function MapView({ state, active, setActive, goal, front, covered, showCo
   }, [move, zoom]);
 
   // ---- new branches
-  const addBlank = useCallback((from: string | undefined, at?: { x: number; y: number }) => {
+  const addBlank = useCallback((from: string | undefined, at?: { x: number; y: number }, items?: string[]) => {
     const exchange = from && state.exchanges.find((item) => item.id === from);
     const id = crypto.randomUUID();
-    setBlanks((all) => [...all, { id, from, at, label: exchange ? exchange.question.slice(0, 80) : "" }]);
+    setBlanks((all) => [...all, { id, from, at, items, label: exchange ? exchange.question.slice(0, 80) : "" }]);
     setPort(undefined);
     setTimeout(() => show(id), 60);
   }, [state.exchanges, show]);
   const latestAdd = useRef(addBlank);
   latestAdd.current = addBlank;
   const onBranch = useCallback((exchange: string) => latestAdd.current(exchange), []);
+
+  // ---- things that are pasted, dropped or picked
+  const [overNode, setOver] = useState<string>();
+  const [focusItem, setFocusItem] = useState<string>();
+  const mouse = useRef<{ clientX: number; clientY: number }>(undefined);
+  const take = async (pieces: Piece[], to: string | undefined, from?: { clientX: number; clientY: number }) => {
+    const blank = live.find((one) => one.id === to);
+    const conversation = conversations.find((item) => item.id === to);
+    const box = stage.current!.getBoundingClientRect();
+    const spot = at(from ?? { clientX: box.left + box.width / 2 - 125, clientY: box.top + box.height / 3 });
+    const made: string[] = [];
+    // Several at once make room for each other, before the map has measured them.
+    const placed = new Map<string, Rect>();
+    for (const piece of pieces) {
+      try {
+        const what = await makeOf(piece);
+        if (!what) continue;
+        const id = crypto.randomUUID();
+        const size = { w: ITEM_WIDTH, h: what.kind === "image" ? 240 : 150 };
+        const target = to && latest.current.get(to);
+        const wanted = target ? { x: target.x - size.w - 110, y: target.y, ...size } : { ...spot, ...size };
+        const rect = clear(wanted, [...new Map([...latest.current, ...placed]).values()]);
+        placed.set(id, rect);
+        if (await act.addItem(what, { id, x: Math.round(rect.x), y: Math.round(rect.y), open: true }, conversation?.id)) made.push(id);
+      } catch (error) {
+        fail(error);
+      }
+    }
+    if (!made.length) return;
+    if (blank) setBlanks((all) => all.map((one) => (one.id === blank.id ? { ...one, items: [...(one.items ?? []), ...made] } : one)));
+    else if (!conversation) {
+      setActive(made.at(-1)!);
+      setFocusItem(made.at(-1));
+    }
+    if (!covered) setTimeout(() => show(made.at(-1)!), 80);
+  };
+  const latestTake = useRef({ take, active, covered });
+  latestTake.current = { take, active, covered };
+  useEffect(() => {
+    let shift = false;
+    const key = (event: KeyboardEvent) => void (shift = event.shiftKey);
+    const paste = (event: ClipboardEvent) => {
+      const { take, active } = latestTake.current;
+      const target = event.target as HTMLElement;
+      const field = target.closest?.("input, textarea, select, [contenteditable]");
+      const pieces = piecesOf(event.clipboardData, shift);
+      const files = pieces.some((piece) => piece.file);
+      if (!pieces.length || (field && !files)) return;
+      // A file in the field for a first question or a question in a conversation belongs to that question.
+      const question = target.closest?.<HTMLElement>("[data-composer]")?.dataset.composer ?? target.closest?.<HTMLElement>(".node.draft")?.dataset.node;
+      if (field && !question && !target.closest(".node.item")) return;
+      event.preventDefault();
+      void take(pieces, question ?? active, mouse.current);
+    };
+    const add = (event: Event) => {
+      const { pieces, to } = (event as CustomEvent<{ pieces: Piece[]; to: string }>).detail;
+      void latestTake.current.take(pieces, to);
+    };
+    // Without this, a file that misses the map would replace the app in this tab.
+    const stop = (event: DragEvent) => { if (event.dataTransfer?.types.includes("Files")) event.preventDefault(); };
+    document.addEventListener("keydown", key, true);
+    document.addEventListener("paste", paste);
+    document.addEventListener("wanderful:add", add);
+    document.addEventListener("dragover", stop);
+    document.addEventListener("drop", stop);
+    return () => {
+      document.removeEventListener("keydown", key, true);
+      document.removeEventListener("paste", paste);
+      document.removeEventListener("wanderful:add", add);
+      document.removeEventListener("dragover", stop);
+      document.removeEventListener("drop", stop);
+    };
+  }, []);
+  const nodeAt = (event: { clientX: number; clientY: number }) => document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>("[data-node]")?.dataset.node;
+  /** The conversation or draft under the pointer. Items take no attachments. */
+  const targetAt = (event: { clientX: number; clientY: number }) => {
+    const id = nodeAt(event);
+    return conversations.some((item) => item.id === id) || live.some((blank) => blank.id === id) ? id : undefined;
+  };
+  const connect = (item: string, to: string) => {
+    if (live.some((blank) => blank.id === to)) setBlanks((all) => all.map((one) => (one.id === to ? { ...one, items: [...new Set([...(one.items ?? []), item])] } : one)));
+    else if (!state.items.find((one) => one.id === item)?.attached.includes(to)) act.attach(item, to, true);
+  };
 
   // ---- the plus at the edge
   const portTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -214,6 +308,11 @@ export function MapView({ state, active, setActive, goal, front, covered, showCo
     const id = node?.dataset.node;
     setPointed(id);
     const usable = (id ? own.get(id) : undefined)?.filter((item) => item.closed && item.sent) ?? [];
+    if (node && id && items.some((item) => item.id === id)) {
+      clearTimeout(portTimer.current);
+      if (port?.id !== id) setPort({ id, y: 16 });
+      return;
+    }
     if (!node || !id || !usable.length) {
       clearTimeout(portTimer.current);
       portTimer.current = setTimeout(() => setPort(undefined), 450);
@@ -223,8 +322,8 @@ export function MapView({ state, active, setActive, goal, front, covered, showCo
     const row = target.closest<HTMLElement>("[data-ex]");
     const exchange = usable.find((item) => item.id === row?.dataset.ex) ?? usable.at(-1)!;
     // Always beside the answer it branches from, wherever in the node the pointer is. Collapsed, beside the title.
-    const beside = node.querySelector(`[data-ex="${escape(exchange.id)}"]`);
-    const y = beside ? offsetIn(node, beside, cam.current.z) : 18;
+    const line = node.querySelector(`[data-ex="${escape(exchange.id)}"]`);
+    const y = line ? offsetIn(node, line, cam.current.z) : 18;
     if (port?.id !== id || port.exchange !== exchange.id || Math.abs(port.y - y) > 1) setPort({ id, exchange: exchange.id, y });
   };
 
@@ -259,6 +358,7 @@ export function MapView({ state, active, setActive, goal, front, covered, showCo
     if (!target.closest("[data-node], .tools")) setDrag({ type: "pan", ...start, from: cam.current });
   };
   const over = (event: ReactPointer) => {
+    mouse.current = { clientX: event.clientX, clientY: event.clientY };
     if (touches.current.has(event.pointerId)) touches.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     const now = dragging.current;
     if (!now) return;
@@ -283,7 +383,10 @@ export function MapView({ state, active, setActive, goal, front, covered, showCo
     if (now.type === "pan") move({ ...now.from, x: now.from.x + dx, y: now.from.y + dy });
     else if (now.type === "node") setDrag({ ...now, to: { ...now.from, x: now.from.x + dx / z, y: now.from.y + dy / z } });
     else if (now.type === "size") setDrag({ ...now, to: { ...now.from, w: Math.max(200, now.from.w + dx / z), h: Math.max(140, now.from.h + dy / z) } });
-    else setPointer(at(event));
+    else {
+      setPointer(at(event));
+      if (!now.exchange) setOver(targetAt(event));
+    }
   };
   const up = (event: ReactPointer) => {
     touches.current.delete(event.pointerId);
@@ -291,9 +394,15 @@ export function MapView({ state, active, setActive, goal, front, covered, showCo
     if (!now) return;
     setDrag(undefined);
     setPointer(undefined);
+    setOver(undefined);
     if (!moved.current || event.type === "pointercancel") return;
     setTimeout(() => (moved.current = false)); // after the click that may follow
-    if (now.type === "link") return addBlank(now.exchange, at(event));
+    if (now.type === "link") {
+      if (now.exchange) return addBlank(now.exchange, at(event));
+      const to = targetAt(event);
+      if (to) return connect(now.id, to);
+      return nodeAt(event) ? undefined : addBlank(undefined, at(event), [now.id]);
+    }
     if (now.type !== "node" && now.type !== "size") return;
     const { x, y, w, h } = now.to;
     if (blanks.some((blank) => blank.id === now.id)) return setBlanks(blanks.map((blank) => (blank.id === now.id ? { ...blank, at: { x, y } } : blank)));
@@ -309,7 +418,11 @@ export function MapView({ state, active, setActive, goal, front, covered, showCo
     }
     const target = event.target as HTMLElement;
     const id = target.closest<HTMLElement>("[data-node]")?.dataset.node;
-    if (id && id !== active && conversations.some((item) => item.id === id) && !target.closest("button, a, mark")) setActive(id);
+    if (!target.closest("[data-node], .tools, .port") && active) return setActive(undefined);
+    if (id && id !== active && (conversations.some((item) => item.id === id) || items.some((item) => item.id === id)) && !target.closest("button, a, mark")) {
+      setFocusItem(undefined);
+      setActive(id);
+    }
   };
   const keys = (event: React.KeyboardEvent) => {
     const id = (event.target as HTMLElement).dataset.nodeTitle;
@@ -321,20 +434,39 @@ export function MapView({ state, active, setActive, goal, front, covered, showCo
       act.arrange([{ ...layouts.get(id), id, x: rect.x + step[0]!, y: rect.y + step[1]! }], { front: id });
     } else if (event.key === "Delete" || event.key === "Backspace") {
       event.preventDefault();
-      act.remove(id);
+      if (items.some((item) => item.id === id)) act.removeItem(id);
+      else act.remove(id);
     }
   };
 
   const tidy = () => {
-    const places = organize(boxes);
-    act.arrange(conversations.map(({ id }) => ({ ...layouts.get(id), id, x: places.get(id)!.x, y: places.get(id)!.y })));
+    const isItem = new Set(items.map((item) => item.id));
+    const places = organize(boxes.filter((box) => !isItem.has(box.id)));
+    beside(boxes.filter((box) => isItem.has(box.id)).map((box) => ({ ...box, to: itemLines.find((line) => line.from === box.id)?.to })), places);
+    act.arrange([...conversations, ...items].map(({ id }) => ({ ...layouts.get(id), id, x: places.get(id)!.x, y: places.get(id)!.y })));
     setBlanks(blanks.map((blank) => ({ ...blank, at: places.get(blank.id) ?? blank.at })));
     setTimeout(fit, 60);
   };
 
+  // Solid: an agent was given it. Dashed: it goes with the next question.
+  const itemLines: Line[] = items.flatMap((item) => [
+    ...conversations.filter((one) => own.get(one.id)?.some((exchange) => exchange.used?.some((used) => used.id === item.id))).map((one) => ({ from: item.id, to: one.id, lit: litNodes.has(one.id) })),
+    ...item.attached.filter((id) => conversations.some((one) => one.id === id)).map((id) => ({ from: item.id, to: id, lit: id === active, next: true })),
+    ...live.filter((blank) => blank.items?.includes(item.id)).map((blank) => ({ from: item.id, to: blank.id, lit: true, next: true })),
+  ]);
   const portRect = port && !(drag && drag.type !== "link") ? shown.get(port.id) : undefined;
   return (
     <div className="stage" ref={stage} inert={covered} onPointerDown={down} onPointerMove={over} onPointerUp={up} onPointerCancel={up} onPointerOver={hover}
+      onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = "copy"; const to = targetAt(event); if (to !== overNode) setOver(to); }}
+      onDragLeave={(event) => { if (!stage.current!.contains(event.relatedTarget as Element)) setOver(undefined); }}
+      onDrop={(event) => {
+        setOver(undefined);
+        const pieces = piecesOf(event.dataTransfer, event.shiftKey);
+        // Text dropped in a field goes into the field.
+        if (!pieces.some((piece) => piece.file) && (event.target as Element).closest("input, textarea")) return;
+        event.preventDefault();
+        void take(pieces, targetAt(event), event);
+      }}
       onClickCapture={click} onKeyDown={keys} onScroll={() => { stage.current!.scrollLeft = 0; stage.current!.scrollTop = 0; }}
       onFocus={(event) => { const id = (event.target as HTMLElement).closest<HTMLElement>("[data-node]")?.dataset.node; if (id && event.target.matches(":focus-visible") && !event.target.matches("textarea")) show(id); }}>
       <div className="world" ref={world} onScrollCapture={() => setScrolled((n) => n + 1)}>
@@ -342,6 +474,7 @@ export function MapView({ state, active, setActive, goal, front, covered, showCo
           lines={[
             ...branchList.map((item) => ({ from: parentOf(item, state.exchanges)!, exchange: item.from!.exchange, to: item.id, hue: hues.get(item.id), lit: litNodes.has(item.id) && known.has(item.from!.exchange) })),
             ...live.filter((blank) => blank.from).map((blank) => ({ from: ownerOf(blank.from!)!, exchange: blank.from!, to: blank.id, hue: undefined, lit: true })),
+            ...itemLines,
           ]}
           near={[pointed, active]} dim={litNodes.size > 0} loose={drag?.type === "link" && pointer ? { from: drag.from, to: pointer } : undefined} />
         {conversations.map((item) => {
@@ -354,18 +487,29 @@ export function MapView({ state, active, setActive, goal, front, covered, showCo
               covered={covered} focus={item.id === active && sizes.has(item.id) && !live.length} onBranch={onBranch} />
           );
         })}
+        {items.map((item) => {
+          const rect = shown.get(item.id)!;
+          const sizing = drag?.type === "size" && drag.id === item.id;
+          return (
+            <ItemNode key={item.id} item={item} x={rect.x} y={rect.y} layout={sizing ? { ...layouts.get(item.id), id: item.id, w: rect.w, h: rect.h } : layouts.get(item.id)}
+              hidden={!sizes.has(item.id)} active={item.id === active} lit={litItems.has(item.id)} focus={item.id === focusItem && !covered} />
+          );
+        })}
+        {overNode && shown.get(overNode) && <div className="target" style={{ left: shown.get(overNode)!.x, top: shown.get(overNode)!.y, width: shown.get(overNode)!.w, height: shown.get(overNode)!.h }} />}
         {live.map((blank) => {
           const rect = shown.get(blank.id)!;
-          return <BlankNode key={blank.id} blank={blank} x={rect.x} y={rect.y} hidden={!sizes.has(blank.id)} drop={() => setBlanks((all) => all.filter((item) => item.id !== blank.id))} />;
+          return <BlankNode key={blank.id} blank={{ ...blank, items: blank.items?.filter((id) => items.some((item) => item.id === id)) }} x={rect.x} y={rect.y} hidden={!sizes.has(blank.id)} drop={() => setBlanks((all) => all.filter((item) => item.id !== blank.id))}
+            detach={(id) => setBlanks((all) => all.map((one) => (one.id === blank.id ? { ...one, items: one.items?.filter((item) => item !== id) } : one)))} />;
         })}
         {port && portRect && (
-          <button className="port" style={{ left: portRect.x + portRect.w, top: portRect.y + port.y }} onClick={() => addBlank(port.exchange)}
-            title="Branch from here. Drag to choose the place" aria-label={`Branch from “${state.exchanges.find((item) => item.id === port.exchange)?.question.slice(0, 60)}”`}><Icon name="plus" /></button>
+          <button className="port" style={{ left: portRect.x + portRect.w, top: portRect.y + port.y }} onClick={() => (port.exchange ? addBlank(port.exchange) : addBlank(undefined, { x: portRect.x + portRect.w + 110, y: portRect.y }, [port.id]))}
+            title={port.exchange ? "Branch from here. Drag to choose the place" : "Ask about this. Drag to a conversation to attach it"} aria-label={!port.exchange ? "Ask about this" : `Branch from “${state.exchanges.find((item) => item.id === port.exchange)?.question.slice(0, 60)}”`}><Icon name="plus" /></button>
         )}
       </div>
       <div className="tools left">
         <button onClick={() => addBlank(undefined)} title="New conversation"><Icon name="plus" /><span>New conversation</span></button>
-        <button onClick={tidy} title="Organize" disabled={conversations.length < 2}><Icon name="tidy" /><span>Organize</span></button>
+        <PickFiles label="Add files" take={(files) => void take(files.map((file) => ({ file })), active)}><span>Add files</span></PickFiles>
+        <button onClick={tidy} title="Organize" disabled={conversations.length + items.length < 2}><Icon name="tidy" /><span>Organize</span></button>
         <button onClick={history.undo} disabled={!history.undo} aria-label="Undo" title="Undo a change to the map"><Icon name="undo" /></button>
         <button onClick={history.redo} disabled={!history.redo} aria-label="Redo" title="Redo" className="flip"><Icon name="undo" /></button>
       </div>
@@ -399,7 +543,9 @@ function underline(node: HTMLElement, mark: HTMLElement, z: number): Start | und
   return { y: round((line.bottom - box.top) / z - 1), left: round((line.left - box.left) / z), right: round((line.right - box.left) / z) };
 }
 
-type Line = { from: string; exchange: string; to: string; hue?: string; lit: boolean };
+/** `next`: it goes with the next question and was not sent yet. Without an exchange it starts at an item. */
+type Line = { from: string; exchange?: string; to: string; hue?: string; lit: boolean; next?: boolean };
+const keyOf = (line: Line) => (line.exchange ? line.to : `${line.from} ${line.to} ${line.next ?? ""}`);
 
 /** Lines from the question or passage a branch is about to the branch. */
 function Edges({ rects, lines, world, tick, zoom, near, dim, loose }: {
@@ -417,6 +563,7 @@ function Edges({ rects, lines, world, tick, zoom, near, dim, loose }: {
   useLayoutEffect(() => {
     const next: Record<string, Start> = {};
     for (const line of lines) {
+      if (!line.exchange) continue;
       const node = world.current?.querySelector<HTMLElement>(`[data-node="${escape(line.from)}"]`);
       const row = node?.querySelector(`[data-ex="${escape(line.exchange)}"]`);
       if (!node || !row) continue;
@@ -437,9 +584,9 @@ function Edges({ rects, lines, world, tick, zoom, near, dim, loose }: {
         const [a, b] = [rects.get(line.from), rects.get(line.to)];
         if (!a || !b) return null;
         const right = b.x + b.w / 2 > a.x + a.w / 2;
-        const [x1, y1] = [right ? a.x + a.w : a.x, a.y + (starts[line.to]?.y ?? Math.min(18, a.h / 2))];
+        const [x1, y1] = [right ? a.x + a.w : a.x, a.y + ((line.exchange && starts[line.to]?.y) || 16)];
         return (
-          <g key={line.to} className={line.lit ? "lit" : ""} style={{ ["--bc" as string]: line.hue }}>
+          <g key={keyOf(line)} className={`${line.lit ? "lit" : ""} ${line.next ? "next" : ""}`} style={{ ["--bc" as string]: line.hue }}>
             <path d={wire(x1, y1, right ? b.x : b.x + b.w, b.y + 16, ((index % 5) - 2) * 9)} />
             <circle cx={x1} cy={y1} r="4" />
           </g>
@@ -449,7 +596,7 @@ function Edges({ rects, lines, world, tick, zoom, near, dim, loose }: {
     </svg>
     <svg className="edges inner" aria-hidden="true">
       {lines.map((line) => {
-        const [a, b, start] = [rects.get(line.from), rects.get(line.to), starts[line.to]];
+        const [a, b, start] = [rects.get(line.from), rects.get(line.to), line.exchange ? starts[line.to] : undefined];
         if (!a || !b || start?.left === undefined || start.right === undefined || !(near.includes(line.from) || near.includes(line.to))) return null;
         const right = b.x + b.w / 2 > a.x + a.w / 2;
         return (

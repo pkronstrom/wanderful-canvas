@@ -35,6 +35,33 @@ export type Part =
 
 export type Tokens = { fresh: number; reused: number; output: number };
 
+export type ItemKind = "note" | "link" | "image" | "file";
+export type FileRef = { hash: string; mime: string; size: number };
+
+/** A box on the canvas that is not a conversation. */
+export type Item = {
+  id: string;
+  kind: ItemKind;
+  title: string;
+  /** A note's words or a link's address. */
+  text: string;
+  file?: FileRef;
+  /** The smaller copy of a picture that agents are sent. */
+  small?: FileRef;
+  /** Counts up when it changes after an agent was given it. */
+  version: number;
+  /** How much of it an agent gets. */
+  gives: "all" | "part" | "name";
+  /** Conversations whose next question it goes with. */
+  attached: string[];
+  removed: boolean;
+};
+
+/** An item as a question was given it. */
+export type UsedItem = Pick<Item, "id" | "kind" | "title" | "version">;
+
+export type NewItem = { id: string; kind: ItemKind; text?: string; name?: string; file?: { hash: string; mime: string }; small?: string; attach?: string };
+
 /** `held`: a command was cut off, and the user chooses whether to go on. */
 export type ExchangeState = "queued" | "running" | "waiting" | "held" | "finished" | "failed" | "stopped";
 
@@ -52,6 +79,8 @@ export type Exchange = {
   closed: boolean;
   /** The agent has seen it. Not so for a question that was taken back before its turn. */
   sent: boolean;
+  /** What it was sent with. */
+  used?: UsedItem[];
 };
 
 /** How long a model thinks before it answers. */
@@ -89,6 +118,7 @@ export type MapState = {
   /** Oldest first, so a branch always comes after what it branched from. */
   conversations: ConversationInfo[];
   exchanges: Exchange[];
+  items: Item[];
   layout: NodeLayout[];
   commands: RunningCommand[];
 };
@@ -97,6 +127,7 @@ export type LiveEvent =
   | ({ type: "snapshot" } & MapState)
   | { type: "exchange"; exchange: Exchange }
   | { type: "conversation"; conversation: ConversationInfo }
+  | { type: "item"; item: Item }
   | { type: "commands"; commands: RunningCommand[] }
   /** `by` is the page that moved them, so it can skip its own echo. */
   | { type: "layout"; nodes: NodeLayout[]; by: string }

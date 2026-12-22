@@ -1,12 +1,13 @@
 import { createContext, useContext } from "react";
-import type { ModelRef, NodeLayout } from "../shared.ts";
+import type { Made } from "./incoming.ts";
+import type { Item, ModelRef, NodeLayout } from "../shared.ts";
 
-export type Branch = { id: string; from?: string; quote?: string; question: string; questionId: string };
+export type Branch = { id: string; from?: string; quote?: string; question: string; questionId: string; items?: string[] };
 
 /** Everything the map can ask for. The map knows only this, not where it is running or who answers. */
 export type Commands = {
   /** These resolve to whether it worked. A failure is shown to the user. */
-  ask(conversation: string, question: string, id: string): Promise<boolean>;
+  ask(conversation: string, question: string, id: string, items: string[]): Promise<boolean>;
   branch(branch: Branch, at?: { x: number; y: number }): Promise<boolean>;
   again(conversation: string): void;
   decide(conversation: string, action: string, key: string, allow: boolean, forConversation: boolean): void;
@@ -20,8 +21,17 @@ export type Commands = {
   restore(conversations: string[]): void;
   /** Can be undone, unless `silent`. `front` keeps its place and the others make room for it. */
   arrange(nodes: NodeLayout[], options?: { silent?: boolean; front?: string }): void;
-  /** Makes a conversation the current one. */
-  select(conversation: string): void;
+  /** Puts something on the map. The place comes from the map. */
+  addItem(made: Made, layout: NodeLayout, attach?: string): Promise<boolean>;
+  editItem(id: string, text: string): void;
+  removeItem(id: string): void;
+  /** Whether an item goes with a conversation's next question. */
+  attach(id: string, conversation: string, on: boolean): void;
+  /** Adds files from a field, beside its conversation. */
+  addFiles(files: File[], conversation: string): void;
+  saveFile(item: Item): void;
+  /** Makes a conversation or an item the current one. */
+  select(id: string): void;
   openReader(conversation: string, exchange?: string): void;
 };
 

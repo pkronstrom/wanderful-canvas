@@ -5,7 +5,7 @@ type Call = [name: string, args: Record<string, unknown>];
 
 /**
  * A model that does what the question says. A question of the form `DO [["bash",{"command":"ls"}]]` makes those calls
- * in one answer; `FAIL` fails; `LONG` answers slowly; anything else is answered with the questions it has seen.
+ * in one answer; `FAIL` fails; pictures it was sent show as <picture of N bytes>; `LONG` answers slowly; anything else is answered with the questions it has seen.
  */
 export function fakeModels(speed = 2000) {
   const faux = fauxProvider({ tokensPerSecond: speed });
@@ -15,7 +15,7 @@ export function fakeModels(speed = 2000) {
       const text = (message: { content: unknown }) =>
         typeof message.content === "string"
           ? message.content
-          : (message.content as { text?: string }[]).map((block) => block.text ?? "").join("");
+          : (message.content as { type?: string; text?: string; data?: string }[]).map((block) => (block.type === "image" ? `<picture of ${Buffer.from(block.data!, "base64").length} bytes>` : (block.text ?? ""))).join("");
       const messages = context.messages.filter((message) => message.role !== "system");
       const last = messages.at(-1)!;
       const questions = messages.filter((message) => message.role === "user").map(text);

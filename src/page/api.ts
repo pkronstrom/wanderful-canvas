@@ -28,6 +28,13 @@ export const get = async <T>(path: string): Promise<T> => (await check(await rea
 export const post = async <T>(path: string, body: unknown = {}): Promise<T> =>
   (await check(await reach(path, { method: "POST", headers: headers(), body: JSON.stringify(body) }))).json();
 
+/** Sends a file's content as it is. */
+export const upload = async (project: string, file: Blob): Promise<string> =>
+  ((await (await check(await reach(`projects/${project}/file`, { method: "POST", headers: headers(), body: file }))).json()) as { hash: string }).hash;
+/** A stored file of the project that is open. */
+export const bytesOf = async (hash: string): Promise<ArrayBuffer> =>
+  (await check(await reach(`projects/${new URLSearchParams(location.hash.slice(1)).get("project")}/file/${hash}`, { headers: headers() }))).arrayBuffer();
+
 /** Follows a conversation until `signal` aborts. Connects again after a drop, which starts with everything. */
 export async function follow(path: string, onEvent: (event: LiveEvent) => void, onLink: (state: "ok" | "lost" | "signed-out") => void, signal: AbortSignal) {
   while (!signal.aborted) {

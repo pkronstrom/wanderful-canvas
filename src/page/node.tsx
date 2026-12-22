@@ -2,11 +2,12 @@ import { memo, useLayoutEffect, useRef, useState } from "react";
 import type { ConversationInfo, Exchange, NodeLayout } from "../shared.ts";
 import { useCommands } from "./commands.ts";
 import { Composer, ExchangeView, useDraft, useFollow } from "./exchange.tsx";
+import { Attached } from "./item.tsx";
 import { nameOf, statusOf } from "./model.ts";
 import { Icon } from "./parts.tsx";
 
 export const WIDTH = 330;
-export type Blank = { id: string; from?: string; label: string; at?: { x: number; y: number } };
+export type Blank = { id: string; from?: string; label: string; at?: { x: number; y: number }; items?: string[] };
 
 const lastWords = (exchanges: Exchange[]) => {
   const last = exchanges.at(-1);
@@ -103,7 +104,7 @@ export function Notes({ conversation }: { conversation: ConversationInfo }) {
 }
 
 /** A branch that has no question yet. Nothing is stored until it is sent. */
-export function BlankNode({ blank, x, y, hidden, drop }: { blank: Blank; x: number; y: number; hidden: boolean; drop: () => void }) {
+export function BlankNode({ blank, x, y, hidden, drop, detach }: { blank: Blank; x: number; y: number; hidden: boolean; drop: () => void; detach: (item: string) => void }) {
   const act = useCommands();
   const [text, setText] = useDraft(`blank:${blank.id}`);
   const [sending, setSending] = useState(false);
@@ -119,7 +120,7 @@ export function BlankNode({ blank, x, y, hidden, drop }: { blank: Blank; x: numb
     if (!text.trim() || sending) return;
     setSending(true);
     // The branch keeps this id, so sending it again after a lost reply does not make a second one.
-    if (await act.branch({ id: blank.id, from: blank.from, question: text, questionId: `${blank.id}-1` }, { x, y })) discard();
+    if (await act.branch({ id: blank.id, from: blank.from, question: text, questionId: `${blank.id}-1`, items: blank.items }, { x, y })) discard();
     else setSending(false);
   };
   return (
@@ -129,6 +130,7 @@ export function BlankNode({ blank, x, y, hidden, drop }: { blank: Blank; x: numb
         <button className="ib" onClick={discard} aria-label="Discard" title="Discard"><Icon name="close" /></button>
       </header>
       <div className="med"><p>{blank.from ? `From “${blank.label}”. The agent knows everything up to there.` : "Starts without any history."}</p></div>
+      <Attached ids={blank.items ?? []} detach={detach} />
       <form className="cp" onSubmit={(event) => { event.preventDefault(); void send(); }}>
         <textarea ref={box} rows={2} name="question" aria-label="First question" placeholder="What do you want to explore?" value={text} onChange={(event) => setText(event.target.value)}
           onKeyDown={(event) => {

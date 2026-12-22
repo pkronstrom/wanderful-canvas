@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import type { ModelAccess } from "./engine/models.ts";
 import type { Projects } from "./projects.ts";
 import { UserError } from "./runs.ts";
-import type { LiveEvent, ModelRef, Thinking, NodeLayout } from "./shared.ts";
+import type { ItemKind, LiveEvent, ModelRef, Thinking, NodeLayout } from "./shared.ts";
 import type { AppDb } from "./store/app-db.ts";
 
 export type Page = { html: string; js: string; css: string };
@@ -12,7 +12,7 @@ type Body = Record<string, unknown>;
 const SAFE = {
   // The page may load nothing from elsewhere, so an answer cannot send text out through a picture address.
   "content-security-policy":
-    "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src https://www.youtube-nocookie.com; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   "x-content-type-options": "nosniff",
   "referrer-policy": "no-referrer",
   "cache-control": "no-store",
@@ -24,6 +24,10 @@ const text = (body: Body, key: string): string => {
   if (typeof value !== "string") throw new UserError(`"${key}" is missing.`);
   return value;
 };
+const MAX_JSON = 2_000_000;
+const MAX_FILE = 50_000_000;
+const KINDS = ["note", "link", "image", "file"];
+const list = (value: unknown): string[] => (Array.isArray(value) ? value.slice(0, 100).map(String) : []);
 const optional = (body: Body, key: string) => (body[key] === undefined ? undefined : text(body, key));
 const nodes = (body: Body): NodeLayout[] => {
   if (!Array.isArray(body.nodes) || body.nodes.length > 5000) throw new UserError("Nothing to place.");
@@ -79,10 +83,31 @@ export function serve({ port, secret, page, projects, access, db }: Options) {
       if (what === "open") return { conversation: await project.conversation(await defaultModel()) };
       if (what === "branch" && method === "POST") {
         const { id: conversation, questionId, question } = { id: text(body, "id"), questionId: text(body, "questionId"), question: text(body, "question") };
-        return project.branch({ id: conversation, from: optional(body, "from"), quote: optional(body, "quote"), questionId, question }, await defaultModel());
+        return project.branch({ id: conversation, from: optional(body, "from"), quote: optional(body, "quote"), questionId, question, items: list(body.items) }, await defaultModel());
       }
       if (what === "layout" && method === "POST") return project.setLayout(nodes(body), text(body, "by"));
-      if (what === "restore" && method === "POST") return project.restore(Array.isArray(body.ids) ? body.ids.map(String) : []);
+      if (what === "restore" && method === "POST") return project.restore(list(body.ids));
+      if (what === "item" && method === "POST") {
+        if (!item) {
+          const kind = text(body, "kind") as ItemKind;
+          if (!KINDS.includes(kind)) throw new UserError("Unknown kind.");
+          const file = optional(body, "file");
+          return project.addItem({
+            id: text(body, "id"), kind, text: optional(body, "text"), name: optional(body, "name"), small: optional(body, "small"), attach: optional(body, "attach"),
+            file: file === undefined ? undefined : { hash: file, mime: optional(body, "mime") ?? "" },
+          });
+        }
+        switch (path[4]) {
+          case "text":
+            return project.editItem(item, text(body, "text"));
+          case "attach":
+            return project.attach(item, text(body, "to"), body.on === true);
+          case "remove":
+            return project.removeItem(item, true);
+          case "restore":
+            return project.removeItem(item, false);
+        }
+      }
       if (what === "command" && item && method === "POST") {
         const action = text(body, "what");
         if (action !== "end" && action !== "release") throw new UserError("Unknown action.");
@@ -91,7 +116,7 @@ export function serve({ port, secret, page, projects, access, db }: Options) {
       if (what === "conversation" && item && method === "POST") {
         switch (path[4]) {
           case "ask":
-            return project.ask(item, text(body, "id"), text(body, "question"));
+            return project.ask(item, text(body, "id"), text(body, "question"), list(body.items));
           case "again":
             return project.again(item);
           case "decide":
@@ -126,7 +151,7 @@ export function serve({ port, secret, page, projects, access, db }: Options) {
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port,
-    maxRequestBodySize: 2_000_000,
+    maxRequestBodySize: MAX_FILE,
     async fetch(request, server) {
       const url = new URL(request.url);
       const json = (value: unknown, status = 200) => Response.json(value ?? null, { status, headers: SAFE });
@@ -150,8 +175,21 @@ export function serve({ port, secret, page, projects, access, db }: Options) {
             headers: { ...SAFE, "content-type": "application/x-ndjson" },
           });
         }
+        // Files go as they are, in both directions.
+        if (path[0] === "projects" && path[2] === "file") {
+          const project = await projects.get(path[1]!);
+          if (request.method === "POST" && !path[3]) return json(project.addFile(await request.bytes()));
+          const bytes = request.method === "GET" ? await project.file(path[3] ?? "") : undefined;
+          return bytes ? new Response(bytes as Uint8Array<ArrayBuffer>, { headers: { ...SAFE, "content-type": "application/octet-stream" } }) : json({ error: "Not found" }, 404);
+        }
         if (request.method !== "GET" && request.method !== "POST") return json({ error: "Not found" }, 404);
-        const body = request.method === "POST" ? ((await request.json().catch(() => ({}))) as Body | null) : {};
+        // Read first: an answer to a request that was not read leaves the connection stuck.
+        const raw = request.method === "POST" ? await request.text() : "";
+        if (raw.length > MAX_JSON) return json({ error: "This is too long." }, 413);
+        let body: Body | null = {};
+        try {
+          if (raw) body = JSON.parse(raw);
+        } catch {}
         const result = await call(request.method, path, body ?? {});
         return result === NOT_FOUND ? json({ error: "Not found" }, 404) : json(result);
       } catch (error) {

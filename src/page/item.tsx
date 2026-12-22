@@ -1,0 +1,192 @@
+import { createContext, memo, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { FileRef, Item, NodeLayout, UsedItem } from "../shared.ts";
+import { bytesOf } from "./api.ts";
+import { useCommands } from "./commands.ts";
+import { useDraft } from "./exchange.tsx";
+import { videoOf } from "./incoming.ts";
+import { Icon } from "./parts.tsx";
+
+export const ITEM_WIDTH = 250;
+/** Everything on the map that is not a conversation, by id. */
+export const ItemsContext = createContext<ReadonlyMap<string, Item>>(new Map());
+export const useItems = () => useContext(ItemsContext);
+
+const ICON = { note: "note", link: "link", image: "image", file: "file" } as const;
+const sizeOf = (bytes: number) => (bytes < 1e6 ? `${Math.max(1, Math.round(bytes / 1000))} kB` : `${(bytes / 1e6).toFixed(1)} MB`);
+
+/** An address for a stored file that only this page can use. */
+function useFile(file: FileRef | undefined): { address?: string; failed: boolean } {
+  const [state, setState] = useState<{ address?: string; failed: boolean }>({ failed: false });
+  const { hash, mime } = file ?? {};
+  useEffect(() => {
+    if (!hash) return;
+    let address: string | undefined;
+    let gone = false;
+    bytesOf(hash).then(
+      (bytes) => {
+        if (gone) return;
+        address = URL.createObjectURL(new Blob([bytes], { type: mime }));
+        setState({ address, failed: false });
+      },
+      () => !gone && setState({ failed: true }),
+    );
+    return () => {
+      gone = true;
+      if (address) URL.revokeObjectURL(address);
+    };
+  }, [hash, mime]);
+  return state;
+}
+
+function Picture({ item }: { item: Item }) {
+  const { address, failed } = useFile(item.small ?? item.file);
+  if (failed) return <p className="what">This picture could not be loaded.</p>;
+  return address ? <img src={address} alt={item.title} draggable={false} /> : <p className="what">Loading…</p>;
+}
+
+function FileBody({ item }: { item: Item }) {
+  const act = useCommands();
+  return (
+    <p className="what">
+      {item.file!.mime} · {sizeOf(item.file!.size)} <button className="lk" onClick={() => act.saveFile(item)}>Save a copy</button>
+      {item.gives === "name" && <><br />The agent gets only the name.</>}
+      {item.gives === "part" && <><br />The agent gets the first 60,000 characters.</>}
+    </p>
+  );
+}
+
+function LinkBody({ item }: { item: Item }) {
+  const [playing, setPlaying] = useState(false);
+  const video = videoOf(item.text);
+  return (
+    <>
+      {video && (playing
+        ? <iframe src={`https://www.youtube-nocookie.com/embed/${video.id}?autoplay=1&start=${video.start}`} title="Video" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" referrerPolicy="strict-origin-when-cross-origin" sandbox="allow-scripts allow-same-origin allow-presentation allow-popups" />
+        : <button className="play" onClick={() => setPlaying(true)}><Icon name="play" />Play from YouTube</button>)}
+      <p className="what"><a href={item.text} target="_blank" rel="noopener noreferrer">{item.text}</a><br />The agent gets only the address.</p>
+    </>
+  );
+}
+
+/** A note is edited in place, and stored when the user pauses or leaves it. */
+function NoteBody({ item }: { item: Item }) {
+  const act = useCommands();
+  const [text, setText] = useState(item.text);
+  const stored = useRef(item.text);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const latest = useRef(text);
+  latest.current = text;
+  useEffect(() => {
+    // Changed on another page, and not here.
+    if (latest.current === stored.current) setText(item.text);
+    stored.current = item.text;
+  }, [item.text]);
+  const save = () => {
+    clearTimeout(timer.current);
+    if (latest.current !== stored.current) act.editItem(item.id, (stored.current = latest.current));
+  };
+  const last = useRef(save);
+  last.current = save;
+  useEffect(() => () => last.current(), []);
+  return (
+    <>
+      <textarea className="nb" name="note" aria-label="Note" value={text} spellCheck={false} rows={Math.min(12, Math.max(2, text.split("\n").length + Math.floor(text.length / 45)))} onBlur={save}
+        onChange={(event) => { setText(event.target.value); clearTimeout(timer.current); timer.current = setTimeout(() => last.current(), 800); }} />
+      {item.gives === "part" && <p className="what">The agent gets the first 60,000 characters.</p>}
+    </>
+  );
+}
+
+/** A note, picture, link or file on the map, with a field to ask about it. */
+export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, active, lit, focus }: {
+  item: Item; layout?: NodeLayout; x: number; y: number; hidden: boolean; active: boolean; lit: boolean; focus: boolean;
+}) {
+  const act = useCommands();
+  const { id, title } = item;
+  const open = layout?.open ?? true;
+  const [text, setText] = useDraft(`item:${id}`);
+  const [sending, setSending] = useState(false);
+  /** The same words keep the same ids until they are taken. */
+  const pending = useRef<{ text: string; id: string }>(undefined);
+  const field = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    if (focus && !hidden) field.current?.focus({ preventScroll: true });
+  }, [focus, hidden]);
+  const send = async () => {
+    if (!text.trim() || sending) return;
+    if (pending.current?.text !== text) pending.current = { text, id: crypto.randomUUID() };
+    setSending(true);
+    if (await act.branch({ id: pending.current.id, question: text, questionId: `${pending.current.id}-1`, items: [id] }, { x: x + (layout?.w ?? ITEM_WIDTH) + 110, y })) {
+      pending.current = undefined;
+      setText("");
+    }
+    setSending(false);
+  };
+  return (
+    <section className={`node item is-${item.kind} ${active ? "on" : ""} ${lit ? "lit" : ""}`} data-node={id} tabIndex={-1} aria-label={title} aria-current={active || undefined}
+      style={{ left: x, top: y, width: layout?.w ?? ITEM_WIDTH, height: open ? layout?.h : undefined, visibility: hidden ? "hidden" : undefined }}>
+      <header className="hd" data-drag={id}>
+        <Icon name={videoOf(item.text) && item.kind === "link" ? "play" : ICON[item.kind]} />
+        <button className="nt" data-node-title={id} title={title} onClick={() => act.select(id)}>{title}</button>
+        <button className="ib pen" onClick={() => act.removeItem(id)} aria-label={`Remove ${title}`} title="Remove from the map"><Icon name="trash" /></button>
+        <button className={`ib ${open ? "op" : ""}`} onClick={() => act.arrange([{ ...layout, id, open: !open }], { front: id })} aria-expanded={open} aria-label={open ? "Collapse" : "Expand"} title={open ? "Collapse" : "Expand"}><Icon name="chev" /></button>
+      </header>
+      {open && (
+        <>
+          <div className="ibody">
+            {item.kind === "note" ? <NoteBody item={item} /> : item.kind === "image" ? <Picture item={item} /> : item.kind === "link" ? <LinkBody item={item} /> : <FileBody item={item} />}
+          </div>
+          <form className="cp" onSubmit={(event) => { event.preventDefault(); void send(); }}>
+            <textarea ref={field} rows={1} name="question" value={text} aria-label={`Ask about ${title}`} placeholder="Ask about this" onChange={(event) => setText(event.target.value)}
+              onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }} />
+            <button className="go" aria-label="Send" title="Send" disabled={!text.trim() || sending}><Icon name="send" /></button>
+          </form>
+          <div className="rz" data-size={id} />
+        </>
+      )}
+    </section>
+  );
+});
+
+/** What goes with the next question, above the field. */
+export function Attached({ ids, detach }: { ids: string[]; detach: (id: string) => void }) {
+  const items = useItems();
+  if (!ids.length) return null;
+  return (
+    <div className="att" aria-label="Goes with the next question">
+      {ids.map((id) => {
+        const item = items.get(id);
+        return item && (
+          <span className="ac" key={id}><Icon name={ICON[item.kind]} /><span title={item.title}>{item.title}</span>
+            <button type="button" className="ib" onClick={() => detach(id)} aria-label={`Do not send ${item.title}`} title="Do not send this"><Icon name="close" /></button></span>
+        );
+      })}
+    </div>
+  );
+}
+
+/** What a question was sent with. */
+export function Used({ used }: { used: UsedItem[] }) {
+  const act = useCommands();
+  const items = useItems();
+  return (
+    <div className="att">
+      {used.map(({ id, kind, title, version }) => {
+        const now = items.get(id);
+        const note = !now || now.removed ? ", removed from the map" : now.version !== version ? ", changed since" : "";
+        return <button className="ac" key={id} disabled={!now || now.removed} title={`${title}${note}`} onClick={() => act.select(id)}><Icon name={ICON[kind]} /><span>{title}</span>{note && <small>{note.slice(2)}</small>}</button>;
+      })}
+    </div>
+  );
+}
+
+/** A button that opens the system's file window. */
+export function PickFiles({ take, className, label, children }: { take: (files: File[]) => void; className?: string; label: string; children?: React.ReactNode }) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <button type="button" className={className} onClick={() => input.current!.click()} aria-label={children ? undefined : label} title={label}><Icon name="clip" />{children}</button>
+      <input ref={input} type="file" name="files" multiple hidden onChange={(event) => { take([...event.target.files!]); event.target.value = ""; }} />
+    </>
+  );
+}

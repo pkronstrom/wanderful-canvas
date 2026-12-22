@@ -1,7 +1,8 @@
 import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { openSqlite, type SqliteDatabase } from "../engine/sqlite.ts";
-import type { ExchangeState, ModelRef, NodeLayout, Part, Tokens } from "../shared.ts";
+import { openSqlite, type SqliteDatabase, type SqliteExecutor } from "../engine/sqlite.ts";
+import type { Given } from "../items.ts";
+import type { ExchangeState, FileRef, Item, ItemKind, ModelRef, NodeLayout, Part, Tokens } from "../shared.ts";
 import { privateDir } from "./paths.ts";
 import { schemaVersion, type Upgrade, upgrade } from "./upgrade.ts";
 
@@ -87,6 +88,49 @@ const UPGRADES: Upgrade[] = [
         PRIMARY KEY (person_id, layout, node_id)
       ) STRICT;
     `),
+  (tx) =>
+    tx.exec(`
+      CREATE TABLE item (
+        id TEXT PRIMARY KEY,
+        map_id TEXT NOT NULL REFERENCES map,
+        kind TEXT NOT NULL,
+        created_by TEXT NOT NULL REFERENCES person,
+        created_at INTEGER NOT NULL,
+        removed_at INTEGER
+      ) STRICT;
+      -- Never changes once a question was sent with it.
+      CREATE TABLE item_version (
+        item_id TEXT NOT NULL REFERENCES item,
+        number INTEGER NOT NULL,
+        title TEXT NOT NULL,
+        text TEXT NOT NULL,
+        file TEXT,
+        small TEXT,
+        gives TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (item_id, number)
+      ) STRICT;
+      -- Goes with the next question of the conversation.
+      CREATE TABLE connection (
+        item_id TEXT NOT NULL REFERENCES item,
+        conversation_id TEXT NOT NULL REFERENCES conversation,
+        person_id TEXT NOT NULL REFERENCES person,
+        PRIMARY KEY (item_id, conversation_id)
+      ) STRICT;
+      -- What a question was sent with, in the exact words.
+      CREATE TABLE used (
+        exchange_id TEXT NOT NULL REFERENCES exchange,
+        position INTEGER NOT NULL,
+        item_id TEXT NOT NULL,
+        version INTEGER NOT NULL,
+        kind TEXT NOT NULL,
+        title TEXT NOT NULL,
+        sent TEXT NOT NULL,
+        image TEXT,
+        PRIMARY KEY (exchange_id, position),
+        FOREIGN KEY (item_id, version) REFERENCES item_version (item_id, number)
+      ) STRICT;
+    `),
 ];
 
 /** The only layout so far. Others keep their own places. */
@@ -117,6 +161,7 @@ export type ExchangeRow = {
   lastEntry?: number;
   createdAt: number;
   closed: boolean;
+  used: Given[];
 };
 
 export type RunRow = { id: string; exchangeId: string; again: boolean };
@@ -177,16 +222,12 @@ export class ProjectDb {
 
   async addConversation(row: ConversationRow, workingCopy: string, person: string): Promise<void> {
     await this.db.transaction(async (tx) => {
-      let map = await tx.get<{ id: string }>("SELECT id FROM map LIMIT 1");
-      if (!map) {
-        map = { id: crypto.randomUUID() };
-        await tx.run("INSERT INTO map VALUES (?, 'Map', ?)", map.id, person);
-      }
+      const map = await mapOf(tx, person);
       await tx.run(
         `INSERT INTO conversation (id, map_id, name, engine_id, working_copy, model, instructions_hash, created_by, created_at, head_id, from_exchange, from_quote)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         row.id,
-        map.id,
+        map,
         row.name,
         row.engineId,
         workingCopy,
@@ -239,6 +280,40 @@ export class ProjectDb {
     });
   }
 
+  async items(): Promise<Item[]> {
+    const attached = await this.db.all<{ item_id: string; conversation_id: string }>("SELECT item_id, conversation_id FROM connection ORDER BY rowid");
+    const rows = await this.db.all<Record<string, string | number | null>>(
+      `SELECT item.id, item.kind, item.removed_at, version.* FROM item JOIN item_version AS version ON version.item_id = item.id
+       WHERE number = (SELECT max(number) FROM item_version WHERE item_id = item.id) ORDER BY item.created_at, item.rowid`,
+    );
+    const file = (value: unknown): FileRef | undefined => (value ? JSON.parse(value as string) : undefined);
+    return rows.map((row) => ({
+      id: row.id as string, kind: row.kind as ItemKind, title: row.title as string, text: row.text as string, file: file(row.file), small: file(row.small),
+      version: row.number as number, gives: row.gives as Item["gives"], removed: row.removed_at !== null,
+      attached: attached.filter((one) => one.item_id === row.id).map((one) => one.conversation_id),
+    }));
+  }
+
+  async addItem(item: Item, person: string): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      await tx.run("INSERT INTO item VALUES (?, ?, ?, ?, ?, NULL)", item.id, await mapOf(tx, person), item.kind, person, Date.now());
+      await putVersion(tx, item);
+      for (const id of item.attached) await tx.run("INSERT INTO connection VALUES (?, ?, ?)", item.id, id, person);
+    });
+  }
+  /** Replaces the version with this number, or adds it. The caller knows whether the old one may still change. */
+  async setItem(item: Item): Promise<void> {
+    await this.db.transaction((tx) => putVersion(tx, item));
+  }
+  setItemRemoved(id: string, removed: boolean) {
+    return this.db.run("UPDATE item SET removed_at = ? WHERE id = ?", removed ? Date.now() : null, id);
+  }
+  setAttached(item: string, conversation: string, attached: boolean, person: string) {
+    return attached
+      ? this.db.run("INSERT OR IGNORE INTO connection VALUES (?, ?, ?)", item, conversation, person)
+      : this.db.run("DELETE FROM connection WHERE item_id = ? AND conversation_id = ?", item, conversation);
+  }
+
   setAllowChanges(id: string, allow: boolean) {
     return this.db.run("UPDATE conversation SET allow_changes = ? WHERE id = ?", allow ? 1 : 0, id);
   }
@@ -251,7 +326,15 @@ export class ProjectDb {
       "SELECT * FROM exchange WHERE conversation_id = ? ORDER BY number",
       conversationId,
     );
+    const used = await this.db.all<Record<string, string | number | null>>(
+      "SELECT used.* FROM used JOIN exchange ON exchange.id = exchange_id WHERE conversation_id = ? ORDER BY position",
+      conversationId,
+    );
     return rows.map((row) => ({
+      used: used.filter((one) => one.exchange_id === row.id).map((one) => ({
+        id: one.item_id as string, kind: one.kind as ItemKind, title: one.title as string, version: one.version as number, sent: one.sent as string,
+        image: one.image ? JSON.parse(one.image as string) : undefined,
+      })),
       id: row.id as string,
       conversationId,
       number: row.number as number,
@@ -282,6 +365,13 @@ export class ProjectDb {
         row.conversationId,
       );
       await tx.run("UPDATE conversation SET head_id = ? WHERE id = ?", row.id, row.conversationId);
+      for (const [position, item] of row.used.entries()) {
+        await tx.run(
+          "INSERT INTO used VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+          row.id, position, item.id, item.version, item.kind, item.title, item.sent, item.image ? JSON.stringify(item.image) : null,
+        );
+        await tx.run("DELETE FROM connection WHERE item_id = ? AND conversation_id = ?", item.id, row.conversationId);
+      }
       await tx.run("INSERT INTO run VALUES (?, ?, 0, 'running', ?, NULL)", runId, row.id, Date.now());
     });
   }
@@ -345,6 +435,23 @@ export class ProjectDb {
       Date.now(),
     );
   }
+}
+
+async function mapOf(tx: SqliteExecutor, person: string): Promise<string> {
+  const known = await tx.get<{ id: string }>("SELECT id FROM map LIMIT 1");
+  if (known) return known.id;
+  const id = crypto.randomUUID();
+  await tx.run("INSERT INTO map VALUES (?, 'Map', ?)", id, person);
+  return id;
+}
+
+async function putVersion(tx: SqliteExecutor, item: Item): Promise<void> {
+  const file = (value: FileRef | undefined) => (value ? JSON.stringify(value) : null);
+  await tx.run(
+    `INSERT INTO item_version VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT DO UPDATE SET title = excluded.title, text = excluded.text, gives = excluded.gives, created_at = excluded.created_at`,
+    item.id, item.version, item.title, item.text, file(item.file), file(item.small), item.gives, Date.now(),
+  );
 }
 
 /** A copy of the database before its format changes. The newest three are kept. */

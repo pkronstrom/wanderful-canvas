@@ -37,6 +37,21 @@ test("only a caller with the secret, the right address and no foreign website ge
   expect(front.headers.get("content-security-policy")).toContain("default-src 'none'");
 });
 
+test("files go in and out as they are, only for a caller with the secret", async () => {
+  const { id } = (await (await call("projects", { path: root })).json()) as ProjectInfo;
+  const headers = { authorization: `Bearer ${key}` };
+  const bytes = new Uint8Array([0, 255, 1, 2]);
+  expect((await fetch(`${origin}/api/projects/${id}/file`, { method: "POST", body: bytes })).status).toBe(401);
+  const { hash } = (await (await fetch(`${origin}/api/projects/${id}/file`, { method: "POST", body: bytes, headers })).json()) as { hash: string };
+  const back = await fetch(`${origin}/api/projects/${id}/file/${hash}`, { headers });
+  expect(back.headers.get("content-type")).toBe("application/octet-stream");
+  expect(await back.bytes()).toEqual(bytes);
+  expect((await fetch(`${origin}/api/projects/${id}/file/${hash}`)).status).toBe(401);
+  expect((await call(`projects/${id}/file/..%2Fproject.db`)).status).toBe(404);
+  expect((await call(`projects/${id}/item`, { id: "i", kind: "view" })).status).toBe(400);
+  expect((await call(`projects/${id}/item`, { id: "i", kind: "note", text: "x".repeat(2_100_000) })).status).toBe(413);
+});
+
 test("open a folder, pick a model, ask, and follow the answer", async () => {
   expect((await call("projects", { path: "relative" })).status).toBe(400);
   expect((await call("projects", { path: `${base}/none` })).status).toBe(400);

@@ -2,7 +2,8 @@ import { join } from "node:path";
 import { Engine, ENGINE_VERSION, type Live, projectInstructions } from "./engine/index.ts";
 import type { Models } from "./engine/models.ts";
 import type { Waiting } from "./engine/tools.ts";
-import type { ConversationInfo, Exchange, LiveEvent, MapState, ModelRef, NodeLayout, ProjectInfo, RunningCommand } from "./shared.ts";
+import { compose, Files, give, type Given, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf } from "./items.ts";
+import type { ConversationInfo, Exchange, FileRef, Item, LiveEvent, MapState, ModelRef, NewItem, NodeLayout, ProjectInfo, RunningCommand } from "./shared.ts";
 import { type ConversationRow, type ExchangeRow, ProjectDb } from "./store/project-db.ts";
 import { Leftovers } from "./tools/leftovers.ts";
 import { realPath } from "./tools/rules.ts";
@@ -24,6 +25,7 @@ const toExchange = (row: ExchangeRow): Exchange => ({
   createdAt: row.createdAt,
   closed: row.closed,
   sent: row.firstEntry !== undefined || (!row.closed && row.state !== "queued"),
+  used: row.used.length ? row.used.map(({ id, kind, title, version }) => ({ id, kind, title, version })) : undefined,
 });
 
 const MAX_QUOTE = 4000;
@@ -41,6 +43,7 @@ const wording = (exchange: ExchangeRow, from: ConversationRow["from"]) =>
 export class Project {
   private conversations = new Map<string, ConversationRow>();
   private exchanges = new Map<string, ExchangeRow[]>();
+  private items = new Map<string, Item>();
   private layout = new Map<string, NodeLayout>();
   private listeners = new Set<Listener>();
   private runExchange = new Map<string, string>();
@@ -60,6 +63,7 @@ export class Project {
     private leftovers: Leftovers,
     private waiting: Map<number, Waiting>,
     private person: string,
+    private files: Files,
   ) {}
 
   static async open(info: ProjectInfo, dir: string, models: Models, onProblem: (message: string) => void, onFailed: () => void = () => {}): Promise<Project> {
@@ -96,7 +100,7 @@ export class Project {
       await db.db.close();
       throw error;
     }
-    project = new Project(info, db, engine, leftovers, waiting, await db.person());
+    project = new Project(info, db, engine, leftovers, waiting, await db.person(), new Files(join(dir, "files")));
     project.stale = stale;
     await project.recover();
     project.timer = setInterval(() => project!.watchCommands(), 2000);
@@ -106,6 +110,7 @@ export class Project {
   /** Reads what is stored and picks up every run that had not ended. */
   private async recover(): Promise<void> {
     for (const node of await this.db.layout(this.person)) this.layout.set(node.id, node);
+    for (const item of await this.db.items()) this.items.set(item.id, item);
     for (const row of await this.db.conversations(this.person)) {
       this.conversations.set(row.id, row);
       this.exchanges.set(row.id, await this.db.exchanges(row.id));
@@ -132,13 +137,15 @@ export class Project {
    * Starts a conversation with its first question: from the end of an exchange, or with no history. The page makes both
    * ids, so sending the same one twice is harmless.
    */
-  async branch(b: { id: string; from?: string; quote?: string; questionId: string; question: string }, defaultModel?: ModelRef): Promise<void> {
+  async branch(b: { id: string; from?: string; quote?: string; questionId: string; question: string; items?: string[] }, defaultModel?: ModelRef): Promise<void> {
     if (!b.question.trim()) throw new UserError("Write a question first.");
     await this.inLine(async () => {
       if (this.conversations.has(b.id)) return;
       if (b.from === undefined) {
-        const latest = [...this.conversations.values()].findLast((row) => row.model)?.model;
-        return this.add(b.id, latest ?? defaultModel, undefined);
+        const model = [...this.conversations.values()].findLast((row) => row.model)?.model ?? defaultModel;
+        // Before anything is made, so a refused question leaves no empty conversation behind.
+        await this.gather(b.items, model);
+        return this.add(b.id, model, undefined);
       }
       const exchange = this.find(b.from);
       if (!exchange) throw new UserError("This answer is not here.");
@@ -146,9 +153,10 @@ export class Project {
       if (!exchange.closed) throw new UserError("Wait until this answer has ended, then branch from it.");
       if (exchange.lastEntry === undefined) throw new UserError("This question was never sent, so there is nothing to branch from.");
       const quote = b.quote?.trim().slice(0, MAX_QUOTE) || undefined;
+      await this.gather(b.items, parent.model);
       return this.add(b.id, parent.model, { exchange, quote });
     });
-    await this.ask(b.id, b.questionId, b.question);
+    await this.ask(b.id, b.questionId, b.question, b.items);
   }
 
   private async add(id: string, wanted: ModelRef | undefined, from: { exchange: ExchangeRow; quote?: string } | undefined): Promise<string> {
@@ -239,19 +247,132 @@ export class Project {
 
   /** Stores where things are on the map. `by` is the page that moved them. */
   async setLayout(nodes: NodeLayout[], by: string): Promise<void> {
-    const known = nodes.filter((node) => this.conversations.has(node.id));
+    const known = nodes.filter((node) => this.conversations.has(node.id) || this.items.has(node.id));
     await this.db.setLayout(known, this.person);
     for (const node of known) this.layout.set(node.id, node);
     if (known.length) this.tell({ type: "layout", nodes: known, by });
   }
 
+  /** Stores a file's content and returns its name there. */
+  addFile(bytes: Uint8Array): { hash: string } {
+    if (!bytes.length) throw new UserError("This file is empty.");
+    return { hash: this.files.add(bytes) };
+  }
+  file(hash: string): Promise<Uint8Array | undefined> {
+    return this.files.read(hash);
+  }
+
+  /** Puts something on the map. The page makes the id, so sending it twice is harmless. */
+  async addItem(wanted: NewItem): Promise<void> {
+    await this.inLine(async () => {
+      if (this.items.has(wanted.id) || this.conversations.has(wanted.id)) return;
+      const { id, kind } = wanted;
+      let text = wanted.text ?? "";
+      let gives: Item["gives"] = "all";
+      let file: FileRef | undefined, small: FileRef | undefined;
+      const stored = async (hash: string) => {
+        const bytes = await this.files.read(hash);
+        if (!bytes) throw new UserError("This file did not arrive. Add it again.");
+        return bytes;
+      };
+      if (kind === "note") {
+        if (text.length > MAX_NOTE) throw new UserError("This text is too long for a note. Save it as a file and add that.");
+        if (text.length > MAX_SENT) gives = "part";
+      } else if (kind === "link") {
+        const address = URL.parse(text.trim());
+        if (!address || !/^https?:$/.test(address.protocol) || text.length > 4000) throw new UserError("This is not a web address.");
+        text = address.href;
+        gives = "name";
+      } else {
+        text = "";
+        const bytes = await stored(wanted.file?.hash ?? "");
+        const seen = imageType(bytes);
+        file = { hash: wanted.file!.hash, mime: seen ?? (wanted.file!.mime.slice(0, 100) || "unknown type"), size: bytes.length };
+        if (kind === "image") {
+          if (wanted.small) {
+            const copy = await stored(wanted.small);
+            small = { hash: wanted.small, mime: imageType(copy) ?? "", size: copy.length };
+          }
+          const sent = small ?? file;
+          if (!imageType(small ? await stored(small.hash) : bytes)) throw new UserError("This kind of picture is not supported.");
+          if (sent.size > MAX_IMAGE) throw new UserError("This picture is too large.");
+        } else {
+          const words = textOf(bytes);
+          gives = words === undefined ? "name" : words.length > MAX_SENT ? "part" : "all";
+        }
+      }
+      if (wanted.attach) this.get(wanted.attach);
+      const item: Item = { id, kind, title: titleOf(kind, text, wanted.name), text, file, small, version: 1, gives, attached: wanted.attach ? [wanted.attach] : [], removed: false };
+      await this.db.addItem(item, this.person);
+      this.setItem(item);
+    });
+  }
+
+  /** Changes a note. What an agent was already given stays as it was. */
+  async editItem(id: string, text: string): Promise<void> {
+    await this.inLine(async () => {
+      const item = this.item(id);
+      if (item.kind !== "note") throw new UserError("Only notes can be edited.");
+      if (text.length > MAX_NOTE) throw new UserError("This text is too long for a note.");
+      if (text === item.text) return;
+      const given = [...this.exchanges.values()].flat().some((exchange) => exchange.used.some((one) => one.id === id && one.version === item.version));
+      const next: Item = { ...item, text, title: titleOf("note", text), gives: text.length > MAX_SENT ? "part" : "all", version: item.version + (given ? 1 : 0) };
+      await this.db.setItem(next);
+      this.setItem(next);
+    });
+  }
+
+  async removeItem(id: string, removed: boolean): Promise<void> {
+    await this.inLine(async () => {
+      const item = this.items.get(id);
+      if (!item) throw new UserError("This is not here.");
+      await this.db.setItemRemoved(id, removed);
+      this.setItem({ ...item, removed });
+    });
+  }
+
+  /** Whether an item goes with the next question of a conversation. */
+  async attach(id: string, conversationId: string, attached: boolean): Promise<void> {
+    await this.inLine(async () => {
+      const item = this.item(id);
+      this.get(conversationId);
+      await this.db.setAttached(id, conversationId, attached, this.person);
+      const others = item.attached.filter((one) => one !== conversationId);
+      this.setItem({ ...item, attached: attached ? [...others, conversationId] : others });
+    });
+  }
+
+  private setItem(item: Item): void {
+    this.items.set(item.id, item);
+    this.tell({ type: "item", item });
+  }
+
+  private item(id: string): Item {
+    const item = this.items.get(id);
+    if (!item || item.removed) throw new UserError("Something attached to this was removed from the map.");
+    return item;
+  }
+
+  /** What a question will be sent with. */
+  private async gather(ids: readonly string[] | undefined, model: ModelRef | undefined): Promise<Given[]> {
+    const given: Given[] = [];
+    for (const id of new Set(ids)) {
+      const item = this.item(id);
+      const bytes = item.kind === "file" && item.gives !== "name" ? await this.files.read(item.file!.hash) : undefined;
+      given.push(give(item, bytes && textOf(bytes)));
+    }
+    if (given.some((one) => one.image) && model && !this.engine.sees(model)) throw new UserError("This model cannot see pictures. Pick another one, or take the picture off.");
+    return given;
+  }
+
   /** Takes a question. The page makes the id, so sending the same question twice is harmless. */
-  async ask(conversationId: string, id: string, question: string): Promise<void> {
+  async ask(conversationId: string, id: string, question: string, items?: string[]): Promise<void> {
     await this.inLine(async () => {
       const row = this.get(conversationId);
       if (this.find(id)) return;
       if (!question.trim()) throw new UserError("Write a question first.");
       if (!row.model) throw new UserError("Sign in and pick a model first.");
+      const used = await this.gather(items, row.model);
       const list = this.exchanges.get(conversationId)!;
       const last = list.at(-1);
       for (const failed of list.filter((item) => !item.closed && item.state === "failed")) {
@@ -273,10 +394,15 @@ export class Project {
         parts: [],
         createdAt: Date.now(),
         closed: false,
+        used,
       };
       const runId = crypto.randomUUID();
       await this.db.addExchange(exchange, runId, this.person);
       list.push(exchange);
+      for (const { id } of used) {
+        const item = this.items.get(id)!;
+        if (item.attached.includes(conversationId)) this.setItem({ ...item, attached: item.attached.filter((one) => one !== conversationId) });
+      }
       this.tell({ type: "exchange", exchange: toExchange(exchange) });
       await this.start(runId, exchange, false);
     });
@@ -299,12 +425,13 @@ export class Project {
   }
 
   /** Hands a run to the engine, returns once the engine has stored it, and stores the result when it ends. */
-  private start(runId: string, exchange: ExchangeRow, again: boolean): Promise<void> {
+  private async start(runId: string, exchange: ExchangeRow, again: boolean): Promise<void> {
     this.runExchange.set(runId, exchange.id);
     const conversation = this.conversations.get(exchange.conversationId)!;
+    const question = await compose(wording(exchange, conversation.from), exchange.used, this.files);
     return new Promise((placed, refused) => {
       this.engine
-        .run(conversation.engineId, { id: runId, question: wording(exchange, conversation.from), again, firstEntry: exchange.firstEntry }, placed)
+        .run(conversation.engineId, { id: runId, question, again, firstEntry: exchange.firstEntry }, placed)
         .then(async (outcome) => {
           this.runExchange.delete(runId);
           Object.assign(exchange, outcome, { error: outcome.error, closed: outcome.state !== "failed" });
@@ -448,6 +575,7 @@ export class Project {
       project: this.info,
       conversations: [...this.conversations.values()].map((row) => this.describe(row, hash)),
       exchanges: [...this.exchanges.values()].flat().map(toExchange),
+      items: [...this.items.values()],
       layout: [...this.layout.values()],
       commands: this.commands(),
     };

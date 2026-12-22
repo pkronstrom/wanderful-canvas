@@ -22,6 +22,7 @@ import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import engineInfo from "@earendil-works/pi-durable/package.json" with { type: "json" };
 import { SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
 import type { ExchangeState, ModelRef, Part, Tokens } from "../shared.ts";
+import type { Content } from "../items.ts";
 import { reading, realPath } from "../tools/rules.ts";
 import { toParts, toTokens } from "./parts.ts";
 import type { SqliteDatabase } from "./sqlite.ts";
@@ -127,6 +128,11 @@ export class Engine {
     return known ? { ...model, thinking: clampThinkingLevel(known, model.thinking ?? "medium") } : model;
   }
 
+  /** Whether a model can look at pictures. */
+  sees(model: ModelRef): boolean {
+    return this.options.models.getModel(model.provider, model.modelId)?.input.includes("image") ?? false;
+  }
+
   async create(model: ModelRef | undefined, instructions: string): Promise<number> {
     const conversation = await this.harness.createConversation(
       { ownership: { kind: "ownerless" }, agent: { ...agentOf(model), instructions } },
@@ -185,7 +191,7 @@ export class Engine {
    * Hands over a question, or with `again` another attempt at the last one, and waits for the end. Handing over the
    * same run twice, as after a restart, finds the first one. `placed` is called once the engine has stored it.
    */
-  async run(id: number, run: { id: string; question: string; again: boolean; firstEntry?: number }, placed?: () => void): Promise<Outcome> {
+  async run(id: number, run: { id: string; question: Content; again: boolean; firstEntry?: number }, placed?: () => void): Promise<Outcome> {
     const conversation = this.get(id);
     const submission = await conversation.submit(
       run.again ? { type: "continue", requestId: run.id } : { type: "input", content: run.question, requestId: run.id },

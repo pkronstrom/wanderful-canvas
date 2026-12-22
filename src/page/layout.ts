@@ -9,7 +9,7 @@ const touches = (a: Rect, b: Rect, gap = 20) =>
   a.x < b.x + b.w + gap && a.x + a.w + gap > b.x && a.y < b.y + b.h + gap && a.y + a.h + gap > b.y;
 
 /** Moves `rect` down until it is free of `others`. */
-function clear(rect: Rect, others: Rect[]): Rect {
+export function clear(rect: Rect, others: Rect[]): Rect {
   const placed = { ...rect };
   for (let tries = 0; tries <= others.length * 2; tries++) {
     const other = others.find((item) => touches(placed, item));
@@ -57,6 +57,18 @@ export function organize(boxes: Box[]): Map<string, Rect> {
   let y = 0;
   for (const box of boxes) if (!box.parent || !boxes.some((item) => item.id === box.parent)) y = put(box, 0, y) + 60;
   return done;
+}
+
+/** Puts what is attached to a box left of it, and the rest below everything. `tidied` gets their places too. */
+export function beside(items: (Box & { to?: string })[], tidied: Map<string, Rect>): void {
+  for (const { id, to, w, h } of [...items.filter((item) => item.to), ...items.filter((item) => !item.to)]) {
+    const all = [...tidied.values()];
+    const target = to === undefined ? undefined : tidied.get(to);
+    const spot = target
+      ? { x: target.x - w - BESIDE, y: target.y }
+      : { x: 0, y: all.length ? Math.max(...all.map((rect) => rect.y + rect.h)) + 60 : 0 };
+    tidied.set(id, clear({ ...spot, w, h }, all));
+  }
 }
 
 /** A line with square corners from the side of one box to the side of another. `shift` keeps lines beside each other apart. */

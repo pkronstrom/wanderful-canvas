@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { LiveEvent, MapState, ModelsState, NodeLayout } from "../shared.ts";
-import { follow, get, messageOf, post, SignedOut } from "./api.ts";
+import { bytesOf, follow, get, messageOf, post, SignedOut, upload } from "./api.ts";
 import { type Commands, CommandsContext } from "./commands.ts";
+import { ItemsContext } from "./item.tsx";
 import { MapView } from "./map.tsx";
 import { keepLook, type Look, readLook } from "./look.ts";
 import { nameOf, statusOf } from "./model.ts";
@@ -28,6 +29,7 @@ function apply(state: MapState | undefined, event: LiveEvent): MapState | undefi
   switch (event.type) {
     case "conversation": return { ...state, conversations: put(state.conversations, [event.conversation]) };
     case "exchange": return { ...state, exchanges: put(state.exchanges, [event.exchange]) };
+    case "item": return { ...state, items: put(state.items, [event.item]) };
     case "commands": return { ...state, commands: event.commands };
     case "layout": return event.by === PAGE ? state : { ...state, layout: put(state.layout, event.nodes) };
     default: return state;
@@ -36,6 +38,8 @@ function apply(state: MapState | undefined, event: LiveEvent): MapState | undefi
 
 /** A change to the map, and how to take it back. Never a question or anything an agent did. */
 type Step = { back: () => void; forth: () => void };
+/** Chosen on purpose: nothing. */
+const NOTHING = "-";
 type Toast = { text: string; label?: string; run?: () => void };
 
 export function ProjectView({ id }: { id: string }) {
@@ -66,8 +70,11 @@ export function ProjectView({ id }: { id: string }) {
   }, [id, loadModels, fail]);
 
   const visible = state?.conversations.filter((item) => !item.removed) ?? [];
-  const current = visible.find((item) => item.id === chosen) ?? visible[0];
-  const active = current?.id ?? "";
+  const items = useMemo(() => new Map(state?.items.map((item) => [item.id, item])), [state?.items]);
+  const chosenItem = items.get(chosen);
+  const none = chosen === NOTHING || (chosenItem && !chosenItem.removed);
+  const current = none ? undefined : (visible.find((item) => item.id === chosen) ?? visible[0]);
+  const active = current?.id ?? (none ? chosen : "");
   // A conversation from before the sign-in has no model yet.
   const bare = current && !current.model ? current.id : undefined;
   const suggested = models?.suggested;
@@ -99,7 +106,9 @@ export function ProjectView({ id }: { id: string }) {
     const remember = (step: Step) => setPast(({ done }) => ({ done: [...done.slice(-99), step], undone: [] }));
     const select = (conversation: string) => {
       setChosen(conversation);
-      if (now.current.reader) setReader({ id: conversation });
+      const isItem = now.current.state?.items.some((item) => item.id === conversation);
+      if (isItem) setReader(undefined);
+      if (now.current.reader && !isItem) setReader({ id: conversation });
       else setGoal({ id: conversation });
     };
     const lay = (nodes: NodeLayout[], front: string | undefined) => {
@@ -139,7 +148,43 @@ export function ProjectView({ id }: { id: string }) {
       }
     };
     return {
-      ask: (conversation, question, questionId) => to(conversation, "ask", { id: questionId, question }),
+      ask: (conversation, question, questionId, items) => to(conversation, "ask", { id: questionId, question, items }),
+      addItem: async (made, layout, attach) => {
+        setError(undefined);
+        const { id: item } = layout;
+        try {
+          const [file, small] = await Promise.all([made.file && upload(id, made.file), made.small && upload(id, made.small)]);
+          // The place comes first, so the box appears where it was dropped.
+          setState((old) => old && { ...old, layout: put(old.layout, [layout]) });
+          await post(`projects/${id}/item`, { id: item, kind: made.kind, text: made.text, name: made.name, file, mime: made.file?.type, small, attach });
+        } catch (error) {
+          fail(error);
+          return false;
+        }
+        void send("layout", { by: PAGE, nodes: [layout] });
+        remember({ back: () => void send(`item/${item}/remove`), forth: () => void send(`item/${item}/restore`) });
+        return true;
+      },
+      editItem: (item, text) => void send(`item/${item}/text`, { text }),
+      removeItem: (item) => {
+        const step = { back: () => void send(`item/${item}/restore`), forth: () => void send(`item/${item}/remove`) };
+        step.forth();
+        remember(step);
+        setToast({ text: "Removed from the map", label: "Undo", run: () => { step.back(); setPast(({ done, undone }) => ({ done: done.filter((one) => one !== step), undone })); } });
+      },
+      attach: (item, conversation, on) => {
+        const set = (on: boolean) => void send(`item/${item}/attach`, { to: conversation, on });
+        set(on);
+        remember({ back: () => set(!on), forth: () => set(on) });
+      },
+      addFiles: (files, conversation) => document.dispatchEvent(new CustomEvent("wanderful:add", { detail: { pieces: files.map((file) => ({ file })), to: conversation } })),
+      saveFile: (item) => void bytesOf(item.file!.hash).then((bytes) => {
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(new Blob([bytes]));
+        link.download = item.title;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+      }, fail),
       branch: async (branch, at) => {
         const node: NodeLayout = { id: branch.id, ...at, open: true };
         // The place comes first, so the branch appears where its draft was.
@@ -192,7 +237,7 @@ export function ProjectView({ id }: { id: string }) {
   const unseen = current?.unread;
   useEffect(() => {
     const look = () => void (unseen && !document.hidden && post(`projects/${id}/conversation/${active}/seen`).catch(() => {}));
-    look();
+    if (unseen) look();
     document.addEventListener("visibilitychange", look);
     return () => document.removeEventListener("visibilitychange", look);
   }, [unseen, active, id]);
@@ -221,9 +266,11 @@ export function ProjectView({ id }: { id: string }) {
   if (!state) return <main className="hin">{error ? <><p className="err" role="alert">{error}</p><a href="#">Projects</a></> : <p>Opening…</p>}</main>;
 
   const removed = state.conversations.filter((item) => item.removed);
+  const removedItems = state.items.filter((item) => item.removed);
   const asking = visible.filter((item) => item.id !== active && statusOf(item, state.exchanges.filter((one) => one.conversationId === item.id)).kind === "asking");
   return (
     <CommandsContext value={act}>
+      <ItemsContext value={items}>
       <div className="page">
         <header id="bar">
           <a href="#">Projects</a><Icon name="chev" /><b title={state.project.path}>{state.project.name}</b>
@@ -238,8 +285,9 @@ export function ProjectView({ id }: { id: string }) {
             <label><input type="checkbox" name="colours" checked={look.colours} onChange={() => setLook({ ...look, colours: !look.colours })} />Colour branches</label>
             <label><input type="checkbox" name="debug" checked={look.debug} onChange={() => setLook({ ...look, debug: !look.debug })} />Debug info, such as tokens</label>
             <label>Theme <select name="theme" value={look.theme} onChange={(event) => setLook({ ...look, theme: event.target.value as Look["theme"] })}><option value="minimal">Minimal</option><option value="technical">Technical</option></select></label>
-            {removed.length > 0 && <h2>Removed</h2>}
+            {removed.length + removedItems.length > 0 && <h2>Removed</h2>}
             {removed.map((item) => <div key={item.id}><span>{nameOf(item)}</span><button className="chip" onClick={() => act.restore([item.id])}>Restore</button></div>)}
+            {removedItems.map((item) => <div key={item.id}><span>{item.title}</span><button className="chip" onClick={() => post(`projects/${id}/item/${item.id}/restore`).catch(fail)}>Restore</button></div>)}
           </div>
         )}
         {link === "lost" && <p className="note" role="status">Not connected. Trying again…</p>}
@@ -253,7 +301,7 @@ export function ProjectView({ id }: { id: string }) {
         ))}
         {error && <div className="note" role="alert"><span className="err">{error}</span><button className="ib" onClick={() => setError(undefined)} aria-label="Dismiss"><Icon name="close" /></button></div>}
         <main className="body">
-          <MapView state={state} active={active} setActive={setChosen} goal={goal} front={front} covered={!!shownReader} showContext={look.context} colours={look.colours}
+          <MapView state={state} active={active} setActive={(id) => setChosen(id ?? NOTHING)} fail={fail} goal={goal} front={front} covered={!!shownReader} showContext={look.context} colours={look.colours}
             history={{ undo: past.done.length ? () => step("done") : undefined, redo: past.undone.length ? () => step("undone") : undefined }} />
           {shownReader && <Reader key={shownReader.id} state={state} id={shownReader.id} exchange={shownReader.exchange} close={() => { setGoal({ id: shownReader.id }); setReader(undefined); }} />}
           <div className="toasts" role="status">
@@ -263,6 +311,7 @@ export function ProjectView({ id }: { id: string }) {
         <PassageAsk />
         <GoTo select={act.select} />
       </div>
+      </ItemsContext>
     </CommandsContext>
   );
 }

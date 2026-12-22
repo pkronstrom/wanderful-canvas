@@ -1,6 +1,7 @@
 import { type FormEvent, memo, useLayoutEffect, useRef, useState } from "react";
 import type { ConversationInfo, Exchange } from "../shared.ts";
 import { useCommands } from "./commands.ts";
+import { Attached, PickFiles, Used, useItems } from "./item.tsx";
 import { Icon, type Mark, Parts } from "./parts.tsx";
 
 const NONE: ConversationInfo[] = [];
@@ -31,6 +32,7 @@ export const ExchangeView = memo(function ExchangeView({ item, open, toggle, bra
       </button>
       {open && (
         <div className="bd" data-answer={item.closed && item.sent ? item.id : undefined}>
+          {item.used && <Used used={item.used} />}
           <Parts parts={item.parts} marks={stable.current.marks} busy={false}
             decide={(tool, allow, all) => act.decide(id, tool.ask!.action, tool.ask!.key, allow, all)} />
           {item.state === "queued" && <p className="st">Waiting for its turn</p>}
@@ -94,6 +96,7 @@ export function Composer({ conversation, working, focus }: { conversation: Conve
   /** The same words keep the same id until they are taken, so a retry after a lost reply is not a second question. */
   const pending = useRef<{ text: string; id: string }>(undefined);
   const canAsk = !!conversation.model;
+  const attached = [...useItems().values()].filter((item) => !item.removed && item.attached.includes(conversation.id)).map((item) => item.id);
   useLayoutEffect(() => {
     if (!box.current) return;
     box.current.style.height = "auto";
@@ -105,9 +108,10 @@ export function Composer({ conversation, working, focus }: { conversation: Conve
   const send = async (event?: FormEvent) => {
     event?.preventDefault();
     if (!text.trim() || sending || !canAsk) return;
-    if (pending.current?.text !== text) pending.current = { text, id: crypto.randomUUID() };
+    const key = `${attached.join()} ${text}`;
+    if (pending.current?.text !== key) pending.current = { text: key, id: crypto.randomUUID() };
     setSending(true);
-    if (await act.ask(conversation.id, text, pending.current.id)) {
+    if (await act.ask(conversation.id, text, pending.current.id, attached)) {
       pending.current = undefined;
       // Something may have been typed meanwhile, here or in the other view of this conversation.
       if (localStorage.getItem(`draft:${conversation.id}`) === text) setText("");
@@ -115,12 +119,16 @@ export function Composer({ conversation, working, focus }: { conversation: Conve
     setSending(false);
   };
   return (
-    <form className="cp" onSubmit={send}>
+    <>
+    <Attached ids={attached} detach={(id) => act.attach(id, conversation.id, false)} />
+    <form className="cp" onSubmit={send} data-composer={conversation.id}>
+      <PickFiles className="ib clip" label="Add files to the question" take={(files) => act.addFiles(files, conversation.id)} />
       <textarea ref={box} rows={1} value={text} name="question" aria-label={`Question in ${conversation.name || "the new conversation"}`} placeholder={canAsk ? (working ? "Ask next" : "Ask") : "Pick a model first"}
         onChange={(event) => setText(event.target.value)}
         onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }} />
       {working && <button type="button" className="go stop" onClick={() => act.stop(conversation.id)} aria-label="Stop" title="Stop"><Icon name="stop" /></button>}
       <button className="go" aria-label="Send" title="Send" disabled={!text.trim() || sending || !canAsk}><Icon name="send" /></button>
     </form>
+    </>
   );
 }
