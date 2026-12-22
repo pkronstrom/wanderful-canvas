@@ -89,7 +89,7 @@ mark{background:color-mix(in srgb,var(--bc,var(--mag)) 9%,transparent);color:inh
 .ck>.brs{margin:-2px 9px 4px 26px}.sc>.brs{margin:4px 9px 2px}.brs{margin-top:4px}.brs .ib{margin-left:auto}.brs{gap:2px 10px}
 /* A branch is a small link, not a button: there can be many. */
 .chip.br{gap:4px;min-height:18px;padding:0;border:0;background:none;color:var(--mag);font-size:calc(11.5px*var(--text));max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.chip.br .i{width:10px;height:10px;flex:none}.chip.br:hover{text-decoration:underline}
-.ck{position:relative}.ed{position:absolute;right:6px;top:2px;opacity:0;background:var(--paper)}.ck:hover>.ed,.ed:focus-visible{opacity:1}
+.ck{position:relative}.ed{position:absolute;right:6px;top:2px;opacity:0;background:var(--paper)}.ed:focus-visible{opacity:1}@media(hover:hover){.ck:hover>.ed{opacity:1}}
 .node .cp{padding-right:20px}.node .cp textarea{font-size:calc(12.5px*var(--text));padding:4px 8px}.node .go{width:28px;height:28px}
 .rz{position:absolute;right:0;bottom:0;width:20px;height:20px;cursor:nwse-resize;color:var(--mut);touch-action:none}.rz:after{content:"";position:absolute;right:4px;bottom:4px;width:7px;height:7px;border-right:2px solid;border-bottom:2px solid}.rz.side{top:0;bottom:0;width:8px;height:auto;cursor:ew-resize}.rz.side:after{display:none}
 .node .note{padding:4px 9px;border-bottom:0;border-top:1px solid var(--line)}.note.calm{background:var(--soft2)}.reader>.note{padding:5px max(16px,calc((100% - 640px)/2));border-bottom:0;border-top:1px solid var(--line)}
@@ -164,7 +164,7 @@ button,.stage{-webkit-tap-highlight-color:transparent}button{touch-action:manipu
 .node:not(.draft) .cp{padding:1px 22px 1px 3px;gap:2px;align-items:center;border-top-color:var(--hair)}
 .node:not(.draft) .cp textarea{padding:3px 8px;border-color:transparent;background:none;outline:0}
 .node:not(.draft) .cp :is(.go,.clip){order:1;width:22px;height:22px}.node:not(.draft) .cp :is(.go,.clip) .i{width:12px;height:12px}
-.node:not(.draft) .cp:not(:focus-within,:hover) .clip,.node:not(.draft) .cp:has(textarea:placeholder-shown) .go:not(.stop){visibility:hidden}
+.node:not(.draft) .cp:not(:focus-within) .clip,.node:not(.draft) .cp:has(textarea:placeholder-shown) .go:not(.stop){visibility:hidden}@media(hover:hover){.node:not(.draft) .cp:hover .clip{visibility:visible}}
 @media(pointer:coarse){.node:not(.draft) .cp:is(:focus-within,:has(textarea:not(:placeholder-shown))) :is(.go,.clip),.node:not(.draft) .cp .stop{width:40px;height:40px}}
 /* What the agent did, folded to one quiet line. */
 .steps>.tl{font-size:calc(12px*var(--text));color:var(--off);min-height:20px}.steps>.tl span{flex:none}.steps>.tl code{color:var(--off)}.steps>.tl:hover,.steps[open]>.tl{color:var(--mut)}

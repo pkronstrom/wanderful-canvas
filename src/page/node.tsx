@@ -126,15 +126,13 @@ export function Notes({ conversation }: { conversation: ConversationInfo }) {
   );
 }
 
-/** A branch that has no question yet. Nothing is stored until it is sent. */
-export function BlankNode({ blank, x, y, hidden, drop, detach }: { blank: Blank; x: number; y: number; hidden: boolean; drop: () => void; detach: (item: string) => void }) {
+type BlankParts = { blank: Blank; x: number; y: number; drop: () => void; detach: (item: string) => void };
+
+/** The first question of a conversation that is not there yet. Nothing is stored until it is sent. */
+function useBlank({ blank, x, y, drop }: BlankParts, sent?: () => void) {
   const act = useCommands();
   const [text, setText] = useDraft(`blank:${blank.id}`);
   const [sending, setSending] = useState(false);
-  const box = useRef<HTMLTextAreaElement>(null);
-  useLayoutEffect(() => {
-    if (!hidden) box.current?.focus({ preventScroll: true });
-  }, [hidden]);
   const discard = () => {
     setText("");
     drop();
@@ -143,25 +141,64 @@ export function BlankNode({ blank, x, y, hidden, drop, detach }: { blank: Blank;
     if (!text.trim() || sending) return;
     setSending(true);
     // The branch keeps this id, so sending it again after a lost reply does not make a second one.
-    if (await act.branch({ id: blank.id, from: blank.from, quote: blank.quote, question: text, questionId: `${blank.id}-1`, items: blank.items }, { x, y })) discard();
-    else setSending(false);
+    if (await act.branch({ id: blank.id, from: blank.from, quote: blank.quote, question: text, questionId: `${blank.id}-1`, items: blank.items }, { x, y })) {
+      sent?.();
+      discard();
+    } else setSending(false);
   };
+  return { text, setText, sending, discard, send, title: blank.from ? "New branch" : "New conversation", about: blank.edit ? "Your earlier message, to change and ask again. The old answer and its branches stay as they are." : blank.from ? `From “${blank.label}”. The agent knows everything up to there.` : "Starts without any history." };
+}
+
+function BlankForm({ of: { text, setText, sending, send }, field, onEscape }: { of: ReturnType<typeof useBlank>; field: React.RefObject<HTMLTextAreaElement | null>; onEscape: (event: React.KeyboardEvent) => void }) {
   return (
-    <section className="node draft" data-node={blank.id} style={{ left: x, top: y, width: WIDTH, visibility: hidden ? "hidden" : undefined }} aria-label="New branch">
-      <header className="hd" data-drag={blank.id}>
-        <Icon name={blank.from ? "branch" : "chat"} /><strong className="nt">{blank.from ? "New branch" : "New conversation"}</strong>
-        <button className="ib" onClick={discard} aria-label="Discard" title="Discard"><Icon name="close" /></button>
+    <form className="cp" onSubmit={(event) => { event.preventDefault(); void send(); }}>
+      <textarea ref={field} rows={2} name="question" aria-label="First question" placeholder="What do you want to explore?" value={text} onChange={(event) => setText(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); }
+          if (event.key === "Escape") onEscape(event);
+        }} />
+      <button className="go" aria-label="Send" title="Send" disabled={!text.trim() || sending}><Icon name="send" /></button>
+    </form>
+  );
+}
+
+/** A draft on the map. */
+export function BlankNode({ hidden, enlarge, ...parts }: BlankParts & { hidden: boolean; enlarge: () => void }) {
+  const { blank, x, y, detach } = parts;
+  const draft = useBlank(parts);
+  const field = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    if (!hidden) field.current?.focus({ preventScroll: true });
+  }, [hidden]);
+  return (
+    <section className="node draft" data-node={blank.id} style={{ left: x, top: y, width: WIDTH, visibility: hidden ? "hidden" : undefined }} aria-label={draft.title}>
+      <header className="hd" data-drag={blank.id} onDoubleClick={enlarge}>
+        <Icon name={blank.from ? "branch" : "chat"} /><strong className="nt">{draft.title}</strong>
+        <button className="ib" onClick={enlarge} aria-label={`Open ${draft.title} full screen`} title="Open full screen"><Icon name="full" /></button>
+        <button className="ib" onClick={draft.discard} aria-label="Discard" title="Discard"><Icon name="close" /></button>
       </header>
-      <div className="med"><p>{blank.edit ? "Your earlier message, to change and ask again. The old answer and its branches stay as they are." : blank.from ? `From “${blank.label}”. The agent knows everything up to there.` : "Starts without any history."}</p></div>
+      <div className="med"><p>{draft.about}</p></div>
       <Attached ids={blank.items ?? []} detach={detach} />
-      <form className="cp" onSubmit={(event) => { event.preventDefault(); void send(); }}>
-        <textarea ref={box} rows={2} name="question" aria-label="First question" placeholder="What do you want to explore?" value={text} onChange={(event) => setText(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); }
-            if (event.key === "Escape" && !text) { event.stopPropagation(); discard(); }
-          }} />
-        <button className="go" aria-label="Send" title="Send" disabled={!text.trim() || sending}><Icon name="send" /></button>
-      </form>
+      <BlankForm of={draft} field={field} onEscape={(event) => { if (draft.text) return; event.stopPropagation(); draft.discard(); }} />
+    </section>
+  );
+}
+
+/** A draft over the whole map. Once it is sent, the conversation takes its place. */
+export function BlankReader({ close, ...parts }: BlankParts & { close: () => void }) {
+  const act = useCommands();
+  const draft = useBlank(parts, () => act.openReader(parts.blank.id));
+  const field = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => field.current?.focus({ preventScroll: true }), []);
+  return (
+    <section className="reader" aria-label={draft.title} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); close(); } }}>
+      <header className="rh">
+        <nav aria-label="Path"><span><button aria-current>{draft.title}</button></span></nav>
+        <button className="ib" onClick={close} aria-label="Back to the map" title="Back to the map"><Icon name="close" /></button>
+      </header>
+      <div className="rs"><div className="col"><p className="empty">{draft.about}</p></div></div>
+      <Attached ids={parts.blank.items ?? []} detach={parts.detach} />
+      <BlankForm of={draft} field={field} onEscape={() => {}} />
     </section>
   );
 }

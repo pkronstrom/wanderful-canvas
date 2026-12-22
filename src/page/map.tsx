@@ -6,7 +6,7 @@ import { type Choice, Menu, type MenuAt } from "./menu.tsx";
 import { useCommands } from "./commands.ts";
 import { beside, type Box, clear, ends, nearest, organize, place, type Rect, settle, wire } from "./layout.ts";
 import { huesOf, nameOf, parentOf, useByConversation, useStable } from "./model.ts";
-import { type Blank, BlankNode, Node, WIDTH } from "./node.tsx";
+import { type Blank, BlankNode, BlankReader, Node, WIDTH } from "./node.tsx";
 import { Icon } from "./parts.tsx";
 import { makeOf, type Piece, piecesOf } from "./incoming.ts";
 import { FromFolder } from "./place.tsx";
@@ -16,7 +16,7 @@ import { DueContext, ITEM_WIDTH, ItemNode, PickFiles } from "./item.tsx";
 type Camera = { x: number; y: number; z: number };
 type Drag =
   | { type: "pan"; x: number; y: number; from: Camera }
-  | { type: "pinch"; distance: number }
+  | { type: "pinch" }
   | { type: "node"; id: string; x: number; y: number; from: Rect; to: Rect }
   | { type: "size"; id: string; x: number; y: number; from: Rect; to: Rect }
   | { type: "link"; id: string; exchange?: string; x: number; y: number; from: { x: number; y: number } };
@@ -35,7 +35,7 @@ const stored = <T,>(key: string): T | undefined => {
 };
 const escape = (id: string) => CSS.escape(id);
 
-export function MapView({ state, active, setActive, fail, goal, covered, showContext, colours, history }: {
+export function MapView({ state, active, setActive, fail, goal, covered: reading, showContext, colours, history }: {
   state: MapState;
   active: string;
   /** Without an id, nothing is chosen. */
@@ -56,6 +56,9 @@ export function MapView({ state, active, setActive, fail, goal, covered, showCon
   const world = useRef<HTMLDivElement>(null);
   const cam = useRef<Camera>(stored<Camera>(`camera:${project}`) ?? { x: 0, y: 0, z: 0 });
   const [sizes, setSizes] = useState<ReadonlyMap<string, { w: number; h: number }>>(new Map());
+  /** The draft that is open over the whole map. */
+  const [large, setLarge] = useState<string>();
+  const [closings, setClosings] = useState(0);
   const [blanks, setBlanks] = useState<Blank[]>(() => stored<Blank[]>(`blanks:${project}`) ?? []);
   const [drag, setDragState] = useState<Drag>();
   const dragging = useRef<Drag>(undefined);
@@ -87,6 +90,7 @@ export function MapView({ state, active, setActive, fail, goal, covered, showCon
 
   // ---- where it is
   const live = blanks.filter((blank) => !state.conversations.some((item) => item.id === blank.id) && (!blank.from || conversations.some((item) => item.id === ownerOf(blank.from!))));
+  const covered = reading || live.some((blank) => blank.id === large);
   function ownerOf(exchange: string) {
     return state.exchanges.find((item) => item.id === exchange)?.conversationId;
   }
@@ -207,6 +211,50 @@ export function MapView({ state, active, setActive, fail, goal, covered, showCon
     };
     el.addEventListener("wheel", wheel, { passive: false });
     return () => el.removeEventListener("wheel", wheel);
+  }, [move, zoom]);
+  // Two fingers move and zoom the map, wherever they are. These events always name every finger that is down, also after
+  // the browser took one of them for scrolling, or the element under it is gone.
+  useEffect(() => {
+    const el = stage.current!;
+    let last: { x: number; y: number; distance: number } | undefined;
+    const middle = ({ touches: [a, b] }: TouchEvent) => {
+      const box = el.getBoundingClientRect();
+      return { x: (a!.clientX + b!.clientX) / 2 - box.left, y: (a!.clientY + b!.clientY) / 2 - box.top, distance: Math.max(1, Math.hypot(a!.clientX - b!.clientX, a!.clientY - b!.clientY)) };
+    };
+    const start = (event: TouchEvent) => {
+      if (event.touches.length < 2) return;
+      // Otherwise the browser zooms the whole page.
+      if (event.cancelable) event.preventDefault();
+      last = event.touches.length === 2 ? middle(event) : undefined;
+      if (last) pinching.current();
+    };
+    const go = (event: TouchEvent) => {
+      if (event.touches.length < 2) return;
+      if (event.cancelable) event.preventDefault();
+      if (!last || event.touches.length > 2) return;
+      const now = middle(event);
+      move({ ...cam.current, x: cam.current.x + now.x - last.x, y: cam.current.y + now.y - last.y });
+      zoom(now.distance / last.distance, now.x, now.y);
+      last = now;
+    };
+    const end = (event: TouchEvent) => {
+      if (event.touches.length === 2) return void (last = middle(event));
+      last = undefined;
+      if (!event.touches.length) setTimeout(() => pinched.current());
+    };
+    const own = (event: Event) => event.preventDefault();
+    el.addEventListener("touchstart", start, { passive: false });
+    el.addEventListener("touchmove", go, { passive: false });
+    el.addEventListener("touchend", end);
+    el.addEventListener("touchcancel", end);
+    el.addEventListener("gesturestart", own);
+    return () => {
+      el.removeEventListener("touchstart", start);
+      el.removeEventListener("touchmove", go);
+      el.removeEventListener("touchend", end);
+      el.removeEventListener("touchcancel", end);
+      el.removeEventListener("gesturestart", own);
+    };
   }, [move, zoom]);
 
   // ---- new branches
@@ -329,9 +377,11 @@ export function MapView({ state, active, setActive, fail, goal, covered, showCon
 
   // ---- the plus at the edge
   const portTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // Safari on a phone drops a tap when something new shows while the finger is down. There, the plus waits for the tap.
   const hover = (event: ReactPointer) => {
-    if (dragging.current) return;
-    const target = event.target as Element;
+    if (event.pointerType !== "touch" && !dragging.current) pointAt(event.target as Element);
+  };
+  const pointAt = (target: Element) => {
     if (target.closest(".port")) return clearTimeout(portTimer.current);
     const node = target.closest<HTMLElement>("[data-node]");
     const id = node?.dataset.node;
@@ -357,7 +407,7 @@ export function MapView({ state, active, setActive, fail, goal, covered, showCon
   };
 
   // ---- dragging, panning and pinching
-  const touches = useRef(new Map<number, { x: number; y: number }>());
+  const byFinger = useRef(false);
   const moved = useRef(false);
   const at = (event: { clientX: number; clientY: number }) => {
     const box = stage.current!.getBoundingClientRect();
@@ -460,13 +510,32 @@ export function MapView({ state, active, setActive, fail, goal, covered, showCon
   const endPress = () => clearTimeout(press.current.timer);
   useEffect(() => endPress, []);
 
+  // What a first finger had begun is dropped when the second one lands, and a pinch is not a tap.
+  const pinching = useRef(() => {});
+  pinching.current = () => {
+    endPress();
+    moved.current = true;
+    setPointer(undefined);
+    setOver(undefined);
+    setPort(undefined);
+    setDrag({ type: "pinch" });
+  };
+  const pinched = useRef(() => {});
+  pinched.current = () => {
+    moved.current = false;
+    if (dragging.current?.type === "pinch") setDrag(undefined);
+  };
+
   const down = (event: ReactPointer) => {
     endPress();
     press.current.fired = false;
     if (event.button !== 0) return;
     const target = event.target as Element;
     const finger = event.pointerType !== "mouse";
-    if (finger && !touches.current.size) {
+    byFinger.current = event.pointerType === "touch";
+    // The second finger of a pinch.
+    if (finger && !event.isPrimary) return;
+    if (finger) {
       const from = { clientX: event.clientX, clientY: event.clientY };
       press.current.timer = setTimeout(() => {
         if (moved.current || !openMenu(target, from)) return;
@@ -474,12 +543,7 @@ export function MapView({ state, active, setActive, fail, goal, covered, showCon
         setDrag(undefined);
       }, 500);
     }
-    touches.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     moved.current = false;
-    if (touches.current.size === 2) {
-      const [a, b] = [...touches.current.values()] as [Rect, Rect];
-      return setDrag({ type: "pinch", distance: Math.hypot(a.x - b.x, a.y - b.y) });
-    }
     const start = { x: event.clientX, y: event.clientY };
     if (target.closest(".port") && port) {
       const rect = latest.current.get(port.id)!;
@@ -497,19 +561,8 @@ export function MapView({ state, active, setActive, fail, goal, covered, showCon
   };
   const over = (event: ReactPointer) => {
     mouse.current = { clientX: event.clientX, clientY: event.clientY };
-    if (touches.current.has(event.pointerId)) touches.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     const now = dragging.current;
-    if (!now) return;
-    if (now.type === "pinch") {
-      const [a, b] = [...touches.current.values()] as [Rect, Rect];
-      if (!b) return;
-      const distance = Math.hypot(a.x - b.x, a.y - b.y);
-      const box = stage.current!.getBoundingClientRect();
-      zoom(distance / now.distance, (a.x + b.x) / 2 - box.left, (a.y + b.y) / 2 - box.top);
-      now.distance = distance;
-      moved.current = true;
-      return;
-    }
+    if (!now || now.type === "pinch") return;
     const [dx, dy] = [event.clientX - now.x, event.clientY - now.y];
     if (!moved.current && Math.hypot(dx, dy) < (event.pointerType === "mouse" ? 4 : 9)) return;
     endPress();
@@ -544,9 +597,8 @@ export function MapView({ state, active, setActive, fail, goal, covered, showCon
   };
   const up = (event: ReactPointer) => {
     endPress();
-    touches.current.delete(event.pointerId);
     const now = dragging.current;
-    if (!now) return;
+    if (!now || now.type === "pinch") return;
     setDrag(undefined);
     setPointer(undefined);
     setOver(undefined);
@@ -574,6 +626,7 @@ export function MapView({ state, active, setActive, fail, goal, covered, showCon
       return;
     }
     const target = event.target as HTMLElement;
+    if (byFinger.current) pointAt(target);
     const id = target.closest<HTMLElement>("[data-node]")?.dataset.node;
     if (!target.closest("[data-node], .tools, .port") && active) return setActive(undefined);
     if (id && id !== active && (conversations.some((item) => item.id === id) || items.some((item) => item.id === id)) && !target.closest("button, a, mark")) {
@@ -633,7 +686,14 @@ export function MapView({ state, active, setActive, fail, goal, covered, showCon
     return conversations.find((one) => one.id === parent);
   };
   const portRect = port && !(drag && drag.type !== "link") ? shown.get(port.id) : undefined;
+  const wide = live.find((blank) => blank.id === large);
+  const partsOf = (blank: Blank) => ({
+    blank: { ...blank, items: blank.items?.filter((id) => items.some((item) => item.id === id)) },
+    drop: () => setBlanks((all) => all.filter((item) => item.id !== blank.id)),
+    detach: (id: string) => setBlanks((all) => all.map((one) => (one.id === blank.id ? { ...one, items: one.items?.filter((item) => item !== id) } : one))),
+  });
   return (
+    <>
     <div className="stage" ref={stage} inert={covered} onPointerDown={down} onPointerMove={over} onPointerUp={up} onPointerCancel={up} onPointerOver={hover}
       onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = "copy"; const to = targetAt(event); if (to !== overNode) setOver(to); }}
       onDragLeave={(event) => { if (!stage.current!.contains(event.relatedTarget as Element)) setOver(undefined); }}
@@ -681,8 +741,8 @@ export function MapView({ state, active, setActive, fail, goal, covered, showCon
         {overNode && shown.get(overNode) && <div className="target" style={{ left: shown.get(overNode)!.x, top: shown.get(overNode)!.y, width: shown.get(overNode)!.w, height: shown.get(overNode)!.h }} />}
         {live.map((blank) => {
           const rect = shown.get(blank.id)!;
-          return <BlankNode key={blank.id} blank={{ ...blank, items: blank.items?.filter((id) => items.some((item) => item.id === id)) }} x={rect.x} y={rect.y} hidden={!sizes.has(blank.id)} drop={() => setBlanks((all) => all.filter((item) => item.id !== blank.id))}
-            detach={(id) => setBlanks((all) => all.map((one) => (one.id === blank.id ? { ...one, items: one.items?.filter((item) => item !== id) } : one)))} />;
+          // After full screen it starts again, with the words that were written there.
+          return <BlankNode key={`${blank.id} ${closings}`} {...partsOf(blank)} x={rect.x} y={rect.y} hidden={!sizes.has(blank.id)} enlarge={() => setLarge(blank.id)} />;
         })}
         {port && portRect && (
           <button className="port" style={{ left: portRect.x + portRect.w, top: portRect.y + port.y }} onClick={() => (port.exchange ? addBlank(port.exchange) : addBlank(undefined, { x: portRect.x + portRect.w + 110, y: portRect.y }, [port.id]))}
@@ -707,6 +767,8 @@ export function MapView({ state, active, setActive, fail, goal, covered, showCon
         <button className="wide" onClick={() => zoom(1.25)} aria-label="Zoom in">+</button>
       </div>
     </div>
+    {wide && <BlankReader key={wide.id} {...partsOf(wide)} x={shown.get(wide.id)!.x} y={shown.get(wide.id)!.y} close={() => { setLarge(undefined); setClosings((n) => n + 1); }} />}
+    </>
   );
 }
 
