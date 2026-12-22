@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { type Box, beside, ends, nearest, organize, place, type Rect, settle, route } from "../src/page/layout.ts";
+import { allOnGrid, type Box, beside, ends, nearest, organize, place, type Rect, settle, route, snapped } from "../src/page/layout.ts";
 
 const overlaps = (rects: Map<string, Rect>) => {
   const all = [...rects.values()];
@@ -94,4 +94,18 @@ test("a line goes round the box in between, and stays straight when nothing is t
   const [top, mid, low] = [{ x: 400, y: -500, w: 300, h: 100 }, wall, { x: 400, y: 500, w: 300, h: 100 }];
   expect(under(route([{ from: "top", to: "low" }], new Map([["top", top], ["mid", mid], ["low", low]]))[0]!.path)).toBe(false);
   expect(route([{ from: "a", to: "gone" }], new Map([["a", a]]))).toEqual([undefined]);
+});
+
+test("a box goes to the closest corner of the grid that is free", () => {
+  expect(snapped({ x: 35, y: -10, w: 100, h: 50 }, [])).toMatchObject({ x: 24, y: 0 });
+  const wall = { x: 0, y: 0, w: 130, h: 200 };
+  const at = snapped({ x: 131, y: 50, w: 100, h: 50 }, [wall]);
+  expect([at.x % 24, at.y % 24, at.x >= 130]).toEqual([0, 0, true]);
+});
+
+test("all boxes on the grid still leave room between them", () => {
+  const all = allOnGrid(organize(many));
+  expect(overlaps(all)).toBe(false);
+  expect([...all.values()].every((one) => one.x % 24 === 0 && one.y % 24 === 0)).toBe(true);
+  expect(settle(all)).toEqual(all);
 });

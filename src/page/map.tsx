@@ -4,7 +4,7 @@ import type { ConversationInfo, Exchange, MapState, NodeLayout } from "../shared
 import { messageOf, SignedOut } from "./api.ts";
 import { type Choice, Menu, type MenuAt } from "./menu.tsx";
 import { useCommands } from "./commands.ts";
-import { beside, type Box, clear, nearest, organize, place, type Rect, route, settle, wire } from "./layout.ts";
+import { allOnGrid, beside, type Box, clear, GRID, nearest, organize, place, type Rect, route, settle, snapped, toGrid, wire } from "./layout.ts";
 import { huesOf, nameOf, parentOf, useByConversation, useStable } from "./model.ts";
 import { TOUCH } from "./look.ts";
 import { type Blank, BlankNode, BlankReader, Node, WIDTH } from "./node.tsx";
@@ -36,7 +36,7 @@ const stored = <T,>(key: string): T | undefined => {
 };
 const escape = (id: string) => CSS.escape(id);
 
-export function MapView({ state, active, setActive, fail, goal, covered: reading, showContext, colours, history }: {
+export function MapView({ state, active, setActive, fail, goal, covered: reading, showContext, colours, snap, history }: {
   state: MapState;
   active: string;
   /** Without an id, nothing is chosen. */
@@ -48,6 +48,8 @@ export function MapView({ state, active, setActive, fail, goal, covered: reading
   covered: boolean;
   showContext: boolean;
   colours: boolean;
+  /** Boxes that are moved, sized or added line up with the grid. */
+  snap: boolean;
   history: { undo?: () => void; redo?: () => void };
 }) {
   const act = useCommands();
@@ -156,6 +158,10 @@ export function MapView({ state, active, setActive, fail, goal, covered: reading
   const move = useCallback((next: Camera) => {
     cam.current = next;
     world.current!.style.transform = `translate(${next.x}px,${next.y}px) scale(${next.z})`;
+    // The squares that boxes line up with. Zoomed out, only every second or fourth line, and so on.
+    let size = GRID * next.z;
+    while (size > 0 && size < 14) size *= 2;
+    stage.current!.style.backgroundSize = `${size}px ${size}px`;
     stage.current!.style.backgroundPosition = `${next.x}px ${next.y}px`;
     clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(() => localStorage.setItem(`camera:${project}`, JSON.stringify(next)), 300);
@@ -289,10 +295,10 @@ export function MapView({ state, active, setActive, fail, goal, covered: reading
   const addBlank = useCallback((from: string | undefined, at?: { x: number; y: number }, items?: string[]) => {
     const exchange = from && state.exchanges.find((item) => item.id === from);
     const id = crypto.randomUUID();
-    setBlanks((all) => [...all, { id, from, at, items, label: exchange ? exchange.question.slice(0, 80) : "" }]);
+    setBlanks((all) => [...all, { id, from, at: at && snap ? { x: toGrid(at.x), y: toGrid(at.y) } : at, items, label: exchange ? exchange.question.slice(0, 80) : "" }]);
     setPort(undefined);
     setTimeout(() => show(id), 60);
-  }, [state.exchanges, show]);
+  }, [state.exchanges, show, snap]);
   const latestAdd = useRef(addBlank);
   latestAdd.current = addBlank;
   /** Asks an earlier question in other words. What came of it stays, so nothing that branched off loses its place. */
@@ -336,7 +342,8 @@ export function MapView({ state, active, setActive, fail, goal, covered: reading
         const size = { w: ITEM_WIDTH, h: what.kind === "image" ? 240 : 150 };
         const target = to && latest.current.get(to);
         const wanted = target ? { x: target.x - size.w - 110, y: target.y, ...size } : { ...spot, ...size };
-        const rect = clear(wanted, [...new Map([...latest.current, ...placed]).values()]);
+        const others = [...new Map([...latest.current, ...placed]).values()];
+        const rect = snap ? snapped(clear(wanted, others), others) : clear(wanted, others);
         placed.set(id, rect);
         await act.addItem({ ...what, pin: !to }, { id, x: Math.round(rect.x), y: Math.round(rect.y), open: true }, conversation?.id);
         made.push(id);
@@ -602,10 +609,16 @@ export function MapView({ state, active, setActive, fail, goal, covered: reading
     const { z } = cam.current;
     if (now.type === "pan") move({ ...now.from, x: now.from.x + dx, y: now.from.y + dy });
     else if (now.type === "node") {
-      setDrag({ ...now, to: { ...now.from, x: now.from.x + dx / z, y: now.from.y + dy / z } });
+      const line = snap && !event.altKey ? toGrid : (at: number) => at;
+      setDrag({ ...now, to: { ...now.from, x: line(now.from.x + dx / z), y: line(now.from.y + dy / z) } });
       setOver(underBox(now.id, event));
     }
-    else if (now.type === "size") setDrag({ ...now, to: { ...now.from, w: Math.max(200, now.from.w + dx / z), h: tall(now.id) ? Math.max(isOpen(now.id) ? 140 : 100, now.from.h + dy / z) : now.from.h } });
+    else if (now.type === "size") {
+      // Its far edges go to the grid.
+      const line = (from: number, size: number) => (snap && !event.altKey ? toGrid(from + size) - from : size);
+      const { x, y, w, h } = now.from;
+      setDrag({ ...now, to: { ...now.from, w: Math.max(200, line(x, w + dx / z)), h: tall(now.id) ? Math.max(isOpen(now.id) ? 140 : 100, line(y, h + dy / z)) : h } });
+    }
     else {
       setPointer(at(event));
       if (!now.exchange) setOver(targetAt(event));
@@ -659,7 +672,9 @@ export function MapView({ state, active, setActive, fail, goal, covered: reading
     else {
       // Dropped on a conversation, it is connected and lands beside it.
       const to = underBox(now.id, event);
-      keep(still.current, { ...layouts.get(now.id), id: now.id, ...spotFor(nearest(now.to, without(now.id))) });
+      const others = without(now.id);
+      const free = nearest(now.to, others);
+      keep(still.current, { ...layouts.get(now.id), id: now.id, ...spotFor(snap && !event.altKey ? snapped(free, others) : free) });
       if (to) connect(now.id, to);
     }
   };
@@ -707,6 +722,7 @@ export function MapView({ state, active, setActive, fail, goal, covered: reading
     const isItem = new Set(items.filter((item) => !madeLines.some((line) => line.to === item.id)).map((item) => item.id));
     const places = organize(boxes.filter((box) => !isItem.has(box.id)));
     beside(boxes.filter((box) => isItem.has(box.id)).map((box) => ({ ...box, to: itemLines.find((line) => line.from === box.id)?.to })), places);
+    if (snap) for (const [id, at] of allOnGrid(new Map(boxes.map(({ id, w, h }) => [id, { ...places.get(id)!, w, h }])))) places.set(id, at);
     act.arrange([...conversations, ...items].map(({ id }) => ({ ...layouts.get(id), id, x: places.get(id)!.x, y: places.get(id)!.y })));
     setBlanks(blanks.map((blank) => ({ ...blank, at: places.get(blank.id) ?? blank.at })));
     setTimeout(fit, 60);

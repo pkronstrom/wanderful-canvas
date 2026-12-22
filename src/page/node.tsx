@@ -86,6 +86,7 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
         {conversation.pinned && <Pin id={id} />}
         {conversation.private && <Private />}
         {open && statusLine}
+        {slim && conversation.mode !== "ask" && <button className="md" onClick={() => act.setMode(id, "ask")} title={`${MODE_SAYS[conversation.mode]} Click to be asked again`} aria-label={`${MODE_SAYS[conversation.mode]} Ask me again`}>{conversation.mode}</button>}
         <button className="ib pen" onClick={() => setRenaming(true)} aria-label={`Rename ${title}`} title="Rename"><Icon name="edit" /></button>
         <button className="ib pen" onClick={() => act.remove(id)} aria-label={`Remove ${title}`} title="Remove from the map"><Icon name="trash" /></button>
         {(open ? layout?.w || layout?.h : layout?.lowW || layout?.lowH) && <button className="ib pen" onClick={() => act.arrange([{ ...layout, id, ...(open ? { w: undefined, h: undefined } : { lowW: undefined, lowH: undefined }) }])} aria-label="Reset size" title="Reset size"><Icon name="undo" /></button>}
@@ -106,7 +107,7 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
               );
             })}
           </div>
-          <Notes conversation={conversation} />
+          <Notes conversation={conversation} slim={slim} />
           {asking && composer()}
           <div className="rz" data-size={id} />
         </>
@@ -121,13 +122,14 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
   );
 });
 
-/** What to know before asking more in a conversation. */
-export function Notes({ conversation }: { conversation: ConversationInfo }) {
+const MODE_SAYS = { edits: "File changes are allowed here.", auto: "Auto: file changes run, and a checker decides about commands." };
+/** What to know before asking more in a conversation. `slim`: the header says already what is allowed. */
+export function Notes({ conversation, slim }: { conversation: ConversationInfo; slim?: boolean }) {
   const act = useCommands();
   return (
     <>
       {conversation.instructionsChanged && <div className="note"><span>The project's instruction file has changed since this conversation started.</span><button className="chip" onClick={() => act.useNewInstructions(conversation.id)}>Use the new one</button></div>}
-      {conversation.mode !== "ask" && <div className="note calm"><span>{conversation.mode === "auto" ? "Auto: file changes run, and a checker decides about commands." : "File changes are allowed here."}</span><button className="chip" onClick={() => act.setMode(conversation.id, "ask")}>Ask me again</button></div>}
+      {!slim && conversation.mode !== "ask" && <div className="note calm"><span>{MODE_SAYS[conversation.mode]}</span><button className="chip" onClick={() => act.setMode(conversation.id, "ask")}>Ask me again</button></div>}
     </>
   );
 }

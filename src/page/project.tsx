@@ -336,6 +336,7 @@ export function ProjectView({ id }: { id: string }) {
           <div className="menu" onKeyDown={(event) => { if (event.key === "Escape") setMenu(false); }}>
             <label><input type="checkbox" name="context" autoFocus checked={look.context} onChange={() => setLook({ ...look, context: !look.context })} />Show what the agent knows</label>
             <label><input type="checkbox" name="colours" checked={look.colours} onChange={() => setLook({ ...look, colours: !look.colours })} />Colour branches</label>
+            <label title="Hold Option or Alt to place a box freely"><input type="checkbox" name="snap" checked={look.snap} onChange={() => setLook({ ...look, snap: !look.snap })} />Snap to grid</label>
             <label><input type="checkbox" name="debug" checked={look.debug} onChange={() => setLook({ ...look, debug: !look.debug })} />Debug info, such as tokens</label>
             <label>Theme <select name="theme" value={look.theme} onChange={(event) => setLook({ ...look, theme: event.target.value as Look["theme"] })}><option value="minimal">Minimal</option><option value="technical">Technical</option></select></label>
             <div className="narrow"><span>Text size</span><TextSize look={look} setLook={setLook} chip /></div>
@@ -367,7 +368,7 @@ export function ProjectView({ id }: { id: string }) {
         ))}
         {error && <div className="note" role="alert"><span className="err">{error}</span><button className="ib" onClick={() => setError(undefined)} aria-label="Dismiss"><Icon name="close" /></button></div>}
         <main className="body">
-          <MapView state={state} active={active} setActive={(id) => setChosen(id ?? NOTHING)} fail={fail} goal={goal} covered={!!shownReader || !!shownNote} showContext={look.context} colours={look.colours}
+          <MapView state={state} active={active} setActive={(id) => setChosen(id ?? NOTHING)} fail={fail} goal={goal} covered={!!shownReader || !!shownNote} showContext={look.context} colours={look.colours} snap={look.snap}
             history={{ undo: past.done.length ? () => step("done") : undefined, redo: past.undone.length ? () => step("undone") : undefined }} />
           {shownReader && <Reader key={shownReader.id} state={state} id={shownReader.id} exchange={shownReader.exchange} close={() => { setGoal({ id: shownReader.id }); setReader(undefined); }} />}
           {shownNote && <NoteReader key={shownNote.id} item={shownNote} conversations={visible} close={() => { setGoal({ id: shownNote.id }); setReader(undefined); }} />}

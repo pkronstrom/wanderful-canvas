@@ -20,6 +20,26 @@ export function clear(rect: Rect, others: Rect[]): Rect {
 }
 
 /** The free place closest to where `rect` was dropped, in any direction, so that nothing else has to move. */
+/** The size of the squares that boxes line up with. */
+export const GRID = 24;
+export const toGrid = (at: number) => Math.round(at / GRID) * GRID;
+/** The closest corner of the grid where a box is not in the way of another. Where it is, when there is none close by. */
+export function snapped(rect: Rect, others: Rect[]): Rect {
+  const steps = [0, 1, -1, 2, -2].map((step) => step * GRID);
+  const spots = steps.flatMap((dx) => steps.map((dy) => ({ ...rect, x: toGrid(rect.x) + dx, y: toGrid(rect.y) + dy })));
+  const away = (at: Rect) => Math.hypot(at.x - rect.x, at.y - rect.y);
+  return spots.sort((a, b) => away(a) - away(b)).find((at) => !others.some((item) => touches(at, item))) ?? rect;
+}
+/** Puts all boxes on the grid, from the top down. None goes up, so the order stays and nothing gets too close. */
+export function allOnGrid(boxes: Map<string, Rect>): Map<string, Rect> {
+  const done = new Map<string, Rect>();
+  for (const [id, rect] of [...boxes].sort(([, a], [, b]) => a.y - b.y)) {
+    const at = { ...rect, x: toGrid(rect.x), y: Math.ceil(rect.y / GRID) * GRID };
+    while ([...done.values()].some((other) => touches(at, other))) at.y += GRID;
+    done.set(id, at);
+  }
+  return done;
+}
 export function nearest(rect: Rect, others: Rect[]): Rect {
   const free = (at: Rect) => !others.some((item) => touches(at, item));
   if (free(rect)) return rect;

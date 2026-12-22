@@ -1,12 +1,12 @@
 /** How things look, kept in this browser. */
-export type Look = { theme: "minimal" | "technical"; context: boolean; colours: boolean; debug: boolean; text: number };
+export type Look = { theme: "minimal" | "technical"; context: boolean; colours: boolean; /** Boxes line up when they are moved. */ snap: boolean; debug: boolean; text: number };
 /** Text sizes to choose from, where 1 is the normal one. */
 export const TEXT_SIZES = [0.8, 0.9, 1, 1.15, 1.3, 1.5];
 /** The next size up or down, or nothing at the end. */
 export const nextSize = (now: number, up: boolean) => (up ? TEXT_SIZES.find((size) => size > now) : TEXT_SIZES.findLast((size) => size < now));
 
 export function readLook(): Look {
-  return { theme: "minimal", context: true, colours: true, debug: false, text: 1, ...JSON.parse(localStorage.getItem("look") ?? "{}") };
+  return { theme: "minimal", context: true, colours: true, snap: true, debug: false, text: 1, ...JSON.parse(localStorage.getItem("look") ?? "{}") };
 }
 
 export function showLook(look: Look): void {
