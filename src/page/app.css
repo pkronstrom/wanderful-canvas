@@ -179,3 +179,4 @@ button,.stage{-webkit-tap-highlight-color:transparent}button{touch-action:manipu
 /* Minimal: thin headers, and the question field only when it is asked for. */
 [data-theme=minimal] .node .hd{min-height:26px;padding-top:0;padding-bottom:0}[data-theme=minimal] .node .hd .ib{height:22px}[data-theme=minimal] .ib.ask.act{color:var(--mag)}
 @media(pointer:coarse){[data-theme=minimal] .node .hd{min-height:34px}[data-theme=minimal] .node .hd .ib{height:34px;width:34px}}
+.ft{padding:0;background:none;max-height:none;overflow:visible}

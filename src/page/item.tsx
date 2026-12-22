@@ -5,7 +5,7 @@ import type { Due } from "../path.ts";
 import { bytesOf } from "./api.ts";
 import { useCommands } from "./commands.ts";
 import { AskButton, useAsking, useDraft } from "./exchange.tsx";
-import { canOpen, Found, isPdf, WholeText } from "./found.tsx";
+import { canOpen, Found, isPdf, textRef, WholeText } from "./found.tsx";
 import { videoOf } from "../video.ts";
 import { TOUCH } from "./look.ts";
 import { Icon, Markdown } from "./parts.tsx";
@@ -60,9 +60,9 @@ function FileBody({ item }: { item: Item }) {
     <><p className="what">
       {item.file!.mime} · {sizeOf(item.file!.size)} <button className="lk" onClick={() => act.saveFile(item)}>Save a copy</button>
       {item.gives === "name" && !isPdf(item) && <><br />The agent gets only the name.</>}
-      {item.gives === "part" && !isPdf(item) && <><br />The agent gets the first 60,000 characters.</>}
+      {item.gives === "part" && !textRef(item) && !isPdf(item) && <><br />The agent gets the first 60,000 characters.</>}
     </p>
-    {isPdf(item) && <Found item={item} />}</>
+    {(isPdf(item) || textRef(item)) && <Found item={item} />}</>
   );
 }
 
