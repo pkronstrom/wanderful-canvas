@@ -670,12 +670,16 @@ export function MapView({ state, active, setActive, fail, goal, covered: reading
     // Only a box that got larger makes others move, and only what is in its way.
     if (now.type === "size") keep(settle(new Map(still.current).set(now.id, now.to), now.id), { ...sized(now.id, now.to), x, y });
     else {
-      // Dropped on a conversation, it is connected and lands beside it.
+      // Dropped on a conversation, it is connected and goes back to where it was.
       const to = underBox(now.id, event);
+      if (to) {
+        // One that was never moved has no place of its own yet, and could go elsewhere once connected.
+        if (layouts.get(now.id)?.x === undefined) keep(still.current, { ...layouts.get(now.id), id: now.id, ...spotFor(now.from) });
+        return connect(now.id, to);
+      }
       const others = without(now.id);
       const free = nearest(now.to, others);
       keep(still.current, { ...layouts.get(now.id), id: now.id, ...spotFor(snap && !event.altKey ? snapped(free, others) : free) });
-      if (to) connect(now.id, to);
     }
   };
   /** A click that ends a drag is not a click. */
