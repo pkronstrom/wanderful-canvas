@@ -1,6 +1,6 @@
 import DOMPurify from "dompurify";
 import { marked } from "marked";
-import { memo, useMemo } from "react";
+import { memo, useMemo, type ReactNode } from "react";
 import { useCommands } from "./commands.ts";
 import type { Part } from "../shared.ts";
 
@@ -138,10 +138,49 @@ const Change = ({ change }: { change: Tool["change"] }) => (
   ))}</>
 );
 
-export const Parts = ({ parts, marks, ...rest }: { parts: Part[]; marks?: Mark[]; decide: Decide; busy: boolean }) => (
-  <>{parts.map((part, index) =>
-    part.type === "text" ? <Markdown key={index} text={part.text} marks={marks} />
-    : part.type === "thinking" ? <details className="tool" key={index}><summary className="tl"><Icon name="chev" />Thinking</summary><Markdown text={part.text} /></details>
-    : <ToolCall key={part.id} tool={part} {...rest} />,
-  )}</>
-);
+/** What the agent did between two texts, as one line. What waits for the user, or was cut off, is never folded away. */
+function Steps({ parts, children }: { parts: Exclude<Part, { type: "text" }>[]; children: ReactNode }) {
+  const tools = parts.filter((part) => part.type === "tool");
+  const files = new Set(tools.filter((tool) => tool.change && tool.state === "done").map((tool) => tool.subject)).size;
+  const failed = tools.filter((tool) => tool.state === "failed").length;
+  const now = tools.findLast((tool) => tool.state === "running");
+  const count = [tools.length ? `${tools.length} ${tools.length === 1 ? "step" : "steps"}` : "Thinking", files && `${files} ${files === 1 ? "file" : "files"} changed`, failed && `${failed} failed`].filter(Boolean).join(" · ");
+  return (
+    <details className="tool steps">
+      <summary className="tl"><Icon name="chev" /><span>{count}</span>{now && <code>{VERBS[now.name] ?? now.name} {now.subject.split("\n")[0]}</code>}</summary>
+      {children}
+    </details>
+  );
+}
+
+export const Parts = ({ parts, marks, ...rest }: { parts: Part[]; marks?: Mark[]; decide: Decide; busy: boolean }) => {
+  const shown: ReactNode[] = [];
+  let quiet: { part: Exclude<Part, { type: "text" }>; view: ReactNode }[] = [];
+  const flush = (key: number) => {
+    // One call says more by itself than "1 step" would.
+    if (quiet.length === 1 && quiet[0]!.part.type === "tool") shown.push(quiet[0]!.view);
+    else if (quiet.length) shown.push(<Steps key={`steps ${key}`} parts={quiet.map((one) => one.part)}>{quiet.map((one) => one.view)}</Steps>);
+    quiet = [];
+  };
+  let first = 0;
+  parts.forEach((part, index) => {
+    if (part.type === "text") {
+      flush(first);
+      shown.push(<Markdown key={index} text={part.text} marks={marks} />);
+    } else if (part.type === "thinking") {
+      if (!quiet.length) first = index;
+      quiet.push({ part, view: <details className="tool" key={index}><summary className="tl"><Icon name="chev" />Thinking</summary><Markdown text={part.text} /></details> });
+    } else {
+      const view = <ToolCall key={part.id} tool={part} {...rest} />;
+      if (part.ask || part.note || part.state === "waiting" || part.state === "interrupted") {
+        flush(first);
+        shown.push(view);
+      } else {
+        if (!quiet.length) first = index;
+        quiet.push({ part, view });
+      }
+    }
+  });
+  flush(first);
+  return <>{shown}</>;
+};
