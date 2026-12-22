@@ -175,3 +175,4 @@ button,.stage{-webkit-tap-highlight-color:transparent}button{touch-action:manipu
 .look .ans img{max-height:110px}
 .pn1{color:var(--mut)}.pn1 .i{width:12px;height:12px}.told{display:inline-flex;align-items:center;gap:2px;color:var(--mut)}.told .i{width:10px;height:10px}
 .edges .made path{stroke-dasharray:1.5 5;stroke-linecap:round}.sug{padding:5px 10px 0;margin:0}
+.un{flex:none;width:7px;height:7px;border-radius:50%;background:var(--link);margin:0 4px}

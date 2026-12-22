@@ -1,7 +1,8 @@
 import { Boxes, MAX_KEPT, readNote } from "./canvas/boxes.ts";
 import { inGit } from "./canvas/folder.ts";
 import { indexOf, transcriptOf } from "./canvas/index-file.ts";
-import { UserError } from "./errors.ts";
+import { Changed, UserError } from "./errors.ts";
+import { changedLines, merge } from "./merge.ts";
 import { webPicture } from "./pictures.ts";
 import { createHash } from "node:crypto";
 import { basename, join, relative, resolve } from "node:path";
@@ -10,10 +11,10 @@ import { check } from "./engine/checker.ts";
 import type { Models } from "./engine/models.ts";
 import { type BoxChange, type Passed, type Put, REFUSED, type Waiting } from "./engine/tools.ts";
 import { compose, Files, give, type Given, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf } from "./items.ts";
-import type { ConversationInfo, Exchange, FileRef, Item, LiveEvent, MapState, Mode, ModelRef, NewItem, NodeLayout, Place, ProjectInfo, RunningCommand } from "./shared.ts";
+import type { ConversationInfo, Exchange, FileRef, Item, LiveEvent, MapState, Mode, ModelRef, NewItem, NodeLayout, Place, ProjectInfo, RunningCommand, SeenItem } from "./shared.ts";
 import { type Canvas, open as openBox, overview, search, type Seen } from "./overview.ts";
 import { pinsFor, pinText } from "./pins.ts";
-import { dueOf, pathOf } from "./path.ts";
+import { dueOf, newsOf, pathOf } from "./path.ts";
 import { type ConversationRow, type ExchangeRow, ProjectDb } from "./store/project-db.ts";
 import { Leftovers } from "./tools/leftovers.ts";
 import { type Hidden, hiddenFiles, holdsSecrets, reading, realPath } from "./tools/rules.ts";
@@ -37,6 +38,7 @@ const toExchange = (row: ExchangeRow): Exchange => ({
   sent: row.firstEntry !== undefined || (!row.closed && row.state !== "queued" && row.state !== "failed"),
   used: row.used.length ? row.used.map(({ id, kind, title, version }) => ({ id, kind, title, version })) : undefined,
   told: row.told,
+  seen: row.seen,
 });
 
 const MAX_QUOTE = 4000;
@@ -74,8 +76,6 @@ export class Project {
   /** Whether the index may say something else now. */
   private changed = true;
   private boxes!: Boxes;
-  /** The words of a box as a conversation last saw them, so an agent never writes over others it has not read. */
-  private read = new Map<string, { text: string; end: number }>();
   /** Whether the user knows that this canvas is in a repository, or chose it that way. */
   private knowsGit = true;
 
@@ -122,10 +122,9 @@ export class Project {
           boxFiles: () => project!.boxes.ownFiles(),
           keptBox: (id, path) => {
             const item = project!.items.get(project!.boxes.ownerOf(path) ?? "");
-            const me = byEngine(id)!.id;
-            return item && !(project!.mayChange(me, item) && (item.kind !== "note" || project!.hasRead(me, item))) ? item.title : undefined;
+            return item && (item.kind === "note" || !project!.mayChange(byEngine(id)!.id, item)) ? { id: item.id, title: item.title, note: item.kind === "note" } : undefined;
           },
-          boxChange: (id, box, known) => project!.boxChange(byEngine(id)!.id, box, known),
+          boxChange: (id, wanted) => project!.boxChange(byEngine(id)!.id, wanted),
           put: (id, call, wanted, passed) => project!.put(byEngine(id)!.id, call, wanted, passed),
           mode: (id) => byEngine(id)?.mode ?? "ask",
           check: async (id, command, signal) => {
@@ -448,6 +447,8 @@ export class Project {
         throw error;
       }
       this.setItem(this.boxes.described(item));
+      const maker = more.madeBy && this.find(more.madeBy)?.conversationId;
+      if (maker && kind === "note") await this.sees(maker, this.items.get(id)!);
     });
   }
 
@@ -487,21 +488,36 @@ export class Project {
   }
 
   /** Changes a note. What an agent was already given stays as it was. `stamp`: which content of its file was changed. */
-  /** `check`: an agent does it. It says whether that is still allowed, and the words before stay as a version. */
-  async editItem(id: string, wanted: string, stamp?: string, check?: (item: Item) => void): Promise<{ stamp?: string }> {
+  async editItem(id: string, wanted: string, stamp?: string): Promise<{ stamp?: string }> {
     return this.inLine(async () => {
       const item = this.item(id);
       const text = wanted.replaceAll("\r\n", "\n");
-      check?.(item);
       if (item.kind !== "note") throw new UserError("Only notes can be edited.");
-      if (text.length > MAX_NOTE) throw new UserError("This text is too long for a note.");
       if (text === item.text && !item.problem) return { stamp: item.stamp };
-      const given = [...this.exchanges.values()].flat().some((exchange) => exchange.used.some((one) => one.id === id && one.version === item.version));
-      const next: Item = { ...item, text, title: titleOf("note", text), gives: text.length > MAX_SENT ? "part" : "all", version: item.version + (given || check || this.boxes.wroteElsewhere(item) ? 1 : 0) };
-      await this.boxes.edit(next, stamp);
+      const known = [...this.exchanges.values()].flat().some((exchange) => [...exchange.used, ...(exchange.seen ?? []), ...(exchange.told ?? [])].some((one) => one.id === id && one.version === item.version));
+      await this.write(item, text, stamp, known || this.boxes.wroteElsewhere(item));
       return { stamp: this.items.get(id)!.stamp };
     });
   }
+  /** `keep`: the words before stay as a version. */
+  private async write(item: Item, text: string, stamp: string | undefined, keep: boolean): Promise<void> {
+    if (text.length > MAX_NOTE) throw new UserError("This text is too long for a note.");
+    await this.boxes.edit({ ...item, text, title: titleOf("note", text), gives: text.length > MAX_SENT ? "part" : "all", version: item.version + (keep ? 1 : 0) }, stamp);
+  }
+
+  /** Remembers what an agent has read of a note, with the question it works on. */
+  private async sees(me: string, { id, version, text }: Item, end = text.length): Promise<void> {
+    const exchange = this.running(me);
+    if (!exchange) return;
+    exchange.seen = [...(exchange.seen ?? []).filter((one) => one.id !== id || (one.all && end < text.length)), { id, version, end, all: end >= text.length }];
+    this.tell({ type: "exchange", exchange: toExchange(exchange) });
+    await this.db.setExchangeSeen(exchange.id, exchange.seen);
+  }
+  private running = (me: string) => this.exchanges.get(me)!.find((one) => !one.closed && ["running", "waiting", "held"].includes(one.state));
+  /** The exchanges that an agent knows, oldest first. */
+  private lineFor = (me: string) => pathOf(me, [...this.conversations.values()], [...this.exchanges.values()].flat().map(toExchange));
+  /** The newest version of a note that an agent has all of. */
+  private lastSeen = (me: string, id: string) => this.lineFor(me).flatMap((one) => one.seen ?? []).findLast((one) => one.id === id && one.all);
 
   /** Writes the last saved version of a file that is gone. */
   async recoverItem(id: string): Promise<void> {
@@ -604,13 +620,13 @@ export class Project {
     const me = [...this.conversations.values()].find((row) => row.engineId === engineId)!.id;
     const canvas = this.canvas(me);
     if ("open" in what) {
+      const before = new Map(canvas.items.map((item) => [item.id, item]));
       const seen = await openBox(canvas, what.open, what.from);
-      const item = this.items.get(seen.box!.id);
-      if (item) {
-        const before = this.read.get(`${me} ${item.id}`);
-        const known = before?.text === item.text ? before.end : 0;
+      const item = before.get(seen.box!.id);
+      if (item?.kind === "note" && this.items.get(item.id)?.text === item.text) {
+        const known = Math.max(0, ...this.lineFor(me).flatMap((one) => one.seen ?? []).filter((one) => one.id === item.id && one.version === item.version).map((one) => one.end));
         // Only what follows on what it had: a gap in the middle is not read.
-        this.read.set(`${me} ${item.id}`, { text: item.text, end: seen.part!.from <= known ? Math.max(known, seen.part!.end) : known });
+        if (seen.part!.from <= known && (seen.part!.end > known || !item.text)) await this.sees(me, item, Math.min(item.text.length, seen.part!.end));
       }
       return seen;
     }
@@ -622,47 +638,79 @@ export class Project {
   /** Whether an agent may change a box without a question: its own, while the rest of the canvas does not rely on it. */
   private mayChange = (me: string, item: Item) => !item.pinned && this.makerOf(item) === me;
   /** Whether an agent has read all of a note as it is now. */
-  private hasRead(me: string, item: Item): boolean {
-    const read = this.read.get(`${me} ${item.id}`);
-    if (read?.text === item.text && read.end >= item.text.length) return true;
-    // A longer one was sent only in part.
-    return item.text.length <= MAX_SENT && pathOf(me, [...this.conversations.values()], [...this.exchanges.values()].flat().map(toExchange)).some((one) => one.used?.some((used) => used.id === item.id && used.version === item.version));
+  private hasRead(me: string, { id, version, text }: Item): boolean {
+    return this.lineFor(me).some((one) => one.seen?.some((seen) => seen.id === id && seen.version === version && seen.all)
+      // From before that was stored. A longer one was sent only in part.
+      || (!one.seen && text.length <= MAX_SENT && one.used?.some((used) => used.id === id && used.version === version)));
   }
 
-  private boxChange(me: string, wanted: string, known?: string): BoxChange {
-    const id = wanted.trim().toLowerCase();
+  private async boxChange(me: string, wanted: Put): Promise<BoxChange> {
+    const id = String(wanted.id).trim().toLowerCase();
     const found = this.canvas(me).items.filter((item) => id.length >= 4 && item.id.toLowerCase().startsWith(id));
     const item = found[0];
-    if (!item || found.length > 1) return { refuse: `There is no single box ${wanted} on the canvas. Look at the canvas for the ids.` };
+    if (!item || found.length > 1) return { refuse: `There is no single box ${wanted.id} on the canvas. Look at the canvas for the ids.` };
     if (item.kind !== "note") return { refuse: "Only the text of notes can be changed. Make a new box instead." };
     if (item.problem) return { refuse: "The file of this note is gone or cannot be read. Tell the user." };
     if (this.boxes.isProjects(item.id)) return { refuse: `This box shows ${item.path}, a file of the project. Change that file with edit or write.` };
-    if (known !== item.text && !this.hasRead(me, item)) return { refuse: "This is not the text you last saw. Open all of it with canvas_open, and then change what it says now." };
-    return { id: item.id, title: item.title, before: item.text, ask: !this.mayChange(me, item) };
+    if (wanted.link !== undefined || wanted.path !== undefined || (wanted.text === undefined) === (wanted.replace === undefined)) return { refuse: "To change a note, give either text or replace." };
+    let after = (wanted.text ?? item.text).replaceAll("\r\n", "\n");
+    const whole = this.hasRead(me, item);
+    if (wanted.text === undefined) {
+      for (const { old, new: put } of wanted.replace!) {
+        const words = old.replaceAll("\r\n", "\n");
+        const at = words ? after.indexOf(words) : -1;
+        if (at < 0) return { refuse: `These words are not in the note, or not any more: "${words.slice(0, 200)}". Open it with canvas_open and look at what it says now. Nothing was changed.` };
+        if (after.indexOf(words, at + 1) >= 0) return { refuse: `These words are in the note more than once: "${words.slice(0, 200)}". Give more of the text around them. Nothing was changed.` };
+        after = after.slice(0, at) + put.replaceAll("\r\n", "\n") + after.slice(at + words.length);
+      }
+    } else if (!whole) {
+      // Written from an older version: only what it changed there goes in.
+      const seen = this.lastSeen(me, item.id);
+      const base = seen && (await this.db.textOf(item.id, seen.version));
+      const both = base === undefined ? undefined : merge(base, after, item.text);
+      if (both === undefined) return { refuse: "This is not the text you last saw. Open all of it with canvas_open, and then change what it says now." };
+      after = both;
+    }
+    if (!after.trim()) return { refuse: "This would leave the note empty. Nothing was changed." };
+    return { id: item.id, title: item.title, before: item.text, after, ask: !this.mayChange(me, item), whole };
+  }
+
+  /** Does what the gate let through. What others changed in the meantime is kept, or nothing is done. */
+  private async change(me: string, wanted: string, { before, after, asked, whole }: Passed): Promise<{ id: string; title: string; merged: boolean }> {
+    return this.inLine(async () => {
+      for (let again = true; ; again = false) {
+        const item = this.canvas(me).items.filter((one) => one.id.toLowerCase().startsWith(wanted.trim().toLowerCase()))[0];
+        if (item?.kind !== "note" || item.problem) throw new UserError("This note is not there any more, so nothing was done.");
+        if (item.text !== after) {
+          if (!asked && !this.mayChange(me, item)) throw new UserError("The user pinned this just now, so nothing was done. Try again, and the user is asked.");
+          const text = merge(before, after, item.text);
+          if (text === undefined) throw new UserError("Somebody changed the same lines just now, so nothing was done. Open it again first.");
+          try {
+            if (text !== item.text) await this.write(item, text, item.stamp ?? "", true);
+          } catch (error) {
+            // Another program wrote in the file, and its words are now in the box.
+            if (error instanceof Changed && again) continue;
+            throw error;
+          }
+        }
+        const now = this.items.get(item.id)!;
+        const merged = now.text !== after;
+        if (whole && !merged) await this.sees(me, now);
+        return { id: now.id, title: now.title, merged: merged || !whole };
+      }
+    });
   }
 
   /** What an agent puts on the canvas. The id follows from the call, so running it again after a crash makes nothing twice. */
-  private async put(me: string, call: string, wanted: Put, passed?: Passed): Promise<{ id: string; title: string }> {
+  private async put(me: string, call: string, wanted: Put, passed?: Passed): Promise<{ id: string; title: string; merged?: boolean }> {
+    if (wanted.id !== undefined) return this.change(me, wanted.id, passed!);
     const { text, link, path } = wanted;
-    if ([text, link, path].filter((one) => one !== undefined).length !== 1) throw new UserError("Give exactly one of text, link and path.");
+    if (wanted.replace || [text, link, path].filter((one) => one !== undefined).length !== 1) throw new UserError("Give exactly one of text, link and path.");
     let id: string;
-    if (wanted.id !== undefined) {
-      if (!text?.trim()) throw new UserError("Give the whole new text of the note.");
-      const known = passed?.before;
-      const now = this.boxChange(me, wanted.id, text.replaceAll("\r\n", "\n")); // the same words again: it was cut off after the change
-      const found = "refuse" in now ? this.boxChange(me, wanted.id, known) : now;
-      if ("refuse" in found) throw new UserError(found.refuse);
-      ({ id } = found);
-      // What the gate saw may be different once it is this call's turn.
-      const check = (item: Item) => {
-        if (item.text !== known) throw new UserError("This note was changed just now, so nothing was done. Open it again first.");
-        if (!passed!.asked && !this.mayChange(me, item)) throw new UserError("The user pinned this just now, so nothing was done. Try again, and the user is asked.");
-      };
-      if (this.items.get(id)!.text !== text) await this.editItem(id, text, this.items.get(id)!.stamp ?? "", check);
-    } else {
+    {
       const hash = createHash("sha256").update(`${me} ${call}`).digest("hex");
       id = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-${hash.slice(12, 16)}-${hash.slice(16, 20)}-${hash.slice(20, 32)}`;
-      const madeBy = this.exchanges.get(me)!.find((one) => !one.closed && ["running", "waiting", "held"].includes(one.state))?.id;
+      const madeBy = this.running(me)?.id;
       const more = { madeBy, private: this.get(me).private, suggested: wanted.pin === true && !this.get(me).private };
       if (path !== undefined) {
         const root = realPath(this.info.path);
@@ -673,7 +721,6 @@ export class Project {
       } else await this.addItem(link === undefined ? { id, kind: "note", text } : { id, kind: "link", text: link }, more);
     }
     const item = this.items.get(id)!;
-    if (item.kind === "note") this.read.set(`${me} ${id}`, { text: item.text, end: Infinity });
     return { id, title: item.title };
   }
 
@@ -717,15 +764,26 @@ export class Project {
   }
 
   /** What a question will be sent with. */
-  private async gather(ids: readonly string[] | undefined, model: ModelRef | undefined, conversationId?: string): Promise<Given[]> {
+  private async gather(ids: readonly string[] | undefined, model: ModelRef | undefined, conversationId?: string, seen: SeenItem[] = []): Promise<Given[]> {
     const given: Given[] = [];
     const items = [...new Set(ids)].map((id) => this.item(id));
     // A note that the agent has as it is now does not go again.
     const due = conversationId === undefined
       ? items.map(({ id }) => ({ id, changed: false }))
       : dueOf(items, conversationId, [...this.conversations.values()], [...this.exchanges.values()].flat().map(toExchange));
+    if (conversationId !== undefined) due.push(...newsOf([...this.items.values()], conversationId, [...this.conversations.values()], [...this.exchanges.values()].flat().map(toExchange)).filter(({ id }) => !items.some((item) => item.id === id)));
     for (const { id, changed } of due) {
       const item = this.item(id);
+      if (item.kind === "note") {
+        const had = changed ? this.lastSeen(conversationId!, id) : undefined;
+        const before = had && (await this.db.textOf(id, had.version));
+        const lines = before === undefined ? undefined : changedLines(before, item.text);
+        const only = lines !== undefined && lines.length < Math.min(MAX_SENT, item.text.length / 2);
+        given.push(give(item, undefined, changed, only ? lines : undefined));
+        const end = only ? item.text.length : Math.min(item.text.length, MAX_SENT);
+        seen.push({ id, version: item.version, end, all: end === item.text.length });
+        continue;
+      }
       const bytes = item.kind === "file" && item.gives !== "name" ? await this.files.read(item.file!.hash) : undefined;
       given.push(give(item, bytes && textOf(bytes), changed));
     }
@@ -741,8 +799,9 @@ export class Project {
       if (!question.trim()) throw new UserError("Write a question first.");
       if (!row.model) throw new UserError("Sign in and pick a model first.");
       await this.boxes.check(true);
-      const used = await this.gather(items, row.model, row.id);
-      const told = pinsFor(row.id, [...this.items.values()], [...this.conversations.values()], [...this.exchanges.values()].flat().map(toExchange));
+      const seen: SeenItem[] = [];
+      const used = await this.gather(items, row.model, row.id, seen);
+      const told = pinsFor(row.id, [...this.items.values()], [...this.conversations.values()], [...this.exchanges.values()].flat().map(toExchange), new Set(used.map((one) => one.id)));
       const list = this.exchanges.get(conversationId)!;
       const last = list.at(-1);
       for (const failed of list.filter((item) => !item.closed && item.state === "failed")) {
@@ -766,11 +825,12 @@ export class Project {
         closed: false,
         used,
         told: told.length ? told : undefined,
+        seen: seen.length ? seen : undefined,
       };
       const runId = crypto.randomUUID();
-      await this.db.addExchange(exchange, runId, this.person);
+      await this.db.addExchange(exchange, runId, this.person, new Set(items));
       list.push(exchange);
-      for (const { id } of used) {
+      for (const { id } of used.filter((one) => one.kind !== "note" || items?.includes(one.id))) {
         const item = this.items.get(id)!;
         const others = item.attached.filter((one) => one !== conversationId);
         const attached = item.kind === "note" ? [...others, conversationId] : others;

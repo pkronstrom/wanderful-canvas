@@ -41,6 +41,7 @@ test("a conversation is told about pinned boxes once, and then only what changed
   expect(answer).not.toContain("secret words");
   expect(await told()).toEqual([]);
   await open.project.editItem("11111111-a", "Garden plan\nother words");
+  expect(await told()).toEqual(["Garden plan"]);
   expect(await told()).toEqual([]);
   await open.project.editItem("11111111-a", "Pond plan");
   expect(await told()).toEqual(["Pond plan"]);

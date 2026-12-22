@@ -52,10 +52,9 @@ test("an agent changes its own box freely, but never over words it has not seen"
   expect((await put({ id: id.slice(0, 8), text: "# Plan\n\ntwo" })).state).toBe("done");
   expect(item(id).text).toBe("# Plan\n\ntwo");
   await p.project.editItem(id, "# Plan\n\nthe user's words", item(id).stamp);
-  const refused = await put({ id, text: "# Plan\n\nthree" });
-  expect([refused.state, item(id).text]).toEqual(["refused", "# Plan\n\nthe user's words"]);
-  await p.do(["canvas_open", { id }]);
-  await p.ended();
+  const inside = p.project as unknown as { boxChange(me: string, wanted: object): Promise<{ refuse?: string }> };
+  expect((await inside.boxChange(p.id, { id, text: "# Plan\n\nthree" })).refuse).toContain("not the text you last saw");
+  // The next question tells it.
   const before = item(id).version;
   expect((await put({ id, text: "# Plan\n\nthree" })).state).toBe("done");
   expect(item(id).version).toBeGreaterThan(before);
@@ -84,16 +83,20 @@ test("the ordinary tools follow the same rule for the files of boxes", async () 
   await mine("Plan");
   const own = (await put({ text: "# Own" })).box!.id;
   await p.project.setMode(p.id, "edits");
-  await p.do(["write", { path: ".wanderful/Plan.md", content: "taken over" }]);
+  // Notes have one way in, which knows what the agent has read and what the user wrote meanwhile.
+  for (const name of ["Plan", "Own"]) {
+    await p.do(["write", { path: `.wanderful/${name}.md`, content: "taken over" }]);
+    await p.ended();
+    expect([tools()[0]!.state, tools()[0]!.output.includes("canvas_put")]).toEqual(["refused", true]);
+  }
+  expect([readFileSync(join(box, "Plan.md"), "utf8"), item(own).text]).toEqual(["Plan", "# Own"]);
+  const id = crypto.randomUUID();
+  await p.project.addItem({ id, kind: "file", name: "data.csv", file: { ...p.project.addFile(new TextEncoder().encode("a,b")), mime: "" } });
+  await p.do(["write", { path: `.wanderful/${item(id).path}`, content: "taken over" }]);
   const { ask } = await p.asked();
-  expect([ask!.reason, ask!.canAllowAll]).toEqual(["Change “Plan” on the canvas", false]);
+  expect([ask!.reason, ask!.canAllowAll]).toEqual(["Change “data.csv” on the canvas", false]);
   await p.project.decide(p.id, ask!.action, ask!.key, false, false);
   await p.ended();
-  expect(readFileSync(join(box, "Plan.md"), "utf8")).toBe("Plan");
-  await p.do(["write", { path: ".wanderful/Own.md", content: "# Own\n\nmore" }]);
-  await p.ended();
-  await p.project.checkFiles();
-  expect(item(own).text).toBe("# Own\n\nmore");
 });
 
 test.if(process.platform === "darwin")("a command that Auto lets through cannot change a box", async () => {

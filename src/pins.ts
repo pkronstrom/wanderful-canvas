@@ -10,18 +10,31 @@ const wordOf = { note: "note", link: "link", image: "picture", file: "file" } as
 const clean = (title: string) => title.replace(/\s+/g, " ").trim().slice(0, 120);
 
 /** What a conversation has to be told about pinned boxes with its next question: only what changed since it was last told. */
-export function pinsFor(conversationId: string, items: readonly Item[], conversations: Conversations, exchanges: readonly Exchange[]): Told[] {
+export function pinsFor(conversationId: string, items: readonly Item[], conversations: Conversations, exchanges: readonly Exchange[], given: ReadonlySet<string> = new Set()): Told[] {
   const told = new Map<string, Told>();
+  /** The version it last heard of, in any way. */
+  const heard = new Map<string, number>();
   for (const exchange of lineOf(conversationId, conversations, exchanges))
-    if (exchange.sent || (!exchange.closed && exchange.state !== "failed")) for (const one of exchange.told ?? []) told.set(one.id, one);
+    if (exchange.sent || (!exchange.closed && exchange.state !== "failed")) {
+      for (const one of exchange.told ?? []) {
+        told.set(one.id, one);
+        if (one.version !== undefined) heard.set(one.id, one.version);
+      }
+      for (const { id, version } of [...(exchange.used ?? []), ...(exchange.seen ?? [])]) heard.set(id, version);
+    }
   // Conversations last: there are few of them, and the first ones are left out when there are too many.
   const pinned: Told[] = [
-    ...items.filter((one) => one.pinned && !one.removed && !one.private).map(({ id, kind, title }) => ({ id, what: wordOf[kind], title: clean(title) })),
+    ...items.filter((one) => one.pinned && !one.removed && !one.private).map(({ id, kind, title, version }) => ({ id, what: wordOf[kind], title: clean(title), version })),
     ...conversations.filter((one) => one.pinned && !one.removed && !one.private && one.id !== conversationId).map(({ id, name }) => ({ id, what: "conversation", title: clean(name ?? "") || "New conversation" })),
   ];
   const now = new Set(pinned.map((one) => one.id));
   return [
-    ...pinned.slice(-MAX_PINS).filter(({ id, title }) => { const before = told.get(id); return !before || before.gone || before.title !== title; }),
+    ...pinned.slice(-MAX_PINS).flatMap((one) => {
+      const before = told.get(one.id);
+      if (!before || before.gone) return [one];
+      const changed = one.version !== undefined && heard.has(one.id) && heard.get(one.id) !== one.version && !given.has(one.id);
+      return changed ? [{ ...one, changed }] : before.title !== one.title ? [one] : [];
+    }),
     ...[...told.values()].filter((one) => !one.gone && !now.has(one.id) && one.id !== conversationId).map((one) => ({ ...one, gone: true })),
   ];
 }
@@ -29,9 +42,10 @@ export function pinsFor(conversationId: string, items: readonly Item[], conversa
 /** The words an agent gets about them. */
 export function pinText(told: readonly Told[]): string {
   const list = (some: readonly Told[]) => some.map(({ id, what, title }) => `- ${shortId(id)} ${what} "${title}"`).join("\n");
-  const here = told.filter((one) => !one.gone), gone = told.filter((one) => one.gone);
+  const here = told.filter((one) => !one.gone && !one.changed), changed = told.filter((one) => one.changed), gone = told.filter((one) => one.gone);
   return [
     here.length ? `Pinned on the canvas for every conversation. Only the names are given here; open one with canvas_open when it matters:\n${list(here)}` : "",
+    changed.length ? `Pinned, and changed since you last heard of them:\n${list(changed)}` : "",
     gone.length ? `No longer pinned:\n${list(gone)}` : "",
   ].filter(Boolean).join("\n\n");
 }

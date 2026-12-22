@@ -76,14 +76,18 @@ const size = (bytes: number) => (bytes < 1000 ? `${bytes} bytes` : bytes < 1e6 ?
 /** How agents name something on the canvas. */
 export const shortId = (id: string) => id.slice(0, 8);
 
-/** The exact words an agent gets about an item. Stored with the question, so it stays the same whatever happens to the item. */
-export function give(item: Item, text: string | undefined, changed = false): Given {
+/**
+ * The exact words an agent gets about an item. Stored with the question, so it stays the same whatever happens to the item.
+ * `lines`: only what changed, for an agent that has all of the text before.
+ */
+export function give(item: Item, text: string | undefined, changed = false, lines?: string): Given {
   const { id, kind, title, version } = item;
   const quoted = (what: string, words: string) => {
     const cut = words.length > MAX_SENT;
     return `[${what} "${title}"${cut ? `, only the first ${MAX_SENT} of ${words.length} characters, canvas_open "${shortId(id)}" gives the rest` : ""}]\n${words.slice(0, MAX_SENT)}\n[End of "${title}"]`;
   };
   const base = { id, kind, title, version };
+  if (lines !== undefined) return { ...base, sent: `[Changed since you last saw it: note "${title}", ${shortId(id)}. Only the changed lines, - for before and + for now]\n${lines}\n[End of the changes in "${title}"]` };
   if (kind === "note") return { ...base, sent: quoted(changed ? "Changed since you were given it: note" : "Note", item.text) };
   if (kind === "link") return { ...base, sent: `[Link] ${item.text}\n(Only the address. Its content was not read.)` };
   if (kind === "image" && item.gives !== "name") {

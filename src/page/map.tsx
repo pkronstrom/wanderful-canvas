@@ -616,7 +616,8 @@ export function MapView({ state, active, setActive, fail, goal, covered, showCon
     // One line for each conversation it was given to or is connected to: dashed while something waits to be sent.
     ...conversations.flatMap((one) => {
       const next = item.attached.includes(one.id) && !!due.get(one.id)?.some((waits) => waits.id === item.id);
-      const given = item.attached.includes(one.id) || own.get(one.id)?.some((exchange) => exchange.sent && exchange.used?.some((used) => used.id === item.id));
+      // The dotted line from the answer that made it is enough.
+      const given = item.attached.includes(one.id) || (item.madeBy ? ownerOf(item.madeBy) : undefined) !== one.id && own.get(one.id)?.some((exchange) => exchange.sent && exchange.used?.some((used) => used.id === item.id));
       return next || given ? [{ from: item.id, to: one.id, lit: next ? one.id === active : litNodes.has(one.id), next }] : [];
     }),
     ...live.filter((blank) => blank.items?.includes(item.id)).map((blank) => ({ from: item.id, to: blank.id, lit: true, next: true })),

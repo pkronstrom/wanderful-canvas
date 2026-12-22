@@ -77,8 +77,11 @@ export type Item = {
   suggested?: boolean;
 };
 
-/** What a question said about a pinned box. `gone`: it is not pinned any more. */
-export type Told = { id: string; what: string; title: string; gone?: boolean };
+/** What a question said about a pinned box. `gone`: it is not pinned any more. `changed`: the agent knew it before, and it is different now. */
+export type Told = { id: string; what: string; title: string; gone?: boolean; version?: number; changed?: boolean };
+
+/** Up to where an agent has read a version of a note. `all`: to its end. */
+export type SeenItem = { id: string; version: number; end: number; all: boolean };
 
 /** An item as a question was given it. */
 export type UsedItem = Pick<Item, "id" | "kind" | "title" | "version">;
@@ -106,6 +109,8 @@ export type Exchange = {
   used?: UsedItem[];
   /** What it was told about pinned boxes. */
   told?: Told[];
+  /** The notes its agent was given, opened or wrote, and as which version. */
+  seen?: SeenItem[];
 };
 
 /** What may run without asking. `edits`: file changes in the project. `auto`: those, and commands a checker lets through. */

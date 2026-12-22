@@ -3,7 +3,7 @@ import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { openSqlite, type SqliteDatabase, type SqliteExecutor } from "../engine/sqlite.ts";
 import type { Given } from "../items.ts";
-import type { ExchangeState, FileRef, Item, ItemKind, Mode, ModelRef, NodeLayout, Part, Tokens, Told } from "../shared.ts";
+import type { ExchangeState, FileRef, Item, ItemKind, Mode, ModelRef, NodeLayout, Part, SeenItem, Tokens, Told } from "../shared.ts";
 import { privateDir } from "./paths.ts";
 import { schemaVersion, type Upgrade, upgrade } from "./upgrade.ts";
 
@@ -168,6 +168,8 @@ const UPGRADES: Upgrade[] = [
       ALTER TABLE item ADD COLUMN made_by TEXT REFERENCES exchange;
       ALTER TABLE item ADD COLUMN suggested INTEGER NOT NULL DEFAULT 0;
     `),
+  // What an agent has read of notes, so that it hears what changed and never writes over words it has not seen.
+  (tx) => tx.exec("ALTER TABLE exchange ADD COLUMN seen TEXT"),
 ];
 
 /** As stored in allow_changes, which began as a yes or no. */
@@ -205,6 +207,7 @@ export type ExchangeRow = {
   closed: boolean;
   used: Given[];
   told?: Told[];
+  seen?: SeenItem[];
 };
 
 export type RunRow = { id: string; exchangeId: string; again: boolean };
@@ -428,6 +431,7 @@ export class ProjectDb {
       state: row.state as ExchangeState,
       parts: JSON.parse(row.parts as string),
       told: row.told ? JSON.parse(row.told as string) : undefined,
+      seen: row.seen ? JSON.parse(row.seen as string) : undefined,
       error: (row.error as string) ?? undefined,
       tokens: row.tokens ? JSON.parse(row.tokens as string) : undefined,
       firstEntry: (row.first_entry as number) ?? undefined,
@@ -438,12 +442,12 @@ export class ProjectDb {
   }
 
   /** Stores a question and its first run. The conversation then ends at it. */
-  /** Notes stay connected, everything else has now been given. */
-  async addExchange(row: ExchangeRow, runId: string, person: string): Promise<void> {
+  /** Everything but notes has now been given. Notes in `connected` stay connected. */
+  async addExchange(row: ExchangeRow, runId: string, person: string, connected: ReadonlySet<string>): Promise<void> {
     await this.db.transaction(async (tx) => {
       await tx.run(
-        `INSERT INTO exchange (id, conversation_id, parent_id, number, question, state, asked_by, created_at, told)
-         SELECT ?, id, head_id, ?, ?, ?, ?, ?, ? FROM conversation WHERE id = ?`,
+        `INSERT INTO exchange (id, conversation_id, parent_id, number, question, state, asked_by, created_at, told, seen)
+         SELECT ?, id, head_id, ?, ?, ?, ?, ?, ?, ? FROM conversation WHERE id = ?`,
         row.id,
         row.number,
         row.question,
@@ -451,6 +455,7 @@ export class ProjectDb {
         person,
         row.createdAt,
         row.told?.length ? JSON.stringify(row.told) : null,
+        row.seen?.length ? JSON.stringify(row.seen) : null,
         row.conversationId,
       );
       await tx.run("UPDATE conversation SET head_id = ? WHERE id = ?", row.id, row.conversationId);
@@ -459,11 +464,20 @@ export class ProjectDb {
           "INSERT INTO used VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
           row.id, position, item.id, item.version, item.kind, item.title, item.sent, item.image ? JSON.stringify(item.image) : null,
         );
+        if (item.kind === "note" && !connected.has(item.id)) continue;
         if (item.kind === "note") await tx.run("INSERT OR IGNORE INTO connection VALUES (?, ?, ?)", item.id, row.conversationId, person);
         else await tx.run("DELETE FROM connection WHERE item_id = ? AND conversation_id = ?", item.id, row.conversationId);
       }
       await tx.run("INSERT INTO run VALUES (?, ?, 0, 'running', ?, NULL)", runId, row.id, Date.now());
     });
+  }
+
+  setExchangeSeen(id: string, seen: SeenItem[]) {
+    return this.db.run("UPDATE exchange SET seen = ? WHERE id = ?", JSON.stringify(seen), id);
+  }
+  /** The words of an earlier version. */
+  async textOf(item: string, version: number): Promise<string | undefined> {
+    return (await this.db.all<{ text: string }>("SELECT text FROM item_version WHERE item_id = ? AND number = ?", item, version))[0]?.text;
   }
 
   /** Starts another attempt at an exchange that failed. */

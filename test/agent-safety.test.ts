@@ -65,17 +65,22 @@ test("words that the agent has not seen are not replaced: with write, in a long 
   await p.project.setMode(p.id, "edits");
   const own = (await put({ text: "# Own" })).box!.id;
   await p.project.editItem(own, "# Own\n\nthe user's", item(own).stamp);
-  await p.do(["write", { path: ".wanderful/Own.md", content: "agent" }]);
-  const { ask } = await p.asked();
-  await p.project.decide(p.id, ask!.action, ask!.key, false, false);
-  await p.ended();
+  await run("write", { path: ".wanderful/Own.md", content: "agent" });
   expect(words(join(box, "Own.md"))).toBe("# Own\n\nthe user's");
 
   await p.project.editItem(own, `# Own\n\n${"x".repeat(40_000)} the user's`, item(own).stamp);
   await run("canvas_open", { id: own });
-  expect((await put({ id: own, text: "short" })).state).toBe("refused");
-  await run("canvas_open", { id: own, from: 30_000 });
-  expect((await put({ id: own, text: "short" })).state).toBe("done");
+  expect((await put({ id: own, text: "short" })).state).toBe("done"); // it was given all of it with the question
+
+  const theirs = await note(`# Theirs\n\n${"x".repeat(40_000)} the user's`);
+  await run("canvas_open", { id: theirs });
+  expect((await put({ id: theirs, text: "short" })).state).toBe("refused");
+  await run("canvas_open", { id: theirs, from: 30_000 });
+  await p.do(["canvas_put", { id: theirs, text: "short" }]);
+  const { ask } = await p.asked();
+  await p.project.decide(p.id, ask!.action, ask!.key, true, false);
+  await p.ended();
+  expect(item(theirs).text).toBe("short");
 });
 
 test("what the user does after the check, but before the change, counts", async () => {
@@ -93,7 +98,7 @@ test("what the user does after the check, but before the change, counts", async 
     const held = inside.inLine(() => gate);
     const first = change(own);
     // The check has let this through, and it waits behind the user's change.
-    const agent = inside.put(p.id, `call ${name}`, { id: own, text: "agent" }, { before, asked: false }).then(() => "changed", (error) => error.message);
+    const agent = inside.put(p.id, `call ${name}`, { id: own, text: "agent" }, { before, after: "agent", asked: false, whole: true }).then(() => "changed", (error) => error.message);
     release();
     await Promise.all([held, first]);
     expect(await agent).toContain("nothing was done");

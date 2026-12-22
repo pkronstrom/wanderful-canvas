@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { relative } from "node:path";
-import { bool, num, obj, opt, str } from "@earendil-works/pi-schema";
+import { arr, bool, num, obj, opt, str } from "@earendil-works/pi-schema";
 import {
   defineExtension,
   defineSignal,
@@ -74,10 +74,10 @@ export type Waiting = {
 };
 
 /** What an agent wants on the canvas: words, a web address or a file of the project. With `id` the words of a box that is there. */
-export type Put = { id?: string; text?: string; link?: string; path?: string; pin?: boolean };
-/** The text that the gate let an agent replace, and whether the user was asked. */
-export type Passed = { before: string; asked: boolean };
-export type BoxChange = { refuse: string } | { id: string; title: string; before: string; ask: boolean };
+export type Put = { id?: string; text?: string; replace?: { old: string; new: string }[]; link?: string; path?: string; pin?: boolean };
+/** What the gate let an agent change. `whole`: it knew all of the text before. */
+export type Passed = { before: string; after: string; asked: boolean; whole: boolean };
+export type BoxChange = { refuse: string } | { id: string; title: string; before: string; after: string; ask: boolean; whole: boolean };
 
 export type ToolHost = {
   /** The project folder, as a real path. */
@@ -95,13 +95,12 @@ export type ToolHost = {
   hidden(conversationId: number): Hidden;
   /** Files that belong to boxes, and the canvas folder when it is one of its own. */
   boxFiles(): string[];
-  /** The name of the box behind a file, when this conversation may not change that box without a question. */
-  keptBox(conversationId: number, path: string): string | undefined;
+  /** The box behind a file, when `write` and `edit` may not simply change it. Notes are only changed with canvas_put. */
+  keptBox(conversationId: number, path: string): { id: string; title: string; note: boolean } | undefined;
   /** What has to happen before this conversation changes a box. */
-  /** `known`: the text it was allowed to change, from before a restart. */
-  boxChange(conversationId: number, id: string, known?: string): BoxChange;
+  boxChange(conversationId: number, wanted: Put): Promise<BoxChange>;
   /** Makes a box, or changes the words of a note. `call` is the same when a call is run again. */
-  put(conversationId: number, call: string, wanted: Put, passed?: Passed): Promise<{ id: string; title: string }>;
+  put(conversationId: number, call: string, wanted: Put, passed?: Passed): Promise<{ id: string; title: string; merged?: boolean }>;
   /** Commands that Auto mode let through and that run now, with the reason. */
   autos: Map<number, string>;
   mode(conversationId: number): Mode;
@@ -120,7 +119,7 @@ const PREAMBLE = `You are an agent in Wanderful, an app where conversations live
   - When the user mentions something you do not have ("the plan", "what we decided", a name you do not know), look on the canvas before you ask or guess.
   - Open what matters with canvas_open before you rely on it. The overview shows only the beginning. Say which box something came from, and point out where boxes disagree.
   - Skip it when the question is small or this conversation already has the answer, and do not look twice for the same thing.
-  - Put things there with canvas_put when the user wants something to keep, or the result is a document, a picture or a collection of links. Change your own box instead of making a second one.
+  - Put things there with canvas_put when the user wants something to keep, or the result is a document, a picture or a collection of links. Change your own box instead of making a second one, and only the passages that need it.
 - Answers and notes can show pictures. Use them where seeing helps:
   - ![what it shows](charts/growth.png) shows a PNG, JPEG, GIF or WebP file from the project folder. Give the path from that folder.
   - ![what it shows](https://…) offers a picture from the web, which the user opens with a click. Use only addresses you have seen, never guessed ones, and put nothing from the project in them.
@@ -233,19 +232,20 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
     defineTool({
       name: "canvas_put",
       description:
-        "Put a box on the user's canvas, linked to this answer: a Markdown document, a web link, or a picture or other file that is in the project. Use it when the user asks for something to keep, or when the result is clearly a document, a picture or a list to come back to. Ordinary answers stay answers. With id, replaces the whole text of a note that is there; the user is asked first when it is pinned or not made in this conversation. Then say in a sentence what you made, and do not repeat its content.",
+        "Put a box on the user's canvas, linked to this answer: a Markdown document, a web link, or a picture or other file that is in the project. Use it when the user asks for something to keep, or when the result is clearly a document, a picture or a list to come back to. Ordinary answers stay answers. With id, changes a note that is there: give replace for some passages, or text for all of it. The user may be writing in the same note; changes in other places are kept. The user is asked first when it is pinned or not made in this conversation. Then say in a sentence what you made, and do not repeat its content.",
       parameters: obj({
         text: opt(str({ description: "Markdown. Begin with a # heading, which becomes its name" })),
+        replace: opt(arr(obj({ old: str({ description: "Exact words that are in the note once" }), new: str() }), { description: "With id: passages to change. Better than text when most of the note stays" })),
         link: opt(str({ description: "A web address" })),
         path: opt(str({ description: "A file in the project. The box follows that file" })),
-        id: opt(str({ description: "The note to change, as canvas gives it. Open it with canvas_open first" })),
+        id: opt(str({ description: "The note to change, as canvas gives it" })),
         suggest_pin: opt(bool({ description: "Suggest to the user that every conversation should know of this box. Only for what the whole project depends on" })),
       }),
       replay: "safe",
       execute: async (args, api, context) => {
         const { suggest_pin: pin, ...wanted } = args;
         const box = await host.put(api.conversationId, String(api.taskId), { ...wanted, pin }, await api.memo<Passed>("wanderful.box", context));
-        return { output: [{ type: "text", text: `${args.id ? "Changed" : "Made"} ${shortId(box.id)} "${box.title}".` }], details: { [BOX]: box } };
+        return { output: [{ type: "text", text: `${args.id ? "Changed" : "Made"} ${shortId(box.id)} "${box.title}".${box.merged ? " Somebody else changed other lines in the meantime, and both are kept. Open it to see all of it." : ""}` }], details: { [BOX]: { id: box.id, title: box.title } } };
       },
     }),
     // One of these makes its whole round run in order, so two changes from one answer never overlap.
@@ -284,7 +284,8 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
     const plain = verdict === "allowed" && !inGit;
     const where = verdict === "outside" ? " outside the project" : verdict === "secret" ? " that may hold secrets" : "";
     const box = host.keptBox(conversationId, path);
-    if (box !== undefined) return { kind: "ask" as const, reason: `Change “${box}” on the canvas`, canAllowAll: false };
+    if (box?.note) return { kind: "refuse" as const, why: `This file is the note "${box.title}" on the canvas. Change it with canvas_put and id ${shortId(box.id)}.` };
+    if (box) return { kind: "ask" as const, reason: `Change “${box.title}” on the canvas`, canAllowAll: false };
     const reason = contentOf(path) === null ? `Create a file${where}` : `Change a file${where}`;
     return { kind: "ask" as const, reason, canAllowAll: plain };
   }
@@ -339,13 +340,15 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
       let box: string | undefined;
       if (call.name === "canvas_put" && args.id !== undefined) {
         const known = await api.memo<Passed>("wanderful.box", context);
-        const found = host.boxChange(conversationId, String(args.id), known?.before);
-        if ("refuse" in found) return { block: found.refuse };
+        const looked = await host.boxChange(conversationId, args as Put);
+        // Known from before a restart: the call itself finds out whether it can still be done, or was done already.
+        if ("refuse" in looked && !known) return { block: looked.refuse };
+        const found = "refuse" in looked ? { ...known!, title: shows.subject, ask: known!.asked } : looked;
         // Exactly these words are replaced. If they change while the question waits, nothing is done.
         box = found.before;
-        if (!known) await api.memo<Passed>("wanderful.box", { before: found.before, asked: found.ask }, context);
+        if (!known) await api.memo<Passed>("wanderful.box", { before: found.before, after: found.after, asked: found.ask, whole: found.whole }, context);
         shows.subject = found.title;
-        shows.change = [{ before: found.before, after: String(args.text ?? "") }];
+        shows.change = [{ before: found.before, after: known?.after ?? found.after }];
         if (found.ask || known?.asked) verdict = { kind: "ask", reason: `Change “${found.title}” on the canvas`, canAllowAll: false };
       }
       if (verdict.kind === "refuse") return { block: verdict.why };

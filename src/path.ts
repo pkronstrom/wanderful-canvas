@@ -30,6 +30,18 @@ export function dueOf(items: readonly Item[], conversationId: string, conversati
   if (!items.length) return [];
   const given = new Map<string, number>();
   for (const exchange of lineOf(conversationId, conversations, exchanges))
-    if (exchange.sent || (!exchange.closed && exchange.state !== "failed")) for (const { id, version } of exchange.used ?? []) given.set(id, version);
+    if (exchange.sent || (!exchange.closed && exchange.state !== "failed")) {
+      for (const { id, version } of exchange.used ?? []) given.set(id, version);
+      for (const { id, version, all } of exchange.seen ?? []) if (all) given.set(id, version);
+    }
   return items.filter((item) => item.kind !== "note" || given.get(item.id) !== item.version).map(({ id }) => ({ id, changed: given.has(id) }));
+}
+
+/** Notes that an agent of this conversation made and that changed since it last saw them. It hears of them also when they are not connected. */
+export function newsOf(items: readonly Item[], conversationId: string, conversations: readonly Pick<ConversationInfo, "id" | "from" | "private">[], exchanges: readonly Exchange[]): Due[] {
+  if (!items.some((item) => item.madeBy)) return [];
+  const line = new Set(lineOf(conversationId, conversations, exchanges).map((one) => one.id));
+  const hidden = conversations.find((one) => one.id === conversationId)?.private;
+  const made = items.filter((item) => item.kind === "note" && !item.removed && !item.problem && line.has(item.madeBy!) && (!item.private || hidden) && !item.attached.includes(conversationId));
+  return dueOf(made, conversationId, conversations, exchanges).filter((one) => one.changed);
 }

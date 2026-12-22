@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { LiveEvent, MapState, ModelsState, NodeLayout, Place } from "../shared.ts";
 import { bytesOf, Conflict, follow, get, messageOf, post, SignedOut, upload } from "./api.ts";
 import { type Commands, CommandsContext } from "./commands.ts";
-import { dueOf } from "../path.ts";
+import { dueOf, newsOf } from "../path.ts";
 import { DueContext, ItemsContext, NoteReader } from "./item.tsx";
 import { MapView } from "./map.tsx";
 import { keepLook, type Look, nextSize, readLook } from "./look.ts";
@@ -76,6 +76,12 @@ export function ProjectView({ id }: { id: string }) {
   const items = useMemo(() => new Map(state?.items.map((item) => [item.id, item])), [state?.items]);
   const connected = state?.items.filter((item) => !item.removed && item.attached.length) ?? [];
   const waiting = [...new Set(connected.flatMap((item) => item.attached))].map((one) => [one, dueOf(connected.filter((item) => item.attached.includes(one)), one, state!.conversations, state!.exchanges)] as const);
+  for (const { id: one } of state?.items.some((item) => item.madeBy) ? visible : []) {
+    const news = newsOf(state!.items, one, state!.conversations, state!.exchanges);
+    const has = waiting.find(([id]) => id === one);
+    if (has) has[1].push(...news);
+    else if (news.length) waiting.push([one, news]);
+  }
   const due = useStable(new Map(waiting), JSON.stringify(waiting));
   const chosenItem = items.get(chosen);
   const none = chosen === NOTHING || !!chosenItem;

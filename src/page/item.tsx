@@ -1,5 +1,6 @@
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { FileRef, Item, NodeLayout, Told, UsedItem } from "../shared.ts";
+import { follow, merge } from "../merge.ts";
 import type { Due } from "../path.ts";
 import { bytesOf } from "./api.ts";
 import { useCommands } from "./commands.ts";
@@ -100,17 +101,44 @@ function NoteBody({ item, focus, large = false }: { item: Item; focus: boolean; 
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const latest = useRef(text);
   const saving = useRef(false);
+  /** Whether `stored` is what this draft was written on. Not so for one from before the page was closed, when the note changed since. */
+  const sure = useRef(based.current === item.stamp);
+  const caret = useRef<[number, number]>(undefined);
+  /** What came in while saving, to look at once it is known which of these was the own change. */
+  const missed = useRef<{ text: string; stamp?: string }[]>([]);
   const change = (next: string) => {
     latest.current = next;
     setText(next);
   };
+  useLayoutEffect(() => {
+    if (caret.current) field.current?.setSelectionRange(...caret.current);
+    caret.current = undefined;
+  }, [text]);
+  /** Puts what somebody else wrote and what was typed here together. Not possible when both changed the same lines: then the user chooses. */
+  const weave = (words: { text: string; stamp?: string }): boolean => {
+    const mine = latest.current;
+    const both = mine === words.text ? mine : sure.current ? merge(stored.current, mine, words.text) : undefined;
+    if (both === undefined) return false;
+    const box = field.current;
+    if (box && both !== mine) caret.current = [follow(mine, both, box.selectionStart), follow(mine, both, box.selectionEnd)];
+    stored.current = words.text;
+    based.current = words.stamp;
+    sure.current = true;
+    if (both !== mine) change(both);
+    if (both === words.text) {
+      setDraft("");
+      setDraftOf("");
+    } else {
+      setDraft(both);
+      setDraftOf(words.stamp ?? "none");
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => void last.current(), 800);
+    }
+    return true;
+  };
   useEffect(() => {
-    if (saving.current) return; // the answer to it says how it went
-    // Changed somewhere else, and not here. Otherwise saving finds out, and the user chooses.
-    if (latest.current === stored.current) change(item.text);
-    else if (latest.current !== item.text) return;
-    stored.current = item.text;
-    based.current = item.stamp;
+    if (saving.current) missed.current.push({ text: item.text, stamp: item.stamp });
+    else if (item.stamp !== based.current || item.text !== stored.current) weave(item);
   }, [item.text, item.stamp]);
   const save = async (on = based.current): Promise<void> => {
     clearTimeout(timer.current);
@@ -119,11 +147,19 @@ function NoteBody({ item, focus, large = false }: { item: Item; focus: boolean; 
     saving.current = true;
     const done = await act.editItem(item.id, words, on);
     saving.current = false;
+    const came = missed.current;
+    missed.current = [];
     setFailed(!done);
+    if (done?.theirs && weave(done.theirs)) return setTheirs(undefined);
     setTheirs(done?.theirs);
     if (!done || done.theirs) return;
     stored.current = words;
     based.current = done.stamp;
+    sure.current = true;
+    // Only what came after the own change is news.
+    const own = came.findLastIndex((one) => one.stamp === done.stamp);
+    const newer = own >= 0 ? came.at(-1) : undefined;
+    if (newer && newer.stamp !== done.stamp && weave(newer)) return;
     if (latest.current === words) {
       setDraft("");
       setDraftOf("");
@@ -132,6 +168,7 @@ function NoteBody({ item, focus, large = false }: { item: Item; focus: boolean; 
   const take = (words: { text: string; stamp: string }) => {
     stored.current = words.text;
     based.current = words.stamp;
+    sure.current = true;
     change(words.text);
     setDraft("");
     setDraftOf("");
@@ -145,7 +182,7 @@ function NoteBody({ item, focus, large = false }: { item: Item; focus: boolean; 
   }, []);
   return (
     <>
-      {theirs && <p className="what" role="alert">This note was changed in another program while you were writing. <button className="lk" onClick={() => void save(theirs.stamp)}>Keep mine</button> <button className="lk" onClick={() => take(theirs)}>Use the other</button></p>}
+      {theirs && <p className="what" role="alert">The same lines were changed somewhere else while you were writing. <button className="lk" onClick={() => void save(theirs.stamp)}>Keep mine</button> <button className="lk" onClick={() => take(theirs)}>Use the other</button></p>}
       {!editing && text.trim() ? (
         <div className="nv" tabIndex={0} aria-label="Note. Press Enter to edit" title="Click to edit"
           onClick={(event) => { if (!(event.target as Element).closest("a, button") && getSelection()?.isCollapsed !== false) setEditing(true); }}
@@ -207,6 +244,7 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, act
   const act = useCommands();
   const { id, title } = item;
   const open = layout?.open ?? true;
+  const unsent = [...useContext(DueContext).values()].some((due) => due.some((one) => one.id === id && one.changed));
   const [text, setText] = useDraft(`item:${id}`);
   const [sending, setSending] = useState(false);
   /** The same words keep the same ids until they are taken. */
@@ -236,6 +274,7 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, act
         <button className="nt" data-node-title={id} title={item.path ?? title} onClick={() => act.select(id)}>{title}</button>
         {item.pinned && <Pin id={id} />}
         {item.private && <Private />}
+        {unsent && <span className="un" role="img" title="Changed. The agent hears of it with your next question" aria-label="Changed, not sent yet" />}
         <button className="ib pen" onClick={() => act.removeItem(id)} aria-label={`Remove ${title}`} title="Remove from the map"><Icon name="trash" /></button>
         <button className={`ib ${open ? "op" : ""}`} onClick={() => act.arrange([{ ...layout, id, open: !open }])} aria-expanded={open} aria-label={open ? "Collapse" : "Expand"} title={open ? "Collapse" : "Expand"}><Icon name="chev" /></button>
         {item.kind === "note" && <button className="ib" onClick={() => act.openReader(id)} aria-label={`Open ${title} full screen`} title="Open full screen"><Icon name="full" /></button>}
@@ -260,7 +299,8 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, act
 });
 
 /** What goes with the next question, above the field. */
-export function Attached({ ids, changed, detach }: { ids: string[]; changed?: ReadonlySet<string>; detach: (id: string) => void }) {
+/** `fixed`: these go by themselves, because the agent made them. */
+export function Attached({ ids, changed, fixed, detach }: { ids: string[]; changed?: ReadonlySet<string>; fixed?: ReadonlySet<string>; detach: (id: string) => void }) {
   const items = useItems();
   if (!ids.length) return null;
   return (
@@ -269,7 +309,7 @@ export function Attached({ ids, changed, detach }: { ids: string[]; changed?: Re
         const item = items.get(id);
         return item && (
           <span className="ac" key={id}><Icon name={ICON[item.kind]} /><span title={item.title}>{item.title}</span>{changed?.has(id) && <small>changed</small>}
-            <button type="button" className="ib" onClick={() => detach(id)} aria-label={`Disconnect ${item.title}`} title={item.kind === "note" ? "Disconnect this, also from later questions" : "Do not send this"}><Icon name="close" /></button></span>
+            {!fixed?.has(id) && <button type="button" className="ib" onClick={() => detach(id)} aria-label={`Disconnect ${item.title}`} title={item.kind === "note" ? "Disconnect this, also from later questions" : "Do not send this"}><Icon name="close" /></button>}</span>
         );
       })}
     </div>
@@ -280,7 +320,7 @@ export function Attached({ ids, changed, detach }: { ids: string[]; changed?: Re
 export function Used({ used = [], told = [] }: { used?: UsedItem[]; told?: Told[] }) {
   const act = useCommands();
   const items = useItems();
-  const list = (gone: boolean) => told.filter((one) => !!one.gone === gone).map((one) => one.title).join("\n");
+  const list = (say: string, some: Told[]) => (some.length ? `${say}:\n${some.map((one) => one.title).join("\n")}` : "");
   return (
     <div className="att">
       {used.map(({ id, kind, title, version }) => {
@@ -288,7 +328,7 @@ export function Used({ used = [], told = [] }: { used?: UsedItem[]; told?: Told[
         const note = !now || now.removed ? ", removed from the map" : now.version !== version ? ", changed since" : "";
         return <button className="ac" key={id} disabled={!now || now.removed} title={`${title}${note}`} onClick={() => act.select(id)}><Icon name={ICON[kind]} /><span>{title}</span>{note && <small>{note.slice(2)}</small>}</button>;
       })}
-      {told.length > 0 && <small className="told" title={[list(false) && `Told that these are pinned:\n${list(false)}`, list(true) && `Told that these are not pinned any more:\n${list(true)}`].filter(Boolean).join("\n\n")}><Icon name="pin" />{told.length}</small>}
+      {told.length > 0 && <small className="told" title={[list("Told that these are pinned", told.filter((one) => !one.gone && !one.changed)), list("Told that these pinned boxes changed", told.filter((one) => one.changed)), list("Told that these are not pinned any more", told.filter((one) => one.gone))].filter(Boolean).join("\n\n")}><Icon name="pin" />{told.length}</small>}
     </div>
   );
 }

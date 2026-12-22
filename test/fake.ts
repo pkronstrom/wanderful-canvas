@@ -29,8 +29,10 @@ export function fakeModels(speed = 2000) {
         return fauxAssistantMessage(JSON.stringify({ allow, why: allow ? "It fits the question." : "It is not clear why." }));
       }
       const questions = messages.filter((message) => message.role === "user").map(text);
-      if (last.role === "user" && text(last).startsWith("DO ")) {
-        const list = JSON.parse(text(last).slice(3)) as Call[];
+      // What goes with a question comes before it.
+      const wish = last.role === "user" ? text(last).split("The user's question:\n\n").at(-1)! : "";
+      if (wish.startsWith("DO ")) {
+        const list = JSON.parse(wish.slice(3)) as Call[];
         return fauxAssistantMessage(
           [{ type: "text", text: "Let me do that." }, ...list.map(([name, args]) => fauxToolCall(name, args as never, { id: `call-${Date.now()}-${calls++}` }))],
           { stopReason: "toolUse" },
