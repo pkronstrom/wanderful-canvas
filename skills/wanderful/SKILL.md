@@ -33,17 +33,17 @@ Only when the user asks. If the id is not in this conversation, ask for it.
 | `wanderful read <canvas> <box>` | one conversation, note or file in full. Long ones come in parts: go on with `--from` |
 | `wanderful open <canvas>` | shows it to the user again |
 
-Start with `changed`, choose what matters for the request and the original task, and read that before you rely on it: the tree shows only beginnings. For a picture or a file, `read` gives its path. Open the file itself.
+Start with `changed`. If the brief is no longer in this conversation, read it too: its decisions and limits still hold. Choose what matters for the request and the original task, and read that before you rely on it: the tree shows only beginnings. `read` gives the path of the file, and the text when it has any. Open pictures yourself.
 
 Then do what was asked:
 
 - "What changed?" A short orientation. Perhaps the link is enough.
 - "What did we learn?" Read the notes and answers that matter and explain the trade-offs. There may be no written conclusion: draw one, and say that it is yours.
-- "Implement the mock." Read it, and look for its editable source first.
+- "Implement the mock." Read it and the notes about it. Build what it shows, say which values are only samples, and list what the notes ask for that it does not show. If it is a picture, look on the canvas for the file it came from.
 
 ## What counts as decided
 
-- Decided: the user said so, in their own question or note, or tells you now.
+- Decided: the user says so in clear words, in the brief, a question or a note of theirs, or tells you now. A note of theirs that describes an option is still an option, and "added by the user" can also be something they dropped in from elsewhere.
 - A signal, not a decision: something pinned.
 - A draft or an opinion: what an agent wrote, a mock, your own reading of it.
 

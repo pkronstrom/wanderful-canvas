@@ -63,6 +63,7 @@ export function treeOf(canvas: Canvas, tab: string, all: boolean): string {
   const hidden = canvas.private.get(tab);
   return [
     `${line(canvas.tabs.find((one) => one.id === tab)?.name ?? "", 60)} — ${all ? "everything on it" : "changes since launch"}`,
+    ...(!all && canvas.items.some((one) => one.id === briefOf(tab) && one.version === 1) ? [`The brief is as it was at launch: ${shortId(briefOf(tab))}`] : []),
     ...(top.length ? draw(top) : ["(Nothing yet.)"]),
     ...(hidden ? [`${hidden} more ${hidden === 1 ? "is" : "are"} hidden from agents by the user.`] : []),
   ].join("\n");

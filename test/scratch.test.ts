@@ -15,7 +15,7 @@ test("a scratch canvas starts with its brief, sends it with the first question, 
   try {
     const { tab, conversation } = await p.project.scratch("Checkout redesign", "Goal: fewer people give up.", p.fake.model);
     const changed = () => p.project.pickup(tab, { all: false });
-    expect(await changed()).toBe("Checkout redesign — changes since launch\n(Nothing yet.)");
+    expect(await changed()).toBe(`Checkout redesign — changes since launch\nThe brief is as it was at launch: ${tab.slice(0, 8)}\n(Nothing yet.)`);
     expect(await p.project.pickup(tab, { all: true })).toContain('brief ');
     const done = (id: string) => p.until("the end", () => p.view(id).exchanges.at(-1)?.closed && p.view(id).exchanges.at(-1)!);
     await p.project.ask(conversation, "q1", "Which one?", [`${tab}-brief`]);
@@ -31,8 +31,8 @@ test("a scratch canvas starts with its brief, sends it with the first question, 
     expect(tree).toContain('├─ Added note cccccccc "Mine" [added by the user, pinned by the user]\n│     Guest first');
     expect(tree).toMatch(/└─ Conversation bbbbbbbb .*\n(.*\n)*.*└─ Added note \w{8} "Friction" \[made by an agent\]/);
     expect(tree).toContain("1 more is hidden from agents by the user.");
-    for (const not of ["Surprise", "another canvas", "brief "]) expect(tree).not.toContain(not);
-    expect(await p.project.pickup(tab, { open: "cccccccc" })).toStartWith(`File: ${realpathSync(join(root, ".wanderful", "Mine.md"))}\n`);
+    for (const not of ["Surprise", "another canvas", "note " + tab.slice(0, 8)]) expect(tree).not.toContain(not);
+    expect(await p.project.pickup(tab, { open: "cccccccc" })).toStartWith(`File: ${realpathSync(join(root, ".wanderful", "Mine.md"))}\n[added by the user, pinned by the user]\n`);
     for (const not of ["dddddddd", "eeeeeeee"]) await expect(p.project.pickup(tab, { open: not })).rejects.toThrow("There is no");
     await p.project.editItem(`${tab}-brief`, "# Brief: Checkout redesign\n\nNew goal");
     expect(await changed()).toContain("Revised brief");
