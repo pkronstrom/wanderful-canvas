@@ -1,5 +1,5 @@
 import { type Dirent, readdirSync, statSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { holdsSecrets, isInside, realPath, reading, type Hidden } from "./rules.ts";
 
 const SKIP = new Set([".git", "node_modules", ".venv", "__pycache__", ".next", "dist", "build", "target"]);
@@ -71,6 +71,11 @@ export async function listFiles(root: string, folder: string, signal?: AbortSign
         } else found.push(join(dir, entry.name));
       }
     };
+    try {
+      readdirSync(start);
+    } catch {
+      throw new Error(`This computer does not let Wanderful read ${folder === "." ? root : folder}.`);
+    }
     walk(start);
   }
   if (found.length >= MAX_FILES) {
@@ -110,21 +115,34 @@ const matching = (files: string[], glob: string | undefined) => {
   return files.filter((file) => pattern.match(file));
 };
 
-export async function findFiles(root: string, args: { glob?: string; path?: string }, signal?: AbortSignal, hidden?: Hidden): Promise<string> {
-  const list = await listFiles(root, args.path ?? ".", signal, hidden);
+/**
+ * Where to search. `approved`: a folder or file outside the project that the user let the agent look in. What is found
+ * there is given with its full path, and the rules about secrets hold there as well.
+ */
+function placeOf(root: string, path: string | undefined, approved: string | undefined): { root: string; path: string; before: string } {
+  if (approved === undefined) return { root, path: path ?? ".", before: "" };
+  const folder = statSync(approved, { throwIfNoEntry: false })?.isDirectory() ? approved : dirname(approved);
+  return { root: folder, path: folder === approved ? "." : approved, before: folder.endsWith("/") ? folder : `${folder}/` };
+}
+
+export async function findFiles(project: string, args: { glob?: string; path?: string }, signal?: AbortSignal, hidden?: Hidden, approved?: string): Promise<string> {
+  const { root, path, before } = placeOf(project, args.path, approved);
+  const list = await listFiles(root, path, signal, hidden);
   const files = matching(list.files, args.glob);
-  const shown = files.slice(0, 500);
+  const shown = files.slice(0, 500).map((file) => before + file);
   const more = files.length > shown.length ? `\n(${files.length - shown.length} more. Use a narrower pattern.)` : "";
   return (shown.join("\n") || "No files found.") + more + leftOut(list);
 }
 
 export async function grepFiles(
-  root: string,
+  project: string,
   args: { pattern: string; path?: string; glob?: string; ignoreCase?: boolean },
   signal?: AbortSignal,
   hidden?: Hidden,
+  approved?: string,
 ): Promise<string> {
-  const list = await listFiles(root, args.path ?? ".", signal, hidden);
+  const { root, path, before } = placeOf(project, args.path, approved);
+  const list = await listFiles(root, path, signal, hidden);
   const files = matching(list.files, args.glob);
   const lines: string[] = [];
   // grep runs outside our process, so a slow pattern cannot hold up everyone else. Files go in batches that fit a command line.
@@ -137,7 +155,7 @@ export async function grepFiles(
     const flags = args.ignoreCase ? "-nHIEi" : "-nHIE";
     const result = await output(["grep", flags, "-m", "50", "-e", args.pattern, "--", ...batch], root, signal, 2_000_000);
     if (result.code > 1 && !result.text && !result.cut) throw new Error(result.error.trim().split("\n")[0] || "grep failed");
-    for (const line of result.text.split("\n")) if (line) lines.push(line.slice(2, 402));
+    for (const line of result.text.split("\n")) if (line) lines.push(before + line.slice(2, 402));
   }
   const more = lines.length > 200 ? "\n(More matches were left out. Use a narrower pattern.)" : "";
   return (lines.slice(0, 200).join("\n") || "No matches.") + more + leftOut(list);

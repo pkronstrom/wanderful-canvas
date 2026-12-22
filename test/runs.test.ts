@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { UserError } from "../src/runs.ts";
 import { folders, openProject } from "./helpers.ts";
@@ -84,6 +85,42 @@ test("reading inside the project needs no approval, secrets and outside do", asy
   await app.do(["read", { path: join(process.env.WANDERFUL_HOME!, "app.db") }]);
   await app.ended();
   expect(app.tools()[0]!.state).toBe("refused");
+});
+
+test("a folder outside the project is searched after a yes, which holds for that folder and conversation only", async () => {
+  const far = join(base, "Notes");
+  mkdirSync(join(far, "Deep"), { recursive: true });
+  mkdirSync(join(base, "Notes two"));
+  writeFileSync(join(far, "Idea - pond.md"), "plum pond");
+  writeFileSync(join(far, "Deep", "Idea - shed.md"), "shed");
+  writeFileSync(join(far, ".env"), "KEY=plum");
+  writeFileSync(join(base, "Notes two", "Idea.md"), "other");
+  symlinkSync(join(base, "Notes two", "Idea.md"), join(far, "Idea link.md"));
+  const app = await start();
+  const run = async (name: string, args: Record<string, unknown>, yes?: boolean) => {
+    await app.do([name, args]);
+    if (yes !== undefined) {
+      const { ask, subject } = await app.asked();
+      expect([ask!.canAllowAll, subject]).toEqual([false, String(args.path)]);
+      await app.project.decide(app.id, ask!.action, ask!.key, yes, false);
+    }
+    await app.ended();
+    return app.tools()[0]!;
+  };
+  expect((await run("find", { glob: "*Idea*.md", path: far }, false)).state).toBe("refused");
+  const found = await run("find", { glob: "*Idea*.md", path: far }, true);
+  expect(found.output.split("\n").slice(0, 2)).toEqual([join(far, "Deep", "Idea - shed.md"), join(far, "Idea - pond.md")]);
+  expect(found.output).not.toContain("Idea link");
+  // No more questions there.
+  expect((await run("read", { path: join(far, "Idea - pond.md") })).output).toBe("plum pond");
+  const hits = (await run("grep", { pattern: "plum", path: join(far) })).output;
+  expect(hits).toContain(`${join(far, "Idea - pond.md")}:1:plum pond`);
+  expect(hits).not.toContain("KEY=");
+  // Still a question: secrets in it, where a link leads, the folder beside it, and changing anything.
+  await run("read", { path: join(far, ".env") }, false);
+  await run("find", { path: join(base, "Notes two") }, false);
+  await run("write", { path: join(far, "new.md"), content: "x" }, false);
+  for (const path of ["/", homedir(), join(homedir(), ".ssh"), join(base, "gone"), process.env.WANDERFUL_HOME!]) expect([path, (await run("find", { path })).state]).toEqual([path, "refused"]);
 });
 
 test("a refused command never runs, an approved one does, and a yes fits only its own question", async () => {
