@@ -178,6 +178,9 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
   const saveTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const move = useCallback((next: Camera) => {
     cam.current = next;
+    // Zoomed out, what shows the way and the place of the keyboard keeps a width that can be seen.
+    const far = `${Math.round(Math.max(1, Math.min(6, 0.7 / next.z)) * 10) / 10}`;
+    if (world.current!.style.getPropertyValue("--far") !== far) world.current!.style.setProperty("--far", far);
     world.current!.style.transform = `translate(${next.x}px,${next.y}px) scale(${next.z})`;
     // The squares that boxes line up with. Zoomed out, only every second or fourth line, and so on.
     let size = GRID * next.z;
@@ -1017,6 +1020,7 @@ function Edges({ rects, lines, world, tick, zoom, near, dim, loose }: {
             <path d={way.path} />
             {line.cut && <path className="hit" d={way.path} onPointerEnter={() => point(keyOf(line))} onPointerLeave={leave} onClick={() => point(keyOf(line))} />}
             <circle cx={way.x} cy={way.y} r="4" />
+            {line.lit && line.exchange && !line.made && <circle className="turn" cx={way.x + (way.x > rects.get(line.from)!.x + 1 ? 12 : -12)} cy={way.y} r="4" />}
           </g>
         );
       })}
