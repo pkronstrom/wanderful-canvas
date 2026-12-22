@@ -32,6 +32,8 @@ export type Commands = {
   removeItem(id: string): void;
   /** Whether agents see it when they look over the canvas. */
   setPrivate(id: string, on: boolean): void;
+  /** Tells every conversation that this is on the canvas, or stops telling. */
+  setPinned(id: string, on: boolean): void;
   /** Whether an item goes with a conversation's next question. */
   attach(id: string, conversation: string, on: boolean): void;
   /** Adds files from a field, beside its conversation. */

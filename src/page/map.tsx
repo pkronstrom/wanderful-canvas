@@ -261,7 +261,7 @@ export function MapView({ state, active, setActive, fail, goal, covered, showCon
         const wanted = target ? { x: target.x - size.w - 110, y: target.y, ...size } : { ...spot, ...size };
         const rect = clear(wanted, [...new Map([...latest.current, ...placed]).values()]);
         placed.set(id, rect);
-        await act.addItem(what, { id, x: Math.round(rect.x), y: Math.round(rect.y), open: true }, conversation?.id);
+        await act.addItem({ ...what, pin: !to }, { id, x: Math.round(rect.x), y: Math.round(rect.y), open: true }, conversation?.id);
         made.push(id);
       } catch (error) {
         errors.push(error);
@@ -392,7 +392,7 @@ export function MapView({ state, active, setActive, fail, goal, covered, showCon
     const id = crypto.randomUUID();
     const rect = clear({ ...at(from), w: ITEM_WIDTH, h: 120 }, [...latest.current.values()]);
     try {
-      await act.addItem({ kind: "note", text: "" }, { id, x: Math.round(rect.x), y: Math.round(rect.y), open: true });
+      await act.addItem({ kind: "note", text: "", pin: true }, { id, x: Math.round(rect.x), y: Math.round(rect.y), open: true });
       setActive(id);
       setFocusItem(id);
     } catch (error) {
@@ -400,6 +400,7 @@ export function MapView({ state, active, setActive, fail, goal, covered, showCon
     }
   };
   const hide = (id: string, isPrivate: boolean): Choice => ({ label: isPrivate ? "Let agents see this" : "Hide from other agents", icon: "hidden", run: () => act.setPrivate(id, !isPrivate) });
+  const pin = (id: string, pinned: boolean): Choice => ({ label: pinned ? "Unpin" : "Pin for every conversation", icon: "pin", run: () => act.setPinned(id, !pinned) });
   /** False where the browser's own menu is the better one: words, links and fields. */
   const openMenu = (target: Element, from: { clientX: number; clientY: number }): boolean => {
     if (target.closest("input, textarea, select, a, iframe, .tools, .port, .draft")) return false;
@@ -428,6 +429,7 @@ export function MapView({ state, active, setActive, fail, goal, covered, showCon
         ...conversations.filter((one) => item.attached.includes(one.id)).slice(0, 5).map((one): Choice => ({ label: `Disconnect from “${nameOf(one)}”`, icon: "close", run: () => act.attach(id, one.id, false) })),
         item.kind === "link" && { label: "Open link", icon: "full", run: () => void window.open(item.text, "_blank", "noopener,noreferrer") },
         !!item.file && { label: "Save a copy", icon: "file", run: () => act.saveFile(item) },
+        !item.private && pin(id, item.pinned),
         hide(id, item.private),
         fold,
         { label: "Remove", icon: "trash", run: () => act.removeItem(id) },
@@ -446,6 +448,7 @@ export function MapView({ state, active, setActive, fail, goal, covered, showCon
         act.saveAsNote(id, { id: crypto.randomUUID(), x: Math.round(spot.x), y: Math.round(spot.y), open: true });
       } },
       { label: "Rename", icon: "edit", run: () => world.current!.querySelector<HTMLElement>(`[data-node="${escape(id)}"] [title=Rename]`)?.click() },
+      !conversation.private && pin(id, conversation.pinned),
       hide(id, conversation.private),
       fold,
       { label: "Remove", icon: "trash", run: () => act.remove(id) },

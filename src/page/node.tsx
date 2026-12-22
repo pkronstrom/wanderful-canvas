@@ -2,7 +2,7 @@ import { memo, useLayoutEffect, useRef, useState } from "react";
 import type { ConversationInfo, Exchange, NodeLayout } from "../shared.ts";
 import { useCommands } from "./commands.ts";
 import { Composer, ExchangeView, useDraft, useFollow } from "./exchange.tsx";
-import { Attached, Private } from "./item.tsx";
+import { Attached, Private, Pin } from "./item.tsx";
 import { nameOf, statusOf } from "./model.ts";
 import { Icon, Markdown } from "./parts.tsx";
 
@@ -78,6 +78,7 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
         ) : (
           <button className="nt" data-node-title={id} title={title} onClick={() => act.select(id)}>{title}</button>
         )}
+        {conversation.pinned && <Pin id={id} />}
         {conversation.private && <Private />}
         {open && statusLine}
         <button className="ib pen" onClick={() => setRenaming(true)} aria-label={`Rename ${title}`} title="Rename"><Icon name="edit" /></button>

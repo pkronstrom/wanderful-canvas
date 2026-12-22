@@ -170,7 +170,7 @@ export function ProjectView({ id }: { id: string }) {
         const [file, small] = await Promise.all([made.file && upload(id, made.file), made.small && upload(id, made.small)]);
         // The place comes first, so the box appears where it was dropped.
         setState((old) => old && { ...old, layout: put(old.layout, [layout]) });
-        await post(`projects/${id}/item`, { id: item, kind: made.kind, text: made.text, name: made.name, file, mime: made.file?.type, small, attach, from: made.from });
+        await post(`projects/${id}/item`, { id: item, kind: made.kind, text: made.text, name: made.name, file, mime: made.file?.type, small, attach, from: made.from, pin: made.pin });
         void send("layout", { by: PAGE, nodes: [layout] });
         remember({ back: () => void send(`item/${item}/remove`), forth: () => void send(`item/${item}/restore`) });
       },
@@ -197,7 +197,15 @@ export function ProjectView({ id }: { id: string }) {
         setToast({ text: "Removed from the map", label: "Undo", run: () => { step.back(); setPast(({ done, undone }) => ({ done: done.filter((one) => one !== step), undone })); } });
       },
       setPrivate: (item, on) => {
-        const set = (on: boolean) => void send(`private/${item}`, { on });
+        const set = (on: boolean) => send(`private/${item}`, { on });
+        const { state } = now.current;
+        const pinned = [...(state?.items ?? []), ...(state?.conversations ?? [])].find((one) => one.id === item)?.pinned;
+        void set(on);
+        // Hiding takes the pin off, so taking that back puts it on again.
+        remember({ back: () => void set(!on).then((done) => done && pinned && send(`pin/${item}`, { on: true })), forth: () => void set(on) });
+      },
+      setPinned: (item, on) => {
+        const set = (on: boolean) => void send(`pin/${item}`, { on });
         set(on);
         remember({ back: () => set(!on), forth: () => set(on) });
       },

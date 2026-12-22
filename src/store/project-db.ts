@@ -3,7 +3,7 @@ import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { openSqlite, type SqliteDatabase, type SqliteExecutor } from "../engine/sqlite.ts";
 import type { Given } from "../items.ts";
-import type { ExchangeState, FileRef, Item, ItemKind, Mode, ModelRef, NodeLayout, Part, Tokens } from "../shared.ts";
+import type { ExchangeState, FileRef, Item, ItemKind, Mode, ModelRef, NodeLayout, Part, Tokens, Told } from "../shared.ts";
 import { privateDir } from "./paths.ts";
 import { schemaVersion, type Upgrade, upgrade } from "./upgrade.ts";
 
@@ -154,6 +154,13 @@ const UPGRADES: Upgrade[] = [
         own_name INTEGER NOT NULL
       ) STRICT;
     `),
+  // Every conversation is told about pinned boxes. A question remembers what it said about them.
+  (tx) =>
+    tx.exec(`
+      ALTER TABLE conversation ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE item ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE exchange ADD COLUMN told TEXT;
+    `),
 ];
 
 /** As stored in allow_changes, which began as a yes or no. */
@@ -173,6 +180,7 @@ export type ConversationRow = {
   unread: boolean;
   removed: boolean;
   private: boolean;
+  pinned: boolean;
 };
 
 export type ExchangeRow = {
@@ -189,6 +197,7 @@ export type ExchangeRow = {
   createdAt: number;
   closed: boolean;
   used: Given[];
+  told?: Told[];
 };
 
 export type RunRow = { id: string; exchangeId: string; again: boolean };
@@ -277,6 +286,7 @@ export class ProjectDb {
       unread: row.unread === 1,
       removed: row.removed_at !== null,
       private: row.private === 1,
+      pinned: row.pinned === 1,
     }));
   }
 
@@ -343,20 +353,20 @@ export class ProjectDb {
   async items(): Promise<Item[]> {
     const attached = await this.db.all<{ item_id: string; conversation_id: string }>("SELECT item_id, conversation_id FROM connection ORDER BY rowid");
     const rows = await this.db.all<Record<string, string | number | null>>(
-      `SELECT item.id, item.kind, item.removed_at, item.private, version.* FROM item JOIN item_version AS version ON version.item_id = item.id
+      `SELECT item.id, item.kind, item.removed_at, item.private, item.pinned, version.* FROM item JOIN item_version AS version ON version.item_id = item.id
        WHERE number = (SELECT max(number) FROM item_version WHERE item_id = item.id) ORDER BY item.created_at, item.rowid`,
     );
     const file = (value: unknown): FileRef | undefined => (value ? JSON.parse(value as string) : undefined);
     return rows.map((row) => ({
       id: row.id as string, kind: row.kind as ItemKind, title: row.title as string, text: row.text as string, file: file(row.file), small: file(row.small),
-      version: row.number as number, gives: row.gives as Item["gives"], removed: row.removed_at !== null, private: row.private === 1,
+      version: row.number as number, gives: row.gives as Item["gives"], removed: row.removed_at !== null, private: row.private === 1, pinned: row.pinned === 1,
       attached: attached.filter((one) => one.item_id === row.id).map((one) => one.conversation_id),
     }));
   }
 
   async addItem(item: Item, person: string): Promise<void> {
     await this.db.transaction(async (tx) => {
-      await tx.run("INSERT INTO item VALUES (?, ?, ?, ?, ?, NULL, 0)", item.id, await mapOf(tx, person), item.kind, person, Date.now());
+      await tx.run("INSERT INTO item (id, map_id, kind, created_by, created_at, pinned) VALUES (?, ?, ?, ?, ?, ?)", item.id, await mapOf(tx, person), item.kind, person, Date.now(), item.pinned ? 1 : 0);
       await putVersion(tx, item);
       for (const id of item.attached) await tx.run("INSERT INTO connection VALUES (?, ?, ?)", item.id, id, person);
     });
@@ -368,10 +378,11 @@ export class ProjectDb {
   setItemRemoved(id: string, removed: boolean) {
     return this.db.run("UPDATE item SET removed_at = ? WHERE id = ?", removed ? Date.now() : null, id);
   }
-  setPrivate(id: string, isPrivate: boolean) {
+  /** Hiding something also takes its pin off. */
+  setShown(id: string, seen: { private: boolean; pinned: boolean }) {
     // Both kinds have ids of their own, so only one of these finds anything.
     return this.db.transaction(async (tx) => {
-      for (const table of ["conversation", "item"]) await tx.run(`UPDATE ${table} SET private = ? WHERE id = ?`, isPrivate ? 1 : 0, id);
+      for (const table of ["conversation", "item"]) await tx.run(`UPDATE ${table} SET private = ?, pinned = ? WHERE id = ?`, seen.private ? 1 : 0, seen.pinned ? 1 : 0, id);
     });
   }
   setAttached(item: string, conversation: string, attached: boolean, person: string) {
@@ -407,6 +418,7 @@ export class ProjectDb {
       question: row.question as string,
       state: row.state as ExchangeState,
       parts: JSON.parse(row.parts as string),
+      told: row.told ? JSON.parse(row.told as string) : undefined,
       error: (row.error as string) ?? undefined,
       tokens: row.tokens ? JSON.parse(row.tokens as string) : undefined,
       firstEntry: (row.first_entry as number) ?? undefined,
@@ -421,14 +433,15 @@ export class ProjectDb {
   async addExchange(row: ExchangeRow, runId: string, person: string): Promise<void> {
     await this.db.transaction(async (tx) => {
       await tx.run(
-        `INSERT INTO exchange (id, conversation_id, parent_id, number, question, state, asked_by, created_at)
-         SELECT ?, id, head_id, ?, ?, ?, ?, ? FROM conversation WHERE id = ?`,
+        `INSERT INTO exchange (id, conversation_id, parent_id, number, question, state, asked_by, created_at, told)
+         SELECT ?, id, head_id, ?, ?, ?, ?, ?, ? FROM conversation WHERE id = ?`,
         row.id,
         row.number,
         row.question,
         row.state,
         person,
         row.createdAt,
+        row.told?.length ? JSON.stringify(row.told) : null,
         row.conversationId,
       );
       await tx.run("UPDATE conversation SET head_id = ? WHERE id = ?", row.id, row.conversationId);

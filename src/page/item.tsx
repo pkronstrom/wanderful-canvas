@@ -1,5 +1,5 @@
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { FileRef, Item, NodeLayout, UsedItem } from "../shared.ts";
+import type { FileRef, Item, NodeLayout, Told, UsedItem } from "../shared.ts";
 import type { Due } from "../path.ts";
 import { bytesOf } from "./api.ts";
 import { useCommands } from "./commands.ts";
@@ -174,6 +174,12 @@ function Trouble({ item }: { item: Item }) {
 
 export const Private = () => <span className="pv" title="Agents do not see this when they look over the canvas" aria-label="Private"><Icon name="hidden" /></span>;
 
+/** Shows that something is pinned, and takes the pin off. */
+export function Pin({ id }: { id: string }) {
+  const act = useCommands();
+  return <button className="ib pn1" title="Every conversation is told that this is here. Click to unpin" aria-label="Unpin" onClick={() => act.setPinned(id, false)}><Icon name="pin" /></button>;
+}
+
 /** A note over the whole page. */
 export function NoteReader({ item, conversations, close }: { item: Item; conversations: { id: string; name: string }[]; close: () => void }) {
   const act = useCommands();
@@ -185,7 +191,7 @@ export function NoteReader({ item, conversations, close }: { item: Item; convers
   return (
     <section className="reader" ref={root} tabIndex={-1} aria-label={item.title} onKeyDown={(event) => { if (event.key === "Escape") close(); }}>
       <header className="rh">
-        <nav aria-label="Note"><span><button aria-current>{item.title}</button></span></nav>{item.private && <Private />}
+        <nav aria-label="Note"><span><button aria-current>{item.title}</button></span></nav>{item.pinned && <Pin id={item.id} />}{item.private && <Private />}
         <button className="ib" onClick={close} aria-label="Back to the map" title="Back to the map"><Icon name="close" /></button>
       </header>
       <div className="rs"><div className="col doc">{item.problem ? <Trouble item={item} /> : <NoteBody item={item} focus={!item.text && !TOUCH} large />}</div></div>
@@ -228,6 +234,7 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, act
       <header className="hd" data-drag={id} onDoubleClick={() => item.kind === "note" && act.openReader(id)}>
         <Icon name={videoOf(item.text) && item.kind === "link" ? "play" : ICON[item.kind]} />
         <button className="nt" data-node-title={id} title={item.path ?? title} onClick={() => act.select(id)}>{title}</button>
+        {item.pinned && <Pin id={id} />}
         {item.private && <Private />}
         <button className="ib pen" onClick={() => act.removeItem(id)} aria-label={`Remove ${title}`} title="Remove from the map"><Icon name="trash" /></button>
         <button className={`ib ${open ? "op" : ""}`} onClick={() => act.arrange([{ ...layout, id, open: !open }])} aria-expanded={open} aria-label={open ? "Collapse" : "Expand"} title={open ? "Collapse" : "Expand"}><Icon name="chev" /></button>
@@ -268,10 +275,11 @@ export function Attached({ ids, changed, detach }: { ids: string[]; changed?: Re
   );
 }
 
-/** What a question was sent with. */
-export function Used({ used }: { used: UsedItem[] }) {
+/** What a question was sent with, and what it said about pinned boxes. */
+export function Used({ used = [], told = [] }: { used?: UsedItem[]; told?: Told[] }) {
   const act = useCommands();
   const items = useItems();
+  const list = (gone: boolean) => told.filter((one) => !!one.gone === gone).map((one) => one.title).join("\n");
   return (
     <div className="att">
       {used.map(({ id, kind, title, version }) => {
@@ -279,6 +287,7 @@ export function Used({ used }: { used: UsedItem[] }) {
         const note = !now || now.removed ? ", removed from the map" : now.version !== version ? ", changed since" : "";
         return <button className="ac" key={id} disabled={!now || now.removed} title={`${title}${note}`} onClick={() => act.select(id)}><Icon name={ICON[kind]} /><span>{title}</span>{note && <small>{note.slice(2)}</small>}</button>;
       })}
+      {told.length > 0 && <small className="told" title={[list(false) && `Told that these are pinned:\n${list(false)}`, list(true) && `Told that these are not pinned any more:\n${list(true)}`].filter(Boolean).join("\n\n")}><Icon name="pin" />{told.length}</small>}
     </div>
   );
 }

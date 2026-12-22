@@ -111,7 +111,7 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
           if (!KINDS.includes(kind)) throw new UserError("Unknown kind.");
           const file = optional(body, "file");
           return project.addItem({
-            id: text(body, "id"), kind, text: optional(body, "text"), name: optional(body, "name"), small: optional(body, "small"), attach: optional(body, "attach"), from: optional(body, "from"),
+            id: text(body, "id"), kind, text: optional(body, "text"), name: optional(body, "name"), small: optional(body, "small"), attach: optional(body, "attach"), pin: body.pin === true, from: optional(body, "from"),
             file: file === undefined ? undefined : { hash: file, mime: optional(body, "mime") ?? "" },
           });
         }
@@ -133,6 +133,7 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
         if (action !== "end" && action !== "release") throw new UserError("Unknown action.");
         return project.command(item, action);
       }
+      if (what === "pin" && item && method === "POST") return project.setPinned(item, body.on === true);
       if (what === "private" && item && method === "POST") return project.setPrivate(item, body.on === true);
       if (what === "conversation" && item && method === "POST") {
         switch (path[4]) {

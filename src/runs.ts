@@ -11,6 +11,7 @@ import { REFUSED, type Waiting } from "./engine/tools.ts";
 import { compose, Files, give, type Given, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf } from "./items.ts";
 import type { ConversationInfo, Exchange, FileRef, Item, LiveEvent, MapState, Mode, ModelRef, NewItem, NodeLayout, Place, ProjectInfo, RunningCommand } from "./shared.ts";
 import { type Canvas, open as openBox, overview, search, type Seen } from "./overview.ts";
+import { pinsFor, pinText } from "./pins.ts";
 import { dueOf, pathOf } from "./path.ts";
 import { type ConversationRow, type ExchangeRow, ProjectDb } from "./store/project-db.ts";
 import { Leftovers } from "./tools/leftovers.ts";
@@ -34,6 +35,7 @@ const toExchange = (row: ExchangeRow): Exchange => ({
   closed: row.closed,
   sent: row.firstEntry !== undefined || (!row.closed && row.state !== "queued" && row.state !== "failed"),
   used: row.used.length ? row.used.map(({ id, kind, title, version }) => ({ id, kind, title, version })) : undefined,
+  told: row.told,
 });
 
 const MAX_QUOTE = 4000;
@@ -276,7 +278,7 @@ export class Project {
       mode: "ask",
       unread: false,
       removed: false,
-      private: false,
+      private: false, pinned: false,
     };
     await this.db.addConversation(row, this.info.path, this.person);
     this.conversations.set(row.id, row);
@@ -384,7 +386,7 @@ export class Project {
   async addItem(wanted: NewItem): Promise<void> {
     await this.inLine(async () => {
       if (this.items.has(wanted.id) || this.conversations.has(wanted.id)) return;
-      if (wanted.from !== undefined) return this.addExisting(wanted.id, wanted.from);
+      if (wanted.from !== undefined) return this.addExisting(wanted.id, wanted.from, wanted.pin === true);
       const { id, kind } = wanted;
       let text = wanted.text?.replaceAll("\r\n", "\n") ?? "";
       let gives: Item["gives"] = "all";
@@ -421,7 +423,7 @@ export class Project {
         }
       }
       if (wanted.attach) this.get(wanted.attach);
-      const item: Item = { id, kind, title: titleOf(kind, text, wanted.name), text, file, small, version: 1, gives, attached: wanted.attach ? [wanted.attach] : [], removed: false, private: false };
+      const item: Item = { id, kind, title: titleOf(kind, text, wanted.name), text, file, small, version: 1, gives, attached: wanted.attach ? [wanted.attach] : [], removed: false, private: false, pinned: wanted.pin === true };
       await this.db.addItem(item, this.person);
       try {
         await this.boxes.add(item);
@@ -439,13 +441,13 @@ export class Project {
   }
 
   /** Puts a file that is already in the project on the map. It stays where it is, and the box follows it. */
-  private async addExisting(id: string, path: string): Promise<void> {
+  private async addExisting(id: string, path: string, pinned: boolean): Promise<void> {
     const found = this.others().includes(path) ? await this.boxes.inProject(path) : undefined;
     if (!found) throw new UserError("This file is not in the project any more, or is already on the canvas.");
     const { bytes, stamp } = found;
     const name = basename(path);
     const words = bytes && /\.(md|markdown)$/i.test(name) ? readNote(bytes) : undefined;
-    const base = { id, version: 1, attached: [], removed: false, private: false };
+    const base = { id, version: 1, attached: [], removed: false, private: false, pinned };
     let item: Item;
     if (words !== undefined) item = { ...base, kind: "note", title: titleOf("note", words), text: words, gives: words.length > MAX_SENT ? "part" : "all" };
     else {
@@ -516,14 +518,25 @@ export class Project {
   }
 
   /** Whether agents see a conversation or a box when they look over the canvas. */
-  async setPrivate(id: string, isPrivate: boolean): Promise<void> {
+  setPrivate(id: string, isPrivate: boolean): Promise<void> {
+    return this.setSeen(id, () => ({ private: isPrivate, pinned: false }));
+  }
+  /** Whether every conversation is told that this is there. */
+  setPinned(id: string, pinned: boolean): Promise<void> {
+    return this.setSeen(id, (now) => {
+      if (pinned && now.private) throw new UserError("This is hidden from agents. Let them see it first.");
+      return { private: now.private, pinned };
+    });
+  }
+  private async setSeen(id: string, change: (now: { private: boolean; pinned: boolean }) => { private: boolean; pinned: boolean }): Promise<void> {
     await this.inLine(async () => {
       const row = this.conversations.get(id);
       const item = this.items.get(id);
       if (!row && !item) throw new UserError("This is not here.");
-      await this.db.setPrivate(id, isPrivate);
-      if (item) return this.setItem({ ...item, private: isPrivate });
-      row!.private = isPrivate;
+      const seen = change((item ?? row)!);
+      await this.db.setShown(id, seen);
+      if (item) return this.setItem({ ...item, ...seen });
+      Object.assign(row!, seen);
       this.tellInfo(row!);
     });
   }
@@ -630,6 +643,7 @@ export class Project {
       if (!row.model) throw new UserError("Sign in and pick a model first.");
       await this.boxes.check(true);
       const used = await this.gather(items, row.model, row.id);
+      const told = pinsFor(row.id, [...this.items.values()], [...this.conversations.values()], [...this.exchanges.values()].flat().map(toExchange));
       const list = this.exchanges.get(conversationId)!;
       const last = list.at(-1);
       for (const failed of list.filter((item) => !item.closed && item.state === "failed")) {
@@ -652,6 +666,7 @@ export class Project {
         createdAt: Date.now(),
         closed: false,
         used,
+        told: told.length ? told : undefined,
       };
       const runId = crypto.randomUUID();
       await this.db.addExchange(exchange, runId, this.person);
@@ -696,7 +711,7 @@ export class Project {
   private async start(runId: string, exchange: ExchangeRow, again: boolean): Promise<void> {
     this.runExchange.set(runId, exchange.id);
     const conversation = this.conversations.get(exchange.conversationId)!;
-    const question = await compose(wording(exchange, conversation.from), exchange.used, this.files);
+    const question = await compose(wording(exchange, conversation.from), exchange.used, this.files, pinText(exchange.told ?? []));
     return new Promise((placed, refused) => {
       this.engine
         .run(conversation.engineId, { id: runId, question, again, firstEntry: exchange.firstEntry }, placed)
@@ -882,6 +897,7 @@ export class Project {
       unread: row.unread,
       removed: row.removed,
       private: row.private,
+      pinned: row.pinned,
       mode: row.mode,
       instructionsChanged: currentInstructions !== row.instructionsHash,
     };

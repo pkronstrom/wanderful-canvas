@@ -1,7 +1,7 @@
 import type { ConversationInfo, Exchange, Item } from "./shared.ts";
 
 /** Every exchange from the first conversation down to this one, oldest first, also those that were never sent. */
-function lineOf(conversationId: string, conversations: readonly Pick<ConversationInfo, "id" | "from">[], exchanges: readonly Exchange[]): Exchange[] {
+export function lineOf(conversationId: string, conversations: readonly Pick<ConversationInfo, "id" | "from">[], exchanges: readonly Exchange[]): Exchange[] {
   const path: Exchange[] = [];
   let until = Infinity;
   for (let id: string | undefined = conversationId; id !== undefined; ) {

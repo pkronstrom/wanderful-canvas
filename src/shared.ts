@@ -69,12 +69,17 @@ export type Item = {
   removed: boolean;
   /** Agents do not see it when they look over the canvas. */
   private: boolean;
+  /** Every conversation is told that it is there. */
+  pinned: boolean;
 };
+
+/** What a question said about a pinned box. `gone`: it is not pinned any more. */
+export type Told = { id: string; what: string; title: string; gone?: boolean };
 
 /** An item as a question was given it. */
 export type UsedItem = Pick<Item, "id" | "kind" | "title" | "version">;
 
-export type NewItem = { id: string; kind: ItemKind; text?: string; name?: string; file?: { hash: string; mime: string }; small?: string; attach?: string; /** A file that is already in the project, from the list of those. Its kind follows from what it is. */ from?: string };
+export type NewItem = { id: string; kind: ItemKind; text?: string; name?: string; file?: { hash: string; mime: string }; small?: string; attach?: string; pin?: boolean; /** A file that is already in the project, from the list of those. Its kind follows from what it is. */ from?: string };
 
 /** `held`: a command was cut off, and the user chooses whether to go on. */
 export type ExchangeState = "queued" | "running" | "waiting" | "held" | "finished" | "failed" | "stopped";
@@ -95,6 +100,8 @@ export type Exchange = {
   sent: boolean;
   /** What it was sent with. */
   used?: UsedItem[];
+  /** What it was told about pinned boxes. */
+  told?: Told[];
 };
 
 /** What may run without asking. `edits`: file changes in the project. `auto`: those, and commands a checker lets through. */
@@ -121,6 +128,8 @@ export type ConversationInfo = {
   removed: boolean;
   /** Agents of other conversations do not see it. */
   private: boolean;
+  /** Every other conversation is told that it is there. */
+  pinned: boolean;
   mode: Mode;
   /** AGENTS.md or CLAUDE.md is different from what this conversation was started with. */
   instructionsChanged: boolean;

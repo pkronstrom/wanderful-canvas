@@ -4,7 +4,7 @@ import type { NewItem } from "../shared.ts";
 /** `path`: a file that is already in the project. */
 export type Piece = { file?: File; text?: string; plain?: boolean; path?: string };
 /** What to make of it. Files are sent to the project before the box is made. */
-export type Made = Pick<NewItem, "kind" | "text" | "name" | "from"> & { file?: Blob; small?: Blob };
+export type Made = Pick<NewItem, "kind" | "text" | "name" | "from" | "pin"> & { file?: Blob; small?: Blob };
 /** Returns nothing to leave the piece to the next handler. */
 export type Handler = (piece: Piece) => Made | undefined | Promise<Made | undefined>;
 

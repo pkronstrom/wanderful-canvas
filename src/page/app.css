@@ -173,3 +173,4 @@ button,.stage{-webkit-tap-highlight-color:transparent}button{touch-action:manipu
 
 .menu .where{margin:8px 0 0;padding:0 4px}@media(min-width:561px){.menu .narrow{display:none}}.menu .where label{align-items:flex-start;padding:4px 0}.menu .where span{overflow:visible;white-space:normal}
 .look .ans img{max-height:110px}
+.pn1{color:var(--mut)}.pn1 .i{width:12px;height:12px}.told{display:inline-flex;align-items:center;gap:2px;color:var(--mut)}.told .i{width:10px;height:10px}
