@@ -160,12 +160,15 @@ export class Boxes {
     return item.file && this.files.read(item.file.hash);
   }
 
-  /** Gives a box its file. The row goes first, so a file that was cut off is written again at the next start. */
-  async add(item: Item, upgrade = false): Promise<void> {
+  /**
+   * Gives a box its file. The row goes first, so a file that was cut off is written again at the next start.
+   * `name`: the name that a note's file came with, which it keeps.
+   */
+  async add(item: Item, { upgrade = false, name }: { upgrade?: boolean; name?: string } = {}): Promise<void> {
     const bytes = await this.saved(item);
     if (!bytes) return;
-    const path = item.kind === "note" ? this.folder.free(fileName(item.title, ".md")) : this.folder.free(item.kind === "link" ? fileName(item.title, ".md") : keptName(item.title), "files");
-    const row: BoxFile = { itemId: item.id, path, mine: true, ownName: item.kind !== "note" };
+    const path = item.kind === "note" ? this.folder.free(name ? keptName(name) : fileName(item.title, ".md")) : this.folder.free(item.kind === "link" ? fileName(item.title, ".md") : keptName(item.title), "files");
+    const row: BoxFile = { itemId: item.id, path, mine: true, ownName: item.kind !== "note" || !!name };
     await this.set(row);
     try {
       await this.set({ ...row, stamp: this.folder.write(path, bytes, true) });
@@ -459,7 +462,7 @@ export class Boxes {
       const there = row && bytes && this.folder.read(row.path);
       // Written just before a crash. With other words in it, it belongs to somebody else.
       if (row && there && there.stamp.hash === hashOf(bytes)) await this.set({ ...row, stamp: there.stamp });
-      else await this.add(item, true);
+      else await this.add(item, { upgrade: true });
     }
     await this.show(item);
   }

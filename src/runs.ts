@@ -413,7 +413,7 @@ export class Project {
       if (maker && there?.kind === "note" && wanted.kind === "note" && there.text === wanted.text?.replaceAll("\r\n", "\n")) await this.sees(maker, there);
       if (there || this.conversations.has(wanted.id)) return;
       if (wanted.from !== undefined) return this.addExisting(wanted.id, wanted.from, { ...more, pinned: wanted.pin === true });
-      const { id, kind } = wanted;
+      const { id } = wanted;
       let text = wanted.text?.replaceAll("\r\n", "\n") ?? "";
       let gives: Item["gives"] = "all";
       let file: FileRef | undefined, small: FileRef | undefined;
@@ -422,6 +422,11 @@ export class Project {
         if (!bytes) throw new UserError("This file did not arrive. Add it again.");
         return bytes;
       };
+      // A Markdown file is a note: shown and changed like the ones that were written here.
+      const words = wanted.kind === "file" && /\.(md|markdown)$/i.test(wanted.name ?? "") ? readNote(await stored(wanted.file?.hash ?? "")) : undefined;
+      const fileName = words === undefined ? undefined : wanted.name;
+      const kind = words === undefined ? wanted.kind : "note";
+      text = words ?? text;
       if (kind === "note") {
         if (text.length > MAX_NOTE) throw new UserError("This text is too long for a note. Save it as a file and add that.");
         if (text.length > MAX_SENT) gives = "part";
@@ -449,10 +454,10 @@ export class Project {
         }
       }
       if (wanted.attach) this.get(wanted.attach);
-      const item: Item = { id, kind, title: titleOf(kind, text, wanted.name), text, file, small, version: 1, gives, attached: wanted.attach ? [wanted.attach] : [], removed: false, private: false, pinned: wanted.pin === true, ...more };
+      const item: Item = { id, kind, title: titleOf(kind, text, fileName ? undefined : wanted.name), text, file, small, version: 1, gives, attached: wanted.attach ? [wanted.attach] : [], removed: false, private: false, pinned: wanted.pin === true, ...more };
       await this.db.addItem(item, this.person);
       try {
-        await this.boxes.add(item);
+        await this.boxes.add(item, { name: fileName });
       } catch (error) {
         await this.db.dropItem(id);
         throw error;

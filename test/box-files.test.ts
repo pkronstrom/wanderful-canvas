@@ -315,3 +315,15 @@ test("a file in the folder becomes a box where it is, and removing the box leave
   await p.project.recoverItem(ideas);
   expect(readFileSync(join(root, "Ideas.md"), "utf8")).toBe("# Other\nferns");
 });
+
+test("a Markdown file that is dropped becomes a note, and keeps the name it came with", async () => {
+  const id = await file("# Things at home\r\n\r\n- Pillow\r\n", "Catalogue.md");
+  expect(item(id)).toMatchObject({ kind: "note", title: "Things at home", text: "# Things at home\n\n- Pillow\n", path: "Catalogue.md" });
+  await p.project.editItem(id, "# Other words\n", item(id).stamp);
+  expect(words("Catalogue.md")).toBe("# Other words\n");
+  await restart();
+  expect(item(id)).toMatchObject({ kind: "note", title: "Other words", path: "Catalogue.md" });
+  // Not words after all, or not Markdown: a file as before.
+  expect(item(await file(new Uint8Array([0, 1, 2]), "odd.md"))).toMatchObject({ kind: "file", gives: "name" });
+  expect(item(await file("plain", "a.txt"))).toMatchObject({ kind: "file", title: "a.txt" });
+});
