@@ -21,7 +21,7 @@ export const DueContext = createContext<ReadonlyMap<string, Due[]>>(new Map());
 const NOTHING_DUE: Due[] = [];
 export const useDue = (conversation: string) => useContext(DueContext).get(conversation) ?? NOTHING_DUE;
 
-const ICON = { note: "note", link: "link", image: "image", file: "file" } as const;
+const ICON = { note: "md", link: "link", image: "image", file: "clip" } as const;
 const sizeOf = (bytes: number) => (bytes < 1e6 ? `${Math.max(1, Math.round(bytes / 1000))} kB` : `${(bytes / 1e6).toFixed(1)} MB`);
 
 /** An address for a stored file that only this page can use. */

@@ -76,7 +76,7 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
       style={{ left: x, top: y, width: (open ? layout?.w : layout?.lowW) ?? WIDTH, height: open ? layout?.h : layout?.lowH, maxHeight: open && !layout?.h ? 430 : undefined, visibility: hidden ? "hidden" : undefined, ["--bc" as string]: hue }}
     >
       <header className="hd" data-drag={id} onDoubleClick={() => !renaming && act.openReader(id)}>
-        <Icon name={conversation.from ? "branch" : "chat"} />
+        <Icon name={conversation.from ? "branch" : "agent"} />
         {renaming ? (
           <input className="ren" name="name" aria-label="Name" defaultValue={conversation.name} autoFocus onFocus={(event) => event.target.select()}
             onBlur={(event) => rename(event.target.value)}
@@ -182,7 +182,7 @@ export function BlankNode({ hidden, enlarge, ...parts }: BlankParts & { hidden: 
   return (
     <section className="node draft" data-node={blank.id} style={{ left: x, top: y, width: WIDTH, visibility: hidden ? "hidden" : undefined }} aria-label={draft.title}>
       <header className="hd" data-drag={blank.id} onDoubleClick={enlarge}>
-        <Icon name={blank.from ? "branch" : "chat"} /><strong className="nt">{draft.title}</strong>
+        <Icon name={blank.from ? "branch" : "agent"} /><strong className="nt">{draft.title}</strong>
         <button className="ib" onClick={enlarge} aria-label={`Open ${draft.title} full screen`} title="Open full screen"><Icon name="full" /></button>
         <button className="ib" onClick={draft.discard} aria-label="Discard" title="Discard"><Icon name="close" /></button>
       </header>

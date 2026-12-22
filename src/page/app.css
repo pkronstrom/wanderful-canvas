@@ -126,7 +126,7 @@ mark{background:color-mix(in srgb,var(--bc,var(--mag)) 9%,transparent);color:inh
 [data-theme=minimal] #bar{background:var(--sea);color:var(--ink)}[data-theme=minimal] #bar b{font-weight:500}[data-theme=minimal] #bar select{border-color:transparent}[data-theme=minimal] #bar :is(button,select):hover{background:var(--soft)}[data-theme=minimal] #bar .asks{background:var(--tint);color:var(--mag)}
 [data-theme=minimal] .stage{background-image:none}
 [data-theme=minimal] .node{border-radius:6px}[data-theme=minimal] .node:hover{border-color:var(--lit)}[data-theme=minimal] .node.on{border-color:var(--deep);box-shadow:0 6px 22px #1f262314}[data-theme=minimal] .node.draft{border-color:var(--mag)}
-[data-theme=minimal] .hd{min-height:32px;padding-left:12px;border-bottom-color:transparent}[data-theme=minimal] .hd>.i{display:none}[data-theme=minimal] .nt{font-size:calc(13px*var(--text));font-weight:500}
+[data-theme=minimal] .hd{min-height:32px;padding-left:9px;border-bottom-color:transparent}[data-theme=minimal] .hd>.i{width:12px;height:12px;flex:none;opacity:.75}[data-theme=minimal] .nt{font-size:calc(13px*var(--text));font-weight:500}
 [data-theme=minimal] .ck{border-bottom-color:transparent}[data-theme=minimal] .ck.out{background:none}[data-theme=minimal] .row{min-height:30px;padding:4px 12px}[data-theme=minimal] .row .t{font-weight:400}
 [data-theme=minimal] .op>.row{background:none;margin-bottom:0}[data-theme=minimal] .op>.row .t{font-weight:500}[data-theme=minimal] .bd{padding:2px 12px 8px}[data-theme=minimal] .med{padding:4px 12px 8px}
 
