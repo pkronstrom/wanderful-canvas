@@ -38,13 +38,20 @@ export const bytesOf = async (hash: string): Promise<ArrayBuffer> =>
 /** Follows a conversation until `signal` aborts. Connects again after a drop, which starts with everything. */
 export async function follow(path: string, onEvent: (event: LiveEvent) => void, onLink: (state: "ok" | "lost" | "signed-out") => void, signal: AbortSignal) {
   while (!signal.aborted) {
+    // A phone that slept can keep a dead connection open. The server says something every 15 seconds.
+    const quiet = new AbortController();
+    let heard = Date.now();
+    const look = () => void (Date.now() - heard > 35_000 && quiet.abort());
+    const timer = setInterval(look, 5000);
+    document.addEventListener("visibilitychange", look);
     try {
-      const response = await check(await reach(path, { headers: headers(), signal }));
+      const response = await check(await reach(path, { headers: headers(), signal: AbortSignal.any([signal, quiet.signal]) }));
       onLink("ok");
       const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
       for (let rest = ""; ; ) {
         const { value, done } = await reader.read();
         if (done) break;
+        heard = Date.now();
         const lines = (rest + value).split("\n");
         rest = lines.pop()!;
         for (const line of lines) onEvent(JSON.parse(line));
@@ -52,6 +59,9 @@ export async function follow(path: string, onEvent: (event: LiveEvent) => void, 
     } catch (error) {
       if (signal.aborted) return;
       if (error instanceof SignedOut) return onLink("signed-out");
+    } finally {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", look);
     }
     if (signal.aborted) return;
     onLink("lost");

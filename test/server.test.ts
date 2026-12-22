@@ -37,6 +37,18 @@ test("only a caller with the secret, the right address and no foreign website ge
   expect(front.headers.get("content-security-policy")).toContain("default-src 'none'");
 });
 
+test("one more address is let in when it is set, over HTTPS only", async () => {
+  const { serve } = await import("../src/server.ts");
+  const one = serve({ port: 0, secret: "s", page, projects: { list: async () => [] } as never, access: {} as never, db: {} as never, also: "mac.example.ts.net:8447" });
+  const get = (headers: Record<string, string>) => fetch(`http://127.0.0.1:${one.port}/api/projects`, { headers: { authorization: "Bearer s", ...headers } }).then((answer) => answer.status);
+  expect(await get({ host: "mac.example.ts.net:8447", origin: "https://mac.example.ts.net:8447" })).toBe(200);
+  expect(await get({ host: "mac.example.ts.net:8447", origin: "http://mac.example.ts.net:8447" })).toBe(403);
+  expect(await get({ host: "mac.example.ts.net:8447", origin: "https://evil.example" })).toBe(403);
+  expect(await get({ host: "mac.example.ts.net" })).toBe(403);
+  expect(await get({ host: "mac.example.ts.net:8447", authorization: "" })).toBe(401);
+  await one.stop(true);
+});
+
 test("files go in and out as they are, only for a caller with the secret", async () => {
   const { id } = (await (await call("projects", { path: root })).json()) as ProjectInfo;
   const headers = { authorization: `Bearer ${key}` };

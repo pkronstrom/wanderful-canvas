@@ -6,7 +6,7 @@ import type { ItemKind, LiveEvent, ModelRef, Thinking, NodeLayout } from "./shar
 import type { AppDb } from "./store/app-db.ts";
 
 export type Page = { html: string; js: string; css: string };
-type Options = { port: number; secret: string; page: Page; projects: Projects; access: ModelAccess; db: AppDb };
+type Options = { port: number; secret: string; page: Page; projects: Projects; access: ModelAccess; db: AppDb; also?: string };
 type Body = Record<string, unknown>;
 
 const SAFE = {
@@ -42,8 +42,11 @@ const provider = (value: string) => {
   return value;
 };
 
-/** Listens on this computer only. Every call needs the secret made at startup, and other websites are refused. */
-export function serve({ port, secret, page, projects, access, db }: Options) {
+/**
+ * `also`: one more address that is let in, for a private HTTPS proxy on this computer such as Tailscale Serve.
+ * Listens on this computer only. Every call needs the secret made at startup, and other websites are refused.
+ */
+export function serve({ port, secret, page, projects, access, db, also }: Options) {
   const files: Record<string, [string, string]> = {
     "/": [page.html, "text/html; charset=utf-8"],
     "/app.js": [page.js, "text/javascript; charset=utf-8"],
@@ -157,9 +160,9 @@ export function serve({ port, secret, page, projects, access, db }: Options) {
       const json = (value: unknown, status = 200) => Response.json(value ?? null, { status, headers: SAFE });
       // Another name in Host means a website pointed its own address at this computer.
       const host = request.headers.get("host");
-      if (host !== `127.0.0.1:${server.port}` && host !== `localhost:${server.port}`) return json({ error: "Wrong address" }, 403);
+      if (host !== `127.0.0.1:${server.port}` && host !== `localhost:${server.port}` && (!also || host !== also)) return json({ error: "Wrong address" }, 403);
       const origin = request.headers.get("origin");
-      if (origin !== null && origin !== `http://${host}`) return json({ error: "Other websites are not allowed" }, 403);
+      if (origin !== null && origin !== `${host === also ? "https" : "http"}://${host}`) return json({ error: "Other websites are not allowed" }, 403);
 
       const file = request.method === "GET" ? files[url.pathname] : undefined;
       if (file) return new Response(file[0], { headers: { ...SAFE, "content-type": file[1] } });

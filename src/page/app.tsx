@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { ProjectInfo, ProjectListItem } from "../shared.ts";
 import { get, messageOf, post, SignedOut } from "./api.ts";
-import { readLook, showLook } from "./look.ts";
+import { followKeyboard, HERE, readLook, showLook } from "./look.ts";
 import { Icon } from "./parts.tsx";
 import { ProjectView } from "./project.tsx";
 import { Gone } from "./sign-ins.tsx";
@@ -51,8 +51,8 @@ function Home() {
     <main className="hin">
       <h1>Projects</h1>
       <form className="hs" onSubmit={(event) => { event.preventDefault(); void open(path); }}>
-        <input value={path} onChange={(event) => setPath(event.target.value)} placeholder="~/Projects/garden" aria-label="Folder path" autoFocus />
-        {path ? <button className="chip pri">Open</button> : <button type="button" className="chip pri" onClick={pick}><Icon name="folder" />Open folder</button>}
+        <input value={path} onChange={(event) => setPath(event.target.value)} placeholder="~/Projects/garden" aria-label="Folder path" autoFocus={HERE} />
+        {path || !HERE ? <button className="chip pri" disabled={!path}>Open</button> : <button type="button" className="chip pri" onClick={pick}><Icon name="folder" />Open folder</button>}
       </form>
       {error && <p className="err" role="alert">{error}</p>}
       <ul className="list">
@@ -73,4 +73,5 @@ function Home() {
 }
 
 showLook(readLook());
+followKeyboard();
 createRoot(document.getElementById("app")!).render(<App />);

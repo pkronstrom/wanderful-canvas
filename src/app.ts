@@ -71,7 +71,7 @@ export async function start(page: Page, prepare?: (access: ModelAccess, db: AppD
   const projects = new Projects(dir, db, access.models);
   const secret = randomBytes(32).toString("base64url");
   const wanted = Number(process.env.WANDERFUL_PORT ?? PORT);
-  const listen = (port: number) => serve({ port, secret, page, projects, access, db });
+  const listen = (port: number) => serve({ port, secret, page, projects, access, db, also: process.env.WANDERFUL_ALSO });
   let server: ReturnType<typeof serve>;
   try {
     server = listen(wanted);

@@ -270,7 +270,7 @@ export function ProjectView({ id }: { id: string }) {
           {asking.length > 0 && <button className="asks" onClick={() => act.select(asking[0]!.id)}>{asking.length === 1 ? "1 needs your answer" : `${asking.length} need your answer`}</button>}
           {current && models && models.models.length > 0 && <ModelPicker name={nameOf(current)} model={current.model} models={models.models} pick={(model) => act.setModel(current.id, model)} />}
           <button onClick={() => setMenu(!menu)} aria-expanded={menu}>View</button>
-          <button onClick={() => setSettings(!settings)} aria-expanded={settings}>Sign-ins</button>
+          <button className="wide" onClick={() => setSettings(!settings)} aria-expanded={settings}>Sign-ins</button>
         </header>
         {menu && (
           <div className="menu" onKeyDown={(event) => { if (event.key === "Escape") setMenu(false); }}>
@@ -278,6 +278,7 @@ export function ProjectView({ id }: { id: string }) {
             <label><input type="checkbox" name="colours" checked={look.colours} onChange={() => setLook({ ...look, colours: !look.colours })} />Colour branches</label>
             <label><input type="checkbox" name="debug" checked={look.debug} onChange={() => setLook({ ...look, debug: !look.debug })} />Debug info, such as tokens</label>
             <label>Theme <select name="theme" value={look.theme} onChange={(event) => setLook({ ...look, theme: event.target.value as Look["theme"] })}><option value="minimal">Minimal</option><option value="technical">Technical</option></select></label>
+            <button className="chip narrow" onClick={() => { setMenu(false); setSettings(!settings); }}>Sign-ins</button>
             {removed.length + removedItems.length > 0 && <h2>Removed</h2>}
             {removed.map((item) => <div key={item.id}><span>{nameOf(item)}</span><button className="chip" onClick={() => act.restore([item.id])}>Restore</button></div>)}
             {removedItems.map((item) => <div key={item.id}><span>{item.title}</span><button className="chip" onClick={() => post(`projects/${id}/item/${item.id}/restore`).catch(fail)}>Restore</button></div>)}

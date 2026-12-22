@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useCommands } from "./commands.ts";
+import { TOUCH } from "./look.ts";
 import { Icon } from "./parts.tsx";
 
 /** A row or paragraph the pointer is on, with the place for its button. */
@@ -23,6 +24,17 @@ function rangeOf(block: Element): Range {
   const inner = block.matches("li") && [...block.children].find((child) => child.matches("ul, ol"));
   if (inner) range.setEndBefore(inner);
   return range;
+}
+
+/** Where the button of a block goes: after its last word. Nowhere when that is out of view or too small to read. */
+function rowOf(block: Element): Row | undefined {
+  const last = [...rangeOf(block).getClientRects()].filter((rect) => rect.width > 0).at(-1);
+  const frame = block.closest(".sc, .rs")?.getBoundingClientRect();
+  if (!last || !frame) return undefined;
+  const middle = last.top + last.height / 2;
+  if (middle < frame.top || middle > frame.bottom || last.height < 9) return undefined;
+  const size = TOUCH ? 36 : 20;
+  return { block, left: Math.min(last.right + 3, frame.right - size), top: middle - size / 2 };
 }
 
 type Pick = { exchange: string; quote: string; left: number; top: number; id: string };
@@ -74,6 +86,29 @@ export function PassageAsk() {
       document.removeEventListener("pointerdown", leave, true);
     };
   }, []);
+  // Fingers: a long press selects text without the events a mouse gives, so wait until the selection rests.
+  // A tap on a row shows its button.
+  useEffect(() => {
+    if (!TOUCH) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const rest = () => {
+      clearTimeout(timer);
+      if (!pop.current?.contains(document.activeElement)) timer = setTimeout(() => document.dispatchEvent(new Event("pointerup")), 500);
+    };
+    const tap = (event: MouseEvent) => {
+      const target = event.target as Element;
+      if (target.closest(".rowb, .pop, a, mark, button") || pop.current) return;
+      const block = blockAt(target);
+      setRow(block && getSelection()?.isCollapsed ? rowOf(block) : undefined);
+    };
+    document.addEventListener("selectionchange", rest);
+    document.addEventListener("click", tap);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("selectionchange", rest);
+      document.removeEventListener("click", tap);
+    };
+  }, []);
   // The small button after the row the pointer is on.
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -91,13 +126,7 @@ export function PassageAsk() {
         timer = setTimeout(() => setRow(undefined), 250);
         return;
       }
-      const last = [...rangeOf(block).getClientRects()].filter((rect) => rect.width > 0).at(-1);
-      const frame = block.closest(".sc, .rs")?.getBoundingClientRect();
-      if (!last || !frame) return;
-      const middle = last.top + last.height / 2;
-      // Out of view, or the map is zoomed out too far to read.
-      if (middle < frame.top || middle > frame.bottom || last.height < 9) return setRow(undefined);
-      setRow((old) => (old?.block === block ? old : { block, left: Math.min(last.right + 3, frame.right - 20), top: middle - 10 }));
+      setRow((old) => (old?.block === block ? old : rowOf(block)));
     };
     document.addEventListener("pointerover", over);
     document.addEventListener("scroll", hide, true);
@@ -136,7 +165,7 @@ export function PassageAsk() {
         setBusy(false);
         if (done) setPick(undefined);
       }}>
-      <input name="question" autoFocus aria-label="Question about the passage, in a new branch" placeholder="Ask about this in a new branch" autoComplete="off" />
+      <input name="question" autoFocus={!TOUCH} aria-label="Question about the passage, in a new branch" placeholder="Ask about this in a new branch" autoComplete="off" />
       <button disabled={busy}><Icon name="branch" />Branch</button>
     </form>
   );

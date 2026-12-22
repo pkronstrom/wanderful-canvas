@@ -2,6 +2,7 @@ import { type FormEvent, memo, useLayoutEffect, useRef, useState } from "react";
 import type { ConversationInfo, Exchange } from "../shared.ts";
 import { useCommands } from "./commands.ts";
 import { Attached, PickFiles, Used, useItems } from "./item.tsx";
+import { TOUCH } from "./look.ts";
 import { Icon, type Mark, Parts } from "./parts.tsx";
 
 const NONE: ConversationInfo[] = [];
@@ -103,7 +104,7 @@ export function Composer({ conversation, working, focus }: { conversation: Conve
     box.current.style.height = `${Math.min(box.current.scrollHeight + 2, 180)}px`;
   }, [text]);
   useLayoutEffect(() => {
-    if (focus) box.current?.focus({ preventScroll: true });
+    if (focus && !TOUCH) box.current?.focus({ preventScroll: true });
   }, [focus]);
   const send = async (event?: FormEvent) => {
     event?.preventDefault();

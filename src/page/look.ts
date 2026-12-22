@@ -14,3 +14,21 @@ export function keepLook(look: Look): void {
   localStorage.setItem("look", JSON.stringify(look));
   showLook(look);
 }
+
+/** Fingers, not a mouse. Fields are then not focused by themselves, because that opens the keyboard. */
+export const TOUCH = globalThis.matchMedia?.("(pointer: coarse)").matches ?? false;
+/** Whether this page is open on the computer that Wanderful runs on. */
+export const HERE = /^(127\.0\.0\.1|localhost)$/.test(globalThis.location?.hostname ?? "");
+
+/** Keeps the page above the phone's keyboard, which otherwise covers the question field. */
+export function followKeyboard(): void {
+  const view = window.visualViewport;
+  if (!TOUCH || !view) return;
+  const fit = () => {
+    if (view.scale !== 1) return;
+    document.documentElement.style.setProperty("--page", `${view.height}px`);
+    scrollTo(0, 0);
+  };
+  view.addEventListener("resize", fit);
+  fit();
+}

@@ -1,0 +1,45 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Icon } from "./parts.tsx";
+
+export type Choice = { label: string; icon?: Parameters<typeof Icon>[0]["name"]; run: () => void };
+export type MenuAt = { x: number; y: number; title: string; choices: Choice[] };
+
+/** The menu of a right click or a long press. Everything in it can also be done another way. */
+export function Menu({ menu, close }: { menu: MenuAt; close: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [place, setPlace] = useState({ left: menu.x, top: menu.y });
+  useLayoutEffect(() => {
+    const { offsetWidth: w, offsetHeight: h } = box.current!;
+    setPlace({ left: Math.max(8, Math.min(innerWidth - w - 8, menu.x)), top: Math.max(8, Math.min(innerHeight - h - 8, menu.y)) });
+    const before = document.activeElement as HTMLElement | null;
+    box.current!.querySelector("button")?.focus({ preventScroll: true });
+    return () => { if (document.activeElement === document.body) before?.focus?.({ preventScroll: true }); };
+  }, [menu]);
+  useEffect(() => {
+    const leave = (event: Event) => { if (!box.current?.contains(event.target as Node)) close(); };
+    document.addEventListener("pointerdown", leave, true);
+    document.addEventListener("wheel", close, { passive: true });
+    addEventListener("blur", close);
+    return () => {
+      document.removeEventListener("pointerdown", leave, true);
+      document.removeEventListener("wheel", close);
+      removeEventListener("blur", close);
+    };
+  }, [close]);
+  const keys = (event: React.KeyboardEvent) => {
+    event.stopPropagation();
+    if (event.key === "Escape" || event.key === "Tab") return event.preventDefault(), close();
+    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+    if (!step) return;
+    event.preventDefault();
+    const all = [...box.current!.querySelectorAll("button")];
+    all[(all.indexOf(document.activeElement as HTMLButtonElement) + step + all.length) % all.length]!.focus();
+  };
+  return (
+    <div className="cm" role="menu" aria-label={menu.title} ref={box} style={place} onKeyDown={keys} onContextMenu={(event) => event.preventDefault()}>
+      {menu.choices.map(({ label, icon, run }) => (
+        <button key={label} role="menuitem" onClick={() => { close(); run(); }}>{icon ? <Icon name={icon} /> : <i />}<span>{label}</span></button>
+      ))}
+    </div>
+  );
+}

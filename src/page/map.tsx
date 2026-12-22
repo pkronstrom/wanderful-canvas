@@ -2,6 +2,7 @@ import { type PointerEvent as ReactPointer, useCallback, useEffect, useLayoutEff
 import { pathOf } from "../path.ts";
 import type { ConversationInfo, Exchange, MapState } from "../shared.ts";
 import { messageOf, SignedOut } from "./api.ts";
+import { type Choice, Menu, type MenuAt } from "./menu.tsx";
 import { useCommands } from "./commands.ts";
 import { beside, type Box, clear, organize, place, type Rect, settle, wire } from "./layout.ts";
 import { huesOf, nameOf, parentOf, useByConversation, useStable } from "./model.ts";
@@ -343,9 +344,100 @@ export function MapView({ state, active, setActive, fail, goal, front, covered, 
     const box = stage.current!.getBoundingClientRect();
     return { x: (event.clientX - box.left - cam.current.x) / cam.current.z, y: (event.clientY - box.top - cam.current.y) / cam.current.z };
   };
+  // ---- the menu of a right click or a long press
+  const [menu, setMenu] = useState<MenuAt>();
+  const closeMenu = useCallback(() => setMenu(undefined), []);
+  const picker = useRef<HTMLInputElement>(null);
+  const pickFor = useRef<{ to?: string; from?: { clientX: number; clientY: number } }>({});
+  const lastConversation = useRef<string>(undefined);
+  if (conversations.some((item) => item.id === active)) lastConversation.current = active;
+  const addFiles = (to?: string, from?: { clientX: number; clientY: number }) => {
+    pickFor.current = { to, from };
+    picker.current!.click();
+  };
+  const pasteAt = async (from: { clientX: number; clientY: number }) => {
+    try {
+      const pieces: Piece[] = [];
+      for (const entry of await navigator.clipboard.read()) {
+        const image = entry.types.find((type) => type.startsWith("image/"));
+        if (entry.types.includes("text/plain")) pieces.push({ text: await (await entry.getType("text/plain")).text() });
+        else if (image) pieces.push({ file: new File([await entry.getType(image)], "Pasted picture", { type: image }) });
+      }
+      if (!pieces.some((piece) => piece.file || piece.text?.trim())) throw new Error("There is nothing to paste.");
+      await take(pieces, undefined, from);
+    } catch (error) {
+      fail(error instanceof DOMException ? new Error("The browser did not allow pasting.") : error);
+    }
+  };
+  const newNote = async (from: { clientX: number; clientY: number }) => {
+    const id = crypto.randomUUID();
+    const rect = clear({ ...at(from), w: ITEM_WIDTH, h: 120 }, [...latest.current.values()]);
+    try {
+      await act.addItem({ kind: "note", text: "" }, { id, x: Math.round(rect.x), y: Math.round(rect.y), open: true });
+      setActive(id);
+      setFocusItem(id);
+    } catch (error) {
+      fail(error);
+    }
+  };
+  /** False where the browser's own menu is the better one: words, links and fields. */
+  const openMenu = (target: Element, from: { clientX: number; clientY: number }): boolean => {
+    if (target.closest("input, textarea, select, a, iframe, .tools, .port, .draft")) return false;
+    const id = target.closest<HTMLElement>("[data-node]")?.dataset.node;
+    const choose = (title: string, choices: (Choice | false | undefined)[]) => {
+      setMenu({ x: from.clientX, y: from.clientY, title, choices: choices.filter((choice) => !!choice) });
+      return true;
+    };
+    if (!id) return choose("Canvas", [
+      { label: "New conversation here", icon: "chat", run: () => addBlank(undefined, at(from)) },
+      { label: "New note here", icon: "note", run: () => void newNote(from) },
+      { label: "Paste", icon: "file", run: () => void pasteAt(from) },
+      { label: "Add files…", icon: "clip", run: () => addFiles(undefined, from) },
+    ]);
+    const open = layouts.get(id)?.open ?? true;
+    const fold: Choice = { label: open ? "Collapse" : "Expand", icon: "chev", run: () => act.arrange([{ ...layouts.get(id), id, open: !open }], { front: id }) };
+    const item = items.find((one) => one.id === id);
+    if (item) {
+      const to = conversations.find((one) => one.id === lastConversation.current);
+      return choose(item.title, [
+        { label: "Ask about this", icon: "chat", run: () => { const rect = latest.current.get(id)!; addBlank(undefined, { x: rect.x + rect.w + 110, y: rect.y }, [id]); } },
+        to && !item.attached.includes(to.id) && { label: `Attach to “${nameOf(to)}”`, icon: "link", run: () => connect(id, to.id) },
+        item.kind === "link" && { label: "Open link", icon: "full", run: () => void window.open(item.text, "_blank", "noopener,noreferrer") },
+        !!item.file && { label: "Save a copy", icon: "file", run: () => act.saveFile(item) },
+        fold,
+        { label: "Remove", icon: "trash", run: () => act.removeItem(id) },
+      ]);
+    }
+    const conversation = conversations.find((one) => one.id === id);
+    if (!conversation || !target.closest(".hd, .med")) return false;
+    const answer = own.get(id)?.findLast((one) => one.closed && one.sent);
+    return choose(nameOf(conversation), [
+      { label: "Open full screen", icon: "full", run: () => act.openReader(id) },
+      answer && { label: "Branch from the latest answer", icon: "branch", run: () => addBlank(answer.id) },
+      { label: "Add files to the next question…", icon: "clip", run: () => addFiles(id) },
+      { label: "Rename", icon: "edit", run: () => world.current!.querySelector<HTMLElement>(`[data-node="${escape(id)}"] [title=Rename]`)?.click() },
+      fold,
+      { label: "Remove", icon: "trash", run: () => act.remove(id) },
+    ]);
+  };
+  const press = useRef<{ timer?: ReturnType<typeof setTimeout>; fired: boolean }>({ fired: false });
+  const endPress = () => clearTimeout(press.current.timer);
+  useEffect(() => endPress, []);
+
   const down = (event: ReactPointer) => {
+    endPress();
+    press.current.fired = false;
     if (event.button !== 0) return;
     const target = event.target as Element;
+    const finger = event.pointerType !== "mouse";
+    if (finger && !touches.current.size) {
+      const from = { clientX: event.clientX, clientY: event.clientY };
+      press.current.timer = setTimeout(() => {
+        if (moved.current || !openMenu(target, from)) return;
+        press.current.fired = true;
+        setDrag(undefined);
+      }, 500);
+    }
     touches.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     moved.current = false;
     if (touches.current.size === 2) {
@@ -364,7 +456,8 @@ export function MapView({ state, active, setActive, fail, goal, front, covered, 
       const from = latest.current.get(id)!;
       return setDrag({ type: size ? "size" : "node", id, ...start, from, to: from });
     }
-    if (!target.closest("[data-node], .tools")) setDrag({ type: "pan", ...start, from: cam.current });
+    // With a finger, a box that is not the current one does not hold the map still.
+    if (!target.closest(finger ? "input, textarea, .tools" : "[data-node], .tools")) setDrag({ type: "pan", ...start, from: cam.current });
   };
   const over = (event: ReactPointer) => {
     mouse.current = { clientX: event.clientX, clientY: event.clientY };
@@ -382,7 +475,8 @@ export function MapView({ state, active, setActive, fail, goal, front, covered, 
       return;
     }
     const [dx, dy] = [event.clientX - now.x, event.clientY - now.y];
-    if (!moved.current && Math.hypot(dx, dy) < 4) return;
+    if (!moved.current && Math.hypot(dx, dy) < (event.pointerType === "mouse" ? 4 : 9)) return;
+    endPress();
     if (!moved.current) {
       moved.current = true;
       stage.current!.setPointerCapture(event.pointerId);
@@ -398,6 +492,7 @@ export function MapView({ state, active, setActive, fail, goal, front, covered, 
     }
   };
   const up = (event: ReactPointer) => {
+    endPress();
     touches.current.delete(event.pointerId);
     const now = dragging.current;
     if (!now) return;
@@ -419,8 +514,8 @@ export function MapView({ state, active, setActive, fail, goal, front, covered, 
   };
   /** A click that ends a drag is not a click. */
   const click = (event: React.MouseEvent) => {
-    if (moved.current) {
-      moved.current = false;
+    if (moved.current || press.current.fired) {
+      moved.current = press.current.fired = false;
       event.stopPropagation();
       event.preventDefault();
       return;
@@ -438,7 +533,11 @@ export function MapView({ state, active, setActive, fail, goal, front, covered, 
     const step = { ArrowLeft: [-24, 0], ArrowRight: [24, 0], ArrowUp: [0, -24], ArrowDown: [0, 24] }[event.key];
     const rect = id && latest.current.get(id);
     if (!id || !rect) return;
-    if (step) {
+    if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) {
+      event.preventDefault();
+      const box = (event.target as HTMLElement).getBoundingClientRect();
+      openMenu(event.target as HTMLElement, { clientX: box.left, clientY: box.bottom });
+    } else if (step) {
       event.preventDefault();
       act.arrange([{ ...layouts.get(id), id, x: rect.x + step[0]!, y: rect.y + step[1]! }], { front: id });
     } else if (event.key === "Delete" || event.key === "Backspace") {
@@ -476,7 +575,11 @@ export function MapView({ state, active, setActive, fail, goal, front, covered, 
         event.preventDefault();
         void take(pieces, targetAt(event), event);
       }}
-      onClickCapture={click} onKeyDown={keys} onScroll={() => { stage.current!.scrollLeft = 0; stage.current!.scrollTop = 0; }}
+      onClickCapture={click}
+      onContextMenu={(event) => {
+        // Marked words keep the browser's menu, with Copy in it. Some phones send this after the long press.
+        if (press.current.fired || (event.button === 2 || event.ctrlKey ? getSelection()?.isCollapsed !== false && openMenu(event.target as Element, event) : (event.target as Element).closest(".hd, .is-image") || !(event.target as Element).closest("[data-node]"))) event.preventDefault();
+      }} onKeyDown={keys} onScroll={() => { stage.current!.scrollLeft = 0; stage.current!.scrollTop = 0; }}
       onFocus={(event) => { const id = (event.target as HTMLElement).closest<HTMLElement>("[data-node]")?.dataset.node; if (id && event.target.matches(":focus-visible") && !event.target.matches("textarea")) show(id); }}>
       <div className="world" ref={world} onScrollCapture={() => setScrolled((n) => n + 1)}>
         <Edges rects={shown} world={world} tick={scrolled} zoom={() => cam.current.z}
@@ -515,6 +618,8 @@ export function MapView({ state, active, setActive, fail, goal, front, covered, 
             title={port.exchange ? "Branch from here. Drag to choose the place" : "Ask about this. Drag to a conversation to attach it"} aria-label={!port.exchange ? "Ask about this" : `Branch from “${state.exchanges.find((item) => item.id === port.exchange)?.question.slice(0, 60)}”`}><Icon name="plus" /></button>
         )}
       </div>
+      {menu && <Menu menu={menu} close={closeMenu} />}
+      <input ref={picker} type="file" name="files" multiple hidden onChange={(event) => { const { to, from } = pickFor.current; void take([...event.target.files!].map((file) => ({ file })), to, from); event.target.value = ""; }} />
       <div className="tools left">
         <button onClick={() => addBlank(undefined)} title="New conversation"><Icon name="plus" /><span>New conversation</span></button>
         <PickFiles label="Add files" take={(files) => void take(files.map((file) => ({ file })), active)}><span>Add files</span></PickFiles>

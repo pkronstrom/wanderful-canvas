@@ -4,6 +4,7 @@ import { bytesOf } from "./api.ts";
 import { useCommands } from "./commands.ts";
 import { useDraft } from "./exchange.tsx";
 import { videoOf } from "./incoming.ts";
+import { TOUCH } from "./look.ts";
 import { Icon } from "./parts.tsx";
 
 export const ITEM_WIDTH = 250;
@@ -69,11 +70,15 @@ function LinkBody({ item }: { item: Item }) {
 }
 
 /** A note is edited in place, and stored when the user pauses or leaves it. Until then the words are kept in this browser. */
-function NoteBody({ item }: { item: Item }) {
+function NoteBody({ item, focus }: { item: Item; focus: boolean }) {
   const act = useCommands();
   const [draft, setDraft] = useDraft(`note:${item.id}`);
   const [text, setText] = useState(draft || item.text);
   const [failed, setFailed] = useState(false);
+  const field = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    if (focus) field.current!.focus({ preventScroll: true });
+  }, [focus]);
   const stored = useRef(item.text);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const latest = useRef(text);
@@ -104,7 +109,7 @@ function NoteBody({ item }: { item: Item }) {
   }, []);
   return (
     <>
-      <textarea className="nb" name="note" aria-label="Note" value={text} spellCheck={false} rows={Math.min(12, Math.max(2, text.split("\n").length + Math.floor(text.length / 45)))} onBlur={save}
+      <textarea ref={field} className="nb" name="note" placeholder="Write a note" aria-label="Note" value={text} spellCheck={false} rows={Math.min(12, Math.max(2, text.split("\n").length + Math.floor(text.length / 45)))} onBlur={save}
         onChange={(event) => { change(event.target.value); setDraft(event.target.value); clearTimeout(timer.current); timer.current = setTimeout(() => last.current(), 800); }} />
       {failed && <p className="what" role="alert">Not saved, so agents get the earlier words. <button className="lk" onClick={save}>Save</button></p>}
       {item.gives === "part" && <p className="what">The agent gets the first 60,000 characters.</p>}
@@ -125,7 +130,7 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, act
   const pending = useRef<{ text: string; id: string }>(undefined);
   const field = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
-    if (!focus || hidden || !field.current) return;
+    if (!focus || hidden || !field.current || TOUCH || (item.kind === "note" && !item.text)) return;
     field.current.focus({ preventScroll: true });
     // Until the user types or clicks here, another paste makes another box, and undo takes this one back.
     field.current.dataset.fresh = "";
@@ -152,7 +157,7 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, act
       {open && (
         <>
           <div className="ibody">
-            {item.kind === "note" ? <NoteBody item={item} /> : item.kind === "image" ? <Picture item={item} /> : item.kind === "link" ? <LinkBody item={item} /> : <FileBody item={item} />}
+            {item.kind === "note" ? <NoteBody item={item} focus={focus && !hidden && !item.text} /> : item.kind === "image" ? <Picture item={item} /> : item.kind === "link" ? <LinkBody item={item} /> : <FileBody item={item} />}
           </div>
           <form className="cp" onSubmit={(event) => { event.preventDefault(); void send(); }}>
             <textarea ref={field} rows={1} name="question" value={text} aria-label={`Ask about ${title}`} placeholder="Ask about this" onChange={(event) => { delete event.target.dataset.fresh; setText(event.target.value); }}

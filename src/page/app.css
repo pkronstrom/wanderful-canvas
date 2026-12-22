@@ -3,7 +3,7 @@
 :root{color-scheme:light;--ui:system-ui,-apple-system,"Segoe UI",sans-serif;--mono:ui-monospace,"SF Mono",Menlo,monospace;
 --sea:#dce5ed;--ink:#152433;--deep:#1d4f80;--fill:#1d4f80;--fill2:#2c659c;--on:#fff;--mut:#43586b;--ph:#50657a;--off:#71869a;--paper:#fff;--field:#fff;--line:#9db3c7;--hair:#d9e3ec;--soft:#e3ecf4;--soft2:#eff4f8;--buff:#fde7c2;--mag:#ae3600;--maghair:#e3ab90;--tint:#fdebe1;--sel:#ffd2b3;--barbg:#17334e;--good:#1f6b3a;--old:#fbe9e4;--new:#e4f3e7;--grid:#cddae5;--chat:#e9f0f7;--lit:#55789a;--out:#566c7a;--h1:#c2255c;--h2:#1864ab;--h3:#2b7a3b;--h4:#a34e00;--h5:#6741d9;--h6:#0b7285}
 @media(prefers-color-scheme:dark){:root{color-scheme:dark;--sea:#18212b;--ink:#d8e1ea;--deep:#7fb0dc;--fill:#2f4a64;--fill2:#3e5f7f;--on:#eef4f9;--mut:#a3b4c4;--ph:#93a5b6;--off:#71849a;--paper:#222d39;--field:#19222c;--line:#40536a;--hair:#303e4d;--soft:#2c3a49;--soft2:#273340;--buff:#453a28;--mag:#f0a35e;--maghair:#7a5c40;--tint:#3b3229;--sel:#6e4c2c;--barbg:#121a22;--good:#7fca8c;--old:#46302f;--new:#263f37;--grid:#1e2935;--chat:#29394a;--lit:#6787a5;--out:#9dafbf;--h1:#f27ba0;--h2:#74b3ee;--h3:#7fca8c;--h4:#eba35c;--h5:#ad9bf5;--h6:#5cc8d4}}
-html,body,#app{height:100%;margin:0}
+html,body,#app{height:100%;margin:0;overscroll-behavior:none}#app{height:var(--page,100%)}
 body{font:13px/1.45 var(--ui);color:var(--ink);background:var(--sea);-webkit-text-size-adjust:100%}
 button,input,textarea,select{font:inherit;color:inherit;border-radius:3px}
 button{cursor:pointer;border:0;background:none}button:disabled{cursor:default;opacity:.55}
@@ -105,6 +105,8 @@ mark{background:color-mix(in srgb,var(--bc,var(--mag)) 9%,transparent);color:inh
 .target{position:absolute;z-index:9;border:2px dashed var(--mag);border-radius:6px;pointer-events:none}
 .edges .next path{stroke-dasharray:5 4}
 
+.cm{position:fixed;z-index:50;min-width:210px;max-width:min(320px,calc(100vw - 16px));padding:4px;background:var(--paper);border:1px solid var(--line);border-radius:6px;box-shadow:0 8px 24px #0003;cursor:default}.cm button{display:flex;align-items:center;gap:9px;width:100%;min-height:30px;padding:3px 9px;text-align:left}.cm button:is(:hover,:focus-visible){background:var(--soft);outline:0}.cm :is(.i,i){width:13px;height:13px;color:var(--mut);flex:none}.cm span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.narrow{display:none}
 /* Minimal: text on an open page, with few frames */
 [data-theme=minimal]{--ui:"Helvetica Neue",Helvetica,Arial,sans-serif;--sea:#f6f8f7;--ink:#1f2623;--deep:#1f2623;--fill:#1f5c45;--fill2:#2c7559;--on:#fff;--mut:#58635e;--ph:#5f6a65;--off:#7f8a85;--paper:#fff;--field:#fff;--line:#cdd5d1;--hair:#e6ebe8;--soft:#eaf0ed;--soft2:#f1f5f3;--buff:#f3eedd;--mag:#1f7a57;--maghair:#b5d0c4;--tint:#e8f2ed;--sel:#cfe8dc;--barbg:#1f2623;--chat:transparent;--lit:#aab6b0;--out:#636e69;--wire:#8d9a94}
 @media(prefers-color-scheme:dark){[data-theme=minimal]{--sea:#171b19;--ink:#dde4e0;--deep:#dde4e0;--fill:#2f7558;--fill2:#3a8a69;--on:#fff;--mut:#a0aca6;--ph:#919d97;--off:#77837d;--paper:#1f2522;--field:#1f2522;--line:#3b4540;--hair:#2c3430;--soft:#2a322e;--soft2:#252c29;--buff:#3b3625;--mag:#74c7a1;--maghair:#3d5f50;--tint:#263a31;--sel:#2f5a47;--barbg:#0f1211;--lit:#5a6761;--out:#97a39d;--wire:#66736d}}
@@ -123,3 +125,18 @@ mark{background:color-mix(in srgb,var(--bc,var(--mag)) 9%,transparent);color:inh
 [data-theme=minimal] .tools{background:none;border-color:transparent;color:var(--mut)}[data-theme=minimal] .tools button span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 @media(hover:hover){[data-theme=minimal] .node:not(:hover,.on,:focus-within) :is(.ib,.rz){opacity:0}}
 [data-theme=minimal] .reader .op>.row{padding:7px 0}[data-theme=minimal] .reader .bd{padding:2px 0 18px}[data-theme=minimal] .reader .row{padding-left:0}[data-theme=minimal] .reader .ans{font-size:16px;line-height:1.6}
+
+/* Fingers and small screens */
+#bar{padding-top:env(safe-area-inset-top)}.tools{margin-bottom:env(safe-area-inset-bottom)}.reader{padding-bottom:env(safe-area-inset-bottom)}
+@media(pointer:coarse){
+/* Safari zooms the page into any field with smaller words. */
+input,textarea,select,.cp textarea,.node .cp textarea,.nb{font-size:16px}
+button,.stage{-webkit-tap-highlight-color:transparent}button{touch-action:manipulation}
+.stage,.hd,.med,.ibody img{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}.ans{-webkit-user-select:text;user-select:text}
+#bar{min-height:44px}#bar button,#bar select{min-height:38px}.hd{min-height:42px}.ib{width:36px;height:36px}.ib .i{width:16px;height:16px}.node .go,.go,.cp .clip,.reader .cp .clip{width:40px;height:40px}.row{min-height:40px}.chip{min-height:38px}.cm button{min-height:44px;font-size:16px}.rowb{width:36px;height:36px;border:1px solid var(--line)}.rowb .i{width:16px;height:16px}
+.tools button{height:42px;min-width:42px}.ac{min-height:34px}.ac .ib{width:30px;height:30px}.menu label{min-height:42px}.rz{width:32px;height:32px}.port{width:22px;height:22px;margin:-11px 0 0 -11px}.port .i{width:11px;height:11px}.pop button{min-height:40px}.pop input{height:40px}
+.hd .pen{display:none}
+/* The map moves under a finger on any box but the current one, which scrolls. */
+.node:not(.on) :is(.sc,.ibody){touch-action:none;overflow:hidden}
+}
+@media(max-width:560px){.wide{display:none}.narrow{display:inline-flex}#bar{gap:2px;padding-left:8px;padding-right:4px}#bar b{flex:1 1 40px;min-width:0}#bar select{max-width:104px}#bar button{padding:0 6px}.reader .cp,.reader>.att,.reader>.note{padding-left:8px;padding-right:8px}.rh{padding:4px 8px}.toasts{bottom:72px}}
