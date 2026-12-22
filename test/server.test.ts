@@ -49,6 +49,27 @@ test("one more address is let in when it is set, over HTTPS only", async () => {
   await one.stop(true);
 });
 
+test("the page's large files are sent small, and kept only under their exact version", async () => {
+  const { serve } = await import("../src/server.ts");
+  const big = { html: '<link href="/app.css"><script src="/app.js"></script>', js: "let a = 1;\n".repeat(1000), css: "a { b: c }\n" };
+  const one = serve({ port: 0, secret: "s", page: big, projects: {} as never, access: {} as never, db: {} as never });
+  const at = `http://127.0.0.1:${one.port}`;
+  const front = await fetch(at);
+  expect(front.headers.get("cache-control")).toBe("no-store");
+  const [, css, js] = /href="([^"]+)".*src="([^"]+)"/.exec(await front.text())!;
+  const kept = await fetch(at + js, { headers: { "accept-encoding": "gzip" }, decompress: false });
+  expect(kept.headers.get("cache-control")).toContain("immutable");
+  expect(kept.headers.get("content-encoding")).toBe("gzip");
+  const small = await kept.bytes();
+  expect(small.length).toBeLessThan(500);
+  expect(new TextDecoder().decode(Bun.gunzipSync(small))).toBe(big.js);
+  const plain = await fetch(at + css, { headers: { "accept-encoding": "identity" } });
+  expect(plain.headers.get("content-encoding")).toBeNull();
+  expect(await plain.text()).toBe(big.css);
+  for (const path of ["/app.js", "/app.js?v=old"]) expect((await fetch(at + path)).headers.get("cache-control")).toBe("no-store");
+  await one.stop(true);
+});
+
 test("files go in and out as they are, only for a caller with the secret", async () => {
   const { id } = (await (await call("projects", { path: root, place: "contained" })).json()) as ProjectInfo;
   const headers = { authorization: `Bearer ${key}` };

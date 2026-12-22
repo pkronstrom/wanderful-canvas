@@ -1,4 +1,4 @@
-import { timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import type { ModelAccess } from "./engine/models.ts";
 import type { Projects } from "./projects.ts";
 import { Changed, UserError } from "./errors.ts";
@@ -52,11 +52,11 @@ const provider = (value: string) => {
  * Listens on this computer only. Every call needs the secret made at startup, and other websites are refused.
  */
 export function serve({ port, secret, page, projects, access, db, also }: Options) {
-  const files: Record<string, [string, string]> = {
-    "/": [page.html, "text/html; charset=utf-8"],
-    "/app.js": [page.js, "text/javascript; charset=utf-8"],
-    "/app.css": [page.css, "text/css; charset=utf-8"],
-  };
+  const fileOf = (text: string, type: string) => ({ text, type, zipped: Bun.gzipSync(text), version: createHash("sha256").update(text).digest("hex").slice(0, 16) });
+  const [js, css] = [fileOf(page.js, "text/javascript; charset=utf-8"), fileOf(page.css, "text/css; charset=utf-8")];
+  // The page names the exact version of its two large files, so a phone loads each of them only once.
+  const html = page.html.replace('"/app.js"', `"/app.js?v=${js.version}"`).replace('"/app.css"', `"/app.css?v=${css.version}"`);
+  const files: Record<string, ReturnType<typeof fileOf>> = { "/": fileOf(html, "text/html; charset=utf-8"), "/app.js": js, "/app.css": css };
 
   const defaultModel = async (): Promise<ModelRef | undefined> => (await access.state()).suggested;
 
@@ -190,7 +190,13 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
       if (origin !== null && origin !== `${host === also ? "https" : "http"}://${host}`) return json({ error: "Other websites are not allowed" }, 403);
 
       const file = request.method === "GET" ? files[url.pathname] : undefined;
-      if (file) return new Response(file[0], { headers: { ...SAFE, "content-type": file[1] } });
+      if (file) {
+        const zip = /\bgzip\b/.test(request.headers.get("accept-encoding") ?? "");
+        const headers: Record<string, string> = { ...SAFE, "content-type": file.type, vary: "accept-encoding" };
+        if (zip) headers["content-encoding"] = "gzip";
+        if (url.searchParams.get("v") === file.version) headers["cache-control"] = "private, max-age=31536000, immutable";
+        return new Response(zip ? file.zipped : file.text, { headers });
+      }
       if (!url.pathname.startsWith("/api/")) return json({ error: "Not found" }, 404);
       if (!same(request.headers.get("authorization") ?? "", `Bearer ${secret}`)) return json({ error: "Not signed in" }, 401);
 
