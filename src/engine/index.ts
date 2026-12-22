@@ -276,7 +276,7 @@ export class Engine {
           ? state.entries.filter((entry) => entry.id >= first)
           : await this.exchangeEntries(this.get(id), first);
     const { waiting } = this.options.tools;
-    const asks = [...waiting.values()].some((item) => item.conversationId === id);
+    const asks = [...waiting.values()].some((item) => item.conversationId === id && item.ask);
     return {
       conversationId: id,
       runId,

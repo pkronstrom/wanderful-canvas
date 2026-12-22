@@ -88,7 +88,7 @@ export type Thinking = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" |
 
 export type ModelRef = { provider: string; modelId: string; thinking?: Thinking };
 
-/** A command with a program still running. `locks`: it is from before a restart, so changes wait for it. */
+/** A command with a program still running. `locks`: changes by other conversations wait for it. */
 export type RunningCommand = { id: string; command: string; locks: boolean };
 
 export type ConversationInfo = {

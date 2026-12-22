@@ -192,6 +192,15 @@ export class ProjectDb {
     }
   }
 
+  /** The engine's id of the conversation that is changing files. */
+  async turn(): Promise<number | undefined> {
+    const row = await this.db.get<{ value: string }>("SELECT value FROM meta WHERE key = 'turn'");
+    return row && Number(row.value);
+  }
+  setTurn(id: number | undefined) {
+    return id === undefined ? this.db.run("DELETE FROM meta WHERE key = 'turn'") : this.db.run("INSERT OR REPLACE INTO meta VALUES ('turn', ?)", String(id));
+  }
+
   /** The person at this computer. There is only one for now, but everything records them. */
   async person(): Promise<string> {
     const known = await this.db.get<{ id: string }>("SELECT id FROM person LIMIT 1");

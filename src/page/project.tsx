@@ -288,7 +288,7 @@ export function ProjectView({ id }: { id: string }) {
         {(settings || models?.models.length === 0) && <SignIns state={models} setState={setModels} reload={loadModels} close={models?.models.length ? () => setSettings(false) : undefined} />}
         {state.commands.map((item) => (
           <div className="note" key={item.id}>
-            <span>{item.locks ? "Still running from before the restart. File changes wait for it: " : "Still running: "}<code>{item.command}</code></span>
+            <span>{item.locks ? "Still running, so other file changes wait for it: " : "Still running: "}<code>{item.command}</code></span>
             <button className="chip" onClick={() => post(`projects/${id}/command/${item.id}`, { what: "end" }).catch(fail)}>End it</button>
             <button className="chip" onClick={() => post(`projects/${id}/command/${item.id}`, { what: "release" }).catch(fail)}>Leave it running</button>
           </div>

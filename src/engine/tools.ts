@@ -71,6 +71,8 @@ export type ToolHost = {
   waiting: Map<number, Waiting>;
   /** A command from before a restart that is still running. Nothing may be changed until it is gone. */
   lockedBy(): string | undefined;
+  /** Takes the turn to change files, or says why it must wait. `command` is the action about to run one. */
+  takeTurn(conversationId: number, command?: string): Promise<string | undefined>;
   /** "Allow file changes in this conversation". */
   changesAllowed(conversationId: number): boolean;
   /** A command or file change was cut off in this conversation. */
@@ -216,11 +218,23 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
       if (changes && cutOff.has(conversationId))
         return { block: "Not done, because a command before it was interrupted. Check what it did first." };
 
+      const waitFor = (note: string) => {
+        const before = waiting.get(api.taskId)?.note;
+        waiting.set(api.taskId, { conversationId, what, shows, note });
+        if (note !== before) changed(conversationId);
+        return { sleep: { until: api.now() + 1000 } };
+      };
+      /** The last step before a change runs: only one conversation at a time. */
+      const go = async () => {
+        const note = changes ? await host.takeTurn(conversationId, call.name === "bash" ? String(api.taskId) : undefined) : undefined;
+        if (note !== undefined) return waitFor(note);
+        if (waiting.delete(api.taskId)) changed(conversationId);
+        return undefined;
+      };
+
       const locked = changes ? host.lockedBy() : undefined;
       if (locked !== undefined) {
-        waiting.set(api.taskId, { conversationId, what, shows, note: "Waiting for a command from before the restart to end" });
-        changed(conversationId);
-        return { sleep: { until: api.now() + 1000 } };
+        return waitFor("Waiting for a command from before the restart to end");
       }
 
       let path: string | undefined;
@@ -242,10 +256,7 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
         waiting.delete(api.taskId);
         return { block: `${args.path} changed while this was waiting, so nothing was done. Look at it again first.` };
       }
-      if (verdict.canAllowAll && host.changesAllowed(conversationId)) {
-        waiting.delete(api.taskId);
-        return undefined;
-      }
+      if (verdict.canAllowAll && host.changesAllowed(conversationId)) return go();
       const answer = await api.readSignal(Decision, key, context);
       if (!answer) {
         const ask = { action: String(api.taskId), key, reason: verdict.reason, target, canAllowAll: verdict.canAllowAll };
@@ -253,8 +264,9 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
         changed(conversationId);
         return { sleep: { signals: [Decision.key(key)] } };
       }
+      if (answer.kind === "value" && answer.value.allow) return go();
       waiting.delete(api.taskId);
-      return answer.kind === "value" && answer.value.allow ? undefined : { block: "The user refused this." };
+      return { block: "The user refused this." };
     },
     afterTool: async (call, result, api) => {
       host.waiting.delete(api.taskId);

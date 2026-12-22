@@ -7,6 +7,7 @@ import type { ConversationInfo, Exchange, FileRef, Item, LiveEvent, MapState, Mo
 import { type ConversationRow, type ExchangeRow, ProjectDb } from "./store/project-db.ts";
 import { Leftovers } from "./tools/leftovers.ts";
 import { realPath } from "./tools/rules.ts";
+import { Turn } from "./tools/turn.ts";
 
 /** Something the user can correct. The page shows the message. */
 export class UserError extends Error {}
@@ -64,6 +65,7 @@ export class Project {
     private waiting: Map<number, Waiting>,
     private person: string,
     private files: Files,
+    private turn: Turn,
   ) {}
 
   static async open(info: ProjectInfo, dir: string, models: Models, onProblem: (message: string) => void, onFailed: () => void = () => {}): Promise<Project> {
@@ -73,6 +75,7 @@ export class Project {
     let project: Project | undefined;
     const byEngine = (id: number) => [...(project?.conversations.values() ?? [])].find((row) => row.engineId === id);
     const stale = new Set(leftovers.running().map((item) => item.id));
+    const turn = new Turn(() => leftovers.running(), (id) => db.setTurn(id));
     let engine: Engine;
     try {
       engine = await Engine.open({
@@ -83,6 +86,14 @@ export class Project {
           leftovers,
           waiting,
           lockedBy: () => (stale.size ? leftovers.running().find((item) => stale.has(item.id))?.command : undefined),
+          takeTurn: async (id, command) => {
+            const other = await turn.take(id, command);
+            if (!other) return undefined;
+            const name = byEngine(other.id)?.name || "another conversation";
+            return other.command === undefined
+              ? `Waiting for “${name}” to finish changing files`
+              : `Waiting for a command from “${name}” to end: ${shortName(other.command)}`;
+          },
           changesAllowed: (id) => byEngine(id)?.allowChanges ?? false,
           interrupted: async (id) => {
             const row = byEngine(id);
@@ -100,7 +111,7 @@ export class Project {
       await db.db.close();
       throw error;
     }
-    project = new Project(info, db, engine, leftovers, waiting, await db.person(), new Files(join(dir, "files")));
+    project = new Project(info, db, engine, leftovers, waiting, await db.person(), new Files(join(dir, "files")), turn);
     project.stale = stale;
     await project.recover();
     project.timer = setInterval(() => project!.watchCommands(), 2000);
@@ -118,8 +129,11 @@ export class Project {
       // From before thinking levels were stored. The engine took that for no thinking.
       if (row.model && !row.model.thinking) await this.useModel(row, row.model);
     }
+    const turn = await this.db.turn();
     for (const run of await this.db.openRuns()) {
       const exchange = this.find(run.exchangeId);
+      // It was in the middle of its changes, so it goes on first.
+      if (exchange && turn !== undefined && this.conversations.get(exchange.conversationId)?.engineId === turn) this.turn.restore(turn);
       if (exchange) await this.start(run.id, exchange, run.again);
     }
     this.engine.resume();
@@ -454,6 +468,7 @@ export class Project {
           this.runExchange.delete(runId);
           Object.assign(exchange, outcome, { error: outcome.error, closed: outcome.state !== "failed" });
           await this.db.endRun(runId, exchange, this.person);
+          await this.turn.end(conversation.engineId);
           // It never reached the agent, so what was attached still goes with the next question.
           if (exchange.firstEntry === undefined) await this.setAttachedAll(exchange, true);
           conversation.unread = true;
@@ -553,7 +568,7 @@ export class Project {
     return this.leftovers
       .running()
       .filter((item) => this.stale.has(item.id) || !working.has(item.id))
-      .map((item) => ({ id: item.id, command: item.command, locks: this.stale.has(item.id) }));
+      .map((item) => ({ id: item.id, command: item.command, locks: this.stale.has(item.id) || this.turn.holds(item.id) }));
   }
 
   private watchCommands(): void {
