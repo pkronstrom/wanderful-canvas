@@ -601,12 +601,25 @@ export function MapView({ state, active, setActive, fail, goal, covered: reading
     }
     const { z } = cam.current;
     if (now.type === "pan") move({ ...now.from, x: now.from.x + dx, y: now.from.y + dy });
-    else if (now.type === "node") setDrag({ ...now, to: { ...now.from, x: now.from.x + dx / z, y: now.from.y + dy / z } });
+    else if (now.type === "node") {
+      setDrag({ ...now, to: { ...now.from, x: now.from.x + dx / z, y: now.from.y + dy / z } });
+      setOver(underBox(now.id, event));
+    }
     else if (now.type === "size") setDrag({ ...now, to: { ...now.from, w: Math.max(200, now.from.w + dx / z), h: tall(now.id) ? Math.max(isOpen(now.id) ? 140 : 100, now.from.h + dy / z) : now.from.h } });
     else {
       setPointer(at(event));
       if (!now.exchange) setOver(targetAt(event));
     }
+  };
+  /** The conversation or draft that a note, file, link or picture is held over, when it is not connected to it yet. */
+  const underBox = (id: string, event: ReactPointer) => {
+    const item = items.find((one) => one.id === id);
+    if (!item) return undefined;
+    const { x, y } = at(event);
+    return [...live.filter((one) => !one.items?.includes(id)), ...conversations.filter((one) => !item.attached.includes(one.id))].find((one) => {
+      const box = still.current.get(one.id);
+      return box && x > box.x && x < box.x + box.w && y > box.y && y < box.y + box.h;
+    })?.id;
   };
   const isOpen = (id: string) => layouts.get(id)?.open ?? true;
   /** Collapsed notes, files and pictures are only their title, so just their width can change. */
@@ -643,7 +656,12 @@ export function MapView({ state, active, setActive, fail, goal, covered: reading
     if (blanks.some((blank) => blank.id === now.id)) return setBlanks(blanks.map((blank) => (blank.id === now.id ? { ...blank, at: { x, y } } : blank)));
     // Only a box that got larger makes others move, and only what is in its way.
     if (now.type === "size") keep(settle(new Map(still.current).set(now.id, now.to), now.id), { ...sized(now.id, now.to), x, y });
-    else keep(still.current, { ...layouts.get(now.id), id: now.id, ...spotFor(nearest(now.to, without(now.id))) });
+    else {
+      // Dropped on a conversation, it is connected and lands beside it.
+      const to = underBox(now.id, event);
+      keep(still.current, { ...layouts.get(now.id), id: now.id, ...spotFor(nearest(now.to, without(now.id))) });
+      if (to) connect(now.id, to);
+    }
   };
   /** A click that ends a drag is not a click. */
   const click = (event: React.MouseEvent) => {
