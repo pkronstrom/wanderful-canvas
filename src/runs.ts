@@ -6,11 +6,13 @@ import { changedLines, merge } from "./merge.ts";
 import { stillOf, webPicture } from "./pictures.ts";
 import { videoOf } from "./video.ts";
 import { createHash } from "node:crypto";
-import { basename, join, relative, resolve } from "node:path";
+import { mkdir, writeFile } from "node:fs/promises";
+import { basename, dirname, join, relative, resolve } from "node:path";
+import { fileName } from "./canvas/names.ts";
 import { Engine, ENGINE_VERSION, type Live, projectInstructions } from "./engine/index.ts";
 import { check } from "./engine/checker.ts";
 import type { Models } from "./engine/models.ts";
-import { type BoxChange, type Passed, type Put, REFUSED, type Waiting } from "./engine/tools.ts";
+import { type BoxChange, type Passed, type Put, type WebPicture, REFUSED, type Waiting } from "./engine/tools.ts";
 import { compose, Files, give, type Given, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf, isPdf } from "./items.ts";
 import type { ConversationInfo, Exchange, FileRef, Item, LiveEvent, MapState, Mode, ModelRef, NewItem, NodeLayout, Place, ProjectInfo, RunningCommand, SeenItem } from "./shared.ts";
 import { type Canvas, open as openBox, overview, search, type Seen } from "./overview.ts";
@@ -64,6 +66,10 @@ const wording = (exchange: ExchangeRow, from: ConversationRow["from"]) =>
 
 /** Said with the first question on an empty canvas, so its agent does not look there in vain. */
 const NOTHING_ELSE = "(From Wanderful: there is nothing else on the canvas yet, so do not look there for this question.)";
+
+const MAX_GALLERY = 24;
+/** One part of an address in Markdown, where brackets would end it. */
+const addressed = (part: string) => encodeURIComponent(part).replace(/[()]/g, (one) => (one === "(" ? "%28" : "%29"));
 
 /** One open project: its conversations, what is running in them, and who is watching. */
 export class Project {
@@ -395,7 +401,8 @@ export class Project {
       named = decodeURIComponent(named);
     } catch {} // a file name with a percent sign
     const root = realPath(this.info.path);
-    for (const from of [root, this.boxes.dir]) {
+    // Also where the canvas kept its files before the user moved them out of there.
+    for (const from of [root, this.boxes.dir, join(root, ".wanderful")]) {
       const path = realPath(resolve(from, named));
       if (reading(root, path) !== "allowed") continue;
       const file = Bun.file(path);
@@ -406,6 +413,38 @@ export class Project {
       return bytes;
     }
     throw new UserError("there is no such picture in the project.");
+  }
+
+  /** How a picture is taken from the web. Tests put their own here. */
+  webPicture: (address: string) => Promise<Uint8Array> = webPicture;
+  /** Saves pictures from the web with the canvas's files, and gives the note that shows them. */
+  private async gallery(id: string, text: string, pictures: WebPicture[]): Promise<{ text: string; missing: string[] }> {
+    if (!pictures.length || pictures.length > MAX_GALLERY) throw new UserError(`A gallery takes 1 to ${MAX_GALLERY} pictures.`);
+    const plain = (words: string) => words.replace(/[\[\]\s]+/g, " ").trim().slice(0, 120);
+    const words = text.trim() || "# Pictures";
+    const folder = join("files", `${fileName(titleOf("note", words), "")} ${id.slice(0, 4)}`);
+    const got = await Promise.all(
+      pictures.map(async ({ address, name, from }, index) => {
+        try {
+          const bytes = await this.webPicture(address);
+          const path = join(folder, `${index + 1} ${fileName(plain(name), `.${imageType(bytes)!.slice(6).replace("jpeg", "jpg")}`)}`);
+          const target = join(this.boxes.dir, path);
+          await mkdir(dirname(target), { recursive: true });
+          // Not through a link that leads out of the canvas's folder.
+          if (realPath(dirname(target)) !== join(realPath(this.boxes.dir), folder)) throw new UserError("The folder for pictures leads somewhere else.");
+          await writeFile(target, bytes);
+          const page = from && URL.canParse(from) && /^https?:$/.test(new URL(from).protocol) ? new URL(from).href : undefined;
+          return { picture: `![${plain(name)}](${path.split("/").map(addressed).join("/")})`, page: page && `[${plain(name)}](${page.replaceAll("(", "%28").replaceAll(")", "%29")})` };
+        } catch (error) {
+          return { problem: `${plain(name)}: ${error instanceof Error ? error.message : error}` };
+        }
+      }),
+    );
+    const shown = got.flatMap((one) => one.picture ?? []);
+    const missing = got.flatMap((one) => one.problem ?? []);
+    if (!shown.length) throw new UserError(`None of the pictures could be loaded. ${missing.join("; ")}`);
+    const pages = [...new Set(got.flatMap((one) => one.page ?? []))];
+    return { text: [words, shown.join("\n"), pages.length ? `From: ${pages.join(", ")}` : ""].filter(Boolean).join("\n\n"), missing };
   }
 
   /** Puts something on the map. The page makes the id, so sending it twice is harmless. */
@@ -782,7 +821,7 @@ export class Project {
     if (item.kind !== "note") return { refuse: "Only the text of notes can be changed. Make a new box instead." };
     if (item.problem) return { refuse: "The file of this note is gone or cannot be read. Tell the user." };
     if (this.boxes.isProjects(item.id)) return { refuse: `This box shows ${item.path}, a file of the project. Change that file with edit or write.` };
-    if (wanted.link !== undefined || wanted.path !== undefined || (wanted.text === undefined) === (wanted.replace === undefined)) return { refuse: "To change a note, give either text or replace." };
+    if (wanted.link !== undefined || wanted.path !== undefined || wanted.pictures || (wanted.text === undefined) === (wanted.replace === undefined)) return { refuse: "To change a note, give either text or replace." };
     let after = (wanted.text ?? item.text).replaceAll("\r\n", "\n");
     const whole = this.hasRead(me, item);
     if (wanted.text === undefined) {
@@ -832,17 +871,24 @@ export class Project {
   }
 
   /** What an agent puts on the canvas. The id follows from the call, so running it again after a crash makes nothing twice. */
-  private async put(me: string, call: string, wanted: Put, passed?: Passed): Promise<{ id: string; title: string; merged?: boolean }> {
+  private async put(me: string, call: string, wanted: Put, passed?: Passed): Promise<{ id: string; title: string; merged?: boolean; missing?: string[] }> {
     if (wanted.id !== undefined) return this.change(me, wanted.id, passed!);
-    const { text, link, path } = wanted;
-    if (wanted.replace || [text, link, path].filter((one) => one !== undefined).length !== 1) throw new UserError("Give exactly one of text, link and path.");
+    const { text, link, path, pictures } = wanted;
+    if (wanted.replace || [pictures ?? text, link, path].filter((one) => one !== undefined).length !== 1) throw new UserError("Give exactly one of text, pictures, link and path. Only pictures can have text too.");
     let id: string;
+    let missing: string[] | undefined;
     {
       const hash = createHash("sha256").update(`${me} ${call}`).digest("hex");
       id = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-${hash.slice(12, 16)}-${hash.slice(16, 20)}-${hash.slice(20, 32)}`;
       const madeBy = this.running(me)?.id;
       const more = { madeBy, private: this.get(me).private, suggested: wanted.pin === true && !this.get(me).private };
-      if (path !== undefined) {
+      if (pictures) {
+        if (!this.items.has(id)) {
+          const made = await this.gallery(id, text ?? "", pictures);
+          missing = made.missing;
+          await this.addItem({ id, kind: "note", text: made.text }, more);
+        }
+      } else if (path !== undefined) {
         const root = realPath(this.info.path);
         const from = relative(root, realPath(resolve(root, path)));
         const there = [...this.items.values()].find((item) => !item.removed && this.boxes.pathOf(item.id) === join(root, from));
@@ -851,7 +897,7 @@ export class Project {
       } else await this.addItem(link === undefined ? { id, kind: "note", text } : { id, kind: "link", text: link }, more);
     }
     const item = this.items.get(id)!;
-    return { id, title: item.title };
+    return { id, title: item.title, missing };
   }
 
   /** Whether an item goes with the next question of a conversation. */

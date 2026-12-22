@@ -86,7 +86,7 @@ const NO_MARKS: Mark[] = [];
 /** `breaks`: a new line in the text is a new line on the page, as in a note. */
 export const Markdown = memo(({ text, marks = NO_MARKS, breaks = false }: { text: string; marks?: Mark[]; breaks?: boolean }) => {
   const html = useMemo(() => {
-    const clean = DOMPurify.sanitize(marked.parse(text, { async: false, gfm: true, breaks }), { FORBID_TAGS: ["style", "form", "input", "button", "svg", "math", "img", "video", "audio", "picture"], FORBID_ATTR: ["style", "id", "class"], ALLOW_DATA_ATTR: false, ADD_ATTR: ["data-picture"] });
+    const clean = DOMPurify.sanitize(marked.parse(text, { async: false, gfm: true, breaks }), { FORBID_TAGS: ["style", "form", "input", "button", "svg", "math", "img", "video", "audio", "picture"], FORBID_ATTR: ["style", "id", "class"], ALLOW_DATA_ATTR: false, ADD_ATTR: ["data-picture", "data-name"] });
     return marks.length ? withMarks(clean, marks) : clean;
   }, [text, marks, breaks]);
   const root = useRef<HTMLDivElement>(null);

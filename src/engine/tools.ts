@@ -73,8 +73,10 @@ export type Waiting = {
   note?: string;
 };
 
+/** A picture from the web for a gallery. `from`: the page it is on. */
+export type WebPicture = { address: string; name: string; from?: string };
 /** What an agent wants on the canvas: words, a web address or a file of the project. With `id` the words of a box that is there. */
-export type Put = { id?: string; text?: string; replace?: { old: string; new: string }[]; link?: string; path?: string; pin?: boolean };
+export type Put = { id?: string; text?: string; pictures?: WebPicture[]; replace?: { old: string; new: string }[]; link?: string; path?: string; pin?: boolean };
 /** What the gate let an agent change. `whole`: it knew all of the text before. */
 export type Passed = { before: string; after: string; asked: boolean; whole: boolean };
 export type BoxChange = { refuse: string } | { id: string; title: string; before: string; after: string; ask: boolean; whole: boolean };
@@ -100,7 +102,7 @@ export type ToolHost = {
   /** What has to happen before this conversation changes a box. */
   boxChange(conversationId: number, wanted: Put): Promise<BoxChange>;
   /** Makes a box, or changes the words of a note. `call` is the same when a call is run again. */
-  put(conversationId: number, call: string, wanted: Put, passed?: Passed): Promise<{ id: string; title: string; merged?: boolean }>;
+  put(conversationId: number, call: string, wanted: Put, passed?: Passed): Promise<{ id: string; title: string; merged?: boolean; /** Pictures that could not be loaded, with the reason. */ missing?: string[] }>;
   /** Commands that Auto mode let through and that run now, with the reason. */
   autos: Map<number, string>;
   mode(conversationId: number): Mode;
@@ -120,6 +122,7 @@ const PREAMBLE = `You are an agent in Wanderful, an app where conversations live
   - Open what matters with canvas_open before you rely on it. The overview shows only the beginning. Say which box something came from, and point out where boxes disagree.
   - Skip it when the canvas is said to be empty, the question is small or this conversation already has the answer, and do not look twice for the same thing.
   - Put things there with canvas_put when the user wants something to keep, or the result is a document, a picture or a collection of links. When the user asks you to add, write down, list or collect something, they mean boxes here: make them with canvas_put, one for each thing they named, and not files in the project folder. Write project files only when the user asks for a file or the work is on the project's own code or documents. Change your own box instead of making a second one, and only the passages that need it.
+  - "Show me" means on the canvas: put what the user wants to see there with canvas_put, as a gallery for pictures, a box for each file or link, or a note. Find the pictures first when you do not have them: search the web or, for screenshots of apps, look them up in the App Store's public search. Then say in a sentence what you put there.
 - Answers and notes can show pictures. Use them where seeing helps:
   - ![what it shows](charts/growth.png) shows a PNG, JPEG, GIF or WebP file from the project folder. Give the path from that folder.
   - ![what it shows](https://…) offers a picture from the web, which the user opens with a click. Use only addresses you have seen, never guessed ones, and put nothing from the project in them.
@@ -233,10 +236,11 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
     defineTool({
       name: "canvas_put",
       description:
-        "Put a box on the user's canvas, linked to this answer: a Markdown document, a web link, or a picture or other file that is in the project. Use it when the user asks for something to keep, or when the result is clearly a document, a picture or a list to come back to. Ordinary answers stay answers. With id, changes a note that is there: give replace for some passages, or text for all of it. The user may be writing in the same note; changes in other places are kept. The user is asked first when it is pinned or not made in this conversation. Then say in a sentence what you made, and do not repeat its content.",
+        "Put a box on the user's canvas, linked to this answer: a Markdown document, a web link, a gallery of pictures from the web, or a picture or other file that is in the project. Use it when the user asks for something to keep, or when the result is clearly a document, a picture or a list to come back to. Ordinary answers stay answers. With id, changes a note that is there: give replace for some passages, or text for all of it. The user may be writing in the same note; changes in other places are kept. The user is asked first when it is pinned or not made in this conversation. Then say in a sentence what you made, and do not repeat its content.",
       parameters: obj({
         text: opt(str({ description: "Markdown. Begin with a # heading, which becomes its name" })),
         replace: opt(arr(obj({ old: str({ description: "Exact words that are in the note once" }), new: str() }), { description: "With id: passages to change. Better than text when most of the note stays" })),
+        pictures: opt(arr(obj({ address: str({ description: "The https address of the picture itself, one you have seen" }), name: str({ description: "What it shows, in a few words" }), from: opt(str({ description: "The page it is from" })) }), { description: "Makes a gallery of pictures from the web, at most 24. They are saved in the project. text is its # heading, and words above the pictures. The user is asked once for all of them" })),
         link: opt(str({ description: "A web address" })),
         path: opt(str({ description: "A file in the project. The box follows that file" })),
         id: opt(str({ description: "The note to change, as canvas gives it" })),
@@ -246,7 +250,7 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
       execute: async (args, api, context) => {
         const { suggest_pin: pin, ...wanted } = args;
         const box = await host.put(api.conversationId, String(api.taskId), { ...wanted, pin }, await api.memo<Passed>("wanderful.box", context));
-        return { output: [{ type: "text", text: `${args.id ? "Changed" : "Made"} ${shortId(box.id)} "${box.title}".${box.merged ? " Somebody else changed other lines in the meantime, and both are kept. Open it to see all of it." : ""}` }], details: { [BOX]: { id: box.id, title: box.title } } };
+        return { output: [{ type: "text", text: `${args.id ? "Changed" : "Made"} ${shortId(box.id)} "${box.title}".${box.missing?.length ? ` These pictures could not be loaded: ${box.missing.join("; ")}` : ""}${box.merged ? " Somebody else changed other lines in the meantime, and both are kept. Open it to see all of it." : ""}` }], details: { [BOX]: { id: box.id, title: box.title } } };
       },
     }),
     // One of these makes its whole round run in order, so two changes from one answer never overlap.
@@ -351,6 +355,13 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
         shows.subject = found.title;
         shows.change = [{ before: found.before, after: known?.after ?? found.after }];
         if (found.ask || known?.asked) verdict = { kind: "ask", reason: `Change “${found.title}” on the canvas`, canAllowAll: false };
+      }
+      if (call.name === "canvas_put" && Array.isArray(args.pictures) && verdict.kind === "allow") {
+        // Getting them tells other computers something, and an address can carry words out. So the user sees every one.
+        const pictures = args.pictures as WebPicture[];
+        const hosts = [...new Set(pictures.map(({ address }) => (URL.canParse(address) ? new URL(address).hostname : address)))];
+        shows.change = [{ after: pictures.map(({ address, name }) => `${name}\n${address}`).join("\n") }];
+        verdict = { kind: "ask", reason: `Get ${pictures.length === 1 ? "a picture" : `${pictures.length} pictures`} from ${hosts.slice(0, 3).join(", ")}${hosts.length > 3 ? ` and ${hosts.length - 3} more sites` : ""}`, canAllowAll: false };
       }
       if (verdict.kind === "refuse") return { block: verdict.why };
       if (verdict.kind === "allow") return undefined;
