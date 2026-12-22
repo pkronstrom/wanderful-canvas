@@ -176,7 +176,7 @@ export function ProjectView({ id }: { id: string }) {
       },
       editItem: async (item, text, based) => {
         try {
-          return await post<{ stamp?: string }>(`projects/${id}/item/${item}/text`, { text, stamp: based });
+          return await post<{ stamp?: string }>(`projects/${id}/item/${item}/text`, { text, stamp: based ?? "" });
         } catch (error) {
           if (error instanceof Conflict) return { theirs: error.theirs };
           fail(error);
@@ -343,6 +343,7 @@ export function ProjectView({ id }: { id: string }) {
             <button className="chip" onClick={() => { setToldGit(true); post(`projects/${id}/git-known`).catch(fail); }}>Leave it</button>
           </div>
         )}
+        {state.folder.problem && <p className="note" role="status">Some boxes have no file yet. {state.folder.problem}</p>}
         {link === "lost" && <p className="note" role="status">Not connected. Trying again…</p>}
         {(settings || models?.models.length === 0) && <SignIns state={models} setState={setModels} reload={loadModels} close={models?.models.length ? () => setSettings(false) : undefined} />}
         {state.commands.map((item) => (

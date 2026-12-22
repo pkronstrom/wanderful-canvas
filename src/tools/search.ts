@@ -1,6 +1,6 @@
 import { type Dirent, readdirSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
-import { holdsSecrets, isInside, realPath, reading, sameFile } from "./rules.ts";
+import { holdsSecrets, isInside, realPath, reading, type Hidden } from "./rules.ts";
 
 const SKIP = new Set([".git", "node_modules", ".venv", "__pycache__", ".next", "dist", "build", "target"]);
 const MAX_FILES = 50_000;
@@ -29,7 +29,7 @@ async function output(argv: string[], cwd: string, signal: AbortSignal | undefin
 }
 
 /** Every file an agent may read below `folder`, relative to `root`. Counts what the reading rules left out. */
-export async function listFiles(root: string, folder: string, signal?: AbortSignal, hidden?: ReadonlySet<string>): Promise<FileList> {
+export async function listFiles(root: string, folder: string, signal?: AbortSignal, hidden?: Hidden): Promise<FileList> {
   const given = resolve(root, folder);
   const start = realPath(given);
   if (!isInside(root, start)) throw new Error(`${folder} is outside the project. Search covers only the project.`);
@@ -37,7 +37,7 @@ export async function listFiles(root: string, folder: string, signal?: AbortSign
   if (!info) throw new Error(`There is no ${folder} in the project.`);
   if (!info.isDirectory()) {
     const secret = reading(root, start) !== "allowed" || holdsSecrets(given);
-    const isHidden = !!hidden?.has(sameFile(start));
+    const isHidden = !!hidden?.has(start);
     return { files: secret || isHidden ? [] : [relative(root, start)], secret: secret ? 1 : 0, outside: 0, hidden: isHidden ? 1 : 0, cut: false };
   }
 
@@ -81,7 +81,7 @@ export async function listFiles(root: string, folder: string, signal?: AbortSign
   const list: FileList = { files: [], secret: 0, outside: 0, hidden: 0, cut };
   for (const path of new Set(found)) {
     const real = realPath(path);
-    if (hidden?.has(sameFile(real))) {
+    if (hidden?.has(real)) {
       list.hidden++;
       continue;
     }
@@ -110,7 +110,7 @@ const matching = (files: string[], glob: string | undefined) => {
   return files.filter((file) => pattern.match(file));
 };
 
-export async function findFiles(root: string, args: { glob?: string; path?: string }, signal?: AbortSignal, hidden?: ReadonlySet<string>): Promise<string> {
+export async function findFiles(root: string, args: { glob?: string; path?: string }, signal?: AbortSignal, hidden?: Hidden): Promise<string> {
   const list = await listFiles(root, args.path ?? ".", signal, hidden);
   const files = matching(list.files, args.glob);
   const shown = files.slice(0, 500);
@@ -122,7 +122,7 @@ export async function grepFiles(
   root: string,
   args: { pattern: string; path?: string; glob?: string; ignoreCase?: boolean },
   signal?: AbortSignal,
-  hidden?: ReadonlySet<string>,
+  hidden?: Hidden,
 ): Promise<string> {
   const list = await listFiles(root, args.path ?? ".", signal, hidden);
   const files = matching(list.files, args.glob);

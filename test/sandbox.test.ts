@@ -34,3 +34,18 @@ test.if(process.platform === "darwin")("a limited command writes only in the pro
   for (const command of ["cat hidden.md", "cat HIDDEN.md", "grep -r plan .", "echo x > hidden.md", "cp hidden.md b.md"]) expect(run(command).text).not.toContain("secret plan");
   expect(readFileSync(join(root, "hidden.md"), "utf8")).toBe("secret plan");
 });
+
+test.if(process.platform === "darwin")("a folder with something hidden in it cannot be renamed to get at it, and can still be written in", () => {
+  const { base, root } = folders();
+  const dir = join(root, "apart");
+  mkdirSync(join(dir, "files"), { recursive: true });
+  writeFileSync(join(dir, "files/secret.md"), "hostas");
+  const run = (command: string) => {
+    const { exitCode, stdout } = Bun.spawnSync(["/bin/bash", "-c", confined(root, command, [join(dir, "files/secret.md")])!], { cwd: root });
+    return [exitCode === 0, stdout.toString()];
+  };
+  expect(run("mv apart w && cat w/files/secret.md")).toEqual([false, ""]);
+  expect(run("mv apart/files w && cat w/secret.md")).toEqual([false, ""]);
+  expect(run("echo fine > apart/files/new.md && cat apart/files/new.md")).toEqual([true, "fine\n"]);
+  rmSync(base, { recursive: true, force: true });
+});

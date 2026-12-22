@@ -1,4 +1,4 @@
-import { readlinkSync, realpathSync } from "node:fs";
+import { readlinkSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { appDir } from "../store/paths.ts";
 
@@ -26,6 +26,21 @@ export function holdsSecrets(path: string): boolean {
 
 /** How to look a file up in a list, on a disk where `Plan.md` and `plan.md` are the same one. */
 export const sameFile = (path: string) => path.normalize("NFC").toLowerCase();
+
+/** Files that agents may not see. They are also known by what does not change when they are renamed. */
+export type Hidden = { paths: string[]; has(path: string): boolean };
+export function hiddenFiles(files: readonly { path: string; ino?: number }[]): Hidden {
+  const paths = new Set(files.map((file) => sameFile(file.path)));
+  const inodes = new Set(files.flatMap((file) => file.ino ?? []));
+  const ino = (path: string) => {
+    try {
+      return statSync(path, { throwIfNoEntry: false })?.ino;
+    } catch {
+      return undefined;
+    }
+  };
+  return { paths: files.map((file) => file.path), has: (path) => paths.has(sameFile(path)) || (inodes.size > 0 && inodes.has(ino(path) ?? -1)) };
+}
 
 export function isInside(folder: string, path: string): boolean {
   const way = relative(folder, path);

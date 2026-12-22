@@ -160,6 +160,7 @@ const UPGRADES: Upgrade[] = [
       ALTER TABLE conversation ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;
       ALTER TABLE item ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;
       ALTER TABLE exchange ADD COLUMN told TEXT;
+      ALTER TABLE box_file ADD COLUMN ino INTEGER;
     `),
 ];
 
@@ -236,13 +237,13 @@ export class ProjectDb {
   }
 
   async boxFiles(): Promise<BoxFile[]> {
-    const rows = await this.db.all<{ item_id: string; path: string; hash: string | null; size: number; mtime: number; mine: number; own_name: number }>("SELECT * FROM box_file");
+    const rows = await this.db.all<{ item_id: string; path: string; hash: string | null; size: number; mtime: number; mine: number; own_name: number; ino: number | null }>("SELECT * FROM box_file");
     return rows.map((row) => ({
-      itemId: row.item_id, path: row.path, stamp: row.hash === null ? undefined : { hash: row.hash, size: row.size, mtime: row.mtime }, mine: row.mine === 1, ownName: row.own_name === 1,
+      itemId: row.item_id, path: row.path, stamp: row.hash === null ? undefined : { hash: row.hash, size: row.size, mtime: row.mtime, ino: row.ino ?? undefined }, mine: row.mine === 1, ownName: row.own_name === 1,
     }));
   }
   setBoxFile({ itemId, path, stamp, mine, ownName }: BoxFile) {
-    return this.db.run("INSERT OR REPLACE INTO box_file VALUES (?, ?, ?, ?, ?, ?, ?)", itemId, path, stamp?.hash ?? null, stamp?.size ?? null, stamp?.mtime ?? null, mine ? 1 : 0, ownName ? 1 : 0);
+    return this.db.run("INSERT OR REPLACE INTO box_file (item_id, path, hash, size, mtime, mine, own_name, ino) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", itemId, path, stamp?.hash ?? null, stamp?.size ?? null, stamp?.mtime ?? null, mine ? 1 : 0, ownName ? 1 : 0, stamp?.ino ?? null);
   }
   /** Takes back a box that was just added and whose file could not be written. */
   dropItem(id: string) {
@@ -366,7 +367,7 @@ export class ProjectDb {
 
   async addItem(item: Item, person: string): Promise<void> {
     await this.db.transaction(async (tx) => {
-      await tx.run("INSERT INTO item (id, map_id, kind, created_by, created_at, pinned) VALUES (?, ?, ?, ?, ?, ?)", item.id, await mapOf(tx, person), item.kind, person, Date.now(), item.pinned ? 1 : 0);
+      await tx.run("INSERT INTO item (id, map_id, kind, created_by, created_at, pinned, private) VALUES (?, ?, ?, ?, ?, ?, ?)", item.id, await mapOf(tx, person), item.kind, person, Date.now(), item.pinned ? 1 : 0, item.private ? 1 : 0);
       await putVersion(tx, item);
       for (const id of item.attached) await tx.run("INSERT INTO connection VALUES (?, ?, ?)", item.id, id, person);
     });

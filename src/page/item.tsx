@@ -96,7 +96,7 @@ function NoteBody({ item, focus, large = false }: { item: Item; focus: boolean; 
   };
   /** What is stored as far as this editor knows, and which content of the file that is. */
   const stored = useRef(item.text);
-  const based = useRef((draft && draftOf) || item.stamp);
+  const based = useRef(draft && draftOf ? (draftOf === "none" ? undefined : draftOf) : item.stamp);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const latest = useRef(text);
   const saving = useRef(false);
@@ -152,7 +152,7 @@ function NoteBody({ item, focus, large = false }: { item: Item; focus: boolean; 
           onKeyDown={(event) => { if (event.key === "Enter" && event.target === event.currentTarget) { event.preventDefault(); setEditing(true); } }}><Markdown text={text} breaks /></div>
       ) : <textarea ref={field} className="nb" name="note" placeholder="Write a note" aria-label="Note" value={text} spellCheck={false} rows={Math.min(large ? 1000 : 12, Math.max(large ? 12 : 2, text.split("\n").length + Math.floor(text.length / (large ? 85 : 45))))} onFocus={() => setEditing(true)} onBlur={shut}
         onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); event.currentTarget.blur(); } }}
-        onChange={(event) => { change(event.target.value); setDraft(event.target.value); setDraftOf(based.current ?? ""); clearTimeout(timer.current); if (!theirs) timer.current = setTimeout(() => void last.current(), 800); }} />}
+        onChange={(event) => { change(event.target.value); setDraft(event.target.value); setDraftOf(based.current ?? "none"); clearTimeout(timer.current); if (!theirs) timer.current = setTimeout(() => void last.current(), 800); }} />}
       {failed && <p className="what" role="alert">Not saved, so agents get the earlier words. <button className="lk" onClick={() => void save()}>Save</button></p>}
       {item.gives === "part" && <p className="what">The agent gets the first 60,000 characters.</p>}
     </>

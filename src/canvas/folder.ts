@@ -3,20 +3,31 @@ import { chmodSync, copyFileSync, createReadStream, existsSync, type Dirent, lst
 import { basename, dirname, join } from "node:path";
 import { UserError } from "../errors.ts";
 import type { Place } from "../shared.ts";
-import { privateDir } from "../store/paths.ts";
-import { realPath, sameFile as sameName } from "../tools/rules.ts";
+import { appDir, privateDir } from "../store/paths.ts";
+import { isInside, realPath, sameFile as sameName } from "../tools/rules.ts";
 import { freeName } from "./names.ts";
 
-/** What a file was when it was last looked at. */
-export type Stamp = { hash: string; size: number; mtime: number };
+/** What a file was when it was last looked at. `ino` stays the same when it is renamed or moved, and a copy has another one. */
+export type Stamp = { hash: string; size: number; mtime: number; ino?: number };
+type Found = { path: string; size: number; ino: number };
 
 const HIDDEN = ".wanderful";
 const PART = /^\.[0-9a-f-]{36}\.part$/;
+/** What editors call the old file while they save the new one. */
+const BACKUP = /~$|\.(bak|orig|old|tmp)$/i;
 const SKIP = new Set(["node_modules", "dist", "build", "target", "__pycache__"]);
 const MAX_LOOKED_AT = 5000;
 const MAX_OTHERS = 500;
 
-const info = (path: string) => lstatSync(path, { throwIfNoEntry: false });
+const info = (path: string) => {
+  try {
+    return lstatSync(path, { throwIfNoEntry: false });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOTDIR") return undefined;
+    throw unreadable(path);
+  }
+};
+const unreadable = (path: string) => new UserError(`“${basename(path)}” cannot be read.`);
 export const hashOf = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
 /** Whether a folder is in a git repository. */
@@ -47,6 +58,7 @@ export class CanvasFolder {
   static open(root: string, place: Place, bin: string): CanvasFolder {
     const real = realPath(root);
     const dir = place === "contained" ? join(real, HIDDEN) : real;
+    if (isInside(realPath(appDir()), dir)) throw new UserError("Wanderful keeps its own data here. Choose another folder.");
     const found = info(dir);
     // A repo that was cloned can hold a link here that leads anywhere.
     if (found && !found.isDirectory()) throw new UserError(`${dir} is not a folder of its own, so Wanderful will not write there. Remove it, or keep the canvas's files in the folder itself.`);
@@ -87,7 +99,8 @@ export class CanvasFolder {
         rmSync(part, { force: true });
         throw error;
       }
-      return { hash: hashOf(bytes), size: bytes.length, mtime: info(to)!.mtimeMs };
+      const made = info(to)!;
+      return { hash: hashOf(bytes), size: bytes.length, mtime: made.mtimeMs, ino: made.ino };
     });
   }
 
@@ -95,8 +108,13 @@ export class CanvasFolder {
     const from = this.full(path);
     const found = info(from);
     if (!found?.isFile()) return undefined;
-    const bytes = new Uint8Array(readFileSync(from));
-    return { bytes, stamp: { hash: hashOf(bytes), size: bytes.length, mtime: found.mtimeMs } };
+    let bytes: Uint8Array;
+    try {
+      bytes = new Uint8Array(readFileSync(from));
+    } catch {
+      throw unreadable(from);
+    }
+    return { bytes, stamp: { hash: hashOf(bytes), size: bytes.length, mtime: found.mtimeMs, ino: found.ino } };
   }
 
   /** Its stamp, without holding the whole file in memory. */
@@ -105,14 +123,18 @@ export class CanvasFolder {
     const found = info(from);
     if (!found?.isFile()) return undefined;
     const hash = createHash("sha256");
-    for await (const chunk of createReadStream(from)) hash.update(chunk as Uint8Array);
-    return { hash: hash.digest("hex"), size: found.size, mtime: found.mtimeMs };
+    try {
+      for await (const chunk of createReadStream(from)) hash.update(chunk as Uint8Array);
+    } catch {
+      throw unreadable(from);
+    }
+    return { hash: hash.digest("hex"), size: found.size, mtime: found.mtimeMs, ino: found.ino };
   }
 
   /** Size and time only, so it can be asked often. Nothing when the file is gone. */
-  glance(path: string): { size: number; mtime: number } | undefined {
+  glance(path: string): { size: number; mtime: number; ino: number } | undefined {
     const found = info(this.full(path));
-    return found?.isFile() ? { size: found.size, mtime: found.mtimeMs } : undefined;
+    return found?.isFile() ? { size: found.size, mtime: found.mtimeMs, ino: found.ino } : undefined;
   }
 
   /** Removes a file that is Wanderful's own, by its first line. */
@@ -120,9 +142,12 @@ export class CanvasFolder {
     if (this.starts(path, mark)) rmSync(this.full(path));
   }
   starts = (path: string, mark: string) => {
-    const found = this.exists(path) && this.read(path);
+    const found = info(join(this.dir, path))?.isFile() && this.read(path);
     return !!found && new TextDecoder().decode(found.bytes.subarray(0, 200)).startsWith(mark);
   };
+
+  /** Whether anything at all has this name, also a folder or a link. */
+  taken = (path: string) => !!info(join(this.dir, path));
 
   /** A path that is not taken. `own` is the box's file now, which does not count. */
   free(name: string, sub?: string, own?: string): string {
@@ -191,12 +216,15 @@ export class CanvasFolder {
     return back;
   }
 
-  /** Where a file went that was renamed or moved in another program. */
-  async find(stamp: Stamp, known: Iterable<string>): Promise<string | undefined> {
-    const taken = new Set([...known].map(sameName));
-    for (const { path, size } of this.walk())
-      if (size === stamp.size && !taken.has(sameName(path)) && (await this.stamp(path))?.hash === stamp.hash) return path;
-    return undefined;
+  /** Every file here, for more than one search. */
+  files = (): Found[] => [...this.walk()];
+
+  /** Where a file went that was renamed or moved in another program. Another file with the same content is not it. */
+  async find(stamp: Stamp, known: Iterable<string>, files: readonly Found[] = this.files()): Promise<string | undefined> {
+    const found = stamp.ino !== undefined && files.find((one) => one.ino === stamp.ino && one.size === stamp.size && !BACKUP.test(one.path));
+    if (!found || [...known].some((one) => sameName(one) === sameName(found.path))) return undefined;
+    const now = await this.stamp(found.path).catch(() => undefined);
+    return now?.hash === stamp.hash ? found.path : undefined;
   }
 
   /** Files here that no box shows. */
@@ -210,7 +238,7 @@ export class CanvasFolder {
     return found.sort((a, b) => a.localeCompare(b));
   }
 
-  private *walk(): Generator<{ path: string; size: number }> {
+  private *walk(): Generator<Found> {
     const todo = [""];
     let looked = 0;
     for (let sub = todo.shift(); sub !== undefined; sub = todo.shift()) {
@@ -226,8 +254,11 @@ export class CanvasFolder {
         if (entry.isDirectory()) {
           if (!SKIP.has(entry.name)) todo.push(path);
         } else if (entry.isFile()) {
-          const size = info(join(this.dir, path))?.size;
-          if (size !== undefined) yield { path, size };
+          let found: ReturnType<typeof info>;
+          try {
+            found = info(join(this.dir, path));
+          } catch {}
+          if (found) yield { path, size: found.size, ino: found.ino };
         }
       }
     }
@@ -240,14 +271,16 @@ export class CanvasFolder {
     const found = info(ignore);
     if (found && !found.isFile()) throw new UserError(`${ignore} is not a plain file, so Wanderful will not write in this folder.`);
     const lines = found ? readFileSync(ignore, "utf8") : "";
-    if (!lines.split(/\r?\n/).includes("*")) writeFileSync(ignore, `${lines}${lines && !lines.endsWith("\n") ? "\n" : ""}*\n`);
+    // The last rule wins, and a repo that was cloned can bring rules that take this one back.
+    if (lines.split(/\r?\n/).findLast((line) => line.trim() && !line.startsWith("#")) !== "*") writeFileSync(ignore, `${lines}${lines && !lines.endsWith("\n") ? "\n" : ""}*\n`);
   }
 
   /** What a crash left halfway. */
   private clearParts(): void {
     for (const dir of [this.dir, join(this.dir, "files")]) {
-      if (!info(dir)?.isDirectory()) continue;
-      for (const name of readdirSync(dir)) if (PART.test(name)) rmSync(join(dir, name), { force: true });
+      try {
+        for (const name of readdirSync(dir)) if (PART.test(name)) rmSync(join(dir, name), { force: true });
+      } catch {} // not there, or not ours to clean
     }
   }
 }

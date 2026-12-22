@@ -1,8 +1,8 @@
 import { existsSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { appDir } from "../store/paths.ts";
-import { realPath } from "./rules.ts";
+import { isInside, realPath } from "./rules.ts";
 
 const TOOL = "/usr/bin/sandbox-exec";
 const shell = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;
@@ -15,6 +15,10 @@ const PRIVATE = [".ssh", ".aws", ".gnupg", ".kube", ".docker", ".azure", ".confi
 /** Later rules win. Reading and the network stay open, apart from the places that usually hold keys. */
 function profile(root: string, temporary: string[], hidden: string[]): string {
   const home = realPath(homedir());
+  // Without these, renaming a folder would give a hidden file another path.
+  const above = new Set<string>();
+  for (const path of hidden) for (let at = dirname(path); isInside(root, at); at = dirname(at)) above.add(at);
+  const literal = (paths: Iterable<string>) => [...paths].map((path) => `(literal ${JSON.stringify(path)})`).join(" ");
   const inHome = (names: string[]) => names.map((name) => realPath(join(home, name)));
   return [
     "(version 1)",
@@ -24,7 +28,7 @@ function profile(root: string, temporary: string[], hidden: string[]): string {
     // Git runs programs that are named here, later and without any limits.
     `(deny file-write* ${under([join(root, ".git/hooks"), join(root, ".git/config")])})`,
     `(deny file-read* file-write* ${under([realPath(appDir()), ...inHome(PRIVATE)])})`,
-    ...(hidden.length ? [`(deny file-read* file-write* ${hidden.map((path) => `(literal ${JSON.stringify(path)})`).join(" ")})`] : []),
+    ...(hidden.length ? [`(deny file-read* file-write* ${literal(hidden)})`, ...(above.size ? [`(deny file-write* ${literal(above)})`] : [])] : []),
     // Signing a commit works when the system's key agent has the key. The private one is never readable here.
     `(allow file-read* (regex #"^${home.replace(/[^\w/]/g, "\\$&")}/\\.ssh/[^/]+\\.pub$"))`,
   ].join("\n");

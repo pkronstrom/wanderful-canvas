@@ -58,6 +58,13 @@ export class Boxes {
   /** Versions that another program wrote. An edit here does not replace them. */
   private foreign = new Map<string, number>();
   private rounds = 0;
+  /** Boxes whose file could not be moved yet, and the folder where it still is. */
+  private stuck = new Set<string>();
+  private old?: CanvasFolder;
+  /** What is in a folder, read at most once in a round. */
+  private walked = new Map<CanvasFolder, ReturnType<CanvasFolder["files"]>>();
+  /** Why some boxes have no file, in words for the user. */
+  trouble?: string;
   /** The index: where it is, and what it said when it was last written. */
   private index?: string;
   private indexed?: string;
@@ -77,7 +84,12 @@ export class Boxes {
   }
 
   // Boxes of files that were in the project before follow them there, wherever the canvas folder is.
-  private at = (row: { mine: boolean }) => (row.mine ? this.folder : this.project);
+  private at = (row: { mine: boolean; itemId: string }) => (!row.mine ? this.project : this.old && this.stuck.has(row.itemId) ? this.old : this.folder);
+  private find(row: BoxFile): Promise<string | undefined> {
+    const folder = this.at(row);
+    if (!this.walked.has(folder)) this.walked.set(folder, folder.files());
+    return folder.find(row.stamp!, this.known(folder), this.walked.get(folder));
+  }
   private live = () => [...this.rows.values()].filter((row) => this.host.items.get(row.itemId)?.removed === false);
   private known = (folder: CanvasFolder) => this.live().filter((row) => this.at(row).dir === folder.dir).map((row) => row.path).concat(this.index !== undefined && folder.dir === this.folder.dir ? [this.index] : []);
   private item = (row: BoxFile) => this.host.items.get(row.itemId)!;
@@ -86,6 +98,16 @@ export class Boxes {
   pathOf(id: string): string | undefined {
     const row = this.rows.get(id);
     return row && join(this.at(row).dir, row.path);
+  }
+
+  /** Where a hidden box's file is, also just after somebody moved the folder it is in, and what stays the same about it. */
+  traceOf(id: string): { path: string; ino?: number } | undefined {
+    const [row, path] = [this.rows.get(id), this.pathOf(id)];
+    if (!row || !path) return undefined;
+    const ino = row.stamp?.ino;
+    if (ino === undefined || this.at(row).exists(row.path)) return { path, ino };
+    const moved = this.project.files().find((one) => one.ino === ino)?.path;
+    return { path: moved ? join(this.project.dir, moved) : path, ino };
   }
 
   /** Where a box's file is, from the canvas folder. */
@@ -98,8 +120,8 @@ export class Boxes {
   async writeIndex(text: string): Promise<void> {
     if (text === this.indexed) return;
     const ours = (path: string) => this.folder.starts(path, MARK);
-    if (this.index === undefined || (this.folder.exists(this.index) && !ours(this.index))) {
-      this.index = freeName("Canvas.md", (name) => this.folder.glance(name) !== undefined && !ours(name));
+    if (this.index === undefined || (this.folder.taken(this.index) && !ours(this.index))) {
+      this.index = freeName("Canvas.md", (name) => this.folder.taken(name) && !ours(name));
       await this.db.setNote(INDEX, this.index);
     }
     const bytes = new TextEncoder().encode(text);
@@ -125,7 +147,7 @@ export class Boxes {
   }
 
   /** Gives a box its file. The row goes first, so a file that was cut off is written again at the next start. */
-  async add(item: Item): Promise<void> {
+  async add(item: Item, upgrade = false): Promise<void> {
     const bytes = await this.saved(item);
     if (!bytes) return;
     const path = item.kind === "note" ? this.folder.free(fileName(item.title, ".md")) : this.folder.free(keptName(item.title), "files");
@@ -137,7 +159,8 @@ export class Boxes {
       this.rows.delete(item.id);
       throw error;
     }
-    this.keepOnce(item);
+    // What was there before the upgrade is kept twice, so nothing depends on the new folder alone.
+    if (!upgrade) this.keepOnce(item);
   }
 
   /** Makes a box follow a file that is already in the project. */
@@ -173,9 +196,26 @@ export class Boxes {
   async edit(next: Item, based: string | undefined): Promise<void> {
     let row = this.rows.get(next.id);
     if (!row) {
-      if (next.text) await this.add(next);
+      if (next.text) {
+        // The words first: cut off in between, the next start writes the file.
+        const before = this.host.items.get(next.id)!;
+        await this.show(next, true);
+        try {
+          await this.add(next);
+        } catch (error) {
+          await this.show(before, true);
+          throw error;
+        }
+      }
     } else {
-      const now = this.at(row).read(row.path);
+      let now = this.at(row).read(row.path);
+      this.walked.clear();
+      const moved = !now && row.stamp && (await this.find(row));
+      if (moved) {
+        row = { ...row, path: moved };
+        await this.set(row);
+        now = this.at(row).read(moved);
+      }
       if (now && now.stamp.hash !== (based ?? row.stamp?.hash)) {
         await this.adopt(row, now.bytes, now.stamp);
         const item = this.item(row);
@@ -222,7 +262,7 @@ export class Boxes {
 
   remove(id: string): void {
     const row = this.rows.get(id);
-    if (row?.mine) this.folder.toBin(id, row.path);
+    if (row?.mine) this.at(row).toBin(id, row.path);
   }
 
   async restore(item: Item): Promise<void> {
@@ -230,7 +270,7 @@ export class Boxes {
     if (!row) return this.add(item);
     if (!row.mine) return;
     const path = this.folder.fromBin(item.id, row.path);
-    if (path) return this.set({ ...row, path });
+    if (path) return this.set({ ...row, path, stamp: row.stamp && { ...row.stamp, ino: this.folder.glance(path)?.ino } });
     if (!this.folder.exists(row.path) || this.known(this.folder).some((one) => sameName(one) === sameName(row.path))) await this.add(item);
   }
 
@@ -248,6 +288,8 @@ export class Boxes {
   /** Looks for what other programs did. `now`: a question is about to be sent, so nothing is left for the next round. */
   async check(now = false): Promise<void> {
     this.rounds++;
+    this.walked.clear();
+    if (this.trouble && this.rounds % 15 === 0) await this.settleAll();
     let unsure = false;
     for (const row of this.live()) {
       if (!row.stamp) continue;
@@ -279,8 +321,9 @@ export class Boxes {
     this.seen.set(row.itemId, glance);
     if (!glance) {
       // Searching reads the whole folder, so for one that stays away it is done only now and then.
-      if (!again || !item.problem || this.rounds % 15 === 0) {
-        const path = await folder.find(row.stamp!, this.known(folder));
+      // Not at the first miss: some programs move the old file aside for a moment while they save.
+      if (again && (!item.problem || this.rounds % 15 === 0)) {
+        const path = await this.find(row);
         if (path) {
           this.seen.delete(row.itemId);
           const title = item.kind === "note" || basename(path) === basename(row.path) ? item.title : basename(path);
@@ -308,7 +351,7 @@ export class Boxes {
       if (Date.now() - at < RENAME_AFTER) continue;
       this.edited.delete(id);
       const [row, item] = [this.rows.get(id), this.host.items.get(id)];
-      if (!row?.stamp || !item?.text.trim() || item.removed || item.problem || row.ownName || !row.mine || namedAfter(row.path, item.title)) continue;
+      if (!row?.stamp || !item?.text.trim() || item.removed || item.problem || row.ownName || !row.mine || this.stuck.has(id) || namedAfter(row.path, item.title)) continue;
       const path = this.folder.free(fileName(item.title, ".md"), row.path.split("/").slice(0, -1).join("/") || undefined, row.path);
       try {
         this.folder.rename(row.path, path);
@@ -329,57 +372,86 @@ export class Boxes {
     for (const row of this.rows.values()) {
       const item = this.host.items.get(row.itemId);
       // Removed just before a crash. One that is in the bin has nothing of ours left here.
-      if (item?.removed && row.mine && row.stamp && !this.folder.inBin(row.itemId, row.path) && !this.known(this.folder).some((one) => sameName(one) === sameName(row.path)) && (await this.folder.stamp(row.path))?.hash === row.stamp.hash)
+      if (item?.removed && row.mine && row.stamp && !this.folder.inBin(row.itemId, row.path) && !this.known(this.folder).some((one) => sameName(one) === sameName(row.path)) && (await this.folder.stamp(row.path).catch(() => undefined))?.hash === row.stamp.hash)
         this.folder.toBin(row.itemId, row.path);
     }
+    await this.settleAll();
+  }
+
+  /** Gives every box its file that has none yet. Goes on when one cannot be written, and tries again later. */
+  private async settleAll(): Promise<void> {
+    this.trouble = undefined;
     for (const known of [...this.host.items.values()]) {
       if (known.removed) continue;
-      // Titles from before Markdown was shown still have its signs in them, and would become the file's name.
-      const title = known.kind === "note" ? titleOf("note", known.text) : known.title;
-      const item = { ...known, title };
-      if (title !== known.title) await this.show(item, true);
-      const row = this.rows.get(item.id);
-      if (row?.stamp) {
-        if (!row.ownName) this.edited.set(item.id, 0);
-      } else {
-        const bytes = await this.saved(item);
-        const there = row && bytes && this.folder.read(row.path);
-        // Written just before a crash. With other words in it, it belongs to somebody else.
-        if (row && there && there.stamp.hash === hashOf(bytes)) await this.set({ ...row, stamp: there.stamp });
-        else await this.add(item);
+      try {
+        await this.settleOne(known);
+      } catch (error) {
+        if (!(error instanceof UserError)) throw error;
+        this.trouble ??= error.message;
       }
-      this.keepOnce(item);
-      await this.show(item);
     }
+  }
+  private async settleOne(known: Item): Promise<void> {
+    if (this.rows.get(known.id)?.stamp && this.rounds) return; // a later try
+    // Titles from before Markdown was shown still have its signs in them, and would become the file's name.
+    const title = known.kind === "note" ? titleOf("note", known.text) : known.title;
+    const item = { ...known, title };
+    if (title !== known.title) await this.show(item, true);
+    const row = this.rows.get(item.id);
+    if (row?.stamp) {
+      if (!row.ownName) this.edited.set(item.id, 0);
+    } else {
+      const bytes = await this.saved(item);
+      const there = row && bytes && this.folder.read(row.path);
+      // Written just before a crash. With other words in it, it belongs to somebody else.
+      if (row && there && there.stamp.hash === hashOf(bytes)) await this.set({ ...row, stamp: there.stamp });
+      else await this.add(item, true);
+    }
+    await this.show(item);
   }
 
   /** Changes where the canvas folder is. `store` remembers the new place; cut off after that, the next start goes on. */
   async move(place: Place, store: () => Promise<void>): Promise<void> {
     if (place === this.place) return;
     const next = CanvasFolder.open(this.root, place, this.bin); // or it says why not, before anything has changed
+    await this.check(true); // what is in the files now is saved first
     await this.db.setNote(MOVING, place);
     await store();
     this.place = place;
     this.folder = next;
-    await this.moveAll();
+    const left = await this.moveAll();
+    if (left.length) throw new UserError(`The canvas was moved, but not ${left.map((path) => `“${basename(path)}”`).slice(0, 3).join(", ")}${left.length > 3 ? ` and ${left.length - 3} more` : ""}. Wanderful tries again when it starts the next time.`);
   }
 
-  private async moveAll(): Promise<void> {
+  /** Gives the files that could not be moved. Those stay in use where they are. */
+  private async moveAll(): Promise<string[]> {
     const from = CanvasFolder.open(this.root, other(this.place), this.bin);
+    this.stuck.clear();
+    this.old = from;
+    const left: string[] = [];
     for (const row of this.live()) {
       if (!row.mine || !row.stamp) continue;
-      let path: string | undefined;
-      if (from.exists(row.path)) path = this.folder.take(from, row.path);
-      // Moved just before a crash, maybe under another name because this one was taken.
-      else if ((await this.folder.stamp(row.path))?.hash !== row.stamp.hash) path = await this.folder.find(row.stamp, this.known(this.folder));
-      if (!path) continue;
-      await this.set({ ...row, path });
+      try {
+        const there = await this.folder.stamp(row.path);
+        const same = there?.hash === row.stamp.hash && (row.stamp.ino === undefined ? !from.exists(row.path) : there.ino === row.stamp.ino);
+        // Moved just before a crash, maybe under another name because this one was taken.
+        const path = same ? row.path : ((await this.folder.find(row.stamp, this.known(this.folder).filter((one) => one !== row.path))) ?? (from.exists(row.path) ? this.folder.take(from, row.path) : undefined));
+        if (!path) continue;
+        await this.set({ ...row, path, stamp: { ...row.stamp, ino: this.folder.glance(path)?.ino } });
+      } catch (error) {
+        if (!(error instanceof UserError)) throw error;
+        this.stuck.add(row.itemId);
+        left.push(row.path);
+      }
       await this.show(this.item(row));
     }
     if (this.index !== undefined) from.drop(this.index, MARK);
     this.index = this.indexed = undefined;
     await this.db.setNote(INDEX, undefined);
+    if (left.length) return left;
     from.leave();
+    this.old = undefined;
     await this.db.setNote(MOVING, undefined);
+    return left;
   }
 }

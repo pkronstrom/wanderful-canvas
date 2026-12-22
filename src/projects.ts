@@ -8,7 +8,7 @@ import type { Models } from "./engine/models.ts";
 import { Project, UserError } from "./runs.ts";
 import type { Choice, Place, ProjectInfo, ProjectListItem } from "./shared.ts";
 import type { AppDb } from "./store/app-db.ts";
-import { canvasesDir } from "./store/paths.ts";
+import { appDir, canvasesDir } from "./store/paths.ts";
 import { isInside, realPath } from "./tools/rules.ts";
 
 function fullPath(input: string): string {
@@ -42,6 +42,7 @@ export class Projects {
   private folderAt(input: string): string {
     const real = fullPath(input);
     if (!statSync(real, { throwIfNoEntry: false })?.isDirectory()) throw new UserError(`There is no folder at ${input}`);
+    if (isInside(realPath(appDir()), real) || isInside(realPath(appDir()), realPath(join(real, ".wanderful")))) throw new UserError("Wanderful keeps its own data here. Choose another folder.");
     return real;
   }
 

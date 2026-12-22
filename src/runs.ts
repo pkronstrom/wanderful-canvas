@@ -15,7 +15,7 @@ import { pinsFor, pinText } from "./pins.ts";
 import { dueOf, pathOf } from "./path.ts";
 import { type ConversationRow, type ExchangeRow, ProjectDb } from "./store/project-db.ts";
 import { Leftovers } from "./tools/leftovers.ts";
-import { holdsSecrets, reading, realPath } from "./tools/rules.ts";
+import { type Hidden, hiddenFiles, holdsSecrets, reading, realPath } from "./tools/rules.ts";
 import { Turn } from "./tools/turn.ts";
 
 export { UserError };
@@ -177,7 +177,9 @@ export class Project {
     if (this.checking) return;
     this.checking = this.inLine(async () => {
       if (this.closing) return;
+      const before = this.boxes.trouble;
       await this.boxes.check();
+      if (this.boxes.trouble !== before) this.tell({ type: "snapshot", ...this.snapshot() });
       await this.writeIndex();
     })
       .catch((error) => void (this.closing || console.error("files", error)))
@@ -205,6 +207,7 @@ export class Project {
       if (!(error instanceof UserError)) throw error;
       onProblem(error.message);
     });
+    if (this.boxes.trouble) onProblem(this.boxes.trouble);
     for (const row of await this.db.conversations(this.person)) {
       this.conversations.set(row.id, row);
       this.exchanges.set(row.id, await this.db.exchanges(row.id));
@@ -383,7 +386,7 @@ export class Project {
   }
 
   /** Puts something on the map. The page makes the id, so sending it twice is harmless. */
-  async addItem(wanted: NewItem): Promise<void> {
+  async addItem(wanted: NewItem, isPrivate = false): Promise<void> {
     await this.inLine(async () => {
       if (this.items.has(wanted.id) || this.conversations.has(wanted.id)) return;
       if (wanted.from !== undefined) return this.addExisting(wanted.id, wanted.from, wanted.pin === true);
@@ -423,7 +426,7 @@ export class Project {
         }
       }
       if (wanted.attach) this.get(wanted.attach);
-      const item: Item = { id, kind, title: titleOf(kind, text, wanted.name), text, file, small, version: 1, gives, attached: wanted.attach ? [wanted.attach] : [], removed: false, private: false, pinned: wanted.pin === true };
+      const item: Item = { id, kind, title: titleOf(kind, text, wanted.name), text, file, small, version: 1, gives, attached: wanted.attach ? [wanted.attach] : [], removed: false, private: isPrivate, pinned: wanted.pin === true };
       await this.db.addItem(item, this.person);
       try {
         await this.boxes.add(item);
@@ -466,7 +469,8 @@ export class Project {
   async saveConversation(conversationId: string, id: string): Promise<void> {
     const text = transcriptOf(this.get(conversationId).name, this.exchanges.get(conversationId)!.map(toExchange));
     if (text.length > MAX_NOTE) throw new UserError("This conversation is too long for one note.");
-    await this.addItem({ id, kind: "note", text });
+    // A note of a hidden conversation is hidden too.
+    await this.addItem({ id, kind: "note", text }, this.get(conversationId).private);
   }
 
   /** Changes a note. What an agent was already given stays as it was. `stamp`: which content of its file was changed. */
@@ -493,10 +497,15 @@ export class Project {
   async setPlace(place: Place, store: () => Promise<unknown>): Promise<void> {
     await this.inLine(async () => {
       if (this.turn.taken) throw new UserError("An agent is changing files. Wait until it is done, then move the canvas.");
-      await this.boxes.move(place, async () => void (await store()));
-      this.info = { ...this.info, place };
-      if (inGit(this.info.path)) await this.gitKnown();
-      this.tell({ type: "snapshot", ...this.snapshot() });
+      try {
+        await this.boxes.move(place, async () => {
+          await store();
+          this.info = { ...this.info, place };
+        });
+      } finally {
+        if (inGit(this.info.path)) await this.gitKnown();
+        this.tell({ type: "snapshot", ...this.snapshot() });
+      }
     });
   }
 
@@ -508,7 +517,12 @@ export class Project {
       if (removed) {
         await this.boxes.check(true); // what is in the file now is saved first
         await this.db.setItemRemoved(id, true);
-        this.boxes.remove(id);
+        try {
+          this.boxes.remove(id);
+        } catch (error) {
+          await this.db.setItemRemoved(id, false);
+          throw error;
+        }
       } else {
         await this.boxes.restore(item);
         await this.db.setItemRemoved(id, false);
@@ -542,9 +556,9 @@ export class Project {
   }
 
   /** Files of boxes that are hidden from one conversation, as real paths. */
-  private hidden(me: string): string[] {
+  private hidden(me: string): Hidden {
     const seen = new Set(this.canvas(me).items.map((item) => item.id));
-    return [...this.items.values()].flatMap((item) => (item.removed || seen.has(item.id) ? [] : (this.boxes.pathOf(item.id) ?? [])));
+    return hiddenFiles([...this.items.values()].flatMap((item) => (item.removed || seen.has(item.id) ? [] : (this.boxes.traceOf(item.id) ?? []))));
   }
 
   /** The canvas as the agent of one conversation may see it, or as everybody may. */
@@ -879,7 +893,7 @@ export class Project {
     const git = inGit(this.info.path);
     return {
       project: this.info,
-      folder: { path: this.boxes.dir, git, became: git && !this.knowsGit && this.info.place === "expanded" },
+      folder: { path: this.boxes.dir, problem: this.boxes.trouble, git, became: git && !this.knowsGit && this.info.place === "expanded" },
       conversations: [...this.conversations.values()].map((row) => this.describe(row, hash)),
       exchanges: [...this.exchanges.values()].flat().map(toExchange),
       items: [...this.items.values()],
