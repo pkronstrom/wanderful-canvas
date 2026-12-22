@@ -2,7 +2,7 @@ import { memo, useLayoutEffect, useRef, useState } from "react";
 import type { ConversationInfo, Exchange, NodeLayout } from "../shared.ts";
 import { useCommands } from "./commands.ts";
 import { Composer, ExchangeView, useDraft, useFollow } from "./exchange.tsx";
-import { Attached } from "./item.tsx";
+import { Attached, Private } from "./item.tsx";
 import { nameOf, statusOf } from "./model.ts";
 import { Icon } from "./parts.tsx";
 
@@ -62,11 +62,12 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
         ) : (
           <button className="nt" data-node-title={id} title={title} onClick={() => act.select(id)}>{title}</button>
         )}
+        {conversation.private && <Private />}
         {open && statusLine}
         <button className="ib pen" onClick={() => setRenaming(true)} aria-label={`Rename ${title}`} title="Rename"><Icon name="edit" /></button>
         <button className="ib pen" onClick={() => act.remove(id)} aria-label={`Remove ${title}`} title="Remove from the map"><Icon name="trash" /></button>
-        {(layout?.w || layout?.h) && <button className="ib pen" onClick={() => act.arrange([{ ...layout, id, w: undefined, h: undefined }], { front: id })} aria-label="Reset size" title="Reset size"><Icon name="undo" /></button>}
-        <button className={`ib ${open ? "op" : ""}`} onClick={() => act.arrange([{ ...layout, id, open: !open }], { front: id })} aria-expanded={open} aria-label={open ? "Collapse" : "Expand"} title={open ? "Collapse" : "Expand"}><Icon name="chev" /></button>
+        {(layout?.w || layout?.h) && <button className="ib pen" onClick={() => act.arrange([{ ...layout, id, w: undefined, h: undefined }])} aria-label="Reset size" title="Reset size"><Icon name="undo" /></button>}
+        <button className={`ib ${open ? "op" : ""}`} onClick={() => act.arrange([{ ...layout, id, open: !open }])} aria-expanded={open} aria-label={open ? "Collapse" : "Expand"} title={open ? "Collapse" : "Expand"}><Icon name="chev" /></button>
         <button className="ib" onClick={() => act.openReader(id)} aria-label={`Open ${title} full screen`} title="Open full screen"><Icon name="full" /></button>
       </header>
       {open ? (

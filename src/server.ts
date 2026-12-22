@@ -116,6 +116,7 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
         if (action !== "end" && action !== "release") throw new UserError("Unknown action.");
         return project.command(item, action);
       }
+      if (what === "private" && item && method === "POST") return project.setPrivate(item, body.on === true);
       if (what === "conversation" && item && method === "POST") {
         switch (path[4]) {
           case "ask":

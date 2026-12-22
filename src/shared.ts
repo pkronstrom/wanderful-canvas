@@ -31,6 +31,8 @@ export type Part =
       action?: string;
       output: string;
       ask?: Ask;
+      /** The box on the canvas that it read. */
+      box?: { id: string; title: string };
       /** Auto mode let it run, and why. */
       auto?: string;
       /** Why it is waiting when there is nothing to answer. */
@@ -56,9 +58,11 @@ export type Item = {
   version: number;
   /** How much of it an agent gets. */
   gives: "all" | "part" | "name";
-  /** Conversations whose next question it goes with. */
+  /** Conversations it is connected to. It goes with their next question; a note also later, each time it has changed. */
   attached: string[];
   removed: boolean;
+  /** Agents do not see it when they look over the canvas. */
+  private: boolean;
 };
 
 /** An item as a question was given it. */
@@ -109,6 +113,8 @@ export type ConversationInfo = {
   unread: boolean;
   /** In the bin. Restoring brings it back. */
   removed: boolean;
+  /** Agents of other conversations do not see it. */
+  private: boolean;
   mode: Mode;
   /** AGENTS.md or CLAUDE.md is different from what this conversation was started with. */
   instructionsChanged: boolean;

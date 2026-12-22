@@ -19,12 +19,14 @@ export type Commands = {
   rename(conversation: string, name: string): void;
   remove(conversation: string): void;
   restore(conversations: string[]): void;
-  /** Can be undone, unless `silent`. `front` keeps its place and the others make room for it. */
-  arrange(nodes: NodeLayout[], options?: { silent?: boolean; front?: string }): void;
+  /** Can be undone, unless `silent`. */
+  arrange(nodes: NodeLayout[], options?: { silent?: boolean }): void;
   /** Puts something on the map, or throws. The place comes from the map. */
   addItem(made: Made, layout: NodeLayout, attach?: string): Promise<void>;
   editItem(id: string, text: string): Promise<boolean>;
   removeItem(id: string): void;
+  /** Whether agents see it when they look over the canvas. */
+  setPrivate(id: string, on: boolean): void;
   /** Whether an item goes with a conversation's next question. */
   attach(id: string, conversation: string, on: boolean): void;
   /** Adds files from a field, beside its conversation. */
@@ -32,6 +34,7 @@ export type Commands = {
   saveFile(item: Item): void;
   /** Makes a conversation or an item the current one. */
   select(id: string): void;
+  /** Full screen: a conversation, or a note. */
   openReader(conversation: string, exchange?: string): void;
 };
 

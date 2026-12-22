@@ -3,6 +3,7 @@ import { existsSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { give, MAX_SENT } from "../src/items.ts";
 import type { NewItem } from "../src/shared.ts";
+import { titleOf } from "../src/items.ts";
 import { folders, openProject } from "./helpers.ts";
 
 let base: string;
@@ -47,10 +48,11 @@ test("a question is sent with exactly what was attached, once", async () => {
   for (const words of ["Ferns like shade.\nHostas too.", "<picture of 40 bytes>", "a,b\n1,2", "guide.pdf", "Only the name", "https://example.com/ferns", "What grows here?"]) expect(heard()).toContain(words);
   expect(done.question).toBe("What grows here?");
   expect(done.used!.map((one) => one.title)).toEqual(["Ferns like shade.", "bed.png", "plants.csv", "guide.pdf", "example.com/ferns"]);
-  expect(item(note).attached).toEqual([]);
+  // A note stays connected. The rest has been given for good.
+  expect([item(note).attached, item(text).attached]).toEqual([[p.id], []]);
 
-  // Attached once is sent once: the next question carries nothing new, and a branch knows it.
-  expect((await ask("And now?")).used).toBeUndefined();
+  // Nothing has changed, so the next question carries nothing.
+  expect((await ask("And now?", item(note).attached.includes(p.id) ? [note] : [])).used).toBeUndefined();
   expect(heard().split("Ferns like shade.\nHostas").length).toBe(2);
 });
 
@@ -119,15 +121,17 @@ test("files are stored once and only for this user", async () => {
 
 test("a question that was never sent gives its attachments back", async () => {
   const note = await add({ kind: "note", text: "A plan" });
+  const link = await add({ kind: "link", text: "https://example.com/" });
   await p.project.ask(p.id, "first", "LONG one");
-  await p.project.ask(p.id, "second", "and this?", [note]);
-  expect(item(note).attached).toEqual([]);
+  await p.project.ask(p.id, "second", "and this?", [note, link]);
+  expect(item(link).attached).toEqual([]);
   await p.project.stop(p.id);
-  await p.until("both ended", () => p.view().exchanges.every((exchange) => exchange.closed) && item(note).attached.length);
+  await p.until("both ended", () => p.view().exchanges.every((exchange) => exchange.closed) && item(link).attached.length);
   expect(p.view().exchanges[1]).toMatchObject({ sent: false, state: "stopped" });
   await p.project.close();
   p = await openProject(base);
-  expect(item(note).attached).toEqual([p.id]);
+  expect([item(note).attached, item(link).attached]).toEqual([[p.id], [p.id]]);
+  expect((await ask("now", [note, link])).used).toHaveLength(2);
 });
 
 test("trying again checks that the model can see the picture", async () => {
@@ -145,4 +149,36 @@ test("trying again checks that the model can see the picture", async () => {
   await p.until("the answer", () => p.last().closed);
   expect(heard()).toContain("<picture of 40 bytes>");
   expect(item(picture).attached).toEqual([]);
+});
+
+test("a connected note goes again only when it has changed, and a branch keeps what it was given", async () => {
+  const note = await add({ kind: "note", text: "first words", attach: p.id });
+  const one = await ask("one", [note]);
+  expect((await ask("two", [note])).used).toBeUndefined();
+  await p.project.editItem(note, "second words");
+  const three = await ask("three", [note]);
+  expect(three.used).toEqual([{ id: note, kind: "note", title: "second words", version: 2 }]);
+  expect(heard()).toContain("Changed since you were given it: note");
+
+  // From before the change: it is not connected there, and knows only the first words.
+  const branch = crypto.randomUUID();
+  await p.project.branch({ id: branch, from: one.id, questionId: "b", question: "here?" });
+  await p.until("the branch", () => p.view(branch).exchanges[0]?.closed);
+  expect(heard(branch)).toContain("first words");
+  expect(heard(branch)).not.toContain("second words");
+  // Connected to a branch that already has these words, nothing goes twice.
+  const later = crypto.randomUUID();
+  await p.project.branch({ id: later, from: three.id, questionId: "c", question: "and here?", items: [note] });
+  await p.until("the later branch", () => p.view(later).exchanges[0]?.closed);
+  expect(p.view(later).exchanges[0]!.used).toBeUndefined();
+  expect(item(note).attached).toContain(later);
+
+  await p.project.attach(note, p.id, false);
+  await p.project.close();
+  p = await openProject(base);
+  expect(item(note).attached).not.toContain(p.id);
+});
+
+test("a note is named after its first line, without the Markdown signs", () => {
+  expect(["# Garden plan\nmore", "- first", "#tag", "   ", "# "].map((text) => titleOf("note", text))).toEqual(["Garden plan", "first", "#tag", "Empty note", "#"]);
 });

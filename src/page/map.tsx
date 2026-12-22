@@ -1,15 +1,15 @@
-import { type PointerEvent as ReactPointer, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type PointerEvent as ReactPointer, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { pathOf } from "../path.ts";
-import type { ConversationInfo, Exchange, MapState } from "../shared.ts";
+import type { ConversationInfo, Exchange, MapState, NodeLayout } from "../shared.ts";
 import { messageOf, SignedOut } from "./api.ts";
 import { type Choice, Menu, type MenuAt } from "./menu.tsx";
 import { useCommands } from "./commands.ts";
-import { beside, type Box, clear, organize, place, type Rect, settle, wire } from "./layout.ts";
+import { beside, type Box, clear, nearest, organize, place, type Rect, settle, wire } from "./layout.ts";
 import { huesOf, nameOf, parentOf, useByConversation, useStable } from "./model.ts";
 import { type Blank, BlankNode, Node, WIDTH } from "./node.tsx";
 import { Icon } from "./parts.tsx";
 import { makeOf, type Piece, piecesOf } from "./incoming.ts";
-import { ITEM_WIDTH, ItemNode, PickFiles } from "./item.tsx";
+import { DueContext, ITEM_WIDTH, ItemNode, PickFiles } from "./item.tsx";
 
 type Camera = { x: number; y: number; z: number };
 type Drag =
@@ -23,6 +23,7 @@ type Port = { id: string; exchange?: string; y: number };
 
 const EMPTY: Exchange[] = [];
 const MAX_AT_ONCE = 20;
+const SUMMARISE = "Look over the whole canvas and open what matters. Then tell me briefly: what this is about, what has been decided, what is still open or waiting for me, and where conversations disagree. Name the conversations you mean.";
 const stored = <T,>(key: string): T | undefined => {
   try {
     return JSON.parse(localStorage.getItem(key) ?? "null") ?? undefined;
@@ -32,7 +33,7 @@ const stored = <T,>(key: string): T | undefined => {
 };
 const escape = (id: string) => CSS.escape(id);
 
-export function MapView({ state, active, setActive, fail, goal, front, covered, showContext, colours, history }: {
+export function MapView({ state, active, setActive, fail, goal, covered, showContext, colours, history }: {
   state: MapState;
   active: string;
   /** Without an id, nothing is chosen. */
@@ -41,14 +42,13 @@ export function MapView({ state, active, setActive, fail, goal, front, covered, 
   fail: (error?: unknown) => void;
   /** A conversation to bring into view. A new object asks again. */
   goal?: { id: string };
-  /** The conversation that was moved last. Others make room for it. */
-  front?: string;
   covered: boolean;
   showContext: boolean;
   colours: boolean;
   history: { undo?: () => void; redo?: () => void };
 }) {
   const act = useCommands();
+  const due = useContext(DueContext);
   const project = state.project.id;
   const stage = useRef<HTMLDivElement>(null);
   const world = useRef<HTMLDivElement>(null);
@@ -103,7 +103,7 @@ export function MapView({ state, active, setActive, fail, goal, front, covered, 
   const measured = boxes.every((box) => sizes.has(box.id));
   const still = useRef(new Map<string, Rect>());
   const wanted = place(boxes);
-  const settled = settle(wanted, front);
+  const settled = settle(wanted);
   const rects = useStable(settled, JSON.stringify([...settled]));
   if (!drag) still.current = rects;
   const shown = drag?.type === "node" ? new Map(still.current).set(drag.id, drag.to) : drag?.type === "size" ? new Map(still.current).set(drag.id, drag.to) : rects;
@@ -117,7 +117,7 @@ export function MapView({ state, active, setActive, fail, goal, front, covered, 
     const fresh = [...conversations, ...items].filter((item) => layouts.get(item.id)?.x === undefined && !placedOnce.current.has(item.id));
     if (!fresh.length) return;
     for (const { id } of fresh) placedOnce.current.add(id);
-    act.arrange(fresh.map(({ id }) => ({ ...layouts.get(id), id, x: wanted.get(id)!.x, y: wanted.get(id)!.y })), { silent: true, front });
+    act.arrange(fresh.map(({ id }) => ({ ...layouts.get(id), id, x: wanted.get(id)!.x, y: wanted.get(id)!.y })), { silent: true });
   });
 
   // ---- measuring
@@ -198,7 +198,7 @@ export function MapView({ state, active, setActive, fail, goal, front, covered, 
         zoom(Math.exp(-event.deltaY * 0.01), event.clientX - box.left, event.clientY - box.top);
         return;
       }
-      const inside = (event.target as Element).closest<HTMLElement>(".sc, textarea, pre");
+      const inside = (event.target as Element).closest<HTMLElement>(".sc, .nv, textarea, pre");
       if (inside && inside.scrollHeight > inside.clientHeight + 1 && Math.abs(event.deltaY) >= Math.abs(event.deltaX)) return;
       event.preventDefault();
       move({ ...cam.current, x: cam.current.x - event.deltaX, y: cam.current.y - event.deltaY });
@@ -380,6 +380,7 @@ export function MapView({ state, active, setActive, fail, goal, front, covered, 
       fail(error);
     }
   };
+  const hide = (id: string, isPrivate: boolean): Choice => ({ label: isPrivate ? "Let agents see this" : "Hide from other agents", icon: "hidden", run: () => act.setPrivate(id, !isPrivate) });
   /** False where the browser's own menu is the better one: words, links and fields. */
   const openMenu = (target: Element, from: { clientX: number; clientY: number }): boolean => {
     if (target.closest("input, textarea, select, a, iframe, .tools, .port, .draft")) return false;
@@ -393,17 +394,21 @@ export function MapView({ state, active, setActive, fail, goal, front, covered, 
       { label: "New note here", icon: "note", run: () => void newNote(from) },
       { label: "Paste", icon: "file", run: () => void pasteAt(from) },
       { label: "Add files…", icon: "clip", run: () => addFiles(undefined, from) },
+      conversations.some((one) => own.get(one.id)?.length) && { label: "Summarise the canvas", icon: "tidy", run: () => { const id = crypto.randomUUID(); void act.branch({ id, questionId: `${id}-1`, question: SUMMARISE }, at(from)); } },
     ]);
     const open = layouts.get(id)?.open ?? true;
-    const fold: Choice = { label: open ? "Collapse" : "Expand", icon: "chev", run: () => act.arrange([{ ...layouts.get(id), id, open: !open }], { front: id }) };
+    const fold: Choice = { label: open ? "Collapse" : "Expand", icon: "chev", run: () => act.arrange([{ ...layouts.get(id), id, open: !open }]) };
     const item = items.find((one) => one.id === id);
     if (item) {
       const to = conversations.find((one) => one.id === lastConversation.current);
       return choose(item.title, [
         { label: "Ask about this", icon: "chat", run: () => { const rect = latest.current.get(id)!; addBlank(undefined, { x: rect.x + rect.w + 110, y: rect.y }, [id]); } },
-        to && !item.attached.includes(to.id) && { label: `Attach to “${nameOf(to)}”`, icon: "link", run: () => connect(id, to.id) },
+        item.kind === "note" && { label: "Open full screen", icon: "full", run: () => act.openReader(id) },
+        to && !item.attached.includes(to.id) && { label: `${item.kind === "note" ? "Connect" : "Attach"} to “${nameOf(to)}”`, icon: "link", run: () => connect(id, to.id) },
+        ...conversations.filter((one) => item.attached.includes(one.id)).slice(0, 5).map((one): Choice => ({ label: `Disconnect from “${nameOf(one)}”`, icon: "close", run: () => act.attach(id, one.id, false) })),
         item.kind === "link" && { label: "Open link", icon: "full", run: () => void window.open(item.text, "_blank", "noopener,noreferrer") },
         !!item.file && { label: "Save a copy", icon: "file", run: () => act.saveFile(item) },
+        hide(id, item.private),
         fold,
         { label: "Remove", icon: "trash", run: () => act.removeItem(id) },
       ]);
@@ -416,6 +421,7 @@ export function MapView({ state, active, setActive, fail, goal, front, covered, 
       answer && { label: "Branch from the latest answer", icon: "branch", run: () => addBlank(answer.id) },
       { label: "Add files to the next question…", icon: "clip", run: () => addFiles(id) },
       { label: "Rename", icon: "edit", run: () => world.current!.querySelector<HTMLElement>(`[data-node="${escape(id)}"] [title=Rename]`)?.click() },
+      hide(id, conversation.private),
       fold,
       { label: "Remove", icon: "trash", run: () => act.remove(id) },
     ]);
@@ -491,6 +497,17 @@ export function MapView({ state, active, setActive, fail, goal, front, covered, 
       if (!now.exchange) setOver(targetAt(event));
     }
   };
+  const without = (id: string) => [...still.current].flatMap(([one, rect]) => (one === id ? [] : [rect]));
+  const spotFor = ({ x, y }: Rect) => ({ x: Math.round(x), y: Math.round(y) });
+  /** Stores one box, and the others where they are shown now, so nothing else moves when it is gone from its old place. */
+  const keep = (rects: Map<string, Rect>, box: NodeLayout) => {
+    const others = [...conversations, ...items].flatMap(({ id }) => {
+      const [rect, node] = [rects.get(id), layouts.get(id)];
+      if (id === box.id || !rect || (node?.x === rect.x && node.y === rect.y)) return [];
+      return [{ ...node, id, x: rect.x, y: rect.y }];
+    });
+    act.arrange([box, ...others]);
+  };
   const up = (event: ReactPointer) => {
     endPress();
     touches.current.delete(event.pointerId);
@@ -510,7 +527,9 @@ export function MapView({ state, active, setActive, fail, goal, front, covered, 
     if (now.type !== "node" && now.type !== "size") return;
     const { x, y, w, h } = now.to;
     if (blanks.some((blank) => blank.id === now.id)) return setBlanks(blanks.map((blank) => (blank.id === now.id ? { ...blank, at: { x, y } } : blank)));
-    act.arrange([{ ...layouts.get(now.id), id: now.id, x, y, ...(now.type === "size" ? { w, h } : {}) }], { front: now.id });
+    // Only a box that got larger makes others move, and only what is in its way.
+    if (now.type === "size") keep(settle(new Map(still.current).set(now.id, now.to), now.id), { ...layouts.get(now.id), id: now.id, x, y, w, h });
+    else keep(still.current, { ...layouts.get(now.id), id: now.id, ...spotFor(nearest(now.to, without(now.id))) });
   };
   /** A click that ends a drag is not a click. */
   const click = (event: React.MouseEvent) => {
@@ -539,7 +558,10 @@ export function MapView({ state, active, setActive, fail, goal, front, covered, 
       openMenu(event.target as HTMLElement, { clientX: box.left, clientY: box.bottom });
     } else if (step) {
       event.preventDefault();
-      act.arrange([{ ...layouts.get(id), id, x: rect.x + step[0]!, y: rect.y + step[1]! }], { front: id });
+      // Past a box that is in the way, in the same direction.
+      const to = { ...rect, x: rect.x + step[0]!, y: rect.y + step[1]! };
+      for (let tries = 0; tries < 500 && nearest(to, without(id)) !== to; tries++) [to.x, to.y] = [to.x + step[0]!, to.y + step[1]!];
+      keep(still.current, { ...layouts.get(id), id, ...spotFor(to) });
     } else if (event.key === "Delete" || event.key === "Backspace") {
       event.preventDefault();
       if (items.some((item) => item.id === id)) act.removeItem(id);
@@ -558,8 +580,12 @@ export function MapView({ state, active, setActive, fail, goal, front, covered, 
 
   // Solid: an agent was given it. Dashed: it goes with the next question.
   const itemLines: Line[] = items.flatMap((item) => [
-    ...conversations.filter((one) => own.get(one.id)?.some((exchange) => exchange.sent && exchange.used?.some((used) => used.id === item.id))).map((one) => ({ from: item.id, to: one.id, lit: litNodes.has(one.id) })),
-    ...item.attached.filter((id) => conversations.some((one) => one.id === id)).map((id) => ({ from: item.id, to: id, lit: id === active, next: true })),
+    // One line for each conversation it was given to or is connected to: dashed while something waits to be sent.
+    ...conversations.flatMap((one) => {
+      const next = item.attached.includes(one.id) && !!due.get(one.id)?.some((waits) => waits.id === item.id);
+      const given = item.attached.includes(one.id) || own.get(one.id)?.some((exchange) => exchange.sent && exchange.used?.some((used) => used.id === item.id));
+      return next || given ? [{ from: item.id, to: one.id, lit: next ? one.id === active : litNodes.has(one.id), next }] : [];
+    }),
     ...live.filter((blank) => blank.items?.includes(item.id)).map((blank) => ({ from: item.id, to: blank.id, lit: true, next: true })),
   ]);
   const portRect = port && !(drag && drag.type !== "link") ? shown.get(port.id) : undefined;
@@ -622,6 +648,7 @@ export function MapView({ state, active, setActive, fail, goal, front, covered, 
       <input ref={picker} type="file" name="files" multiple hidden onChange={(event) => { const { to, from } = pickFor.current; void take([...event.target.files!].map((file) => ({ file })), to, from); event.target.value = ""; }} />
       <div className="tools left">
         <button onClick={() => addBlank(undefined)} title="New conversation"><Icon name="plus" /><span>New conversation</span></button>
+        <button onClick={() => { const box = stage.current!.getBoundingClientRect(); void newNote({ clientX: box.left + box.width / 2 - 125, clientY: box.top + box.height / 3 }); }} title="New note"><Icon name="note" /><span>New note</span></button>
         <PickFiles label="Add files" take={(files) => void take(files.map((file) => ({ file })), active)}><span>Add files</span></PickFiles>
         <button onClick={tidy} title="Organize" disabled={conversations.length + items.length < 2}><Icon name="tidy" /><span>Organize</span></button>
         <button onClick={history.undo} disabled={!history.undo} aria-label="Undo" title="Undo a change to the map"><Icon name="undo" /></button>
@@ -629,9 +656,9 @@ export function MapView({ state, active, setActive, fail, goal, front, covered, 
       </div>
       <div className="tools right">
         {path.length > 0 && <span className="ctx" title={`What “${nameOf(conversations.find((item) => item.id === active))}” knows`}>In context: {path.length} {path.length === 1 ? "question" : "questions"}</span>}
-        <button onClick={() => zoom(1 / 1.25)} aria-label="Zoom out">−</button>
+        <button className="wide" onClick={() => zoom(1 / 1.25)} aria-label="Zoom out">−</button>
         <button onClick={fit}>Fit</button>
-        <button onClick={() => zoom(1.25)} aria-label="Zoom in">+</button>
+        <button className="wide" onClick={() => zoom(1.25)} aria-label="Zoom in">+</button>
       </div>
     </div>
   );

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { type Box, beside, organize, place, type Rect, settle } from "../src/page/layout.ts";
+import { type Box, beside, nearest, organize, place, type Rect, settle } from "../src/page/layout.ts";
 
 const overlaps = (rects: Map<string, Rect>) => {
   const all = [...rects.values()];
@@ -37,4 +37,20 @@ test("tidying puts what is attached left of its conversation, and nothing overla
   expect(places.get("x")!.x).toBeLessThan(places.get("a")!.x - 250);
   expect(places.get("y")!.y).toBeGreaterThan(places.get("x")!.y);
   expect(overlaps(places)).toBe(false);
+});
+
+test("a dropped box takes the nearest free place, also upwards, and nothing else moves", () => {
+  const above = { x: 0, y: 0, w: 300, h: 200 };
+  const drop = { x: 10, y: 180, w: 250, h: 100 };
+  expect(nearest(drop, [above])).toEqual({ ...drop, y: 224 });
+  expect(nearest({ ...drop, y: -70 }, [above])).toEqual({ ...drop, y: -124 });
+  expect(nearest({ ...drop, y: 600 }, [above])).toEqual({ ...drop, y: 600 });
+  const placed = place(many);
+  for (const y of [0, 500, 2000]) {
+    const spot = nearest({ x: 450, y, w: 250, h: 150 }, [...placed.values()]);
+    const all = new Map(placed).set("dropped", spot);
+    expect(overlaps(all)).toBe(false);
+    // Nothing has to give way for it.
+    expect(settle(all)).toEqual(settle(placed).set("dropped", spot));
+  }
 });

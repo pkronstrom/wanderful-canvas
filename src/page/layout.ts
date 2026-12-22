@@ -19,6 +19,19 @@ export function clear(rect: Rect, others: Rect[]): Rect {
   return placed;
 }
 
+/** The free place closest to where `rect` was dropped, in any direction, so that nothing else has to move. */
+export function nearest(rect: Rect, others: Rect[]): Rect {
+  const free = (at: Rect) => !others.some((item) => touches(at, item));
+  if (free(rect)) return rect;
+  const far = (item: Rect) => Math.hypot(item.x + item.w / 2 - rect.x - rect.w / 2, item.y + item.h / 2 - rect.y - rect.h / 2);
+  const near = [...others].sort((a, b) => far(a) - far(b)).slice(0, 40);
+  const xs = [rect.x, ...near.flatMap((item) => [item.x - rect.w - GAP, item.x + item.w + GAP])];
+  const ys = [rect.y, ...near.flatMap((item) => [item.y - rect.h - GAP, item.y + item.h + GAP])];
+  const away = (at: Rect) => Math.hypot(at.x - rect.x, at.y - rect.y);
+  const spots = xs.flatMap((x) => ys.map((y) => ({ ...rect, x, y }))).sort((a, b) => away(a) - away(b));
+  return spots.find(free) ?? clear(rect, others);
+}
+
 /** A place for every box that has none: beside its parent, or below everything. Parents come before their branches. */
 export function place(boxes: Box[]): Map<string, Rect> {
   const placed = new Map<string, Rect>();
@@ -37,7 +50,7 @@ export function place(boxes: Box[]): Map<string, Rect> {
   return placed;
 }
 
-/** Pushes boxes down so none overlap. `first` keeps its place, then the higher ones do. */
+/** Pushes boxes down so none overlap. The higher ones keep their place, and before them `first`. */
 export function settle(wanted: Map<string, Rect>, first?: string): Map<string, Rect> {
   const order = [...wanted].sort(([a, p], [b, q]) => (a === first ? -1 : b === first ? 1 : p.y - q.y || p.x - q.x));
   const done = new Map<string, Rect>();

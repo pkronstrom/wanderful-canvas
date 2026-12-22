@@ -1,16 +1,21 @@
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { FileRef, Item, NodeLayout, UsedItem } from "../shared.ts";
+import type { Due } from "../path.ts";
 import { bytesOf } from "./api.ts";
 import { useCommands } from "./commands.ts";
 import { useDraft } from "./exchange.tsx";
 import { videoOf } from "./incoming.ts";
 import { TOUCH } from "./look.ts";
-import { Icon } from "./parts.tsx";
+import { Icon, Markdown } from "./parts.tsx";
 
 export const ITEM_WIDTH = 250;
 /** Everything on the map that is not a conversation, by id. */
 export const ItemsContext = createContext<ReadonlyMap<string, Item>>(new Map());
 export const useItems = () => useContext(ItemsContext);
+/** What goes with the next question of each conversation. */
+export const DueContext = createContext<ReadonlyMap<string, Due[]>>(new Map());
+const NOTHING_DUE: Due[] = [];
+export const useDue = (conversation: string) => useContext(DueContext).get(conversation) ?? NOTHING_DUE;
 
 const ICON = { note: "note", link: "link", image: "image", file: "file" } as const;
 const sizeOf = (bytes: number) => (bytes < 1e6 ? `${Math.max(1, Math.round(bytes / 1000))} kB` : `${(bytes / 1e6).toFixed(1)} MB`);
@@ -69,16 +74,24 @@ function LinkBody({ item }: { item: Item }) {
   );
 }
 
-/** A note is edited in place, and stored when the user pauses or leaves it. Until then the words are kept in this browser. */
-function NoteBody({ item, focus }: { item: Item; focus: boolean }) {
+/** A note shows its Markdown until it is clicked. It is edited in place, and stored when the user pauses or leaves it. Until then the words are kept in this browser. */
+function NoteBody({ item, focus, large = false }: { item: Item; focus: boolean; large?: boolean }) {
   const act = useCommands();
   const [draft, setDraft] = useDraft(`note:${item.id}`);
   const [text, setText] = useState(draft || item.text);
   const [failed, setFailed] = useState(false);
+  const [editing, setEditing] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
-    if (focus) field.current!.focus({ preventScroll: true });
+    if (focus) setEditing(true);
   }, [focus]);
+  useLayoutEffect(() => {
+    if (editing) field.current!.focus({ preventScroll: true });
+  }, [editing]);
+  const shut = () => {
+    setEditing(false);
+    void save();
+  };
   const stored = useRef(item.text);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const latest = useRef(text);
@@ -109,11 +122,38 @@ function NoteBody({ item, focus }: { item: Item; focus: boolean }) {
   }, []);
   return (
     <>
-      <textarea ref={field} className="nb" name="note" placeholder="Write a note" aria-label="Note" value={text} spellCheck={false} rows={Math.min(12, Math.max(2, text.split("\n").length + Math.floor(text.length / 45)))} onBlur={save}
-        onChange={(event) => { change(event.target.value); setDraft(event.target.value); clearTimeout(timer.current); timer.current = setTimeout(() => last.current(), 800); }} />
+      {!editing && text.trim() ? (
+        <div className="nv" tabIndex={0} aria-label="Note. Press Enter to edit" title="Click to edit"
+          onClick={(event) => { if (!(event.target as Element).closest("a") && getSelection()?.isCollapsed !== false) setEditing(true); }}
+          onKeyDown={(event) => { if (event.key === "Enter" && event.target === event.currentTarget) { event.preventDefault(); setEditing(true); } }}><Markdown text={text} breaks /></div>
+      ) : <textarea ref={field} className="nb" name="note" placeholder="Write a note" aria-label="Note" value={text} spellCheck={false} rows={Math.min(large ? 1000 : 12, Math.max(large ? 12 : 2, text.split("\n").length + Math.floor(text.length / (large ? 85 : 45))))} onFocus={() => setEditing(true)} onBlur={shut}
+        onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); event.currentTarget.blur(); } }}
+        onChange={(event) => { change(event.target.value); setDraft(event.target.value); clearTimeout(timer.current); timer.current = setTimeout(() => last.current(), 800); }} />}
       {failed && <p className="what" role="alert">Not saved, so agents get the earlier words. <button className="lk" onClick={save}>Save</button></p>}
       {item.gives === "part" && <p className="what">The agent gets the first 60,000 characters.</p>}
     </>
+  );
+}
+
+export const Private = () => <span className="pv" title="Agents do not see this when they look over the canvas" aria-label="Private"><Icon name="hidden" /></span>;
+
+/** A note over the whole page. */
+export function NoteReader({ item, conversations, close }: { item: Item; conversations: { id: string; name: string }[]; close: () => void }) {
+  const act = useCommands();
+  const root = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!root.current?.contains(document.activeElement)) root.current?.focus();
+  }, []);
+  const connected = conversations.filter((one) => item.attached.includes(one.id));
+  return (
+    <section className="reader" ref={root} tabIndex={-1} aria-label={item.title} onKeyDown={(event) => { if (event.key === "Escape") close(); }}>
+      <header className="rh">
+        <nav aria-label="Note"><span><button aria-current>{item.title}</button></span></nav>{item.private && <Private />}
+        <button className="ib" onClick={close} aria-label="Back to the map" title="Back to the map"><Icon name="close" /></button>
+      </header>
+      <div className="rs"><div className="col doc"><NoteBody item={item} focus={!item.text && !TOUCH} large /></div></div>
+      {connected.length > 0 && <div className="note calm"><span>Changes go with the next question in {connected.map((one, index) => <span key={one.id}>{index > 0 && ", "}<button className="lk" onClick={() => act.openReader(one.id)}>{one.name || "New conversation"}</button></span>)}</span></div>}
+    </section>
   );
 }
 
@@ -148,11 +188,13 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, act
   return (
     <section className={`node item is-${item.kind} ${active ? "on" : ""} ${lit ? "lit" : ""}`} data-node={id} tabIndex={-1} aria-label={title} aria-current={active || undefined}
       style={{ left: x, top: y, width: layout?.w ?? ITEM_WIDTH, height: open ? layout?.h : undefined, visibility: hidden ? "hidden" : undefined }}>
-      <header className="hd" data-drag={id}>
+      <header className="hd" data-drag={id} onDoubleClick={() => item.kind === "note" && act.openReader(id)}>
         <Icon name={videoOf(item.text) && item.kind === "link" ? "play" : ICON[item.kind]} />
         <button className="nt" data-node-title={id} title={title} onClick={() => act.select(id)}>{title}</button>
+        {item.private && <Private />}
         <button className="ib pen" onClick={() => act.removeItem(id)} aria-label={`Remove ${title}`} title="Remove from the map"><Icon name="trash" /></button>
-        <button className={`ib ${open ? "op" : ""}`} onClick={() => act.arrange([{ ...layout, id, open: !open }], { front: id })} aria-expanded={open} aria-label={open ? "Collapse" : "Expand"} title={open ? "Collapse" : "Expand"}><Icon name="chev" /></button>
+        <button className={`ib ${open ? "op" : ""}`} onClick={() => act.arrange([{ ...layout, id, open: !open }])} aria-expanded={open} aria-label={open ? "Collapse" : "Expand"} title={open ? "Collapse" : "Expand"}><Icon name="chev" /></button>
+        {item.kind === "note" && <button className="ib" onClick={() => act.openReader(id)} aria-label={`Open ${title} full screen`} title="Open full screen"><Icon name="full" /></button>}
       </header>
       {open && (
         <>
@@ -173,7 +215,7 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, act
 });
 
 /** What goes with the next question, above the field. */
-export function Attached({ ids, detach }: { ids: string[]; detach: (id: string) => void }) {
+export function Attached({ ids, changed, detach }: { ids: string[]; changed?: ReadonlySet<string>; detach: (id: string) => void }) {
   const items = useItems();
   if (!ids.length) return null;
   return (
@@ -181,8 +223,8 @@ export function Attached({ ids, detach }: { ids: string[]; detach: (id: string) 
       {ids.map((id) => {
         const item = items.get(id);
         return item && (
-          <span className="ac" key={id}><Icon name={ICON[item.kind]} /><span title={item.title}>{item.title}</span>
-            <button type="button" className="ib" onClick={() => detach(id)} aria-label={`Do not send ${item.title}`} title="Do not send this"><Icon name="close" /></button></span>
+          <span className="ac" key={id}><Icon name={ICON[item.kind]} /><span title={item.title}>{item.title}</span>{changed?.has(id) && <small>changed</small>}
+            <button type="button" className="ib" onClick={() => detach(id)} aria-label={`Disconnect ${item.title}`} title={item.kind === "note" ? "Disconnect this, also from later questions" : "Do not send this"}><Icon name="close" /></button></span>
         );
       })}
     </div>

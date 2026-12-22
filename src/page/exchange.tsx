@@ -1,7 +1,7 @@
 import { type FormEvent, memo, useLayoutEffect, useRef, useState } from "react";
 import type { ConversationInfo, Exchange } from "../shared.ts";
 import { useCommands } from "./commands.ts";
-import { Attached, PickFiles, Used, useItems } from "./item.tsx";
+import { Attached, PickFiles, Used, useDue, useItems } from "./item.tsx";
 import { TOUCH } from "./look.ts";
 import { Icon, type Mark, Parts } from "./parts.tsx";
 
@@ -97,7 +97,9 @@ export function Composer({ conversation, working, focus }: { conversation: Conve
   /** The same words keep the same id until they are taken, so a retry after a lost reply is not a second question. */
   const pending = useRef<{ text: string; id: string }>(undefined);
   const canAsk = !!conversation.model;
+  /** Everything connected. The app leaves out what the agent already has, also when a change is still being saved. */
   const attached = [...useItems().values()].filter((item) => !item.removed && item.attached.includes(conversation.id)).map((item) => item.id);
+  const due = useDue(conversation.id);
   useLayoutEffect(() => {
     if (!box.current) return;
     box.current.style.height = "auto";
@@ -120,7 +122,7 @@ export function Composer({ conversation, working, focus }: { conversation: Conve
   };
   return (
     <>
-    <Attached ids={attached} detach={(id) => act.attach(id, conversation.id, false)} />
+    <Attached ids={due.map((one) => one.id)} changed={new Set(due.filter((one) => one.changed).map((one) => one.id))} detach={(id) => act.attach(id, conversation.id, false)} />
     <form className="cp" onSubmit={send} data-composer={conversation.id}>
       <PickFiles className="ib clip" label="Add files to the question" take={(files) => act.addFiles(files, conversation.id)} />
       <textarea ref={box} rows={1} value={text} name="question" aria-label={`Question in ${conversation.name || "the new conversation"}`} placeholder={canAsk ? (working ? "Ask next" : "Ask") : "Pick a model first"}

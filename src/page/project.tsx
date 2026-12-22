@@ -2,10 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { LiveEvent, MapState, ModelsState, NodeLayout } from "../shared.ts";
 import { bytesOf, follow, get, messageOf, post, SignedOut, upload } from "./api.ts";
 import { type Commands, CommandsContext } from "./commands.ts";
-import { ItemsContext } from "./item.tsx";
+import { dueOf } from "../path.ts";
+import { DueContext, ItemsContext, NoteReader } from "./item.tsx";
 import { MapView } from "./map.tsx";
-import { keepLook, type Look, readLook } from "./look.ts";
-import { nameOf, statusOf } from "./model.ts";
+import { keepLook, type Look, nextSize, readLook } from "./look.ts";
+import { nameOf, statusOf, useStable } from "./model.ts";
 import { ModelPicker, ModePicker } from "./picker.tsx";
 import { Icon } from "./parts.tsx";
 import { PassageAsk } from "./passage.tsx";
@@ -71,6 +72,9 @@ export function ProjectView({ id }: { id: string }) {
 
   const visible = state?.conversations.filter((item) => !item.removed) ?? [];
   const items = useMemo(() => new Map(state?.items.map((item) => [item.id, item])), [state?.items]);
+  const connected = state?.items.filter((item) => !item.removed && item.attached.length) ?? [];
+  const waiting = [...new Set(connected.flatMap((item) => item.attached))].map((one) => [one, dueOf(connected.filter((item) => item.attached.includes(one)), one, state!.conversations, state!.exchanges)] as const);
+  const due = useStable(new Map(waiting), JSON.stringify(waiting));
   const chosenItem = items.get(chosen);
   const none = chosen === NOTHING || !!chosenItem;
   const current = none ? undefined : (visible.find((item) => item.id === chosen) ?? visible[0]);
@@ -81,15 +85,15 @@ export function ProjectView({ id }: { id: string }) {
   useEffect(() => {
     if (bare && suggested) void post(`projects/${id}/conversation/${bare}/model`, suggested).catch(fail);
   }, [id, bare, suggested, fail]);
+  const shownNote = reader && items.get(reader.id)?.kind === "note" && !items.get(reader.id)!.removed ? items.get(reader.id) : undefined;
   const shownReader = reader && visible.some((item) => item.id === reader.id) ? reader : undefined;
   useEffect(() => {
     if (active) localStorage.setItem(`active:${id}`, active);
   }, [active, id]);
   useEffect(() => void (document.title = state ? `${state.project.name} · Wanderful` : "Wanderful"), [state?.project.name]);
 
-  const [front, setFront] = useState<string>();
-  const now = useRef({ state, active, past, front, reader: shownReader });
-  now.current = { state, active, past, front, reader: shownReader };
+  const now = useRef({ state, active, past, reader: shownReader });
+  now.current = { state, active, past, reader: shownReader };
 
   const act = useMemo<Commands>(() => {
     const send = async (path: string, body?: unknown): Promise<boolean> => {
@@ -111,17 +115,15 @@ export function ProjectView({ id }: { id: string }) {
       if (now.current.reader && !isItem) setReader({ id: conversation });
       else setGoal({ id: conversation });
     };
-    const lay = (nodes: NodeLayout[], front: string | undefined) => {
-      setFront(front);
+    const lay = (nodes: NodeLayout[]) => {
       setState((old) => old && { ...old, layout: put(old.layout, nodes) });
       void send("layout", { by: PAGE, nodes });
     };
-    const arrange: Commands["arrange"] = (nodes, { silent, front } = {}) => {
-      const frontBefore = now.current.front;
+    const arrange: Commands["arrange"] = (nodes, { silent } = {}) => {
       const known = new Map(now.current.state?.layout.map((node) => [node.id, node]));
       const before = nodes.map((node) => known.get(node.id) ?? { id: node.id });
-      lay(nodes, front);
-      if (!silent) remember({ back: () => lay(before, frontBefore), forth: () => lay(nodes, front) });
+      lay(nodes);
+      if (!silent) remember({ back: () => lay(before), forth: () => lay(nodes) });
     };
     const rename = (conversation: string, name: string) => {
       const before = now.current.state?.conversations.find((item) => item.id === conversation)?.name;
@@ -164,6 +166,11 @@ export function ProjectView({ id }: { id: string }) {
         step.forth();
         remember(step);
         setToast({ text: "Removed from the map", label: "Undo", run: () => { step.back(); setPast(({ done, undone }) => ({ done: done.filter((one) => one !== step), undone })); } });
+      },
+      setPrivate: (item, on) => {
+        const set = (on: boolean) => void send(`private/${item}`, { on });
+        set(on);
+        remember({ back: () => set(!on), forth: () => set(on) });
       },
       attach: (item, conversation, on) => {
         const set = (on: boolean) => void send(`item/${item}/attach`, { to: conversation, on });
@@ -264,12 +271,14 @@ export function ProjectView({ id }: { id: string }) {
   return (
     <CommandsContext value={act}>
       <ItemsContext value={items}>
+      <DueContext value={due}>
       <div className="page">
         <header id="bar">
           <a href="#">Projects</a><Icon name="chev" /><b title={state.project.path}>{state.project.name}</b>
           {asking.length > 0 && <button className="asks" onClick={() => act.select(asking[0]!.id)}>{asking.length === 1 ? "1 needs your answer" : `${asking.length} need your answer`}</button>}
           {current && models && models.models.length > 0 && <ModelPicker name={nameOf(current)} model={current.model} models={models.models} pick={(model) => act.setModel(current.id, model)} />}
           {current && <span className="wide"><ModePicker name={nameOf(current)} mode={current.mode} pick={(mode) => act.setMode(current.id, mode)} /></span>}
+          <span className="wide"><TextSize look={look} setLook={setLook} /></span>
           <button onClick={() => setMenu(!menu)} aria-expanded={menu}>View</button>
           <button className="wide" onClick={() => setSettings(!settings)} aria-expanded={settings}>Sign-ins</button>
         </header>
@@ -279,6 +288,7 @@ export function ProjectView({ id }: { id: string }) {
             <label><input type="checkbox" name="colours" checked={look.colours} onChange={() => setLook({ ...look, colours: !look.colours })} />Colour branches</label>
             <label><input type="checkbox" name="debug" checked={look.debug} onChange={() => setLook({ ...look, debug: !look.debug })} />Debug info, such as tokens</label>
             <label>Theme <select name="theme" value={look.theme} onChange={(event) => setLook({ ...look, theme: event.target.value as Look["theme"] })}><option value="minimal">Minimal</option><option value="technical">Technical</option></select></label>
+            <div className="narrow"><span>Text size</span><TextSize look={look} setLook={setLook} chip /></div>
             {current && <label className="narrow">Permissions <ModePicker name={nameOf(current)} mode={current.mode} pick={(mode) => act.setMode(current.id, mode)} /></label>}
             <button className="chip narrow" onClick={() => { setMenu(false); setSettings(!settings); }}>Sign-ins</button>
             {removed.length + removedItems.length > 0 && <h2>Removed</h2>}
@@ -297,9 +307,10 @@ export function ProjectView({ id }: { id: string }) {
         ))}
         {error && <div className="note" role="alert"><span className="err">{error}</span><button className="ib" onClick={() => setError(undefined)} aria-label="Dismiss"><Icon name="close" /></button></div>}
         <main className="body">
-          <MapView state={state} active={active} setActive={(id) => setChosen(id ?? NOTHING)} fail={fail} goal={goal} front={front} covered={!!shownReader} showContext={look.context} colours={look.colours}
+          <MapView state={state} active={active} setActive={(id) => setChosen(id ?? NOTHING)} fail={fail} goal={goal} covered={!!shownReader || !!shownNote} showContext={look.context} colours={look.colours}
             history={{ undo: past.done.length ? () => step("done") : undefined, redo: past.undone.length ? () => step("undone") : undefined }} />
           {shownReader && <Reader key={shownReader.id} state={state} id={shownReader.id} exchange={shownReader.exchange} close={() => { setGoal({ id: shownReader.id }); setReader(undefined); }} />}
+          {shownNote && <NoteReader key={shownNote.id} item={shownNote} conversations={visible} close={() => { setGoal({ id: shownNote.id }); setReader(undefined); }} />}
           <div className="toasts" role="status">
             {toast && <div className="toast"><span>{toast.text}</span>{toast.run && <button onClick={() => { toast.run!(); setToast(undefined); }}>{toast.label}</button>}</div>}
           </div>
@@ -307,6 +318,7 @@ export function ProjectView({ id }: { id: string }) {
         <PassageAsk />
         <GoTo select={act.select} />
       </div>
+      </DueContext>
       </ItemsContext>
     </CommandsContext>
   );
@@ -328,4 +340,12 @@ function GoTo({ select }: { select: (id: string) => void }) {
     };
   }, [select]);
   return null;
+}
+
+function TextSize({ look, setLook, chip }: { look: Look; setLook: (look: Look) => void; chip?: boolean }) {
+  const step = (up: boolean, label: string, sign: string) => {
+    const text = nextSize(look.text, up);
+    return <button className={chip ? "chip" : undefined} disabled={text === undefined} onClick={() => setLook({ ...look, text: text! })} aria-label={label} title={`${label}, now ${Math.round(look.text * 100)}%`}>{sign}</button>;
+  };
+  return <span className="size">{step(false, "Smaller text", "A−")}{step(true, "Larger text", "A+")}</span>;
 }

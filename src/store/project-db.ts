@@ -131,6 +131,12 @@ const UPGRADES: Upgrade[] = [
         FOREIGN KEY (item_id, version) REFERENCES item_version (item_id, number)
       ) STRICT;
     `),
+  // Agents do not see private ones when they look over the canvas.
+  (tx) =>
+    tx.exec(`
+      ALTER TABLE conversation ADD COLUMN private INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE item ADD COLUMN private INTEGER NOT NULL DEFAULT 0;
+    `),
 ];
 
 /** As stored in allow_changes, which began as a yes or no. */
@@ -149,6 +155,7 @@ export type ConversationRow = {
   mode: Mode;
   unread: boolean;
   removed: boolean;
+  private: boolean;
 };
 
 export type ExchangeRow = {
@@ -229,6 +236,7 @@ export class ProjectDb {
       mode: MODES[row.allow_changes as number] ?? "ask",
       unread: row.unread === 1,
       removed: row.removed_at !== null,
+      private: row.private === 1,
     }));
   }
 
@@ -295,20 +303,20 @@ export class ProjectDb {
   async items(): Promise<Item[]> {
     const attached = await this.db.all<{ item_id: string; conversation_id: string }>("SELECT item_id, conversation_id FROM connection ORDER BY rowid");
     const rows = await this.db.all<Record<string, string | number | null>>(
-      `SELECT item.id, item.kind, item.removed_at, version.* FROM item JOIN item_version AS version ON version.item_id = item.id
+      `SELECT item.id, item.kind, item.removed_at, item.private, version.* FROM item JOIN item_version AS version ON version.item_id = item.id
        WHERE number = (SELECT max(number) FROM item_version WHERE item_id = item.id) ORDER BY item.created_at, item.rowid`,
     );
     const file = (value: unknown): FileRef | undefined => (value ? JSON.parse(value as string) : undefined);
     return rows.map((row) => ({
       id: row.id as string, kind: row.kind as ItemKind, title: row.title as string, text: row.text as string, file: file(row.file), small: file(row.small),
-      version: row.number as number, gives: row.gives as Item["gives"], removed: row.removed_at !== null,
+      version: row.number as number, gives: row.gives as Item["gives"], removed: row.removed_at !== null, private: row.private === 1,
       attached: attached.filter((one) => one.item_id === row.id).map((one) => one.conversation_id),
     }));
   }
 
   async addItem(item: Item, person: string): Promise<void> {
     await this.db.transaction(async (tx) => {
-      await tx.run("INSERT INTO item VALUES (?, ?, ?, ?, ?, NULL)", item.id, await mapOf(tx, person), item.kind, person, Date.now());
+      await tx.run("INSERT INTO item VALUES (?, ?, ?, ?, ?, NULL, 0)", item.id, await mapOf(tx, person), item.kind, person, Date.now());
       await putVersion(tx, item);
       for (const id of item.attached) await tx.run("INSERT INTO connection VALUES (?, ?, ?)", item.id, id, person);
     });
@@ -319,6 +327,12 @@ export class ProjectDb {
   }
   setItemRemoved(id: string, removed: boolean) {
     return this.db.run("UPDATE item SET removed_at = ? WHERE id = ?", removed ? Date.now() : null, id);
+  }
+  setPrivate(id: string, isPrivate: boolean) {
+    // Both kinds have ids of their own, so only one of these finds anything.
+    return this.db.transaction(async (tx) => {
+      for (const table of ["conversation", "item"]) await tx.run(`UPDATE ${table} SET private = ? WHERE id = ?`, isPrivate ? 1 : 0, id);
+    });
   }
   setAttached(item: string, conversation: string, attached: boolean, person: string) {
     return attached
@@ -363,6 +377,7 @@ export class ProjectDb {
   }
 
   /** Stores a question and its first run. The conversation then ends at it. */
+  /** Notes stay connected, everything else has now been given. */
   async addExchange(row: ExchangeRow, runId: string, person: string): Promise<void> {
     await this.db.transaction(async (tx) => {
       await tx.run(
@@ -382,7 +397,8 @@ export class ProjectDb {
           "INSERT INTO used VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
           row.id, position, item.id, item.version, item.kind, item.title, item.sent, item.image ? JSON.stringify(item.image) : null,
         );
-        await tx.run("DELETE FROM connection WHERE item_id = ? AND conversation_id = ?", item.id, row.conversationId);
+        if (item.kind === "note") await tx.run("INSERT OR IGNORE INTO connection VALUES (?, ?, ?)", item.id, row.conversationId, person);
+        else await tx.run("DELETE FROM connection WHERE item_id = ? AND conversation_id = ?", item.id, row.conversationId);
       }
       await tx.run("INSERT INTO run VALUES (?, ?, 0, 'running', ?, NULL)", runId, row.id, Date.now());
     });

@@ -4,6 +4,8 @@ import { createEditTool } from "@earendil-works/pi-durable/tools";
 import type { Part, Tokens, ToolState } from "../shared.ts";
 import type { Waiting } from "./tools.ts";
 
+/** Where a result says which box it read. */
+export const BOX = "wanderful.box";
 /** Marks a result whose call Auto mode let through. */
 export const AUTO = "wanderful.auto";
 const MAX_OUTPUT = 20_000;
@@ -14,6 +16,8 @@ const { prepareArguments } = createEditTool();
 export function subject(name: string, args: Record<string, unknown>): string {
   if (name === "bash") return text(args.command);
   if (name === "find") return text(args.glob) || text(args.path) || "all files";
+  if (name === "canvas") return args.search ? `“${text(args.search)}”` : "the whole canvas";
+  if (name === "canvas_open") return text(args.id);
   if (name === "grep") return [text(args.pattern), args.path && `in ${text(args.path)}`, args.glob && `(${text(args.glob)})`].filter(Boolean).join(" ");
   return text(args.path);
 }
@@ -65,7 +69,8 @@ export function toParts(entries: readonly EntryRecord[], live?: LiveState, waiti
                   ? "failed"
                   : "done";
           const auto = (result.message.details as Record<string, string> | undefined)?.[AUTO];
-          parts.push({ ...part, state, output: output.slice(-MAX_OUTPUT), auto });
+          const box = (result.message.details as Record<string, { id: string; title: string }> | undefined)?.[BOX];
+          parts.push({ ...part, state, output: output.slice(-MAX_OUTPUT), auto, box });
           continue;
         }
         const slot = live?.tools?.find((item) => item.callId === block.id);

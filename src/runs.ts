@@ -5,6 +5,8 @@ import type { Models } from "./engine/models.ts";
 import { REFUSED, type Waiting } from "./engine/tools.ts";
 import { compose, Files, give, type Given, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf } from "./items.ts";
 import type { ConversationInfo, Exchange, FileRef, Item, LiveEvent, MapState, Mode, ModelRef, NewItem, NodeLayout, ProjectInfo, RunningCommand } from "./shared.ts";
+import { type Canvas, open as openBox, overview, search, type Seen } from "./overview.ts";
+import { dueOf, pathOf } from "./path.ts";
 import { type ConversationRow, type ExchangeRow, ProjectDb } from "./store/project-db.ts";
 import { Leftovers } from "./tools/leftovers.ts";
 import { realPath } from "./tools/rules.ts";
@@ -96,6 +98,7 @@ export class Project {
               : `Waiting for a command from “${name}” to end: ${shortName(other.command)}`;
           },
           autos: new Map(),
+          look: (id, what) => project!.look(id, what),
           mode: (id) => byEngine(id)?.mode ?? "ask",
           check: async (id, command, signal) => {
             const row = byEngine(id);
@@ -201,6 +204,7 @@ export class Project {
       mode: "ask",
       unread: false,
       removed: false,
+      private: false,
     };
     await this.db.addConversation(row, this.info.path, this.person);
     this.conversations.set(row.id, row);
@@ -323,7 +327,7 @@ export class Project {
         }
       }
       if (wanted.attach) this.get(wanted.attach);
-      const item: Item = { id, kind, title: titleOf(kind, text, wanted.name), text, file, small, version: 1, gives, attached: wanted.attach ? [wanted.attach] : [], removed: false };
+      const item: Item = { id, kind, title: titleOf(kind, text, wanted.name), text, file, small, version: 1, gives, attached: wanted.attach ? [wanted.attach] : [], removed: false, private: false };
       await this.db.addItem(item, this.person);
       this.setItem(item);
     });
@@ -352,6 +356,50 @@ export class Project {
     });
   }
 
+  /** Whether agents see a conversation or a box when they look over the canvas. */
+  async setPrivate(id: string, isPrivate: boolean): Promise<void> {
+    await this.inLine(async () => {
+      const row = this.conversations.get(id);
+      const item = this.items.get(id);
+      if (!row && !item) throw new UserError("This is not here.");
+      await this.db.setPrivate(id, isPrivate);
+      if (item) return this.setItem({ ...item, private: isPrivate });
+      row!.private = isPrivate;
+      this.tellInfo(row!);
+    });
+  }
+
+  /** The canvas as the agent of one conversation may see it. */
+  private canvas(me: string): Canvas {
+    const conversations = [...this.conversations.values()].filter((row) => !row.removed);
+    const items = [...this.items.values()].filter((item) => !item.removed);
+    const seen = conversations.filter((row) => !row.private || row.id === me);
+    // A private one that this conversation was given as it is now can be read on: long ones are sent only in part.
+    const given = new Set(pathOf(me, [...this.conversations.values()], [...this.exchanges.values()].flat().map(toExchange)).flatMap((one) => one.used?.map(({ id, version }) => `${id} ${version}`) ?? []));
+    const open = items.filter((item) => !item.private || given.has(`${item.id} ${item.version}`));
+    return {
+      name: this.info.name,
+      conversations: seen.map(({ id, name, from }) => ({ id, name, from })),
+      exchanges: seen.flatMap((row) => this.exchanges.get(row.id)!.map(toExchange)),
+      items: open,
+      private: conversations.length - seen.length + items.length - open.length,
+      textOf: async (item) => {
+        if (item.kind === "note") return item.text;
+        if (item.kind !== "file" || item.gives === "name") return undefined;
+        const bytes = await this.files.read(item.file!.hash);
+        return bytes && textOf(bytes);
+      },
+    };
+  }
+
+  /** What an agent sees when it looks over the canvas. It can only read. */
+  async look(engineId: number, what: { search?: string } | { open: string; from?: number }): Promise<Seen> {
+    const me = [...this.conversations.values()].find((row) => row.engineId === engineId)!.id;
+    const canvas = this.canvas(me);
+    if ("open" in what) return openBox(canvas, what.open, what.from);
+    return { text: what.search ? await search(canvas, me, what.search) : overview(canvas, me) };
+  }
+
   /** Whether an item goes with the next question of a conversation. */
   async attach(id: string, conversationId: string, attached: boolean): Promise<void> {
     await this.inLine(async () => {
@@ -368,7 +416,8 @@ export class Project {
     const to = exchange.conversationId;
     for (const { id } of exchange.used) {
       const item = this.items.get(id);
-      if (!item || item.attached.includes(to) === attached) continue;
+      // A note stays connected, and goes again by itself while its version was not given.
+      if (!item || item.kind === "note" || item.attached.includes(to) === attached) continue;
       await this.db.setAttached(id, to, attached, this.person);
       const now = this.items.get(id)!;
       this.setItem({ ...now, attached: attached ? [...now.attached, to] : now.attached.filter((one) => one !== to) });
@@ -391,12 +440,17 @@ export class Project {
   }
 
   /** What a question will be sent with. */
-  private async gather(ids: readonly string[] | undefined, model: ModelRef | undefined): Promise<Given[]> {
+  private async gather(ids: readonly string[] | undefined, model: ModelRef | undefined, conversationId?: string): Promise<Given[]> {
     const given: Given[] = [];
-    for (const id of new Set(ids)) {
+    const items = [...new Set(ids)].map((id) => this.item(id));
+    // A note that the agent has as it is now does not go again.
+    const due = conversationId === undefined
+      ? items.map(({ id }) => ({ id, changed: false }))
+      : dueOf(items, conversationId, [...this.conversations.values()], [...this.exchanges.values()].flat().map(toExchange));
+    for (const { id, changed } of due) {
       const item = this.item(id);
       const bytes = item.kind === "file" && item.gives !== "name" ? await this.files.read(item.file!.hash) : undefined;
-      given.push(give(item, bytes && textOf(bytes)));
+      given.push(give(item, bytes && textOf(bytes), changed));
     }
     if (given.some((one) => one.image)) this.mustSee(model);
     return given;
@@ -409,7 +463,7 @@ export class Project {
       if (this.find(id)) return;
       if (!question.trim()) throw new UserError("Write a question first.");
       if (!row.model) throw new UserError("Sign in and pick a model first.");
-      const used = await this.gather(items, row.model);
+      const used = await this.gather(items, row.model, row.id);
       const list = this.exchanges.get(conversationId)!;
       const last = list.at(-1);
       for (const failed of list.filter((item) => !item.closed && item.state === "failed")) {
@@ -438,7 +492,16 @@ export class Project {
       list.push(exchange);
       for (const { id } of used) {
         const item = this.items.get(id)!;
-        if (item.attached.includes(conversationId)) this.setItem({ ...item, attached: item.attached.filter((one) => one !== conversationId) });
+        const others = item.attached.filter((one) => one !== conversationId);
+        const attached = item.kind === "note" ? [...others, conversationId] : others;
+        if (attached.length !== item.attached.length) this.setItem({ ...item, attached });
+      }
+      // A note the agent already has as it is now is connected all the same, for when it changes.
+      for (const id of new Set(items)) {
+        const item = this.items.get(id)!;
+        if (item.kind !== "note" || item.attached.includes(conversationId)) continue;
+        await this.db.setAttached(id, conversationId, true, this.person);
+        this.setItem({ ...item, attached: [...item.attached, conversationId] });
       }
       this.tell({ type: "exchange", exchange: toExchange(exchange) });
       await this.start(runId, exchange, false);
@@ -649,6 +712,7 @@ export class Project {
       model: row.model,
       unread: row.unread,
       removed: row.removed,
+      private: row.private,
       mode: row.mode,
       instructionsChanged: currentInstructions !== row.instructionsHash,
     };

@@ -60,21 +60,24 @@ export class Files {
 export const titleOf = (kind: ItemKind, text: string, name?: string): string => {
   if (name) return name.slice(0, 200);
   if (kind === "link") return text.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "").slice(0, 200);
-  const line = text.trim().split("\n")[0]!.replace(/\s+/g, " ");
+  const line = text.trim().split("\n")[0]!.replace(/^(#{1,6}|[-*+>])\s+/, "").replace(/\s+/g, " ").trim();
   return line.length > 60 ? `${line.slice(0, 60)}…` : line || "Empty note";
 };
 
 const size = (bytes: number) => (bytes < 1000 ? `${bytes} bytes` : bytes < 1e6 ? `${Math.round(bytes / 1000)} kB` : `${(bytes / 1e6).toFixed(1)} MB`);
 
+/** How agents name something on the canvas. */
+export const shortId = (id: string) => id.slice(0, 8);
+
 /** The exact words an agent gets about an item. Stored with the question, so it stays the same whatever happens to the item. */
-export function give(item: Item, text: string | undefined): Given {
+export function give(item: Item, text: string | undefined, changed = false): Given {
   const { id, kind, title, version } = item;
   const quoted = (what: string, words: string) => {
     const cut = words.length > MAX_SENT;
-    return `[${what} "${title}"${cut ? `, only the first ${MAX_SENT} of ${words.length} characters` : ""}]\n${words.slice(0, MAX_SENT)}\n[End of "${title}"]`;
+    return `[${what} "${title}"${cut ? `, only the first ${MAX_SENT} of ${words.length} characters, canvas_open "${shortId(id)}" gives the rest` : ""}]\n${words.slice(0, MAX_SENT)}\n[End of "${title}"]`;
   };
   const base = { id, kind, title, version };
-  if (kind === "note") return { ...base, sent: quoted("Note", item.text) };
+  if (kind === "note") return { ...base, sent: quoted(changed ? "Changed since you were given it: note" : "Note", item.text) };
   if (kind === "link") return { ...base, sent: `[Link] ${item.text}\n(Only the address. Its content was not read.)` };
   if (kind === "image") {
     const { hash, mime } = item.small ?? item.file!;

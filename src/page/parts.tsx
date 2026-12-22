@@ -1,6 +1,7 @@
 import DOMPurify from "dompurify";
 import { marked } from "marked";
 import { memo, useMemo } from "react";
+import { useCommands } from "./commands.ts";
 import type { Part } from "../shared.ts";
 
 const ICONS = {
@@ -16,6 +17,7 @@ const ICONS = {
   plus: "M8 3v10M3 8h10",
   edit: "m3 13 .8-3L11 2.8 13.200 5 6 12.200z",
   tidy: "M3 3h4v4H3zM9 3h4v4H9zM3 9h4v4H3zM9 9h4v4H9z",
+  hidden: "M2 2l12 12M4 4.600C2.800 5.500 2 6.700 1.500 8c1 2.500 3.500 4.500 6.500 4.500 1.200 0 2.300-.3 3.300-.8M6.500 3.700C7 3.550 7.500 3.500 8 3.500c3 0 5.500 2 6.500 4.500-.3.8-.8 1.600-1.400 2.200",
   note: "M3 2.5h10v11H3zM5.500 6h5M5.500 8.500h5M5.500 11h3",
   link: "M6.500 9.500l3-3M7 4.500l1.500-1.500a2.500 2.500 0 0 1 3.500 3.500l-1.500 1.500M9 11.500 7.500 13A2.500 2.500 0 0 1 4 9.500l1.500-1.500",
   image: "M2.500 3h11v10h-11zM2.500 11l3-3 2.500 2.500 2-2 3.500 3M10.500 6h.01",
@@ -75,24 +77,27 @@ function withMarks(html: string, marks: Mark[]): string {
 }
 
 const NO_MARKS: Mark[] = [];
-export const Markdown = memo(({ text, marks = NO_MARKS }: { text: string; marks?: Mark[] }) => {
+/** `breaks`: a new line in the text is a new line on the page, as in a note. */
+export const Markdown = memo(({ text, marks = NO_MARKS, breaks = false }: { text: string; marks?: Mark[]; breaks?: boolean }) => {
   const html = useMemo(() => {
-    const clean = DOMPurify.sanitize(marked.parse(text, { async: false, gfm: true }), { FORBID_TAGS: ["style", "form", "input", "button", "svg", "math", "img", "video", "audio", "picture"], FORBID_ATTR: ["style", "id", "class"], ALLOW_DATA_ATTR: false });
+    const clean = DOMPurify.sanitize(marked.parse(text, { async: false, gfm: true, breaks }), { FORBID_TAGS: ["style", "form", "input", "button", "svg", "math", "img", "video", "audio", "picture"], FORBID_ATTR: ["style", "id", "class"], ALLOW_DATA_ATTR: false });
     return marks.length ? withMarks(clean, marks) : clean;
-  }, [text, marks]);
+  }, [text, marks, breaks]);
   return <div className="ans" dangerouslySetInnerHTML={{ __html: html }} />;
 });
 
 type Tool = Extract<Part, { type: "tool" }>;
 export type Decide = (tool: Tool, allow: boolean, forConversation: boolean) => void;
 
-const VERBS: Record<string, string> = { bash: "Run", read: "Read", find: "Find", grep: "Search", write: "Write", edit: "Edit" };
+const VERBS: Record<string, string> = { bash: "Run", read: "Read", find: "Find", grep: "Search", canvas: "Look at", canvas_open: "Read", write: "Write", edit: "Edit" };
 const STATES: Record<Tool["state"], string> = {
   waiting: "Waiting", running: "Working", done: "Done", failed: "Failed", refused: "Not done", interrupted: "Cut off", stopped: "Stopped",
 };
 
 export function ToolCall({ tool, decide, busy }: { tool: Tool; decide: Decide; busy: boolean }) {
-  const label = <><b>{VERBS[tool.name] ?? tool.name}</b> <code>{tool.subject.split("\n")[0]}</code></>;
+  const act = useCommands();
+  const { box } = tool;
+  const label = <><b>{VERBS[tool.name] ?? tool.name}</b> {box ? <button className="lk" title="Show it on the canvas" onClick={(event) => { event.preventDefault(); act.select(box.id); }}>{box.title}</button> : <code>{tool.subject.split("\n")[0]}</code>}</>;
   if (tool.ask)
     return (
       <section className="askbox" aria-label={tool.ask.reason}>
