@@ -1,3 +1,4 @@
+import type { Copy } from "./copy.ts";
 import { createContext, useContext } from "react";
 import type { Made } from "./incoming.ts";
 import type { Item, Mode, ModelRef, NodeLayout } from "../shared.ts";
@@ -43,6 +44,8 @@ export type Commands = {
   /** Adds files from a field, beside its conversation. */
   addFiles(files: File[], conversation: string): void;
   saveFile(item: Item): void;
+  /** Puts it on the clipboard and says so. */
+  copy(what: Copy): void;
   /** Makes a conversation or an item the current one. */
   select(id: string): void;
   /** Full screen: a conversation, or a note. */

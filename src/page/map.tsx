@@ -1,3 +1,4 @@
+import { answerOf, copiesOf, wholeOf } from "./copy.ts";
 import { type PointerEvent as ReactPointer, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { pathOf } from "../path.ts";
 import type { ConversationInfo, Exchange, MapState, NodeLayout } from "../shared.ts";
@@ -491,7 +492,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
   const hide = (id: string, isPrivate: boolean): Choice => ({ label: isPrivate ? "Let agents see this" : "Hide from other agents", icon: "hidden", run: () => act.setPrivate(id, !isPrivate) });
   const pin = (id: string, pinned: boolean): Choice => ({ label: pinned ? "Unpin" : "Pin for every conversation", icon: "pin", run: () => act.setPinned(id, !pinned) });
   /** False where the browser's own menu is the better one: words, links and fields. */
-  const openMenu = (target: Element, from: { clientX: number; clientY: number }): boolean => {
+  const openMenu = (target: Element, from: { clientX: number; clientY: number }, mouse = false): boolean => {
     if (target.closest("input, textarea, select, a, iframe, .tools, .port, .draft")) return false;
     const id = target.closest<HTMLElement>("[data-node]")?.dataset.node;
     const choose = (title: string, choices: (Choice | false | undefined)[]) => {
@@ -518,6 +519,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
         ...conversations.filter((one) => item.attached.includes(one.id)).slice(0, 5).map((one): Choice => ({ label: `Disconnect from “${nameOf(one)}”`, icon: "close", run: () => act.attach(id, one.id, false) })),
         textAgain(item) && { label: "Get the text again", icon: "file", run: () => act.readItem(id) },
         item.kind === "link" && { label: "Open link", icon: "full", run: () => void window.open(item.text, "_blank", "noopener,noreferrer") },
+        ...copiesOf(item).map((what): Choice => ({ label: what.label, icon: "copy", run: () => act.copy(what) })),
         !!item.file && { label: "Save a copy", icon: "file", run: () => act.saveFile(item) },
         !item.private && pin(id, item.pinned),
         hide(id, item.private),
@@ -526,12 +528,17 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
       ]);
     }
     const conversation = conversations.find((one) => one.id === id);
-    if (!conversation || !target.closest(".hd, .med")) return false;
+    // A long press on an answer marks its words.
+    if (!conversation || !(mouse || target.closest(".hd, .med"))) return false;
+    const pointed = own.get(id)?.find((one) => one.id === target.closest<HTMLElement>("[data-ex]")?.dataset.ex);
+    const said = answerOf(pointed) ? pointed : own.get(id)?.findLast((one) => answerOf(one));
     const answer = own.get(id)?.findLast((one) => one.closed && one.sent);
     return choose(nameOf(conversation), [
       { label: "Open full screen", icon: "full", run: () => act.openReader(id) },
       answer && { label: "Branch from the latest answer", icon: "branch", run: () => addBlank(answer.id) },
       { label: "Add files to the next question…", icon: "clip", run: () => addFiles(id) },
+      said && { label: said === pointed ? "Copy this answer" : "Copy the latest answer", icon: "copy", run: () => act.copy({ label: "", said: "Copied the answer", type: "text/plain", from: () => answerOf(said) }) },
+      answer && { label: "Copy the conversation", icon: "copy", run: () => act.copy({ label: "", said: "Copied the conversation", type: "text/plain", from: () => wholeOf(nameOf(conversation), own.get(id)!) }) },
       answer && { label: "Save as a note", icon: "note", run: () => {
         const rect = latest.current.get(id)!;
         const spot = clear({ x: rect.x, y: rect.y + rect.h + 40, w: ITEM_WIDTH, h: 200 }, [...latest.current.values()]);
@@ -778,7 +785,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
       onClickCapture={click}
       onContextMenu={(event) => {
         // Marked words keep the browser's menu, with Copy in it. Some phones send this after the long press.
-        if (press.current.fired || (event.button === 2 || event.ctrlKey ? getSelection()?.isCollapsed !== false && openMenu(event.target as Element, event) : (event.target as Element).closest(".hd, .is-image") || !(event.target as Element).closest("[data-node]"))) event.preventDefault();
+        if (press.current.fired || (event.button === 2 || event.ctrlKey ? getSelection()?.isCollapsed !== false && openMenu(event.target as Element, event, true) : (event.target as Element).closest(".hd, .is-image") || !(event.target as Element).closest("[data-node]"))) event.preventDefault();
       }} onKeyDown={keys} onScroll={() => { stage.current!.scrollLeft = 0; stage.current!.scrollTop = 0; }}
       onFocus={(event) => { const id = (event.target as HTMLElement).closest<HTMLElement>("[data-node]")?.dataset.node; if (id && event.target.matches(":focus-visible") && !event.target.matches("textarea")) show(id); }}>
       <div className="world" ref={world} onScrollCapture={() => setScrolled((n) => n + 1)}>

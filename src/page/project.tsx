@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { LiveEvent, MapState, ModelsState, NodeLayout, Place } from "../shared.ts";
 import { bytesOf, Conflict, follow, get, messageOf, post, postAgain, SignedOut, upload } from "./api.ts";
 import { type Commands, CommandsContext } from "./commands.ts";
+import { copy } from "./copy.ts";
 import { dueOf, newsOf } from "../path.ts";
 import { SlimContext } from "./exchange.tsx";
 import { canOpen } from "./found.tsx";
@@ -265,6 +266,7 @@ export function ProjectView({ id }: { id: string }) {
         remember({ back: () => set(!on), forth: () => set(on) });
       },
       addFiles: (files, conversation) => document.dispatchEvent(new CustomEvent("wanderful:add", { detail: { pieces: files.map((file) => ({ file })), to: conversation } })),
+      copy: (what) => void copy(what).then(() => setToast({ text: what.said }), fail),
       saveFile: (item) => void bytesOf(item.file!.hash).then((bytes) => {
         const link = document.createElement("a");
         link.href = URL.createObjectURL(new Blob([bytes]));
