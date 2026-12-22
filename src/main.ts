@@ -4,8 +4,10 @@ import css from "../dist/page/app.css.txt" with { type: "text" };
 import js from "../dist/page/app.js.txt" with { type: "text" };
 import html from "./page/index.html.txt" with { type: "text" };
 import { start } from "./app.ts";
+import { READ, readOne } from "./parse.ts";
 
 const args = process.argv.slice(2);
+if (args[0] === READ) await readOne();
 if (args.includes("--help") || args.includes("-h")) {
   console.log("Usage: wanderful [folder] [--no-open]\n\nOpens the start page, or a folder as a project. `wanderful .` opens the current folder.");
   process.exit(0);

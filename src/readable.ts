@@ -1,22 +1,10 @@
-import { Readability } from "@mozilla/readability";
-import { parseHTML } from "linkedom";
-import TurndownService from "turndown";
 import { UserError } from "./errors.ts";
 import { textOf } from "./items.ts";
+import { isPdf, limited, oneLine, plain, type Readable, readApart } from "./parse.ts";
 import { videoOf } from "./video.ts";
 import { type Find, fromWeb, type Get } from "./web.ts";
 
-/** What a link or a file says, as Markdown. */
-export type Readable = { title: string; text: string };
 export type Tools = { get?: Get; names?: Find; /** What YouTube says about a video. */ video?: (id: string) => Promise<Video> };
-
-/** More would not fit in a note, and no agent reads it at once. */
-const MAX_TEXT = 1_000_000;
-const MAX_PAGES = 1_000;
-const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
-/** Words from outside, so that they are not taken for Markdown. */
-const plain = (text: string) => text.replace(/([\\`*_[\]<>#|~])/g, "\\$1");
-const limited = ({ title, text }: Readable): Readable => ({ title: oneLine(title).slice(0, 200), text: text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}\n\n(Cut here. The rest was left out.)` : text });
 
 /** Gets the text behind an address. */
 export async function readLink(address: string, tools: Tools = {}): Promise<Readable> {
@@ -29,7 +17,7 @@ export async function readLink(address: string, tools: Tools = {}): Promise<Read
   // Most sites have both. Without a certificate it is not certain who answers.
   if (url.protocol === "http:") url.protocol = "https:";
   const got = await fromWeb(url.href, { what: "page", max: 30_000_000, accept: "text/html,application/xhtml+xml,application/pdf,text/plain;q=0.9,*/*;q=0.5" }, tools.get, tools.names);
-  if (isPdf(got.bytes)) return limited(await readPdf(got.bytes, nameIn(got.url)));
+  if (isPdf(got.bytes)) return readApart({ kind: "pdf", name: nameIn(got.url) }, got.bytes);
   const charset = /charset="?([\w-]+)/.exec(got.type)?.[1] ?? /<meta[^>]+charset=["']?([\w-]+)/i.exec(new TextDecoder("latin1").decode(got.bytes.slice(0, 2048)))?.[1];
   let words: string;
   try {
@@ -37,7 +25,7 @@ export async function readLink(address: string, tools: Tools = {}): Promise<Read
   } catch {
     words = new TextDecoder().decode(got.bytes);
   }
-  if (/html/.test(got.type) || (!got.type && /^\s*<(!doctype html|html)/i.test(words))) return limited(article(words, got.url));
+  if (/html/.test(got.type) || (!got.type && /^\s*<(!doctype html|html)/i.test(words))) return readApart({ kind: "page", address: got.url.href }, new TextEncoder().encode(words));
   if (/^(text\/|application\/(json|xml))/.test(got.type) && textOf(got.bytes) !== undefined) return limited({ title: nameIn(got.url), text: words });
   throw new UserError(`There is no text at this address, but ${got.type.split(";")[0] || "a file of an unknown kind"}.`);
 }
@@ -50,49 +38,6 @@ const nameIn = (url: URL) => {
     return last;
   }
 };
-
-/** The article of a page, without menus and advertisements. */
-export function article(html: string, url: URL): Readable {
-  if (html.length > 8_000_000) throw new UserError("This page is too large to read.");
-  const { document } = parseHTML(html);
-  const title = oneLine(document.querySelector('meta[property="og:title"]')?.getAttribute("content") ?? document.title ?? "") || url.hostname;
-  const found = new Readability(document as unknown as Document, { charThreshold: 200 }).parse();
-  if (!found?.content || oneLine(found.textContent ?? "").length < 80) throw new UserError("No text was found on this page. It may need a sign-in, or show its text only in a browser.");
-  const turn = new TurndownService({ headingStyle: "atx", bulletListMarker: "-", codeBlockStyle: "fenced" });
-  turn.remove(["script", "style", "noscript", "iframe", "form", "button"] as never);
-  // Pictures would each ask for a click, and agents cannot see them here.
-  turn.addRule("pictures", { filter: ["img", "picture", "svg", "video", "audio"] as never, replacement: () => "" });
-  turn.addRule("links", {
-    filter: "a",
-    replacement: (content, node) => {
-      const to = URL.parse((node as unknown as Element).getAttribute("href") ?? "", url);
-      const words = content.trim();
-      return !words || !to || !/^https?:$/.test(to.protocol) || (to.hash && to.href.split("#")[0] === url.href.split("#")[0]) ? content : `[${words}](${to.href.replace(/\(/g, "%28").replace(/\)/g, "%29")})`;
-    },
-  });
-  const by = [found.byline, found.siteName ?? url.hostname, found.publishedTime?.slice(0, 10)].filter(Boolean).map((one) => plain(oneLine(one!)).slice(0, 200)).join(" · ");
-  const name = oneLine(found.title ?? "") || title;
-  return { title: name, text: `# ${plain(name)}\n\n${by}\n${url.href}\n\n${turn.turndown(found.content).trim()}\n` };
-}
-
-export const isPdf = (bytes: Uint8Array) => bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46;
-
-export async function readPdf(bytes: Uint8Array, name: string): Promise<Readable> {
-  const { extractText, getDocumentProxy, getMeta } = await import("unpdf");
-  try {
-    // It takes the bytes for itself, so it gets a copy.
-    const file = await getDocumentProxy(bytes.slice());
-    if (file.numPages > MAX_PAGES) throw new UserError(`This PDF has more than ${MAX_PAGES} pages.`);
-    const { text } = await extractText(file, { mergePages: false });
-    const meta = await getMeta(file).catch(() => undefined);
-    if (!text.some((page) => page.trim())) throw new UserError("There is no text in this PDF. It may be scanned.");
-    const title = oneLine(String((meta?.info as { Title?: unknown })?.Title ?? "")) || name.replace(/\.pdf$/i, "");
-    return limited({ title, text: `# ${plain(title)}\n\n${text.map((page, at) => `## Page ${at + 1}\n\n${plain(page.trim())}`).join("\n\n")}\n` });
-  } catch (error) {
-    if (error instanceof UserError) throw error;
-    throw new UserError(/password/i.test(String(error)) ? "This PDF needs a password." : "This PDF could not be read.");
-  }
-}
 
 /** What YouTube says about a video. `spoken`: made by YouTube from the sound, in the language that is spoken. */
 export type Video = {

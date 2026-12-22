@@ -73,6 +73,9 @@ export const titleOf = (kind: ItemKind, text: string, name?: string): string => 
 
 const size = (bytes: number) => (bytes < 1000 ? `${bytes} bytes` : bytes < 1e6 ? `${Math.round(bytes / 1000)} kB` : `${(bytes / 1e6).toFixed(1)} MB`);
 
+/** A PDF. Its text is not in its bytes, but is made from them. */
+export const isPdf = ({ kind, file, title }: Pick<Item, "kind" | "file" | "title">) => kind === "file" && (/pdf$/i.test(file!.mime) || /\.pdf$/i.test(title));
+
 /** How agents name something on the canvas. */
 export const shortId = (id: string) => id.slice(0, 8);
 
@@ -84,12 +87,14 @@ export function give(item: Item, text: string | undefined, changed = false, line
   const { id, kind, title, version } = item;
   const quoted = (what: string, words: string) => {
     const cut = words.length > MAX_SENT;
-    return `[${what} "${title}"${cut ? `, only the first ${MAX_SENT} of ${words.length} characters, canvas_open "${shortId(id)}" gives the rest` : ""}]\n${words.slice(0, MAX_SENT)}\n[End of "${title}"]`;
+    // Nobody who wrote the text can know its mark, so it cannot pretend to end early.
+    const mark = crypto.randomUUID().slice(0, 8);
+    return `[${what} "${title}", up to the line with ${mark}${cut ? `, only the first ${MAX_SENT} of ${words.length} characters, canvas_open "${shortId(id)}" gives the rest` : ""}]\n${words.slice(0, MAX_SENT)}\n[End of "${title}" ${mark}]`;
   };
   const base = { id, kind, title, version };
   if (lines !== undefined) return { ...base, sent: `[Changed since you last saw it: note "${title}", ${shortId(id)}. Only the changed lines, - for before and + for now]\n${lines}\n[End of the changes in "${title}"]` };
   if (kind === "note") return { ...base, sent: quoted(changed ? "Changed since you were given it: note" : "Note", item.text) };
-  if (kind === "link" && text !== undefined) return { ...base, sent: quoted("Text from the web page", text).replace("\n", `\n${item.text}\n\n`) };
+  if (kind === "link" && text !== undefined) return { ...base, sent: quoted("Text from the web page", text).replace("\n", () => `\n${item.text}\n\n`) };
   if (kind === "link") return { ...base, sent: `[Link] ${item.text}\n(Only the address. Its content was not read.)` };
   if (kind === "image" && item.gives !== "name") {
     const { hash, mime } = item.small ?? item.file!;

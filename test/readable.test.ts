@@ -2,7 +2,8 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Project } from "../src/runs.ts";
-import { article, chaptersIn, readLink, type Readable } from "../src/readable.ts";
+import { article, type Readable } from "../src/parse.ts";
+import { chaptersIn, readLink } from "../src/readable.ts";
 import { folders, openProject } from "./helpers.ts";
 
 const names = async () => ["93.184.216.34"];

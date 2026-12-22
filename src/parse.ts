@@ -1,0 +1,110 @@
+import { Readability } from "@mozilla/readability";
+import { parseHTML } from "linkedom";
+import TurndownService from "turndown";
+import { UserError } from "./errors.ts";
+
+/** What a link or a file says, as Markdown. */
+export type Readable = { title: string; text: string };
+/** More would not fit in a note, and no agent reads it at once. */
+const MAX_TEXT = 1_000_000;
+const MAX_PAGES = 1_000;
+export const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+/** Words from outside, so that they are not taken for Markdown. */
+export const plain = (text: string) => text.replace(/([\\`*_[\]<>#|~])/g, "\\$1");
+export const limited = ({ title, text }: Readable): Readable => ({ title: oneLine(title).slice(0, 200), text: text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}\n\n(Cut here. The rest was left out.)` : text });
+
+/** The article of a page, without menus and advertisements. */
+export function article(html: string, url: URL): Readable {
+  if (html.length > 8_000_000) throw new UserError("This page is too large to read.");
+  const { document } = parseHTML(html);
+  const title = oneLine(document.querySelector('meta[property="og:title"]')?.getAttribute("content") ?? (document.title || document.querySelector("title")?.textContent) ?? "") || url.hostname;
+  const found = new Readability(document as unknown as Document, { charThreshold: 200 }).parse();
+  if (!found?.content || oneLine(found.textContent ?? "").length < 80) throw new UserError("No text was found on this page. It may need a sign-in, or show its text only in a browser.");
+  const turn = new TurndownService({ headingStyle: "atx", bulletListMarker: "-", codeBlockStyle: "fenced" });
+  turn.remove(["script", "style", "noscript", "iframe", "form", "button"] as never);
+  // Pictures would each ask for a click, and agents cannot see them here.
+  turn.addRule("pictures", { filter: ["img", "picture", "svg", "video", "audio"] as never, replacement: () => "" });
+  turn.addRule("links", {
+    filter: "a",
+    replacement: (content, node) => {
+      const to = URL.parse((node as unknown as Element).getAttribute("href") ?? "", url);
+      const words = content.trim();
+      return !words || !to || !/^https?:$/.test(to.protocol) || (to.hash && to.href.split("#")[0] === url.href.split("#")[0]) ? content : `[${words}](${to.href.replace(/\(/g, "%28").replace(/\)/g, "%29")})`;
+    },
+  });
+  const by = [found.byline, found.siteName ?? url.hostname, found.publishedTime?.slice(0, 10)].filter(Boolean).map((one) => plain(oneLine(one!)).slice(0, 200)).join(" · ");
+  const name = oneLine(found.title ?? "") || title;
+  return limited({ title: name, text: `# ${plain(name)}\n\n${by}\n${url.href}\n\n${turn.turndown(found.content).trim()}\n` });
+}
+
+export const isPdf = (bytes: Uint8Array) => bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46;
+
+/** Page by page, so that it can stop when there is enough. */
+export async function readPdf(bytes: Uint8Array, name: string): Promise<Readable> {
+  const { getDocumentProxy } = await import("unpdf");
+  try {
+    const file = await getDocumentProxy(bytes);
+    if (file.numPages > MAX_PAGES) throw new UserError(`This PDF has more than ${MAX_PAGES} pages.`);
+    const { info } = await file.getMetadata().catch(() => ({ info: undefined }));
+    const pages: string[] = [];
+    for (let at = 1, length = 0; at <= file.numPages && length <= MAX_TEXT; at++) {
+      const page = await file.getPage(at);
+      const { items } = await page.getTextContent();
+      const text = items.map((one) => ("str" in one ? `${one.str}${one.hasEOL ? "\n" : ""}` : "")).join("").trim();
+      page.cleanup();
+      pages.push(text);
+      length += text.length;
+    }
+    if (!pages.some(Boolean)) throw new UserError("There is no text in this PDF. It may be scanned.");
+    const title = oneLine(String((info as { Title?: unknown } | undefined)?.Title ?? "")) || name.replace(/\.pdf$/i, "");
+    return limited({ title, text: `# ${plain(title)}\n\n${pages.map((page, at) => `## Page ${at + 1}\n\n${plain(page)}`).join("\n\n")}\n` });
+  } catch (error) {
+    if (error instanceof UserError) throw error;
+    throw new UserError(/password/i.test(String(error)) ? "This PDF needs a password." : "This PDF could not be read.");
+  }
+}
+
+type What = { kind: "page"; address: string } | { kind: "pdf"; name: string };
+const PROBLEM = "This could not be read. It may be too large or broken.";
+/** What the other process is allowed. */
+export const LIMITS = { seconds: 20, memory: 1_200_000_000 };
+/** The word that makes the finished app read one page or PDF instead of starting. */
+export const READ = "--read-one";
+let running = 0;
+const waiting: (() => void)[] = [];
+
+/**
+ * Pages and PDFs come from anywhere, and a small one can take minutes or gigabytes to read. That happens in a process of
+ * its own, which is stopped then, and not in the one that everything else runs in.
+ */
+export async function readApart(what: What, bytes: Uint8Array): Promise<Readable> {
+  if (running >= 2) await new Promise<void>((go) => waiting.push(go));
+  else running++;
+  try {
+    const built = import.meta.dir.startsWith("/$bunfs");
+    const run = Bun.spawn([process.execPath, ...(built ? [] : [import.meta.path]), READ, JSON.stringify(what)], { stdin: new Blob([bytes as never]), stdout: "pipe", stderr: "ignore", env: {}, timeout: LIMITS.seconds * 1000, killSignal: "SIGKILL" });
+    const watch = setInterval(async () => {
+      const used = Number(await new Response(Bun.spawn(["/bin/ps", "-o", "rss=", "-p", String(run.pid)], { stdout: "pipe", stderr: "ignore" }).stdout).text()) * 1024;
+      if (used > LIMITS.memory) run.kill("SIGKILL");
+    }, 200);
+    const said = await new Response(run.stdout).text().finally(() => clearInterval(watch));
+    if ((await run.exited) !== 0) throw new UserError(PROBLEM);
+    const found = JSON.parse(said) as Readable | { problem: string };
+    if ("problem" in found) throw new UserError(found.problem);
+    return found;
+  } finally {
+    const next = waiting.shift();
+    if (next) next();
+    else running--;
+  }
+}
+
+/** The other process. */
+export async function readOne(): Promise<void> {
+  const what = JSON.parse(process.argv.at(-1)!) as What;
+  const bytes = await Bun.stdin.bytes();
+  const found = await (async () => (what.kind === "pdf" ? readPdf(bytes, what.name) : article(new TextDecoder().decode(bytes), new URL(what.address))))().catch((error) => ({ problem: error instanceof UserError ? error.message : PROBLEM }));
+  await Bun.write(Bun.stdout, JSON.stringify(found));
+  process.exit(0);
+}
+if (import.meta.main && process.argv.includes(READ)) await readOne();

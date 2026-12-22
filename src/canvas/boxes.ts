@@ -1,6 +1,6 @@
 import { basename, join, relative } from "node:path";
 import { Changed, UserError } from "../errors.ts";
-import { type Files, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf } from "../items.ts";
+import { type Files, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf, isPdf } from "../items.ts";
 import type { Item, Place } from "../shared.ts";
 import type { BoxFile, ProjectDb } from "../store/project-db.ts";
 import { sameFile as sameName } from "../tools/rules.ts";
@@ -177,16 +177,36 @@ export class Boxes {
     if (!upgrade) this.keepOnce(item);
   }
 
-  /** Puts the text that was found for a link in its file. Nothing that was written there by hand is lost: it is an earlier version. */
-  async fill(item: Item): Promise<void> {
-    const row = this.rows.get(item.id);
-    if (!row) await this.add(item);
-    else {
-      const bytes = await this.saved(item);
-      this.walked.clear();
-      await this.set({ ...row, stamp: this.at(row).write(row.path, bytes!) });
+  /** Puts the text that was found for a link in its file. What was written there by hand becomes a version first. */
+  async fill(next: Item): Promise<void> {
+    let row = this.rows.get(next.id);
+    if (!row) {
+      const before = this.host.items.get(next.id)!;
+      await this.show(next, true);
+      try {
+        await this.add(next);
+      } catch (error) {
+        await this.show(before, true);
+        throw error;
+      }
+      return this.show(next);
     }
-    await this.show(item);
+    this.walked.clear();
+    const moved = !this.at(row).taken(row.path) && row.stamp && (await this.find(row));
+    if (moved) await this.set((row = { ...row, path: moved }));
+    const now = this.at(row).read(row.path);
+    if (!now && this.at(row).taken(row.path)) throw new UserError("The file of this box cannot be read, so the new text was not saved.");
+    let { version } = next;
+    if (now && now.stamp.hash !== row.stamp?.hash) {
+      await this.adopt(row, now.bytes, now.stamp);
+      row = this.rows.get(next.id)!;
+      version = this.item(row).version + 1;
+    }
+    // The file first: cut off in between, it is read again.
+    row = { ...row, stamp: this.at(row).write(row.path, (await this.saved(next))!) };
+    await this.show({ ...next, version }, true);
+    await this.set(row);
+    await this.show(this.item(row));
   }
 
   /** Makes a box follow a file that is already in the project. */
@@ -278,7 +298,7 @@ export class Boxes {
       return this.show(item);
     }
     const mime = (bytes && imageType(bytes)) || (item.kind === "image" ? "unknown type" : item.file!.mime);
-    const words = (item.kind === "file" || item.kind === "link") && bytes ? textOf(bytes) : undefined;
+    const words = (item.kind === "file" || item.kind === "link") && bytes && !isPdf(item) ? textOf(bytes) : undefined;
     const gives = item.kind === "image" ? (bytes && imageType(bytes) && stamp.size <= MAX_IMAGE ? "all" : "name") : words === undefined ? "name" : words.length > MAX_SENT ? "part" : "all";
     if (bytes && stamp.size <= MAX_KEPT) this.files.add(bytes);
     await this.show({ ...item, file: { hash: stamp.hash, mime, size: stamp.size }, small: undefined, gives, version: item.version + 1 }, true);

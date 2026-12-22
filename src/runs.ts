@@ -10,10 +10,11 @@ import { Engine, ENGINE_VERSION, type Live, projectInstructions } from "./engine
 import { check } from "./engine/checker.ts";
 import type { Models } from "./engine/models.ts";
 import { type BoxChange, type Passed, type Put, REFUSED, type Waiting } from "./engine/tools.ts";
-import { compose, Files, give, type Given, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf } from "./items.ts";
+import { compose, Files, give, type Given, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf, isPdf } from "./items.ts";
 import type { ConversationInfo, Exchange, FileRef, Item, LiveEvent, MapState, Mode, ModelRef, NewItem, NodeLayout, Place, ProjectInfo, RunningCommand, SeenItem } from "./shared.ts";
 import { type Canvas, open as openBox, overview, search, type Seen } from "./overview.ts";
-import { type Readable, readLink, readPdf } from "./readable.ts";
+import { type Readable, readApart } from "./parse.ts";
+import { readLink } from "./readable.ts";
 import { pinsFor, pinText } from "./pins.ts";
 import { dueOf, newsOf, pathOf } from "./path.ts";
 import { type ConversationRow, type ExchangeRow, ProjectDb } from "./store/project-db.ts";
@@ -45,7 +46,7 @@ const toExchange = (row: ExchangeRow): Exchange => ({
 const MAX_QUOTE = 4000;
 const GIT = "git";
 /** Whether there may be text to fetch for a box. */
-const canRead = (item: Item) => item.kind === "link" || (item.kind === "file" && (/pdf$/i.test(item.file!.mime) || /\.pdf$/i.test(item.title)));
+const canRead = (item: Item) => item.kind === "link" || isPdf(item);
 /** What only Wanderful itself says about a new box. */
 type More = Partial<Pick<Item, "private" | "pinned" | "madeBy" | "suggested">>;
 const MAX_PICTURE = 20_000_000;
@@ -254,6 +255,8 @@ export class Project {
    */
   async branch(b: { id: string; from?: string; quote?: string; questionId: string; question: string; items?: string[] }, defaultModel?: ModelRef): Promise<void> {
     if (!b.question.trim()) throw new UserError("Write a question first.");
+    // Before anything is made: a box may be removed while its text is on the way.
+    await this.textsOf(b.items);
     await this.inLine(async () => {
       if (this.conversations.has(b.id)) return;
       if (b.from === undefined) {
@@ -440,7 +443,7 @@ export class Project {
           if (!imageType(small ? await stored(small.hash) : bytes)) throw new UserError("This kind of picture is not supported.");
           if (sent.size > MAX_IMAGE) throw new UserError("This picture is too large.");
         } else {
-          const words = textOf(bytes);
+          const words = isPdf({ kind, file, title: titleOf(kind, "", wanted.name) }) ? undefined : textOf(bytes);
           gives = words === undefined ? "name" : words.length > MAX_SENT ? "part" : "all";
         }
       }
@@ -462,7 +465,7 @@ export class Project {
 
   /** The text of a file or of what a link leads to, when there is any. */
   private async wordsOf(item: Item): Promise<string | undefined> {
-    const from = item.kind === "link" ? item.file : item.kind === "file" && item.gives !== "name" ? (item.small ?? item.file) : undefined;
+    const from = item.kind === "link" ? item.file : item.kind === "file" && item.gives !== "name" ? (isPdf(item) ? item.small : item.file) : undefined;
     const bytes = from && (await this.files.read(from.hash));
     return bytes && textOf(bytes);
   }
@@ -473,16 +476,27 @@ export class Project {
 
   /** Texts that are being fetched. A question waits for those that go with it. */
   private readings = new Map<string, Promise<void>>();
+  /** What the page says about them. Kept apart, so that another change to the box cannot bring an older one back. */
+  private readState = new Map<string, NonNullable<Item["reading"]>>();
+  private async textsOf(items: readonly string[] = []): Promise<void> {
+    const texts = items.flatMap((one) => this.readings.get(one) ?? []);
+    if (texts.length) await Promise.race([Promise.all(texts), Bun.sleep(20_000)]);
+  }
   /** Gets the text of a link or a PDF. Takes a while, and nothing else waits for it. */
   readItem(id: string): void {
     const item = this.item(id);
     if (!canRead(item) || this.readings.has(id)) return;
-    this.setItem({ ...item, reading: {} });
+    const say = (state: Item["reading"]) => {
+      if (state) this.readState.set(id, state);
+      else this.readState.delete(id);
+      const now = this.items.get(id);
+      if (now && !this.closing) this.setItem(now);
+    };
+    say({});
     const work = this.fetchText(item)
-      .catch((error) => {
-        const now = this.items.get(id);
+      .then(() => say(undefined), (error) => {
         if (!(error instanceof UserError)) console.error("read", error);
-        if (now && !this.closing) this.setItem({ ...now, reading: { problem: error instanceof UserError ? error.message : "The text could not be fetched." } });
+        say({ problem: error instanceof UserError ? error.message : "The text could not be fetched." });
       })
       .finally(() => this.readings.delete(id));
     this.readings.set(id, work);
@@ -490,19 +504,19 @@ export class Project {
   private async fetchText(item: Item): Promise<void> {
     const bytes = item.kind === "file" ? await this.files.read(item.file!.hash) : undefined;
     if (item.kind === "file" && !bytes) throw new UserError("The file is not there any more.");
-    const { title, text } = bytes ? await readPdf(bytes, item.title) : await this.reader(item.text);
+    const { title, text } = bytes ? await readApart({ kind: "pdf", name: item.title }, bytes) : await this.reader(item.text);
     if (this.closing) return;
     const words = new TextEncoder().encode(text);
     await this.inLine(async () => {
       await this.boxes.check(true); // what was written in the file by hand is saved first
       const now = this.items.get(item.id)!;
       // Removed or changed in the meantime.
-      if (now.removed || (item.kind === "file" && now.file!.hash !== item.file!.hash)) return this.setItem({ ...now, reading: undefined });
+      if (now.removed || (item.kind === "file" && now.file!.hash !== item.file!.hash)) return;
       const ref: FileRef = { hash: this.files.add(words), mime: "text/markdown", size: words.length };
-      const next: Item = { ...now, ...(now.kind === "link" ? { file: ref, title: now.title === titleOf("link", now.text) ? titleOf("link", now.text, title) : now.title } : { small: ref }), gives: text.length > MAX_SENT ? "part" : "all", version: now.version + 1, reading: undefined };
+      const next: Item = { ...now, ...(now.kind === "link" ? { file: ref, title: now.title === titleOf("link", now.text) ? titleOf("link", now.text, title) : now.title } : { small: ref }), gives: text.length > MAX_SENT ? "part" : "all", version: now.version + 1 };
+      if (next.kind === "link") return this.boxes.fill(next);
       await this.db.setItem(next);
-      if (next.kind === "link") await this.boxes.fill(next);
-      else this.setItem(next);
+      this.setItem(next);
     });
   }
 
@@ -523,7 +537,7 @@ export class Project {
     if (words !== undefined) item = { ...base, kind: "note", title: titleOf("note", words), text: words, gives: words.length > MAX_SENT ? "part" : "all" };
     else {
       const picture = bytes && imageType(bytes);
-      const text = bytes && !picture ? textOf(bytes) : undefined;
+      const text = bytes && !picture && !/\.pdf$/i.test(name) ? textOf(bytes) : undefined;
       const gives = picture ? (stamp.size > MAX_IMAGE ? "name" : "all") : text === undefined ? "name" : text.length > MAX_SENT ? "part" : "all";
       if (bytes && stamp.size <= MAX_KEPT) this.files.add(bytes);
       item = { ...base, kind: picture ? "image" : "file", title: name, text: "", file: { hash: stamp.hash, mime: picture ?? (Bun.file(name).type || "unknown type"), size: stamp.size }, gives };
@@ -585,10 +599,16 @@ export class Project {
       const one = toExchange(row);
       if (!cut) return one;
       const gone = row.firstEntry !== undefined && row.firstEntry < cut;
-      return { ...one, used: gone ? undefined : one.used, told: gone ? undefined : one.told, seen: one.seen?.filter(({ after = 0 }) => after >= cut) };
+      const seen = one.seen?.filter(({ after = 0 }) => after >= cut);
+      // It may have gone out as only the changed lines, and what they changed is forgotten.
+      const lost = new Set(one.seen?.filter((it) => !seen!.includes(it)).map((it) => it.id));
+      return { ...one, used: gone ? undefined : one.used?.filter((it) => !lost.has(it.id)), told: gone ? undefined : one.told, seen };
     });
   }
   /** The newest version of a note that an agent has all of. */
+  /** Whether an agent had a note as it is now, even if that was shortened away. It can open it again. */
+  private everSaw = (me: string, { id, version }: Item) =>
+    pathOf(me, [...this.conversations.values()], [...this.exchanges.values()].flat().map(toExchange)).some((one) => one.seen?.some((seen) => seen.id === id && seen.version === version && seen.all));
   private lastSeen = (me: string, id: string) => this.lineFor(me).flatMap((one) => one.seen ?? []).findLast((one) => one.id === id && one.all);
 
   /** Writes the last saved version of a file that is gone. */
@@ -828,7 +848,8 @@ export class Project {
     if (model && !this.engine.sees(model)) throw new UserError("This model cannot see pictures. Pick another one, or take the picture off.");
   }
 
-  private setItem(item: Item): void {
+  private setItem(given: Item): void {
+    const item = { ...given, reading: this.readState.get(given.id) };
     this.items.set(item.id, item);
     this.tell({ type: "item", item });
   }
@@ -847,7 +868,7 @@ export class Project {
     const due = conversationId === undefined
       ? items.map(({ id }) => ({ id, changed: false }))
       : dueOf(items, conversationId, [...this.conversations.values()], this.remembered(conversationId));
-    if (conversationId !== undefined) due.push(...newsOf([...this.items.values()], conversationId, [...this.conversations.values()], this.remembered(conversationId)).filter(({ id }) => !items.some((item) => item.id === id)));
+    if (conversationId !== undefined) due.push(...newsOf([...this.items.values()], conversationId, [...this.conversations.values()], this.remembered(conversationId)).filter(({ id }) => !items.some((item) => item.id === id) && !this.everSaw(conversationId, this.items.get(id)!)));
     for (const { id, changed } of due) {
       const item = this.item(id);
       if (item.kind === "note") {
@@ -873,8 +894,23 @@ export class Project {
 
   /** Takes a question. The page makes the id, so sending the same question twice is harmless. */
   async ask(conversationId: string, id: string, question: string, items?: string[]): Promise<void> {
-    const texts = (items ?? []).flatMap((one) => this.readings.get(one) ?? []);
-    if (texts.length) await Promise.race([Promise.all(texts), Bun.sleep(20_000)]);
+    // One that waits for a text keeps its place before the later ones.
+    const before = this.asking.get(conversationId);
+    const texts = this.textsOf(items);
+    const mine = (async () => {
+      await before?.catch(() => {});
+      await texts;
+      await this.take(conversationId, id, question, items);
+    })();
+    this.asking.set(conversationId, mine);
+    try {
+      await mine;
+    } finally {
+      if (this.asking.get(conversationId) === mine) this.asking.delete(conversationId);
+    }
+  }
+  private asking = new Map<string, Promise<void>>();
+  private async take(conversationId: string, id: string, question: string, items?: string[]): Promise<void> {
     await this.inLine(async () => {
       const row = this.get(conversationId);
       if (this.find(id)) return;

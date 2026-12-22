@@ -37,7 +37,8 @@ export function Found({ item }: { item: Item }) {
   if (!ref) return <p className="what">{only} {get}</p>;
   if (text === undefined) return <p className="what">{failed ? "This text could not be loaded." : "Loading…"}</p>;
   // The box shows the name and the address already.
-  const body = text.split("\n\n").slice(item.kind === "link" ? 2 : 1).join("\n\n");
+  const parts = text.split("\n\n");
+  const body = parts.slice(!parts[0]!.startsWith("# ") ? 0 : /\nhttps:\/\/\S+$/.test(parts[1] ?? "") ? 2 : 1).join("\n\n");
   const end = body.length > PREVIEW ? Math.max(body.lastIndexOf("\n\n", PREVIEW), 1) > PREVIEW / 3 ? body.lastIndexOf("\n\n", PREVIEW) : Math.max(body.lastIndexOf(" ", PREVIEW), 1) : body.length;
   return (
     <>
