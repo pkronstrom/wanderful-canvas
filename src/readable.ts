@@ -42,6 +42,8 @@ const nameIn = (url: URL) => {
 /** What YouTube says about a video. `spoken`: made by YouTube from the sound, in the language that is spoken. */
 export type Video = {
   title: string; channel: string; duration: number;
+  /** What is spoken in it, before any dubbing. */
+  language?: string;
   chapters: { title: string; at: number }[];
   tracks: { language: string; spoken: boolean; url: string }[];
 };
@@ -55,12 +57,15 @@ async function askVideo(id: string): Promise<Video> {
     }).then((response) => response.json(), () => undefined).catch(() => undefined) as {
       playabilityStatus?: { status?: string; reason?: string };
       videoDetails?: { title?: string; author?: string; lengthSeconds?: string; shortDescription?: string };
-      captions?: { playerCaptionsTracklistRenderer?: { captionTracks?: { baseUrl: string; languageCode: string; kind?: string }[] } };
+      streamingData?: { adaptiveFormats?: { audioTrack?: { id?: string } }[] };
+      captions?: { playerCaptionsTracklistRenderer?: { audioTracks?: { audioTrackId?: string }[]; captionTracks?: { baseUrl: string; languageCode: string; kind?: string }[] } };
     } | undefined;
     const about = said?.videoDetails;
     if (said?.playabilityStatus?.status === "OK" && about) {
+      // The original sound ends in .4, as in "en-US.4". Dubbed ones, which have automatic captions too, end in .10 or .3.
+      const sounds = [...(said.captions?.playerCaptionsTracklistRenderer?.audioTracks ?? []).map((one) => one.audioTrackId), ...(said.streamingData?.adaptiveFormats ?? []).map((one) => one.audioTrack?.id)];
       return {
-        title: about.title ?? "", channel: about.author ?? "", duration: Number(about.lengthSeconds) || 0, chapters: chaptersIn(about.shortDescription ?? ""),
+        title: about.title ?? "", channel: about.author ?? "", duration: Number(about.lengthSeconds) || 0, language: sounds.find((one) => one?.endsWith(".4"))?.slice(0, -2), chapters: chaptersIn(about.shortDescription ?? ""),
         tracks: (said.captions?.playerCaptionsTracklistRenderer?.captionTracks ?? []).map((one) => ({ language: one.languageCode, spoken: one.kind === "asr", url: withFormat(one.baseUrl) })),
       };
     }
@@ -92,14 +97,14 @@ async function askProgram(id: string): Promise<Video | undefined> {
   const said = await new Response(run.stdout).text();
   if ((await run.exited) !== 0) return undefined;
   type Tracks = Record<string, { ext?: string; url?: string }[]>;
-  const video = JSON.parse(said) as { title?: string; channel?: string; duration?: number; chapters?: { title?: string; start_time?: number }[]; subtitles?: Tracks; automatic_captions?: Tracks };
+  const video = JSON.parse(said) as { title?: string; channel?: string; duration?: number; language?: string | null; chapters?: { title?: string; start_time?: number }[]; subtitles?: Tracks; automatic_captions?: Tracks };
   const from = (tracks: Tracks = {}, spoken: boolean) => Object.entries(tracks).flatMap(([language, kinds]) => {
     const url = kinds.find((one) => one.ext === "json3")?.url;
     // Automatic ones also exist translated into every language.
     return url && (!spoken || language.endsWith("-orig")) ? [{ language: language.replace(/-orig$/, ""), spoken, url }] : [];
   });
   return {
-    title: video.title ?? "", channel: video.channel ?? "", duration: video.duration ?? 0,
+    title: video.title ?? "", channel: video.channel ?? "", duration: video.duration ?? 0, language: video.language ?? undefined,
     chapters: (video.chapters ?? []).flatMap(({ title, start_time: at }) => (title && at !== undefined ? [{ title, at }] : [])),
     tracks: [...from(video.subtitles, false), ...from(video.automatic_captions, true)],
   };
@@ -107,11 +112,14 @@ async function askProgram(id: string): Promise<Video | undefined> {
 
 type Line = { at: number; words: string };
 /** The captions of a video: written ones in the language that is spoken, then the automatic ones, then English, then any. */
-async function captions({ tracks }: Video, { get, names }: Tools): Promise<Line[]> {
-  const heard = tracks.find((one) => one.spoken);
+async function captions({ tracks, language }: Video, { get, names }: Tools): Promise<Line[]> {
   const base = (language?: string) => language?.split("-")[0];
+  // A dubbed video has automatic captions in every language it was dubbed to.
+  const spoken = tracks.filter((one) => one.spoken);
+  const heard = spoken.find((one) => language && base(one.language) === base(language)) ?? spoken.find((one) => base(one.language) === "en") ?? spoken[0];
+  const own = base(language ?? heard?.language);
   const written = tracks.filter((one) => !one.spoken);
-  const url = (written.find((one) => heard && base(one.language) === base(heard.language)) ?? heard ?? written.find((one) => base(one.language) === "en") ?? written[0])?.url;
+  const url = (written.find((one) => own && base(one.language) === own) ?? heard ?? written.find((one) => base(one.language) === "en") ?? written[0])?.url;
   if (!url) throw new UserError("This video has no captions.");
   if (!/(^|\.)youtube\.com$/.test(new URL(url).hostname)) throw new UserError("This video has no captions that can be read.");
   const { bytes } = await fromWeb(url, { what: "transcript", max: 20_000_000, accept: "application/json" }, get, names);

@@ -53,13 +53,21 @@ test("a video becomes its transcript, from the captions in its own language", as
     return Response.json({ events: [{ tStartMs: 0 }, { tStartMs: 1000, segs: [{ utf8: "Hello\n" }, { utf8: "there" }] }, { tStartMs: 20_000, segs: [{ utf8: "still *here*" }] }, { tStartMs: 65_000, segs: [{ utf8: "the end" }] }] });
   };
   const track = (language: string, spoken = false) => ({ language, spoken, url: `https://www.youtube.com/api/timedtext?lang=${language}${spoken}` });
-  const read = (tracks: ReturnType<typeof track>[]) => readLink("https://youtu.be/abcdefghijk", { get, names, video: async () => ({ title: "Ponds", channel: "Garden", duration: 3700, chapters: [{ title: "Start", at: 0 }, { title: "End", at: 60 }], tracks }) });
+  const read = (tracks: ReturnType<typeof track>[], language?: string) => readLink("https://youtu.be/abcdefghijk", { get, names, video: async () => ({ title: "Ponds", channel: "Garden", duration: 3700, language, chapters: [{ title: "Start", at: 0 }, { title: "End", at: 60 }], tracks }) });
   const { title, text } = await read([track("en"), track("fi"), track("fi", true)]);
   expect(asked[0]).toEndWith("lang=fifalse");
   expect(title).toBe("Ponds");
   expect(text).toBe("# Ponds\n\nGarden · 1:01:40\nhttps://www.youtube.com/watch?v=abcdefghijk\n\n## Start\n\n[0:01](https://youtu.be/abcdefghijk?t=1) Hello there still \\*here\\*\n\n## End\n\n[1:05](https://youtu.be/abcdefghijk?t=65) the end\n");
   await read([track("en"), track("fi", true)]);
   expect(asked[1]).toEndWith("lang=fitrue");
+  // Dubbed by YouTube: automatic captions in every language, in the order of the alphabet.
+  const dubbed = ["ar", "de-DE", "en", "fi"].map((one) => track(one, true));
+  await read(dubbed, "fi-FI");
+  expect(asked[2]).toEndWith("lang=fitrue");
+  await read(dubbed);
+  expect(asked[3]).toEndWith("lang=entrue");
+  await read([track("ar"), track("en"), ...dubbed], "en-US");
+  expect(asked[4]).toEndWith("lang=enfalse");
   await expect(read([])).rejects.toThrow("no captions");
   await expect(read([{ language: "en", spoken: false, url: "https://evil.example/" }])).rejects.toThrow("no captions");
 });
