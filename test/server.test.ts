@@ -46,7 +46,7 @@ test("open a folder, pick a model, ask, and follow the answer", async () => {
   expect((await call(`${at}/model`, { provider: "faux", modelId: "nope" })).status).toBe(400);
   expect((await call(`${at}/model`, { provider: "faux", modelId: "faux-1" })).status).toBe(200);
   const stop = new AbortController();
-  const live = await fetch(`${origin}/api/${at}/live`, { headers: { authorization: `Bearer ${key}` }, signal: stop.signal });
+  const live = await fetch(`${origin}/api/projects/${id}/live`, { headers: { authorization: `Bearer ${key}` }, signal: stop.signal });
   expect((await call(`${at}/ask`, { id: "a", question: "hi" })).status).toBe(200);
   const events: LiveEvent[] = [];
   let rest = "";
@@ -54,12 +54,11 @@ test("open a folder, pick a model, ask, and follow the answer", async () => {
     const lines = (rest + chunk).split("\n");
     rest = lines.pop()!;
     events.push(...lines.map((line) => JSON.parse(line)));
-    const last = events.at(-1);
-    if (last?.type === "exchange" && last.exchange.state === "finished") break;
+    if (lines.length && events.some((event) => event.type === "exchange" && event.exchange.state === "finished")) break;
   }
   stop.abort();
   expect(events[0]!.type).toBe("snapshot");
-  expect(events.at(-1)).toMatchObject({ exchange: { parts: [{ type: "text", text: "Seen: hi" }] } });
+  expect(events.findLast((event) => event.type === "exchange")).toMatchObject({ exchange: { parts: [{ type: "text", text: "Seen: hi" }] } });
 });
 
 test("starting it twice finds the first one", async () => {

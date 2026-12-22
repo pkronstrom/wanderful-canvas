@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Part, Snapshot } from "../src/shared.ts";
+import type { ConversationInfo, Exchange, MapState, Part } from "../src/shared.ts";
 import { Project } from "../src/runs.ts";
 import { fakeModels } from "./fake.ts";
 
@@ -21,27 +21,36 @@ export async function openProject(base: string, speed?: number) {
   const info = { id: "p", name: "project", path: join(base, "project"), openedAt: 0 };
   const project = await Project.open(info, join(base, "home/projects/p"), fake.models, (message) => problems.push(message));
   const id = await project.conversation(fake.model);
-  let view!: Snapshot;
-  project.watch(id, (event) => {
-    if (event.type === "snapshot") view = structuredClone(event);
-    else if (event.type === "conversation") view.conversation = structuredClone(event.conversation);
-    else if (event.type === "exchange") {
-      const at = view.exchanges.findIndex((item) => item.id === event.exchange.id);
-      view.exchanges[at < 0 ? view.exchanges.length : at] = structuredClone(event.exchange);
-    }
+  let map!: MapState;
+  const put = <T extends { id: string }>(list: T[], item: T) => {
+    const at = list.findIndex((one) => one.id === item.id);
+    list[at < 0 ? list.length : at] = structuredClone(item);
+  };
+  project.watch((event) => {
+    if (event.type === "snapshot") map = structuredClone(event);
+    else if (event.type === "conversation") put(map.conversations, event.conversation);
+    else if (event.type === "commands") map.commands = event.commands;
+    else if (event.type === "layout") for (const node of event.nodes) put(map.layout, node);
+    else if (event.type === "exchange") put(map.exchanges, event.exchange);
+  });
+  /** The first conversation, or another one. */
+  const view = (of = id): { conversation: ConversationInfo & Pick<MapState, "commands">; exchanges: Exchange[] } => ({
+    conversation: { ...map.conversations.find((item) => item.id === of)!, commands: map.commands },
+    exchanges: map.exchanges.filter((item) => item.conversationId === of),
   });
   const until = async <T>(what: string, find: () => T | undefined | false, limit = 4000): Promise<T> => {
     for (const end = Date.now() + limit; Date.now() < end; await Bun.sleep(15)) {
       const found = find();
       if (found) return found;
     }
-    throw new Error(`Timed out: ${what}\n${JSON.stringify(view.exchanges, null, 1)}\n${problems.join("\n")}`);
+    throw new Error(`Timed out: ${what}\n${JSON.stringify(map.exchanges, null, 1)}\n${problems.join("\n")}`);
   };
-  const last = () => view.exchanges.at(-1)!;
+  const last = () => view().exchanges.at(-1)!;
   type Tool = Extract<Part, { type: "tool" }>;
   return {
     project, id, problems, until, last, fake,
-    view: () => view,
+    view,
+    map: () => map,
     ask: (question: string) => project.ask(id, crypto.randomUUID(), question),
     do: (...calls: [string, Record<string, unknown>][]) => project.ask(id, crypto.randomUUID(), `DO ${JSON.stringify(calls)}`),
     ended: () => until("the end", () => !["queued", "running", "waiting", "held"].includes(last()?.state) && last()),

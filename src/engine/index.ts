@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import type { Models } from "@earendil-works/pi-ai";
 import {
+  AgentDoc,
   AssistantEntry,
   type Conversation,
   type ConversationId,
@@ -12,6 +13,7 @@ import {
   type EntryRecord,
   Harness,
   type LiveState,
+  ProviderDoc,
   type TaskId,
   UserEntry,
 } from "@earendil-works/pi-durable";
@@ -58,8 +60,10 @@ export function projectInstructions(root: string): { text: string; hash: string 
     }
   }
   const text = `Project folder: ${root}${file}`;
-  return { text, hash: createHash("sha256").update(text).digest("hex") };
+  return { text, hash: hashOf(text) };
 }
+
+const hashOf = (text: string) => createHash("sha256").update(text).digest("hex");
 
 /** The only door to pi-durable. One per open project. */
 export class Engine {
@@ -114,6 +118,29 @@ export class Engine {
     );
     await this.track(conversation.id);
     return conversation.id;
+  }
+
+  /**
+   * A new conversation that knows everything up to `lastEntry` and nothing after it. It keeps the instructions that
+   * were in use there, and the parent's provider session id: without that, providers charge the shared history in full.
+   */
+  async fork(id: number, lastEntry: number, model: ModelRef | undefined): Promise<{ id: number; instructionsHash: string }> {
+    const parent = this.get(id);
+    const provider = await this.harness.snapshot(ProviderDoc, parent.id, context);
+    const child = await parent.fork(
+      lastEntry as EntryId,
+      {
+        ownership: { kind: "ownerless" },
+        agent: { model },
+        init: async (tx, created) => {
+          if (provider) (await tx.doc(ProviderDoc, created)).sessionId = provider.sessionId;
+        },
+      },
+      context,
+    );
+    const agent = await this.harness.snapshot(AgentDoc, child.id, context);
+    await this.track(child.id);
+    return { id: child.id, instructionsHash: hashOf(agent?.instructions ?? "") };
   }
 
   /** Starts watching a stored conversation. */

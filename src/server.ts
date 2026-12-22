@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import type { ModelAccess } from "./engine/models.ts";
 import type { Projects } from "./projects.ts";
 import { UserError } from "./runs.ts";
-import type { LiveEvent, ModelRef } from "./shared.ts";
+import type { LiveEvent, ModelRef, NodeLayout } from "./shared.ts";
 import type { AppDb } from "./store/app-db.ts";
 
 export type Page = { html: string; js: string; css: string };
@@ -23,6 +23,15 @@ const text = (body: Body, key: string): string => {
   const value = body[key];
   if (typeof value !== "string") throw new UserError(`"${key}" is missing.`);
   return value;
+};
+const optional = (body: Body, key: string) => (body[key] === undefined ? undefined : text(body, key));
+const nodes = (body: Body): NodeLayout[] => {
+  if (!Array.isArray(body.nodes) || body.nodes.length > 5000) throw new UserError("Nothing to place.");
+  const number = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : undefined);
+  return body.nodes.map((node: Body) => ({
+    id: text(node, "id"), x: number(node.x), y: number(node.y), w: number(node.w), h: number(node.h),
+    open: typeof node.open === "boolean" ? node.open : undefined,
+  }));
 };
 const provider = (value: string) => {
   if (value !== "openai" && value !== "anthropic" && value !== "local") throw new UserError("Unknown sign-in.");
@@ -72,6 +81,12 @@ export function serve({ port, secret, page, projects, access, db }: Options) {
     if (area === "projects" && id) {
       const project = await projects.get(id);
       if (what === "open") return { conversation: await project.conversation(await defaultModel()) };
+      if (what === "branch" && method === "POST") {
+        const { id: conversation, questionId, question } = { id: text(body, "id"), questionId: text(body, "questionId"), question: text(body, "question") };
+        return project.branch({ id: conversation, from: optional(body, "from"), quote: optional(body, "quote"), questionId, question }, await defaultModel());
+      }
+      if (what === "layout" && method === "POST") return project.setLayout(nodes(body), text(body, "by"));
+      if (what === "restore" && method === "POST") return project.restore(Array.isArray(body.ids) ? body.ids.map(String) : []);
       if (what === "command" && item && method === "POST") {
         const action = text(body, "what");
         if (action !== "end" && action !== "release") throw new UserError("Unknown action.");
@@ -87,6 +102,12 @@ export function serve({ port, secret, page, projects, access, db }: Options) {
             return project.decide(item, text(body, "action"), text(body, "key"), body.allow === true, body.forConversation === true);
           case "go-on":
             return project.goOn(item, body.go === true);
+          case "name":
+            return project.rename(item, text(body, "name"));
+          case "seen":
+            return project.seen(item);
+          case "remove":
+            return { removed: await project.remove(item) };
           case "stop":
             return project.stop(item);
           case "allow-changes":
@@ -127,10 +148,10 @@ export function serve({ port, secret, page, projects, access, db }: Options) {
 
       const path = url.pathname.slice(5).split("/").map(decodeURIComponent);
       try {
-        if (path[0] === "projects" && path[2] === "conversation" && path[4] === "live" && request.method === "GET") {
+        if (path[0] === "projects" && path[2] === "live" && request.method === "GET") {
           const project = await projects.get(path[1]!);
           server.timeout(request, 0);
-          return new Response(live((listener) => project.watch(path[3]!, listener), request.signal), {
+          return new Response(live((listener) => project.watch(listener), request.signal), {
             headers: { ...SAFE, "content-type": "application/x-ndjson" },
           });
         }
@@ -161,7 +182,8 @@ function live(watch: (listener: (event: LiveEvent) => void) => () => void, signa
         const send = (event: LiveEvent) => {
           if (ended) return;
           controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
-          if ((controller.desiredSize ?? 0) < 0) {
+          // The first event is everything there is. Cutting that off would only repeat it.
+          if (event.type !== "snapshot" && (controller.desiredSize ?? 0) < 0) {
             stop();
             controller.close();
           }

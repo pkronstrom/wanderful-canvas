@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { Engine, ENGINE_VERSION, type Live, projectInstructions } from "./engine/index.ts";
 import type { Models } from "./engine/models.ts";
 import type { Waiting } from "./engine/tools.ts";
-import type { ConversationInfo, Exchange, LiveEvent, ModelRef, ProjectInfo, RunningCommand, Snapshot } from "./shared.ts";
+import type { ConversationInfo, Exchange, LiveEvent, MapState, ModelRef, NodeLayout, ProjectInfo, RunningCommand } from "./shared.ts";
 import { type ConversationRow, type ExchangeRow, ProjectDb } from "./store/project-db.ts";
 import { Leftovers } from "./tools/leftovers.ts";
 import { realPath } from "./tools/rules.ts";
@@ -14,6 +14,7 @@ type Listener = (event: LiveEvent) => void;
 
 const toExchange = (row: ExchangeRow): Exchange => ({
   id: row.id,
+  conversationId: row.conversationId,
   number: row.number,
   question: row.question,
   state: row.state,
@@ -21,13 +22,27 @@ const toExchange = (row: ExchangeRow): Exchange => ({
   error: row.error,
   tokens: row.tokens,
   createdAt: row.createdAt,
+  closed: row.closed,
+  sent: row.firstEntry !== undefined || (!row.closed && row.state !== "queued"),
 });
+
+const MAX_QUOTE = 4000;
+const shortName = (question: string) => {
+  const line = question.trim().replace(/\s+/g, " ");
+  return line.length > 60 ? `${line.slice(0, 60).replace(/\s\S*$/, "")}…` : line;
+};
+/** What the agent is sent. A branch about a passage starts with it. Always the same for the same question. */
+const wording = (exchange: ExchangeRow, from: ConversationRow["from"]) =>
+  exchange.number === 1 && from?.quote
+    ? `About this passage from your earlier answer:\n\n${from.quote.replace(/^/gm, "> ")}\n\n${exchange.question}`
+    : exchange.question;
 
 /** One open project: its conversations, what is running in them, and who is watching. */
 export class Project {
   private conversations = new Map<string, ConversationRow>();
   private exchanges = new Map<string, ExchangeRow[]>();
-  private listeners = new Map<string, Set<Listener>>();
+  private layout = new Map<string, NodeLayout>();
+  private listeners = new Set<Listener>();
   private runExchange = new Map<string, string>();
   /** Questions are taken one at a time per conversation, so their order is the order they were sent in. */
   private line: Promise<unknown> = Promise.resolve();
@@ -84,7 +99,8 @@ export class Project {
 
   /** Reads what is stored and picks up every run that had not ended. */
   private async recover(): Promise<void> {
-    for (const row of await this.db.conversations()) {
+    for (const node of await this.db.layout(this.person)) this.layout.set(node.id, node);
+    for (const row of await this.db.conversations(this.person)) {
       this.conversations.set(row.id, row);
       this.exchanges.set(row.id, await this.db.exchanges(row.id));
       await this.engine.track(row.engineId);
@@ -96,26 +112,128 @@ export class Project {
     this.engine.resume();
   }
 
-  /** The project's conversation, made on first use. Step 3 adds more of them. */
+  /** The first conversation on the map, made if there is none. */
   async conversation(defaultModel: ModelRef | undefined): Promise<string> {
     return this.inLine(async () => {
-      const known = this.conversations.values().next().value;
-      if (known) return known.id;
-      const { text, hash } = projectInstructions(realPath(this.info.path));
-      const row: ConversationRow = {
-        id: crypto.randomUUID(),
-        name: "Conversation",
-        engineId: await this.engine.create(defaultModel, text),
-        headId: null,
-        model: defaultModel,
-        instructionsHash: hash,
-        allowChanges: false,
-      };
-      await this.db.addConversation(row, this.info.path, this.person);
-      this.conversations.set(row.id, row);
-      this.exchanges.set(row.id, []);
-      return row.id;
+      const known = [...this.conversations.values()].find((row) => !row.removed);
+      return known?.id ?? this.add(crypto.randomUUID(), defaultModel, undefined);
     });
+  }
+
+  /**
+   * Starts a conversation with its first question: from the end of an exchange, or with no history. The page makes both
+   * ids, so sending the same one twice is harmless.
+   */
+  async branch(b: { id: string; from?: string; quote?: string; questionId: string; question: string }, defaultModel?: ModelRef): Promise<void> {
+    if (!b.question.trim()) throw new UserError("Write a question first.");
+    await this.inLine(async () => {
+      if (this.conversations.has(b.id)) return;
+      if (b.from === undefined) {
+        const latest = [...this.conversations.values()].findLast((row) => row.model)?.model;
+        return this.add(b.id, latest ?? defaultModel, undefined);
+      }
+      const exchange = this.find(b.from);
+      if (!exchange) throw new UserError("This answer is not here.");
+      const parent = this.get(exchange.conversationId);
+      if (!exchange.closed) throw new UserError("Wait until this answer has ended, then branch from it.");
+      if (exchange.lastEntry === undefined) throw new UserError("This question was never sent, so there is nothing to branch from.");
+      const quote = b.quote?.trim().slice(0, MAX_QUOTE) || undefined;
+      return this.add(b.id, parent.model, { exchange, quote });
+    });
+    await this.ask(b.id, b.questionId, b.question);
+  }
+
+  private async add(id: string, model: ModelRef | undefined, from: { exchange: ExchangeRow; quote?: string } | undefined): Promise<string> {
+    let made: { id: number; instructionsHash: string };
+    if (from) {
+      const parent = this.get(from.exchange.conversationId);
+      made = await this.engine.fork(parent.engineId, from.exchange.lastEntry!, model);
+    } else {
+      const { text, hash } = projectInstructions(realPath(this.info.path));
+      made = { id: await this.engine.create(model, text), instructionsHash: hash };
+    }
+    const row: ConversationRow = {
+      id,
+      name: "",
+      engineId: made.id,
+      from: from && { exchange: from.exchange.id, quote: from.quote },
+      model,
+      instructionsHash: made.instructionsHash,
+      // A yes to file changes was given to the other conversation, not to this one.
+      allowChanges: false,
+      unread: false,
+      removed: false,
+    };
+    await this.db.addConversation(row, this.info.path, this.person);
+    this.conversations.set(row.id, row);
+    this.exchanges.set(row.id, []);
+    this.tellInfo(row);
+    return row.id;
+  }
+
+  async rename(conversationId: string, name: string): Promise<void> {
+    const row = this.get(conversationId);
+    const clean = name.trim().replace(/\s+/g, " ").slice(0, 120);
+    if (!clean) throw new UserError("Give it a name.");
+    await this.db.setName(row.id, clean);
+    row.name = clean;
+    this.tellInfo(row);
+  }
+
+  async seen(conversationId: string): Promise<void> {
+    const row = this.get(conversationId);
+    if (!row.unread) return;
+    row.unread = false;
+    await this.db.setSeen(row.id, this.person);
+    this.tellInfo(row);
+  }
+
+  /** Moves a conversation and everything that branched from it to the bin. Returns what was moved. */
+  async remove(conversationId: string): Promise<string[]> {
+    return this.inLine(async () => {
+      const gone = new Set([this.get(conversationId).id]);
+      // Oldest first, so a branch is always reached after its parent.
+      for (const row of this.conversations.values()) {
+        const parent = row.from && this.find(row.from.exchange)?.conversationId;
+        if (!row.removed && parent && gone.has(parent)) gone.add(row.id);
+      }
+      for (const id of gone)
+        if (this.exchanges.get(id)!.some((item) => !item.closed && item.state !== "failed"))
+          throw new UserError("An agent is still working there. Stop it first.");
+      await this.setRemoved([...gone], true);
+      return [...gone];
+    });
+  }
+
+  /** Brings conversations back, with whatever they branched from. */
+  async restore(ids: string[]): Promise<void> {
+    await this.inLine(async () => {
+      const back = new Set<string>();
+      for (const id of ids)
+        for (let row = this.conversations.get(id); row; ) {
+          if (row.removed) back.add(row.id);
+          const parent: string | undefined = row.from && this.find(row.from.exchange)?.conversationId;
+          row = parent === undefined ? undefined : this.conversations.get(parent);
+        }
+      await this.setRemoved([...back], false);
+    });
+  }
+
+  private async setRemoved(ids: string[], removed: boolean): Promise<void> {
+    await this.db.setRemoved(ids, removed);
+    for (const id of ids) {
+      const row = this.conversations.get(id)!;
+      row.removed = removed;
+      this.tellInfo(row);
+    }
+  }
+
+  /** Stores where things are on the map. `by` is the page that moved them. */
+  async setLayout(nodes: NodeLayout[], by: string): Promise<void> {
+    const known = nodes.filter((node) => this.conversations.has(node.id));
+    await this.db.setLayout(known, this.person);
+    for (const node of known) this.layout.set(node.id, node);
+    if (known.length) this.tell({ type: "layout", nodes: known, by });
   }
 
   /** Takes a question. The page makes the id, so sending the same question twice is harmless. */
@@ -131,6 +249,11 @@ export class Project {
         await this.db.closeExchange(last.id);
         last.closed = true;
       }
+      if (!last && !row.name) {
+        row.name = shortName(question);
+        await this.db.setName(row.id, row.name);
+        this.tellInfo(row);
+      }
       const exchange: ExchangeRow = {
         id,
         conversationId,
@@ -144,7 +267,7 @@ export class Project {
       const runId = crypto.randomUUID();
       await this.db.addExchange(exchange, runId, this.person);
       list.push(exchange);
-      this.tell(conversationId, { type: "exchange", exchange: toExchange(exchange) });
+      this.tell({ type: "exchange", exchange: toExchange(exchange) });
       await this.start(runId, exchange, false);
     });
   }
@@ -159,7 +282,7 @@ export class Project {
       await this.db.addRun(runId, last.id);
       last.state = "running";
       last.error = undefined;
-      this.tell(conversationId, { type: "exchange", exchange: toExchange(last) });
+      this.tell({ type: "exchange", exchange: toExchange(last) });
       // If the question itself never reached the engine, send it. Otherwise ask for an answer to it.
       await this.start(runId, last, last.firstEntry !== undefined);
     });
@@ -168,15 +291,17 @@ export class Project {
   /** Hands a run to the engine, returns once the engine has stored it, and stores the result when it ends. */
   private start(runId: string, exchange: ExchangeRow, again: boolean): Promise<void> {
     this.runExchange.set(runId, exchange.id);
-    const conversation = this.get(exchange.conversationId);
+    const conversation = this.conversations.get(exchange.conversationId)!;
     return new Promise((placed, refused) => {
       this.engine
-        .run(conversation.engineId, { id: runId, question: exchange.question, again, firstEntry: exchange.firstEntry }, placed)
-        .then(async ({ lastEntry, ...outcome }) => {
+        .run(conversation.engineId, { id: runId, question: wording(exchange, conversation.from), again, firstEntry: exchange.firstEntry }, placed)
+        .then(async (outcome) => {
           this.runExchange.delete(runId);
           Object.assign(exchange, outcome, { error: outcome.error, closed: outcome.state !== "failed" });
-          await this.db.endRun(runId, exchange, lastEntry);
-          this.tell(exchange.conversationId, { type: "exchange", exchange: toExchange(exchange) });
+          await this.db.endRun(runId, exchange, this.person);
+          conversation.unread = true;
+          this.tell({ type: "exchange", exchange: toExchange(exchange) });
+          this.tellInfo(conversation);
         })
         .catch((error) => {
           if (this.closing) return placed();
@@ -258,16 +383,14 @@ export class Project {
     const seen = JSON.stringify(this.commands());
     if (seen === this.commandsSeen) return;
     this.commandsSeen = seen;
-    for (const row of this.conversations.values()) this.tellInfo(row);
+    this.tell({ type: "commands", commands: this.commands() });
   }
 
-  /** Sends the whole conversation, then every change, until the returned function is called. */
-  watch(conversationId: string, listener: Listener): () => void {
-    const row = this.get(conversationId);
-    listener({ type: "snapshot", ...this.snapshot(row) });
-    const all = this.listeners.get(conversationId) ?? new Set();
-    this.listeners.set(conversationId, all.add(listener));
-    return () => all.delete(listener);
+  /** Sends the whole map, then every change, until the returned function is called. */
+  watch(listener: Listener): () => void {
+    listener({ type: "snapshot", ...this.snapshot() });
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
   }
 
   status(): "working" | "asking" | undefined {
@@ -282,18 +405,27 @@ export class Project {
     await this.engine.close(); // also closes the database file they share
   }
 
-  private snapshot(row: ConversationRow): Snapshot {
-    return { project: this.info, conversation: this.describe(row), exchanges: this.exchanges.get(row.id)!.map(toExchange) };
+  private snapshot(): MapState {
+    const { hash } = projectInstructions(realPath(this.info.path));
+    return {
+      project: this.info,
+      conversations: [...this.conversations.values()].map((row) => this.describe(row, hash)),
+      exchanges: [...this.exchanges.values()].flat().map(toExchange),
+      layout: [...this.layout.values()],
+      commands: this.commands(),
+    };
   }
 
-  private describe(row: ConversationRow): ConversationInfo {
+  private describe(row: ConversationRow, currentInstructions: string): ConversationInfo {
     return {
       id: row.id,
       name: row.name,
+      from: row.from,
       model: row.model,
+      unread: row.unread,
+      removed: row.removed,
       allowChanges: row.allowChanges,
-      instructionsChanged: projectInstructions(realPath(this.info.path)).hash !== row.instructionsHash,
-      commands: this.commands(),
+      instructionsChanged: currentInstructions !== row.instructionsHash,
     };
   }
 
@@ -302,15 +434,15 @@ export class Project {
     if (!exchange || exchange.closed) return;
     exchange.state = state;
     exchange.parts = parts;
-    this.tell(exchange.conversationId, { type: "exchange", exchange: toExchange(exchange) });
+    this.tell({ type: "exchange", exchange: toExchange(exchange) });
   }
 
   private tellInfo(row: ConversationRow): void {
-    this.tell(row.id, { type: "conversation", conversation: this.describe(row) });
+    this.tell({ type: "conversation", conversation: this.describe(row, projectInstructions(realPath(this.info.path)).hash) });
   }
 
-  private tell(conversationId: string, event: LiveEvent): void {
-    for (const listener of this.listeners.get(conversationId) ?? []) listener(event);
+  private tell(event: LiveEvent): void {
+    for (const listener of this.listeners) listener(event);
   }
 
   private find(exchangeId: string): ExchangeRow | undefined {
@@ -321,6 +453,7 @@ export class Project {
   private get(conversationId: string): ConversationRow {
     const row = this.conversations.get(conversationId);
     if (!row) throw new UserError("This conversation is not here.");
+    if (row.removed) throw new UserError("This conversation was removed from the map.");
     return row;
   }
 

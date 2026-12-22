@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { openSqlite, type SqliteDatabase } from "../engine/sqlite.ts";
-import type { ExchangeState, ModelRef, Part, Tokens } from "../shared.ts";
+import type { ExchangeState, ModelRef, NodeLayout, Part, Tokens } from "../shared.ts";
 import { privateDir } from "./paths.ts";
 import { schemaVersion, type Upgrade, upgrade } from "./upgrade.ts";
 
@@ -64,16 +64,44 @@ const UPGRADES: Upgrade[] = [
         PRIMARY KEY (action, key)
       ) STRICT;
     `),
+  (tx) =>
+    tx.exec(`
+      ALTER TABLE conversation ADD COLUMN from_exchange TEXT REFERENCES exchange;
+      ALTER TABLE conversation ADD COLUMN from_quote TEXT;
+      ALTER TABLE conversation ADD COLUMN removed_at INTEGER;
+      UPDATE conversation SET name = coalesce(
+        (SELECT substr(question, 1, 60) FROM exchange WHERE conversation_id = conversation.id AND number = 1), '')
+        WHERE name = 'Conversation';
+      CREATE TABLE unread (
+        person_id TEXT NOT NULL REFERENCES person,
+        conversation_id TEXT NOT NULL REFERENCES conversation,
+        PRIMARY KEY (person_id, conversation_id)
+      ) STRICT;
+      -- How the map looks to one person. Agents never see it.
+      CREATE TABLE layout (
+        person_id TEXT NOT NULL REFERENCES person,
+        layout TEXT NOT NULL,
+        node_id TEXT NOT NULL,
+        x REAL, y REAL, w REAL, h REAL,
+        open INTEGER,
+        PRIMARY KEY (person_id, layout, node_id)
+      ) STRICT;
+    `),
 ];
+
+/** The only layout so far. Others keep their own places. */
+const LAYOUT = "fragments";
 
 export type ConversationRow = {
   id: string;
   name: string;
   engineId: number;
-  headId: string | null;
+  from?: { exchange: string; quote?: string };
   model?: ModelRef;
   instructionsHash: string;
   allowChanges: boolean;
+  unread: boolean;
+  removed: boolean;
 };
 
 export type ExchangeRow = {
@@ -86,6 +114,7 @@ export type ExchangeRow = {
   error?: string;
   tokens?: Tokens;
   firstEntry?: number;
+  lastEntry?: number;
   createdAt: number;
   closed: boolean;
 };
@@ -127,16 +156,22 @@ export class ProjectDb {
     return id;
   }
 
-  async conversations(): Promise<ConversationRow[]> {
-    const rows = await this.db.all<Record<string, string | number | null>>("SELECT * FROM conversation ORDER BY created_at");
+  async conversations(person: string): Promise<ConversationRow[]> {
+    const rows = await this.db.all<Record<string, string | number | null>>(
+      `SELECT *, EXISTS (SELECT 1 FROM unread WHERE conversation_id = conversation.id AND person_id = ?) AS unread
+       FROM conversation ORDER BY created_at, rowid`,
+      person,
+    );
     return rows.map((row) => ({
       id: row.id as string,
       name: row.name as string,
       engineId: row.engine_id as number,
-      headId: row.head_id as string | null,
+      from: row.from_exchange ? { exchange: row.from_exchange as string, quote: (row.from_quote as string) ?? undefined } : undefined,
       model: row.model ? JSON.parse(row.model as string) : undefined,
       instructionsHash: row.instructions_hash as string,
       allowChanges: row.allow_changes === 1,
+      unread: row.unread === 1,
+      removed: row.removed_at !== null,
     }));
   }
 
@@ -148,8 +183,8 @@ export class ProjectDb {
         await tx.run("INSERT INTO map VALUES (?, 'Map', ?)", map.id, person);
       }
       await tx.run(
-        `INSERT INTO conversation (id, map_id, name, engine_id, working_copy, model, instructions_hash, created_by, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO conversation (id, map_id, name, engine_id, working_copy, model, instructions_hash, created_by, created_at, head_id, from_exchange, from_quote)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         row.id,
         map.id,
         row.name,
@@ -159,6 +194,9 @@ export class ProjectDb {
         row.instructionsHash,
         person,
         Date.now(),
+        row.from?.exchange ?? null,
+        row.from?.exchange ?? null,
+        row.from?.quote ?? null,
       );
     });
   }
@@ -166,6 +204,41 @@ export class ProjectDb {
   setModel(id: string, model: ModelRef) {
     return this.db.run("UPDATE conversation SET model = ? WHERE id = ?", JSON.stringify(model), id);
   }
+  setName(id: string, name: string) {
+    return this.db.run("UPDATE conversation SET name = ? WHERE id = ?", name, id);
+  }
+  setSeen(id: string, person: string) {
+    return this.db.run("DELETE FROM unread WHERE conversation_id = ? AND person_id = ?", id, person);
+  }
+  async setRemoved(ids: string[], removed: boolean): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      for (const id of ids) await tx.run("UPDATE conversation SET removed_at = ? WHERE id = ?", removed ? Date.now() : null, id);
+    });
+  }
+
+  async layout(person: string): Promise<NodeLayout[]> {
+    const rows = await this.db.all<Record<string, string | number | null>>(
+      "SELECT node_id AS id, x, y, w, h, open FROM layout WHERE person_id = ? AND layout = ?",
+      person,
+      LAYOUT,
+    );
+    const number = (value: unknown) => (value as number | null) ?? undefined;
+    return rows.map((row) => ({
+      id: row.id as string, x: number(row.x), y: number(row.y), w: number(row.w), h: number(row.h),
+      open: row.open === null ? undefined : row.open === 1,
+    }));
+  }
+
+  async setLayout(nodes: NodeLayout[], person: string): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      for (const { id, x, y, w, h, open } of nodes)
+        await tx.run(
+          "INSERT OR REPLACE INTO layout VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+          person, LAYOUT, id, x ?? null, y ?? null, w ?? null, h ?? null, open === undefined ? null : open ? 1 : 0,
+        );
+    });
+  }
+
   setAllowChanges(id: string, allow: boolean) {
     return this.db.run("UPDATE conversation SET allow_changes = ? WHERE id = ?", allow ? 1 : 0, id);
   }
@@ -188,6 +261,7 @@ export class ProjectDb {
       error: (row.error as string) ?? undefined,
       tokens: row.tokens ? JSON.parse(row.tokens as string) : undefined,
       firstEntry: (row.first_entry as number) ?? undefined,
+      lastEntry: (row.last_entry as number) ?? undefined,
       createdAt: row.created_at as number,
       closed: row.closed_at !== null,
     }));
@@ -230,7 +304,7 @@ export class ProjectDb {
   }
 
   /** Ends a run and stores its result. A failed exchange stays open, so it can be tried again. */
-  async endRun(runId: string, row: ExchangeRow, lastEntry: number | undefined): Promise<void> {
+  async endRun(runId: string, row: ExchangeRow, person: string): Promise<void> {
     await this.db.transaction(async (tx) => {
       const now = Date.now();
       await tx.run("UPDATE run SET state = ?, ended_at = ? WHERE id = ?", row.state, now, runId);
@@ -242,10 +316,11 @@ export class ProjectDb {
         row.error ?? null,
         row.tokens ? JSON.stringify(row.tokens) : null,
         row.firstEntry ?? null,
-        lastEntry ?? null,
+        row.lastEntry ?? null,
         row.closed ? now : null,
         row.id,
       );
+      await tx.run("INSERT OR IGNORE INTO unread VALUES (?, ?)", person, row.conversationId);
     });
   }
 

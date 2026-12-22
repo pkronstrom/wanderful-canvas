@@ -38,6 +38,7 @@ export type ExchangeState = "queued" | "running" | "waiting" | "held" | "finishe
 
 export type Exchange = {
   id: string;
+  conversationId: string;
   number: number;
   question: string;
   state: ExchangeState;
@@ -45,6 +46,10 @@ export type Exchange = {
   error?: string;
   tokens?: Tokens;
   createdAt: number;
+  /** It has ended for good and never changes, so conversations can branch from it. */
+  closed: boolean;
+  /** The agent has seen it. Not so for a question that was taken back before its turn. */
+  sent: boolean;
 };
 
 export type ModelRef = { provider: string; modelId: string };
@@ -54,23 +59,42 @@ export type RunningCommand = { id: string; command: string; locks: boolean };
 
 export type ConversationInfo = {
   id: string;
+  /** Empty until the first question. */
   name: string;
+  /** Where it branched off, and the passage it is about. */
+  from?: { exchange: string; quote?: string };
   model?: ModelRef;
+  /** Something ended here that this person has not looked at. */
+  unread: boolean;
+  /** In the bin. Restoring brings it back. */
+  removed: boolean;
   allowChanges: boolean;
   /** AGENTS.md or CLAUDE.md is different from what this conversation was started with. */
   instructionsChanged: boolean;
-  commands: RunningCommand[];
 };
+
+/** Where a conversation is on the map. Without a place or size, the page decides. */
+export type NodeLayout = { id: string; x?: number; y?: number; w?: number; h?: number; open?: boolean };
 
 export type ProjectInfo = { id: string; name: string; path: string; openedAt: number };
 export type ProjectListItem = ProjectInfo & { missing: boolean; status?: "working" | "asking" };
 
-export type Snapshot = { project: ProjectInfo; conversation: ConversationInfo; exchanges: Exchange[] };
+export type MapState = {
+  project: ProjectInfo;
+  /** Oldest first, so a branch always comes after what it branched from. */
+  conversations: ConversationInfo[];
+  exchanges: Exchange[];
+  layout: NodeLayout[];
+  commands: RunningCommand[];
+};
 
 export type LiveEvent =
-  | ({ type: "snapshot" } & Snapshot)
+  | ({ type: "snapshot" } & MapState)
   | { type: "exchange"; exchange: Exchange }
   | { type: "conversation"; conversation: ConversationInfo }
+  | { type: "commands"; commands: RunningCommand[] }
+  /** `by` is the page that moved them, so it can skip its own echo. */
+  | { type: "layout"; nodes: NodeLayout[]; by: string }
   | { type: "ping" };
 
 export type ModelInfo = ModelRef & { name: string };
