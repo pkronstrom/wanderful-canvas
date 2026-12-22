@@ -54,7 +54,10 @@ export type Exchange = {
   sent: boolean;
 };
 
-export type ModelRef = { provider: string; modelId: string };
+/** How long a model thinks before it answers. */
+export type Thinking = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+
+export type ModelRef = { provider: string; modelId: string; thinking?: Thinking };
 
 /** A command with a program still running. `locks`: it is from before a restart, so changes wait for it. */
 export type RunningCommand = { id: string; command: string; locks: boolean };
@@ -99,7 +102,8 @@ export type LiveEvent =
   | { type: "layout"; nodes: NodeLayout[]; by: string }
   | { type: "ping" };
 
-export type ModelInfo = ModelRef & { name: string };
+/** `main`: in the short list. `levels`: the thinking levels it has. */
+export type ModelInfo = { provider: string; modelId: string; name: string; levels: Thinking[]; main: boolean };
 export type SignIn = {
   openai?: "plan" | "key";
   anthropic?: "key";
@@ -108,4 +112,5 @@ export type SignIn = {
   pending?: { url: string };
   failed?: string;
 };
-export type ModelsState = { signIn: SignIn; models: ModelInfo[] };
+/** `suggested`: what a conversation without a model gets, the last one used if it is still there. */
+export type ModelsState = { signIn: SignIn; models: ModelInfo[]; suggested?: ModelRef };

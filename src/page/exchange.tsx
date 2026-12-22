@@ -46,9 +46,9 @@ export const ExchangeView = memo(function ExchangeView({ item, open, toggle, bra
           {item.state === "failed" && <div className="acts"><p className="err" role="alert">{item.error}</p>{!item.closed && <button className="chip" onClick={() => act.again(id)}>Try again</button>}</div>}
           {item.tokens && <p className="tok">{item.tokens.fresh.toLocaleString()} new, {item.tokens.reused.toLocaleString()} reused, {item.tokens.output.toLocaleString()} written tokens</p>}
           {item.closed && item.sent && (
-            <div className="acts">
+            <div className="acts brs">
               {branches.map((branch) => <button key={branch.id} className="chip br" onClick={() => act.select(branch.id)}><Icon name="branch" />{branch.name}</button>)}
-              {onBranch && <button className="chip" onClick={() => onBranch(item.id)}><Icon name="branch" />Branch from here</button>}
+              {onBranch && <button className="ib bh" onClick={() => onBranch(item.id)} aria-label="Branch from here" title="Branch from here"><Icon name="branch" /></button>}
             </div>
           )}
         </div>

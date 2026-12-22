@@ -49,6 +49,8 @@ export function MapView({ state, active, setActive, goal, front, covered, showCo
   const [drag, setDragState] = useState<Drag>();
   const dragging = useRef<Drag>(undefined);
   const [port, setPort] = useState<Port>();
+  /** The node the pointer is on. */
+  const [pointed, setPointed] = useState<string>();
   const [pointer, setPointer] = useState<{ x: number; y: number }>();
   const [scrolled, setScrolled] = useState(0);
   const setDrag = (next: Drag | undefined) => setDragState((dragging.current = next));
@@ -210,6 +212,7 @@ export function MapView({ state, active, setActive, goal, front, covered, showCo
     if (target.closest(".port")) return clearTimeout(portTimer.current);
     const node = target.closest<HTMLElement>("[data-node]");
     const id = node?.dataset.node;
+    setPointed(id);
     const usable = (id ? own.get(id) : undefined)?.filter((item) => item.closed && item.sent) ?? [];
     if (!node || !id || !usable.length) {
       clearTimeout(portTimer.current);
@@ -219,7 +222,9 @@ export function MapView({ state, active, setActive, goal, front, covered, showCo
     clearTimeout(portTimer.current);
     const row = target.closest<HTMLElement>("[data-ex]");
     const exchange = usable.find((item) => item.id === row?.dataset.ex) ?? usable.at(-1)!;
-    const y = row && exchange.id === row.dataset.ex ? offsetIn(node, row, cam.current.z) : Math.min(node.offsetHeight / 2, 60);
+    // Always beside the answer it branches from, wherever in the node the pointer is. Collapsed, beside the title.
+    const beside = node.querySelector(`[data-ex="${escape(exchange.id)}"]`);
+    const y = beside ? offsetIn(node, beside, cam.current.z) : 18;
     if (port?.id !== id || port.exchange !== exchange.id || Math.abs(port.y - y) > 1) setPort({ id, exchange: exchange.id, y });
   };
 
@@ -338,7 +343,7 @@ export function MapView({ state, active, setActive, goal, front, covered, showCo
             ...branchList.map((item) => ({ from: parentOf(item, state.exchanges)!, exchange: item.from!.exchange, to: item.id, hue: hues.get(item.id), lit: litNodes.has(item.id) && known.has(item.from!.exchange) })),
             ...live.filter((blank) => blank.from).map((blank) => ({ from: ownerOf(blank.from!)!, exchange: blank.from!, to: blank.id, hue: undefined, lit: true })),
           ]}
-          dim={litNodes.size > 0} loose={drag?.type === "link" && pointer ? { from: drag.from, to: pointer } : undefined} />
+          near={[pointed, active]} dim={litNodes.size > 0} loose={drag?.type === "link" && pointer ? { from: drag.from, to: pointer } : undefined} />
         {conversations.map((item) => {
           const rect = shown.get(item.id)!;
           const sizing = drag?.type === "size" && drag.id === item.id;
@@ -359,8 +364,8 @@ export function MapView({ state, active, setActive, goal, front, covered, showCo
         )}
       </div>
       <div className="tools left">
-        <button onClick={() => addBlank(undefined)}><Icon name="plus" /><span>New conversation</span></button>
-        <button onClick={tidy} disabled={conversations.length < 2}><Icon name="tidy" /><span>Organize</span></button>
+        <button onClick={() => addBlank(undefined)} title="New conversation"><Icon name="plus" /><span>New conversation</span></button>
+        <button onClick={tidy} title="Organize" disabled={conversations.length < 2}><Icon name="tidy" /><span>Organize</span></button>
         <button onClick={history.undo} disabled={!history.undo} aria-label="Undo" title="Undo a change to the map"><Icon name="undo" /></button>
         <button onClick={history.redo} disabled={!history.redo} aria-label="Redo" title="Redo" className="flip"><Icon name="undo" /></button>
       </div>
@@ -381,36 +386,58 @@ function offsetIn(node: HTMLElement, row: Element, z: number): number {
   return Math.max(18, Math.min(node.offsetHeight - 18, (box.top - node.getBoundingClientRect().top) / z + middle));
 }
 
+/** Where a line leaves its node. With `left` and `right`, the ends of the passage's last underline at that height. */
+type Start = { y: number; left?: number; right?: number };
+
+/** The last underline of a passage, measured in its node. Nothing when it is scrolled out of view. */
+function underline(node: HTMLElement, mark: HTMLElement, z: number): Start | undefined {
+  const line = [...mark.getClientRects()].at(-1);
+  const view = mark.closest(".sc")?.getBoundingClientRect();
+  if (!line || !view || line.bottom > view.bottom || line.bottom < view.top + 4) return undefined;
+  const box = node.getBoundingClientRect();
+  const round = (value: number) => Math.round(value * 2) / 2;
+  return { y: round((line.bottom - box.top) / z - 1), left: round((line.left - box.left) / z), right: round((line.right - box.left) / z) };
+}
+
 type Line = { from: string; exchange: string; to: string; hue?: string; lit: boolean };
 
 /** Lines from the question or passage a branch is about to the branch. */
-function Edges({ rects, lines, world, tick, zoom, dim, loose }: {
+function Edges({ rects, lines, world, tick, zoom, near, dim, loose }: {
   rects: Map<string, Rect>;
   lines: Line[];
   world: React.RefObject<HTMLDivElement | null>;
   tick: number;
   zoom: () => number;
+  /** Nodes whose lines go all the way to the passage they are about. */
+  near: (string | undefined)[];
   dim: boolean;
   loose?: { from: { x: number; y: number }; to: { x: number; y: number } };
 }) {
-  const [starts, setStarts] = useState<Record<string, number>>({});
+  const [starts, setStarts] = useState<Record<string, Start>>({});
   useLayoutEffect(() => {
-    const next: Record<string, number> = {};
+    const next: Record<string, Start> = {};
     for (const line of lines) {
       const node = world.current?.querySelector<HTMLElement>(`[data-node="${escape(line.from)}"]`);
       const row = node?.querySelector(`[data-ex="${escape(line.exchange)}"]`);
-      if (node && row) next[line.to] = Math.round(offsetIn(node, row.querySelector(`mark[data-goto="${escape(line.to)}"]`) ?? row, zoom()));
+      if (!node || !row) continue;
+      const marks = [...row.querySelectorAll<HTMLElement>(`mark[data-goto="${escape(line.to)}"]`)];
+      for (const mark of marks) {
+        mark.style.setProperty("--bc", line.hue ?? "");
+        mark.classList.toggle("lit", near.includes(line.to));
+      }
+      next[line.to] = (marks.length > 0 && underline(node, marks.at(-1)!, zoom())) || { y: Math.round(offsetIn(node, marks[0] ?? row, zoom())) };
     }
     setStarts((before) => (JSON.stringify(before) === JSON.stringify(next) ? before : next));
   });
   void tick;
   return (
+    <>
     <svg className={`edges ${dim ? "dim" : ""}`} aria-hidden="true">
       {lines.map((line, index) => {
         const [a, b] = [rects.get(line.from), rects.get(line.to)];
         if (!a || !b) return null;
         const right = b.x + b.w / 2 > a.x + a.w / 2;
-        const [x1, y1] = [right ? a.x + a.w : a.x, a.y + (starts[line.to] ?? Math.min(18, a.h / 2))];
+        const [x1, y1] = [right ? a.x + a.w : a.x, a.y + (starts[line.to]?.y ?? Math.min(18, a.h / 2))];
         return (
           <g key={line.to} className={line.lit ? "lit" : ""} style={{ ["--bc" as string]: line.hue }}>
             <path d={wire(x1, y1, right ? b.x : b.x + b.w, b.y + 16, ((index % 5) - 2) * 9)} />
@@ -420,5 +447,18 @@ function Edges({ rects, lines, world, tick, zoom, dim, loose }: {
       })}
       {loose && <path className="loose" d={wire(loose.from.x, loose.from.y, loose.to.x, loose.to.y)} />}
     </svg>
+    <svg className="edges inner" aria-hidden="true">
+      {lines.map((line) => {
+        const [a, b, start] = [rects.get(line.from), rects.get(line.to), starts[line.to]];
+        if (!a || !b || start?.left === undefined || start.right === undefined || !(near.includes(line.from) || near.includes(line.to))) return null;
+        const right = b.x + b.w / 2 > a.x + a.w / 2;
+        return (
+          <g key={line.to} className={line.lit ? "lit" : ""} style={{ ["--bc" as string]: line.hue }}>
+            <path d={`M${right ? a.x + a.w : a.x} ${a.y + start.y}H${a.x + (right ? start.right : start.left)}`} />
+          </g>
+        );
+      })}
+    </svg>
+    </>
   );
 }

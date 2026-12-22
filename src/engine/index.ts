@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import type { Models } from "@earendil-works/pi-ai";
+import { clampThinkingLevel } from "@earendil-works/pi-ai/models";
 import {
   AgentDoc,
   AssistantEntry,
@@ -67,6 +68,10 @@ export function projectInstructions(root: string): { text: string; hash: string 
 
 const hashOf = (text: string) => createHash("sha256").update(text).digest("hex");
 
+/** What the engine stores for a model. Its own default is no thinking at all. */
+const agentOf = (model: ModelRef | undefined) =>
+  model && { model: { provider: model.provider, modelId: model.modelId }, thinkingLevel: model.thinking ?? "medium" };
+
 /** The only door to pi-durable. One per open project. */
 export class Engine {
   private harness!: Harness;
@@ -116,9 +121,15 @@ export class Engine {
     return engine;
   }
 
+  /** The model with a thinking level it really has: the wanted one, or medium, or the nearest. */
+  complete(model: ModelRef): ModelRef {
+    const known = this.options.models.getModel(model.provider, model.modelId);
+    return known ? { ...model, thinking: clampThinkingLevel(known, model.thinking ?? "medium") } : model;
+  }
+
   async create(model: ModelRef | undefined, instructions: string): Promise<number> {
     const conversation = await this.harness.createConversation(
-      { ownership: { kind: "ownerless" }, agent: { model, instructions } },
+      { ownership: { kind: "ownerless" }, agent: { ...agentOf(model), instructions } },
       context,
     );
     await this.track(conversation.id);
@@ -136,7 +147,7 @@ export class Engine {
       lastEntry as EntryId,
       {
         ownership: { kind: "ownerless" },
-        agent: { model },
+        agent: { ...agentOf(model) },
         init: async (tx, created) => {
           if (provider) (await tx.doc(ProviderDoc, created)).sessionId = provider.sessionId;
         },
@@ -166,8 +177,8 @@ export class Engine {
     });
   }
 
-  configure(id: number, change: { model?: ModelRef; instructions?: string }): Promise<void> {
-    return this.get(id).configure(change, context);
+  configure(id: number, { model, instructions }: { model?: ModelRef; instructions?: string }): Promise<void> {
+    return this.get(id).configure({ ...agentOf(model), instructions }, context);
   }
 
   /**

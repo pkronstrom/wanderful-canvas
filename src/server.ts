@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import type { ModelAccess } from "./engine/models.ts";
 import type { Projects } from "./projects.ts";
 import { UserError } from "./runs.ts";
-import type { LiveEvent, ModelRef, NodeLayout } from "./shared.ts";
+import type { LiveEvent, ModelRef, Thinking, NodeLayout } from "./shared.ts";
 import type { AppDb } from "./store/app-db.ts";
 
 export type Page = { html: string; js: string; css: string };
@@ -46,11 +46,7 @@ export function serve({ port, secret, page, projects, access, db }: Options) {
     "/app.css": [page.css, "text/css; charset=utf-8"],
   };
 
-  const defaultModel = async (): Promise<ModelRef | undefined> => {
-    const chosen = await db.setting<ModelRef>("model");
-    if (chosen && (await access.state()).models.some((model) => model.provider === chosen.provider && model.modelId === chosen.modelId)) return chosen;
-    return undefined;
-  };
+  const defaultModel = async (): Promise<ModelRef | undefined> => (await access.state()).suggested;
 
   async function call(method: string, path: string[], body: Body): Promise<unknown> {
     const [area, id, what, item] = path;
@@ -116,11 +112,10 @@ export function serve({ port, secret, page, projects, access, db }: Options) {
           case "instructions":
             return project.useNewInstructions(item);
           case "model": {
-            const model = { provider: text(body, "provider"), modelId: text(body, "modelId") };
+            const model: ModelRef = { provider: text(body, "provider"), modelId: text(body, "modelId"), thinking: optional(body, "thinking") as Thinking | undefined };
             if (!(await access.state()).models.some((known) => known.provider === model.provider && known.modelId === model.modelId))
               throw new UserError("This model is not available.");
-            await project.setModel(item, model);
-            return db.set("model", model);
+            return db.set("model", await project.setModel(item, model));
           }
         }
       }

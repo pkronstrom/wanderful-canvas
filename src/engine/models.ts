@@ -2,17 +2,45 @@ import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from "
 import { join } from "node:path";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import { registerBunOAuthFlows } from "@earendil-works/pi-ai/bun-oauth";
-import { createModels, createProvider, type Models, type MutableModels } from "@earendil-works/pi-ai/models";
+import { createModels, createProvider, getSupportedThinkingLevels, type Models, type MutableModels } from "@earendil-works/pi-ai/models";
 import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
 import type { Credential, CredentialStore } from "@earendil-works/pi-ai";
-import type { ModelInfo, ModelsState } from "../shared.ts";
+import type { ModelInfo, ModelRef, ModelsState } from "../shared.ts";
 
 export type { Models };
 
 type Settings = { setting<T>(key: string): Promise<T | undefined>; set(key: string, value: unknown): Promise<void> };
 type LocalModel = { id: string; context: number };
 type Local = { address: string; models: LocalModel[] };
+
+/** The families worth choosing between. Of each, only the newest version goes in the short list. */
+const FAMILIES: Record<string, RegExp> = {
+  openai: /^gpt-(?<version>\d+(?:\.\d+)?)-(?<family>luna|sol|astra)$/,
+  anthropic: /^claude-(?<family>haiku|sonnet|opus|fable)-(?<version>\d+(?:-\d{1,2})?)$/,
+};
+const versionOf = (text: string) => text.split(/[.-]/).reduce((sum, part, at) => sum + Number(part) / 1000 ** at, 0);
+
+/** The ids for the short list. A provider without known families shows everything. */
+export function shortList(models: { provider: string; modelId: string }[]): Set<string> {
+  const best = new Map<string, { id: string; version: number }>();
+  const known = new Set<string>();
+  for (const { provider, modelId } of models) {
+    const { family, version } = FAMILIES[provider]?.exec(modelId)?.groups ?? {};
+    if (!family || !version) continue;
+    known.add(provider);
+    const key = `${provider}/${family}`;
+    if (versionOf(version) > (best.get(key)?.version ?? -1)) best.set(key, { id: `${provider}/${modelId}`, version: versionOf(version) });
+  }
+  const others = models.filter((model) => !known.has(model.provider)).map((model) => `${model.provider}/${model.modelId}`);
+  return new Set([...[...best.values()].map((item) => item.id), ...others]);
+}
+
+/** What to start with when nothing was chosen yet: the middle one, not the most expensive. */
+function firstChoice(models: ModelInfo[]): ModelInfo | undefined {
+  const main = models.filter((model) => model.main);
+  return main.find((model) => /-sol$|-sonnet-/.test(model.modelId)) ?? main[0];
+}
 
 /** Sign-ins in one file only this user can read. Every write waits for the one before it. */
 export class Credentials implements CredentialStore {
@@ -105,13 +133,21 @@ export class ModelAccess {
 
   async state(): Promise<ModelsState> {
     const has = Object.fromEntries((await this.credentials.list()).map((item) => [item.providerId, item.type]));
-    const models: ModelInfo[] = (await this.models.getAvailable()).map((model) => ({
+    const available = await this.models.getAvailable();
+    const short = shortList(available.map((model) => ({ provider: model.provider, modelId: model.id })));
+    const models: ModelInfo[] = available.map((model) => ({
       provider: model.provider,
       modelId: model.id,
       name: model.name,
+      levels: getSupportedThinkingLevels(model),
+      main: short.has(`${model.provider}/${model.id}`),
     }));
+    const last = await this.settings.setting<ModelRef>("model");
+    const lastThere = last && models.some((model) => model.provider === last.provider && model.modelId === last.modelId);
+    const first = firstChoice(models);
     return {
       models,
+      suggested: lastThere ? last : first && { provider: first.provider, modelId: first.modelId },
       signIn: {
         openai: has.openai ? (has.openai === "oauth" ? "plan" : "key") : undefined,
         anthropic: has.anthropic ? "key" : undefined,

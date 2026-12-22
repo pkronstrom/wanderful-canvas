@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { ProjectInfo, ProjectListItem } from "../shared.ts";
 import { get, messageOf, post, SignedOut } from "./api.ts";
+import { readLook, showLook } from "./look.ts";
 import { Icon } from "./parts.tsx";
 import { ProjectView } from "./project.tsx";
 import { Gone } from "./sign-ins.tsx";
@@ -71,4 +72,5 @@ function Home() {
   );
 }
 
+showLook(readLook());
 createRoot(document.getElementById("app")!).render(<App />);

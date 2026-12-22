@@ -110,6 +110,8 @@ export class Project {
       this.conversations.set(row.id, row);
       this.exchanges.set(row.id, await this.db.exchanges(row.id));
       await this.engine.track(row.engineId);
+      // From before thinking levels were stored. The engine took that for no thinking.
+      if (row.model && !row.model.thinking) await this.useModel(row, row.model);
     }
     for (const run of await this.db.openRuns()) {
       const exchange = this.find(run.exchangeId);
@@ -149,7 +151,8 @@ export class Project {
     await this.ask(b.id, b.questionId, b.question);
   }
 
-  private async add(id: string, model: ModelRef | undefined, from: { exchange: ExchangeRow; quote?: string } | undefined): Promise<string> {
+  private async add(id: string, wanted: ModelRef | undefined, from: { exchange: ExchangeRow; quote?: string } | undefined): Promise<string> {
+    const model = wanted && this.engine.complete(wanted);
     let made: { id: number; instructionsHash: string };
     if (from) {
       const parent = this.get(from.exchange.conversationId);
@@ -352,12 +355,21 @@ export class Project {
     return this.engine.stop(this.get(conversationId).engineId);
   }
 
-  async setModel(conversationId: string, model: ModelRef): Promise<void> {
+  /** Returns the model with the thinking level it got. */
+  async setModel(conversationId: string, wanted: ModelRef): Promise<ModelRef> {
     const row = this.get(conversationId);
+    const model = await this.useModel(row, wanted);
+    this.tellInfo(row);
+    return model;
+  }
+
+  /** Also for conversations that were removed from the map. */
+  private async useModel(row: ConversationRow, wanted: ModelRef): Promise<ModelRef> {
+    const model = this.engine.complete(wanted);
     await this.engine.configure(row.engineId, { model });
     await this.db.setModel(row.id, model);
     row.model = model;
-    this.tellInfo(row);
+    return model;
   }
 
   async setAllowChanges(row: ConversationRow | string, allow: boolean): Promise<void> {

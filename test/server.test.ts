@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { type App, start } from "../src/app.ts";
-import type { LiveEvent, ProjectInfo } from "../src/shared.ts";
+import type { LiveEvent, ModelsState, ProjectInfo } from "../src/shared.ts";
 import { fakeModels } from "./fake.ts";
 import { folders } from "./helpers.ts";
 
@@ -43,7 +43,8 @@ test("open a folder, pick a model, ask, and follow the answer", async () => {
   const { id } = (await (await call("projects", { path: root })).json()) as ProjectInfo;
   const { conversation } = (await (await call(`projects/${id}/open`, {})).json()) as { conversation: string };
   const at = `projects/${id}/conversation/${conversation}`;
-  expect(((await (await call(`${at}/ask`, { id: "a", question: "hi" })).json()) as { error: string }).error).toContain("pick a model");
+  // The only model there is was picked already.
+  expect((await (await call("models")).json()) as ModelsState).toMatchObject({ suggested: { provider: "faux", modelId: "faux-1" }, models: [{ main: true, levels: ["off"] }] });
   expect((await call(`${at}/model`, { provider: "faux", modelId: "nope" })).status).toBe(400);
   expect((await call(`${at}/model`, { provider: "faux", modelId: "faux-1" })).status).toBe(200);
   const stop = new AbortController();

@@ -56,9 +56,12 @@ function withMarks(html: string, marks: Mark[]): string {
       range.setEnd(node, to);
       const link = document.createElement("mark");
       link.dataset.goto = mark.conversation;
-      link.tabIndex = 0;
-      link.setAttribute("role", "link");
-      link.title = `Go to the branch “${mark.name}”`;
+      // A link inside the passage keeps working as that link.
+      if (!node.parentElement?.closest("a")) {
+        link.tabIndex = 0;
+        link.setAttribute("role", "link");
+        link.title = `Go to the branch “${mark.name}”`;
+      }
       range.surroundContents(link);
     }
   }

@@ -3,7 +3,9 @@ import type { LiveEvent, MapState, ModelsState, NodeLayout } from "../shared.ts"
 import { follow, get, messageOf, post, SignedOut } from "./api.ts";
 import { type Commands, CommandsContext } from "./commands.ts";
 import { MapView } from "./map.tsx";
+import { keepLook, type Look, readLook } from "./look.ts";
 import { nameOf, statusOf } from "./model.ts";
+import { ModelPicker } from "./picker.tsx";
 import { Icon } from "./parts.tsx";
 import { PassageAsk } from "./passage.tsx";
 import { Reader } from "./reader.tsx";
@@ -48,8 +50,8 @@ export function ProjectView({ id }: { id: string }) {
   const [chosen, setChosen] = useState(() => localStorage.getItem(`active:${id}`) ?? "");
   const [goal, setGoal] = useState<{ id: string }>();
   const [past, setPast] = useState<{ done: Step[]; undone: Step[] }>({ done: [], undone: [] });
-  const [look, setLook] = useState<{ context: boolean; colours: boolean }>(() => ({ context: true, colours: true, ...JSON.parse(localStorage.getItem("look") ?? "{}") }));
-  useEffect(() => localStorage.setItem("look", JSON.stringify(look)), [look]);
+  const [look, setLook] = useState(readLook);
+  useEffect(() => keepLook(look), [look]);
 
   const fail = useCallback((error: unknown) => (error instanceof SignedOut ? setLink("signed-out") : setError(messageOf(error))), []);
   const loadModels = useCallback(() => get<ModelsState>("models").then(setModels, fail), [fail]);
@@ -66,6 +68,12 @@ export function ProjectView({ id }: { id: string }) {
   const visible = state?.conversations.filter((item) => !item.removed) ?? [];
   const current = visible.find((item) => item.id === chosen) ?? visible[0];
   const active = current?.id ?? "";
+  // A conversation from before the sign-in has no model yet.
+  const bare = current && !current.model ? current.id : undefined;
+  const suggested = models?.suggested;
+  useEffect(() => {
+    if (bare && suggested) void post(`projects/${id}/conversation/${bare}/model`, suggested).catch(fail);
+  }, [id, bare, suggested, fail]);
   const shownReader = reader && visible.some((item) => item.id === reader.id) ? reader : undefined;
   useEffect(() => {
     if (active) localStorage.setItem(`active:${id}`, active);
@@ -214,27 +222,13 @@ export function ProjectView({ id }: { id: string }) {
 
   const removed = state.conversations.filter((item) => item.removed);
   const asking = visible.filter((item) => item.id !== active && statusOf(item, state.exchanges.filter((one) => one.conversationId === item.id)).kind === "asking");
-  const model = current?.model;
   return (
     <CommandsContext value={act}>
       <div className="page">
         <header id="bar">
           <a href="#">Projects</a><Icon name="chev" /><b title={state.project.path}>{state.project.name}</b>
           {asking.length > 0 && <button className="asks" onClick={() => act.select(asking[0]!.id)}>{asking.length === 1 ? "1 needs your answer" : `${asking.length} need your answer`}</button>}
-          {current && models && models.models.length > 0 && (
-            <select aria-label={`Model for ${nameOf(current)}`} title={`Model for “${nameOf(current)}”`} value={model ? `${model.provider}/${model.modelId}` : ""}
-              onChange={(event) => {
-                const [provider, ...rest] = event.target.value.split("/");
-                act.setModel(current.id, { provider: provider!, modelId: rest.join("/") });
-              }}>
-              <option value="" disabled>Pick a model</option>
-              {[...new Set(models.models.map((item) => item.provider))].map((provider) => (
-                <optgroup key={provider} label={{ openai: "OpenAI", anthropic: "Claude", local: "Local" }[provider] ?? provider}>
-                  {models.models.filter((item) => item.provider === provider).map((item) => <option key={item.modelId} value={`${provider}/${item.modelId}`}>{item.name}</option>)}
-                </optgroup>
-              ))}
-            </select>
-          )}
+          {current && models && models.models.length > 0 && <ModelPicker name={nameOf(current)} model={current.model} models={models.models} pick={(model) => act.setModel(current.id, model)} />}
           <button onClick={() => setMenu(!menu)} aria-expanded={menu}>View</button>
           <button onClick={() => setSettings(!settings)} aria-expanded={settings}>Sign-ins</button>
         </header>
@@ -242,6 +236,8 @@ export function ProjectView({ id }: { id: string }) {
           <div className="menu" onKeyDown={(event) => { if (event.key === "Escape") setMenu(false); }}>
             <label><input type="checkbox" name="context" autoFocus checked={look.context} onChange={() => setLook({ ...look, context: !look.context })} />Show what the agent knows</label>
             <label><input type="checkbox" name="colours" checked={look.colours} onChange={() => setLook({ ...look, colours: !look.colours })} />Colour branches</label>
+            <label><input type="checkbox" name="debug" checked={look.debug} onChange={() => setLook({ ...look, debug: !look.debug })} />Debug info, such as tokens</label>
+            <label>Theme <select name="theme" value={look.theme} onChange={(event) => setLook({ ...look, theme: event.target.value as Look["theme"] })}><option value="minimal">Minimal</option><option value="technical">Technical</option></select></label>
             {removed.length > 0 && <h2>Removed</h2>}
             {removed.map((item) => <div key={item.id}><span>{nameOf(item)}</span><button className="chip" onClick={() => act.restore([item.id])}>Restore</button></div>)}
           </div>
@@ -276,7 +272,7 @@ function GoTo({ select }: { select: (id: string) => void }) {
   useEffect(() => {
     const go = (event: Event) => {
       if (event instanceof KeyboardEvent && event.key !== "Enter") return;
-      const id = (event.target as Element).closest?.<HTMLElement>("mark[data-goto]")?.dataset.goto;
+      const id = (event.target as Element).closest?.<HTMLElement>("mark[data-goto][role=link]")?.dataset.goto;
       if (id && getSelection()?.isCollapsed !== false) select(id);
     };
     document.addEventListener("click", go);
