@@ -1,0 +1,97 @@
+import { Database } from "bun:sqlite";
+import { randomBytes } from "node:crypto";
+import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { ModelAccess } from "./engine/models.ts";
+import { Projects } from "./projects.ts";
+import { type Page, serve } from "./server.ts";
+import { AppDb } from "./store/app-db.ts";
+import { appDir, privateDir } from "./store/paths.ts";
+import { realPath } from "./tools/rules.ts";
+
+const PORT = 4747;
+type Running = { port: number; secret: string };
+
+export type App = { address(project?: string): string; add(path: string): Promise<string>; close(): Promise<void> };
+
+/** Held for as long as we run. The system lets go of it even when we are killed. */
+function lock(dir: string): Database | undefined {
+  const db = new Database(join(dir, "lock.db"), { create: true });
+  try {
+    db.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE");
+    return db;
+  } catch {
+    db.close();
+    return undefined;
+  }
+}
+
+const address = ({ port, secret }: Running, project?: string) =>
+  `http://127.0.0.1:${port}/#key=${secret}${project ? `&project=${project}` : ""}`;
+
+/** The copy that is already running, once it answers. */
+async function other(dir: string): Promise<App> {
+  const file = join(dir, "server.json");
+  for (let tries = 0; tries < 50; tries++, await Bun.sleep(100)) {
+    if (!existsSync(file)) continue;
+    const running = JSON.parse(readFileSync(file, "utf8")) as Running;
+    const call = (path: string, body?: unknown) =>
+      fetch(`http://127.0.0.1:${running.port}/api/${path}`, {
+        method: body ? "POST" : "GET",
+        headers: { authorization: `Bearer ${running.secret}` },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+    if (!(await call("projects").catch(() => undefined))?.ok) continue;
+    return {
+      address: (project) => address(running, project),
+      add: async (path) => {
+        const answer = (await (await call("projects", { path })).json()) as { id?: string; error?: string };
+        if (!answer.id) throw new Error(answer.error);
+        return answer.id;
+      },
+      close: async () => {},
+    };
+  }
+  throw new Error("Wanderful is already running, but does not answer.");
+}
+
+/** Starts the app, or finds the running one. `prepare` lets tests add a model. */
+export async function start(page: Page, prepare?: (access: ModelAccess, db: AppDb) => Promise<void>): Promise<App & { own: boolean }> {
+  const dir = privateDir(appDir());
+  if (/\/(Mobile Documents|CloudStorage|Dropbox)(\/|$)/.test(realPath(dir)))
+    console.warn(`Warning: ${dir} is in a synced folder. That can damage the database.`);
+  const held = lock(dir);
+  if (!held) return { ...(await other(dir)), own: false };
+
+  const file = join(dir, "server.json");
+  rmSync(file, { force: true });
+  const db = await AppDb.open(dir);
+  const access = await ModelAccess.open(dir, db);
+  await prepare?.(access, db);
+  const projects = new Projects(dir, db, access.models);
+  const secret = randomBytes(32).toString("base64url");
+  const wanted = Number(process.env.WANDERFUL_PORT ?? PORT);
+  const listen = (port: number) => serve({ port, secret, page, projects, access, db });
+  let server: ReturnType<typeof serve>;
+  try {
+    server = listen(wanted);
+  } catch {
+    server = listen(0); // the usual port is taken
+  }
+  const running = { port: server.port!, secret };
+  writeFileSync(file, JSON.stringify(running), { mode: 0o600 });
+  chmodSync(file, 0o600);
+  void projects.resume();
+  return {
+    own: true,
+    address: (project) => address(running, project),
+    add: async (path) => (await projects.add(path)).id,
+    close: async () => {
+      rmSync(file, { force: true });
+      await server.stop(true);
+      await projects.close();
+      await db.close();
+      held.close();
+    },
+  };
+}

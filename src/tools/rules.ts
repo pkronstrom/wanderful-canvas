@@ -1,0 +1,47 @@
+import { realpathSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
+import { appDir } from "../store/paths.ts";
+
+export type Reading = "allowed" | "secret" | "outside" | "refused";
+
+const SECRET_NAME = [
+  /^\.env(\..+)?$/,
+  /^\.(npmrc|netrc|pgpass|git-credentials|pypirc|htpasswd)$/,
+  /^id_(rsa|dsa|ecdsa|ed25519)/,
+  /\.(pem|key|p12|pfx|keystore|jks|kdbx|ppk)$/,
+  /^(credentials|secrets?)(\.(json|ya?ml|toml|ini|txt|env))?$/,
+  /^(service[-_]?account|client[-_]secret).*\.json$/,
+  /^auth\.json$/,
+];
+const NOT_SECRET = /^\.env\.(example|sample|template|dist)$/;
+const SECRET_FOLDER = new Set([".ssh", ".aws", ".gnupg", ".gcloud", ".kube", ".docker"]);
+
+/** Whether `path`, a real path, usually holds secrets. Compared in lower case, as macOS does. */
+export function holdsSecrets(path: string): boolean {
+  const parts = path.toLowerCase().split(sep);
+  const name = parts.pop() ?? "";
+  if (NOT_SECRET.test(name)) return false;
+  return SECRET_NAME.some((rule) => rule.test(name)) || parts.some((part) => SECRET_FOLDER.has(part));
+}
+
+export function isInside(folder: string, path: string): boolean {
+  const way = relative(folder, path);
+  return way === "" || (way !== ".." && !way.startsWith(".." + sep) && !isAbsolute(way));
+}
+
+/** The path after following links. For something that does not exist yet, its nearest existing folder is followed. */
+export function realPath(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    const parent = dirname(path);
+    return parent === path ? path : join(realPath(parent), basename(path));
+  }
+}
+
+/** What the reading rules say about `path`, which must be a real path, for a project at the real path `root`. */
+export function reading(root: string, path: string): Reading {
+  if (isInside(realPath(appDir()), path)) return "refused"; // our own sign-ins and databases
+  if (!isInside(root, path)) return "outside";
+  return holdsSecrets(relative(root, path)) ? "secret" : "allowed";
+}

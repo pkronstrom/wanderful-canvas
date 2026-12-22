@@ -1,0 +1,38 @@
+import { createModels } from "@earendil-works/pi-ai/models";
+import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
+
+type Call = [name: string, args: Record<string, unknown>];
+
+/**
+ * A model that does what the question says. A question of the form `DO [["bash",{"command":"ls"}]]` makes those calls
+ * in one answer; `FAIL` fails; `LONG` answers slowly; anything else is answered with the questions it has seen.
+ */
+export function fakeModels(speed = 2000) {
+  const faux = fauxProvider({ tokensPerSecond: speed });
+  let calls = 0;
+  faux.setResponses(
+    Array(500).fill((context: { messages: { role: string; content: unknown }[] }) => {
+      const text = (message: { content: unknown }) =>
+        typeof message.content === "string"
+          ? message.content
+          : (message.content as { text?: string }[]).map((block) => block.text ?? "").join("");
+      const messages = context.messages.filter((message) => message.role !== "system");
+      const last = messages.at(-1)!;
+      const questions = messages.filter((message) => message.role === "user").map(text);
+      if (last.role === "user" && text(last).startsWith("DO ")) {
+        const list = JSON.parse(text(last).slice(3)) as Call[];
+        return fauxAssistantMessage(
+          [{ type: "text", text: "Let me do that." }, ...list.map(([name, args]) => fauxToolCall(name, args as never, { id: `call-${Date.now()}-${calls++}` }))],
+          { stopReason: "toolUse" },
+        );
+      }
+      if (last.role === "user" && text(last) === "FAIL") return fauxAssistantMessage("", { stopReason: "error", errorMessage: "invalid_api_key" });
+      if (last.role === "toolResult") return fauxAssistantMessage(`The tool said: ${text(last).slice(0, 300)}`);
+      if (text(last).startsWith("LONG")) return fauxAssistantMessage("word ".repeat(120) + "END");
+      return fauxAssistantMessage(`Seen: ${questions.join(" | ")}`);
+    }),
+  );
+  const models = createModels();
+  models.setProvider(faux.provider);
+  return { models, model: { provider: "faux", modelId: "faux-1" }, state: faux.state };
+}

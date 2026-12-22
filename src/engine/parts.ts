@@ -1,0 +1,85 @@
+import type { AssistantMessage } from "@earendil-works/pi-ai";
+import { AssistantEntry, type EntryRecord, type LiveState, ToolResultEntry } from "@earendil-works/pi-durable";
+import type { Part, Tokens, ToolState } from "../shared.ts";
+import type { Waiting } from "./tools.ts";
+
+const MAX_OUTPUT = 20_000;
+const text = (value: unknown) => (typeof value === "string" ? value : value === undefined ? "" : JSON.stringify(value));
+
+function subject(name: string, args: Record<string, unknown>): string {
+  if (name === "bash") return text(args.command);
+  if (name === "find") return text(args.glob) || text(args.path) || "all files";
+  if (name === "grep") return [text(args.pattern), args.path && `in ${text(args.path)}`, args.glob && `(${text(args.glob)})`].filter(Boolean).join(" ");
+  return text(args.path);
+}
+
+function change(name: string, args: Record<string, unknown>): { before?: string; after: string }[] | undefined {
+  if (name === "write") return [{ after: text(args.content) }];
+  if (name === "edit" && Array.isArray(args.edits))
+    return args.edits.map((edit) => ({ before: text(edit?.oldText), after: text(edit?.newText) }));
+  return undefined;
+}
+
+const isAttempt = (message: AssistantMessage) => message.stopReason === "error" || message.stopReason === "aborted";
+
+/** The engine's history of one exchange, in our own plain format. `live` adds what is happening right now. */
+export function toParts(entries: readonly EntryRecord[], live?: LiveState, waiting?: ReadonlyMap<number, Waiting>): Part[] {
+  const parts: Part[] = [];
+  const answers = entries.filter((entry) => AssistantEntry.is(entry)).map((entry) => entry.model?.[0] as AssistantMessage);
+  const results = new Map(
+    entries.flatMap((entry) => {
+      const message = entry.model?.[0];
+      return ToolResultEntry.is(entry) && message?.role === "toolResult" ? [[message.toolCallId, { message, entry }] as const] : [];
+    }),
+  );
+  const partial = live?.generation?.message as AssistantMessage | undefined;
+  const shown = partial ? [...answers, partial] : answers;
+
+  shown.forEach((message, index) => {
+    // A cut-off attempt that was made again would show the same words twice.
+    if (isAttempt(message) && index < shown.length - 1) return;
+    for (const block of message.content) {
+      if (block.type === "text" && block.text) parts.push({ type: "text", text: block.text });
+      else if (block.type === "thinking" && block.thinking) parts.push({ type: "thinking", text: block.thinking });
+      else if (block.type === "toolCall") {
+        const args = (block.arguments ?? {}) as Record<string, unknown>;
+        const part = { type: "tool" as const, id: block.id, name: block.name, subject: subject(block.name, args), change: change(block.name, args) };
+        const result = results.get(block.id);
+        if (result) {
+          const output = result.message.content.map((item) => (item.type === "text" ? item.text : "[image]")).join("\n");
+          const codes = new Set(result.entry.data.diagnostics.map((item) => item.code));
+          const state: ToolState = codes.has("blocked")
+            ? "refused"
+            : codes.has("interrupted") || codes.has("restart_limit")
+              ? "interrupted"
+              : codes.has("aborted") || codes.has("abandoned")
+                ? "stopped"
+                : result.message.isError
+                  ? "failed"
+                  : "done";
+          parts.push({ ...part, state, output: output.slice(-MAX_OUTPUT) });
+          continue;
+        }
+        const slot = live?.tools?.find((item) => item.callId === block.id);
+        const wait = slot?.taskId === undefined ? undefined : waiting?.get(slot.taskId);
+        const action = slot?.status === "running" ? String(slot.taskId) : undefined;
+        const state = !live ? "stopped" : wait || slot?.status === "sleeping" ? "waiting" : "running";
+        parts.push({ ...part, state, action, output: (slot?.output ?? "").slice(-MAX_OUTPUT), ask: wait?.ask, note: wait?.note });
+      }
+    }
+  });
+  return parts;
+}
+
+/** What an exchange cost. Attempts that failed count too. */
+export function toTokens(entries: readonly EntryRecord[]): Tokens | undefined {
+  const total: Tokens = { fresh: 0, reused: 0, output: 0 };
+  for (const entry of entries) {
+    if (!AssistantEntry.is(entry)) continue;
+    const { usage } = entry.model![0] as AssistantMessage;
+    total.fresh += usage.input + usage.cacheWrite;
+    total.reused += usage.cacheRead;
+    total.output += usage.output;
+  }
+  return total.fresh + total.reused + total.output > 0 ? total : undefined;
+}

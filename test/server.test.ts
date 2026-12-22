@@ -1,0 +1,70 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { rmSync } from "node:fs";
+import { type App, start } from "../src/app.ts";
+import type { LiveEvent, ProjectInfo } from "../src/shared.ts";
+import { fakeModels } from "./fake.ts";
+import { folders } from "./helpers.ts";
+
+let base: string, root: string, app: App, origin: string, key: string;
+const page = { html: "<p>page", js: "", css: "" };
+beforeAll(async () => {
+  ({ base, root } = folders());
+  process.env.WANDERFUL_PORT = "0";
+  app = await start(page, async (access) => access.models.setProvider(fakeModels().models.getProvider("faux")!));
+  const address = new URL(app.address());
+  origin = address.origin;
+  key = new URLSearchParams(address.hash.slice(1)).get("key")!;
+});
+afterAll(async () => {
+  await app.close();
+  rmSync(base, { recursive: true, force: true });
+  delete process.env.WANDERFUL_HOME;
+  delete process.env.WANDERFUL_PORT;
+});
+const call = (path: string, body?: unknown, headers: Record<string, string> = {}) =>
+  fetch(`${origin}/api/${path}`, { method: body ? "POST" : "GET", body: body ? JSON.stringify(body) : undefined, headers: { authorization: `Bearer ${key}`, ...headers } });
+
+test("only a caller with the secret, the right address and no foreign website gets in", async () => {
+  expect((await call("projects")).status).toBe(200);
+  expect((await call("projects", undefined, { authorization: "" })).status).toBe(401);
+  expect((await call("projects", undefined, { authorization: `Bearer ${"x".repeat(key.length)}` })).status).toBe(401);
+  expect((await call("projects", undefined, { host: "evil.example" })).status).toBe(403);
+  expect((await call("projects", undefined, { origin: "https://evil.example" })).status).toBe(403);
+  expect((await call("projects", undefined, { origin })).status).toBe(200);
+  const front = await fetch(origin);
+  expect(await front.text()).not.toContain(key);
+  expect(front.headers.get("content-security-policy")).toContain("default-src 'none'");
+});
+
+test("open a folder, pick a model, ask, and follow the answer", async () => {
+  expect((await call("projects", { path: "relative" })).status).toBe(400);
+  expect((await call("projects", { path: `${base}/none` })).status).toBe(400);
+  const { id } = (await (await call("projects", { path: root })).json()) as ProjectInfo;
+  const { conversation } = (await (await call(`projects/${id}/open`, {})).json()) as { conversation: string };
+  const at = `projects/${id}/conversation/${conversation}`;
+  expect(((await (await call(`${at}/ask`, { id: "a", question: "hi" })).json()) as { error: string }).error).toContain("pick a model");
+  expect((await call(`${at}/model`, { provider: "faux", modelId: "nope" })).status).toBe(400);
+  expect((await call(`${at}/model`, { provider: "faux", modelId: "faux-1" })).status).toBe(200);
+  const stop = new AbortController();
+  const live = await fetch(`${origin}/api/${at}/live`, { headers: { authorization: `Bearer ${key}` }, signal: stop.signal });
+  expect((await call(`${at}/ask`, { id: "a", question: "hi" })).status).toBe(200);
+  const events: LiveEvent[] = [];
+  let rest = "";
+  for await (const chunk of live.body!.pipeThrough(new TextDecoderStream() as never) as unknown as AsyncIterable<string>) {
+    const lines = (rest + chunk).split("\n");
+    rest = lines.pop()!;
+    events.push(...lines.map((line) => JSON.parse(line)));
+    const last = events.at(-1);
+    if (last?.type === "exchange" && last.exchange.state === "finished") break;
+  }
+  stop.abort();
+  expect(events[0]!.type).toBe("snapshot");
+  expect(events.at(-1)).toMatchObject({ exchange: { parts: [{ type: "text", text: "Seen: hi" }] } });
+});
+
+test("starting it twice finds the first one", async () => {
+  const second = await start(page);
+  expect(second.own).toBe(false);
+  expect(second.address()).toBe(app.address());
+  expect(await second.add(root)).toBeString();
+});

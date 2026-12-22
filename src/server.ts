@@ -1,0 +1,195 @@
+import { timingSafeEqual } from "node:crypto";
+import type { ModelAccess } from "./engine/models.ts";
+import type { Projects } from "./projects.ts";
+import { UserError } from "./runs.ts";
+import type { LiveEvent, ModelRef } from "./shared.ts";
+import type { AppDb } from "./store/app-db.ts";
+
+export type Page = { html: string; js: string; css: string };
+type Options = { port: number; secret: string; page: Page; projects: Projects; access: ModelAccess; db: AppDb };
+type Body = Record<string, unknown>;
+
+const SAFE = {
+  // The page may load nothing from elsewhere, so an answer cannot send text out through a picture address.
+  "content-security-policy":
+    "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "no-referrer",
+  "cache-control": "no-store",
+};
+
+const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+const text = (body: Body, key: string): string => {
+  const value = body[key];
+  if (typeof value !== "string") throw new UserError(`"${key}" is missing.`);
+  return value;
+};
+const provider = (value: string) => {
+  if (value !== "openai" && value !== "anthropic" && value !== "local") throw new UserError("Unknown sign-in.");
+  return value;
+};
+
+/** Listens on this computer only. Every call needs the secret made at startup, and other websites are refused. */
+export function serve({ port, secret, page, projects, access, db }: Options) {
+  const files: Record<string, [string, string]> = {
+    "/": [page.html, "text/html; charset=utf-8"],
+    "/app.js": [page.js, "text/javascript; charset=utf-8"],
+    "/app.css": [page.css, "text/css; charset=utf-8"],
+  };
+
+  const defaultModel = async (): Promise<ModelRef | undefined> => {
+    const chosen = await db.setting<ModelRef>("model");
+    if (chosen && (await access.state()).models.some((model) => model.provider === chosen.provider && model.modelId === chosen.modelId)) return chosen;
+    return undefined;
+  };
+
+  async function call(method: string, path: string[], body: Body): Promise<unknown> {
+    const [area, id, what, item] = path;
+    if (area === "projects" && !id) {
+      if (method === "GET") return projects.list();
+      return projects.add(text(body, "path"));
+    }
+    if (area === "pick-folder" && method === "POST") return { path: await pickFolder() };
+    if (area === "models" && method === "GET") return access.state();
+    if (area === "sign-in" && method === "POST" && id) {
+      const who = provider(id);
+      const done = async (work: Promise<unknown>) => {
+        await work.catch((error) => {
+          throw new UserError(error instanceof Error ? error.message : String(error));
+        });
+        return access.state();
+      };
+      if (what === "out") return done(access.signOut(who));
+      if (who === "local") return done(access.connectLocal(text(body, "address")));
+      if (what === "key") return done(access.setKey(who, text(body, "key")));
+      if (who === "openai" && what === "plan") {
+        const url = await access.signInWithChatGPT().catch((error) => {
+          throw new UserError(error instanceof Error ? error.message : String(error));
+        });
+        return { url };
+      }
+    }
+    if (area === "projects" && id) {
+      const project = await projects.get(id);
+      if (what === "open") return { conversation: await project.conversation(await defaultModel()) };
+      if (what === "command" && item && method === "POST") {
+        const action = text(body, "what");
+        if (action !== "end" && action !== "release") throw new UserError("Unknown action.");
+        return project.command(item, action);
+      }
+      if (what === "conversation" && item && method === "POST") {
+        switch (path[4]) {
+          case "ask":
+            return project.ask(item, text(body, "id"), text(body, "question"));
+          case "again":
+            return project.again(item);
+          case "decide":
+            return project.decide(item, text(body, "action"), text(body, "key"), body.allow === true, body.forConversation === true);
+          case "go-on":
+            return project.goOn(item, body.go === true);
+          case "stop":
+            return project.stop(item);
+          case "allow-changes":
+            // Turning it on happens only together with a yes to a real change.
+            return project.setAllowChanges(item, false);
+          case "instructions":
+            return project.useNewInstructions(item);
+          case "model": {
+            const model = { provider: text(body, "provider"), modelId: text(body, "modelId") };
+            if (!(await access.state()).models.some((known) => known.provider === model.provider && known.modelId === model.modelId))
+              throw new UserError("This model is not available.");
+            await project.setModel(item, model);
+            return db.set("model", model);
+          }
+        }
+      }
+    }
+    return NOT_FOUND;
+  }
+
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port,
+    maxRequestBodySize: 2_000_000,
+    async fetch(request, server) {
+      const url = new URL(request.url);
+      const json = (value: unknown, status = 200) => Response.json(value ?? null, { status, headers: SAFE });
+      // Another name in Host means a website pointed its own address at this computer.
+      const host = request.headers.get("host");
+      if (host !== `127.0.0.1:${server.port}` && host !== `localhost:${server.port}`) return json({ error: "Wrong address" }, 403);
+      const origin = request.headers.get("origin");
+      if (origin !== null && origin !== `http://${host}`) return json({ error: "Other websites are not allowed" }, 403);
+
+      const file = request.method === "GET" ? files[url.pathname] : undefined;
+      if (file) return new Response(file[0], { headers: { ...SAFE, "content-type": file[1] } });
+      if (!url.pathname.startsWith("/api/")) return json({ error: "Not found" }, 404);
+      if (!same(request.headers.get("authorization") ?? "", `Bearer ${secret}`)) return json({ error: "Not signed in" }, 401);
+
+      const path = url.pathname.slice(5).split("/").map(decodeURIComponent);
+      try {
+        if (path[0] === "projects" && path[2] === "conversation" && path[4] === "live" && request.method === "GET") {
+          const project = await projects.get(path[1]!);
+          server.timeout(request, 0);
+          return new Response(live((listener) => project.watch(path[3]!, listener), request.signal), {
+            headers: { ...SAFE, "content-type": "application/x-ndjson" },
+          });
+        }
+        if (request.method !== "GET" && request.method !== "POST") return json({ error: "Not found" }, 404);
+        const body = request.method === "POST" ? ((await request.json().catch(() => ({}))) as Body | null) : {};
+        const result = await call(request.method, path, body ?? {});
+        return result === NOT_FOUND ? json({ error: "Not found" }, 404) : json(result);
+      } catch (error) {
+        if (error instanceof UserError) return json({ error: error.message }, 400);
+        console.error(error);
+        return json({ error: `Something went wrong: ${error instanceof Error ? error.message : error}` }, 500);
+      }
+    },
+  });
+  return server;
+}
+
+const NOT_FOUND = Symbol("not found");
+
+/** Live events, one JSON object per line. A page that falls far behind is cut off, and gets everything when it reconnects. */
+function live(watch: (listener: (event: LiveEvent) => void) => () => void, signal: AbortSignal): ReadableStream<Uint8Array> {
+  const encoder = new TextEncoder();
+  let stop = () => {};
+  return new ReadableStream<Uint8Array>(
+    {
+      start(controller) {
+        let ended = false;
+        const send = (event: LiveEvent) => {
+          if (ended) return;
+          controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
+          if ((controller.desiredSize ?? 0) < 0) {
+            stop();
+            controller.close();
+          }
+        };
+        let unwatch = () => {};
+        const ping = setInterval(() => send({ type: "ping" }), 15_000);
+        stop = () => {
+          ended = true;
+          clearInterval(ping);
+          unwatch();
+        };
+        unwatch = watch(send);
+        if (ended) unwatch();
+        signal.addEventListener("abort", () => stop());
+      },
+      cancel: () => stop(),
+    },
+    { highWaterMark: 64_000_000, size: (chunk) => chunk?.byteLength ?? 0 },
+  );
+}
+
+/** The system's own folder window. Undefined when the user closes it. */
+async function pickFolder(): Promise<string | undefined> {
+  if (process.platform !== "darwin") throw new UserError("Type the folder's path instead.");
+  const child = Bun.spawn(["osascript", "-e", 'POSIX path of (choose folder with prompt "Open a folder in Wanderful")'], {
+    stdout: "pipe",
+    stderr: "ignore",
+  });
+  const path = (await new Response(child.stdout).text()).trim();
+  return (await child.exited) === 0 && path ? path : undefined;
+}

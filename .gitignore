@@ -1,0 +1,8 @@
+node_modules/
+dist/
+*.log
+.DS_Store
+docs/spikes/*/node_modules/
+docs/spikes/*/out-*/
+docs/spikes/*/test-auth.json
+*.bun-build

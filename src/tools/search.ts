@@ -1,0 +1,129 @@
+import { type Dirent, readdirSync } from "node:fs";
+import { join, relative } from "node:path";
+import { isInside, realPath, reading } from "./rules.ts";
+
+const SKIP = new Set([".git", "node_modules", ".venv", "__pycache__", ".next", "dist", "build", "target"]);
+const MAX_FILES = 50_000;
+
+export type FileList = { files: string[]; secret: number; outside: number; cut: boolean };
+
+/** Runs a program without a shell and gives its output. Stops it at `limit` bytes or when `signal` aborts. */
+async function output(argv: string[], cwd: string, signal: AbortSignal | undefined, limit = 20_000_000) {
+  const child = Bun.spawn(argv, { cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe", signal, timeout: 30_000 });
+  const errors = new Response(child.stderr).text();
+  const decoder = new TextDecoder();
+  let text = "";
+  let cut = false;
+  for await (const chunk of child.stdout) {
+    text += decoder.decode(chunk, { stream: true });
+    if (text.length > limit) {
+      cut = true;
+      child.kill();
+      break;
+    }
+  }
+  const code = await child.exited;
+  signal?.throwIfAborted();
+  if (child.signalCode && !cut) throw new Error("The search took too long. Try a narrower folder or pattern.");
+  return { text, code, cut, error: await errors };
+}
+
+/** Every file an agent may read below `folder`, relative to `root`. Counts what the reading rules left out. */
+export async function listFiles(root: string, folder: string, signal?: AbortSignal): Promise<FileList> {
+  const start = realPath(join(root, folder));
+  if (!isInside(root, start)) throw new Error(`${folder} is outside the project. Search covers only the project.`);
+
+  let found: string[];
+  let cut = false;
+  // Git knows what is ignored. `core.fsmonitor` could otherwise start a program named in the project's own settings.
+  const git = await output(
+    ["git", "-c", "core.fsmonitor=false", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+    start,
+    signal,
+  ).catch((error) => {
+    signal?.throwIfAborted();
+    if (error?.code === "ENOENT") return undefined;
+    throw error;
+  });
+  if (git?.code === 0) {
+    found = git.text.split("\0").filter(Boolean).map((path) => join(start, path));
+  } else {
+    found = [];
+    const walk = (dir: string) => {
+      let entries: Dirent[];
+      try {
+        entries = readdirSync(dir, { withFileTypes: true });
+      } catch {
+        return;
+      }
+      for (const entry of entries) {
+        if (found.length >= MAX_FILES) return;
+        if (entry.isDirectory()) {
+          if (!SKIP.has(entry.name)) walk(join(dir, entry.name));
+        } else found.push(join(dir, entry.name));
+      }
+    };
+    walk(start);
+  }
+  if (found.length >= MAX_FILES) {
+    cut = true;
+    found.length = MAX_FILES;
+  }
+
+  const list: FileList = { files: [], secret: 0, outside: 0, cut };
+  for (const path of new Set(found)) {
+    const verdict = reading(root, realPath(path));
+    // A link is judged by where it leads and also by its own name.
+    if (verdict === "secret" || (verdict === "allowed" && reading(root, path) === "secret")) list.secret++;
+    else if (verdict === "allowed") list.files.push(relative(root, path));
+    else list.outside++;
+  }
+  list.files.sort();
+  return list;
+}
+
+function leftOut({ secret, outside, cut }: FileList): string {
+  const notes: string[] = [];
+  if (secret) notes.push(`${secret} file${secret > 1 ? "s" : ""} that may hold secrets`);
+  if (outside) notes.push(`${outside} link${outside > 1 ? "s" : ""} leading outside the project`);
+  const text = notes.length ? `\n(Skipped ${notes.join(" and ")}.)` : "";
+  return cut ? `${text}\n(Only the first ${MAX_FILES} files were looked at.)` : text;
+}
+
+const matching = (files: string[], glob: string | undefined) => {
+  if (!glob) return files;
+  const pattern = new Bun.Glob(glob.includes("/") ? glob : `**/${glob}`);
+  return files.filter((file) => pattern.match(file));
+};
+
+export async function findFiles(root: string, args: { glob?: string; path?: string }, signal?: AbortSignal): Promise<string> {
+  const list = await listFiles(root, args.path ?? ".", signal);
+  const files = matching(list.files, args.glob);
+  const shown = files.slice(0, 500);
+  const more = files.length > shown.length ? `\n(${files.length - shown.length} more. Use a narrower pattern.)` : "";
+  return (shown.join("\n") || "No files found.") + more + leftOut(list);
+}
+
+export async function grepFiles(
+  root: string,
+  args: { pattern: string; path?: string; glob?: string; ignoreCase?: boolean },
+  signal?: AbortSignal,
+): Promise<string> {
+  const list = await listFiles(root, args.path ?? ".", signal);
+  const files = matching(list.files, args.glob);
+  const lines: string[] = [];
+  // grep runs outside our process, so a slow pattern cannot hold up everyone else. Files go in batches that fit a command line.
+  for (let at = 0; at < files.length && lines.length <= 200; ) {
+    const batch: string[] = [];
+    for (let size = 0; at < files.length && size < 100_000; at++) {
+      batch.push(`./${files[at]}`);
+      size += Buffer.byteLength(files[at]!) + 3;
+    }
+    const flags = args.ignoreCase ? "-nHIEi" : "-nHIE";
+    const result = await output(["grep", flags, "-m", "50", "-e", args.pattern, "--", ...batch], root, signal, 2_000_000);
+    if (result.code > 1 && !result.text && !result.cut) throw new Error(result.error.trim().split("\n")[0] || "grep failed");
+    for (const line of result.text.split("\n")) if (line) lines.push(line.slice(2, 402));
+  }
+  const more = lines.length > 200 ? "\n(More matches were left out. Use a narrower pattern.)" : "";
+  return (lines.slice(0, 200).join("\n") || "No matches.") + more + leftOut(list);
+}
