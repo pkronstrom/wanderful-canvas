@@ -110,7 +110,7 @@ export function ToolCall({ tool, decide, busy }: { tool: Tool; decide: Decide; b
         </div>
       </section>
     );
-  const state = <span className={`ts ${tool.state}`}>{tool.state === "running" && <i className="spin" />}{tool.note ?? STATES[tool.state]}</span>;
+  const state = <span className={`ts ${tool.state}`}>{tool.state === "running" && <i className="spin" />}{tool.note ?? `${tool.auto ? "Auto · " : ""}${STATES[tool.state]}`}</span>;
   const auto = tool.auto && <p className="auto">Allowed by Auto: {tool.auto}</p>;
   if (!tool.output && !tool.change && !tool.subject.includes("\n")) return <div className="tool"><div className="tl">{label}{state}</div>{auto}</div>;
   return (
