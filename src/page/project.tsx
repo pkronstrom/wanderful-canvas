@@ -14,6 +14,7 @@ import { Icon } from "./parts.tsx";
 import { PassageAsk } from "./passage.tsx";
 import { PlaceChoice } from "./place.tsx";
 import { Reader } from "./reader.tsx";
+import { Tabs } from "./tabs.tsx";
 import { Gone, SignIns } from "./sign-ins.tsx";
 
 const PAGE = crypto.randomUUID();
@@ -33,6 +34,7 @@ function apply(state: MapState | undefined, event: LiveEvent): MapState | undefi
   switch (event.type) {
     case "conversation": return { ...state, conversations: put(state.conversations, [event.conversation]) };
     case "exchange": return { ...state, exchanges: put(state.exchanges, [event.exchange]) };
+    case "tabs": return { ...state, tabs: event.tabs };
     case "item": return { ...state, items: put(state.items, [event.item]) };
     case "commands": return { ...state, commands: event.commands };
     case "layout": return event.by === PAGE ? state : { ...state, layout: put(state.layout, event.nodes) };
@@ -40,14 +42,29 @@ function apply(state: MapState | undefined, event: LiveEvent): MapState | undefi
   }
 }
 
+/** Only what is on one canvas. */
+function onTab(whole: MapState, tab: string): MapState {
+  const conversations = whole.conversations.filter((one) => one.tab === tab);
+  const here = new Set(conversations.map((one) => one.id));
+  return { ...whole, conversations, exchanges: whole.exchanges.filter((one) => here.has(one.conversationId)), items: whole.items.filter((one) => one.tab === tab) };
+}
+
 /** A change to the map, and how to take it back. Never a question or anything an agent did. */
 type Step = { back: () => void; forth: () => void };
 /** Chosen on purpose: nothing. */
 const NOTHING = "-";
+type Past = { done: Step[]; undone: Step[] };
+const NO_PAST: Past = { done: [], undone: [] };
 type Toast = { text: string; label?: string; run?: () => void };
 
 export function ProjectView({ id }: { id: string }) {
-  const [state, setState] = useState<MapState>();
+  /** The whole project. What is on the open canvas is `state`. */
+  const [whole, setState] = useState<MapState>();
+  const [wanted, setWanted] = useState(() => localStorage.getItem(`tab:${id}`) ?? "");
+  const tabs = useMemo(() => whole?.tabs.filter((one) => !one.removed) ?? [], [whole?.tabs]);
+  const tab = (tabs.find((one) => one.id === wanted) ?? tabs[0])?.id ?? "";
+  const state = useMemo(() => whole && onTab(whole, tab), [whole, tab]);
+  const now = useRef<{ state?: MapState; tab: string; active: string; past: Past; reader?: { id: string; exchange?: string } }>({ tab, active: "", past: NO_PAST });
   const [link, setLink] = useState<"ok" | "lost" | "signed-out">("ok");
   const [error, setError] = useState<string>();
   const [models, setModels] = useState<ModelsState>();
@@ -55,9 +72,15 @@ export function ProjectView({ id }: { id: string }) {
   const [menu, setMenu] = useState(false);
   const [toast, setToast] = useState<Toast>();
   const [reader, setReader] = useState<{ id: string; exchange?: string }>();
-  const [chosen, setChosen] = useState(() => localStorage.getItem(`active:${id}`) ?? "");
+  const [chosens, setChosens] = useState<Record<string, string>>({});
+  // From before there were tabs, it was kept for the project.
+  const chosen = chosens[tab] ?? localStorage.getItem(`active:${tab}`) ?? (tab === whole?.tabs[0]?.id ? localStorage.getItem(`active:${id}`) : undefined) ?? "";
+  const setChosen = useCallback((value: string, on = now.current.tab) => setChosens((old) => ({ ...old, [on]: value })), []);
   const [goal, setGoal] = useState<{ id: string }>();
-  const [past, setPast] = useState<{ done: Step[]; undone: Step[] }>({ done: [], undone: [] });
+  /** Undo is for the canvas that is open. */
+  const [pasts, setPasts] = useState<Record<string, Past>>({});
+  const past = pasts[tab] ?? NO_PAST;
+  const setPast = useCallback((next: Past | ((old: Past) => Past), on = now.current.tab) => setPasts((all) => ({ ...all, [on]: typeof next === "function" ? next(all[on] ?? NO_PAST) : next })), []);
   const [look, setLook] = useState(readLook);
   const [toldGit, setToldGit] = useState(false);
   useEffect(() => keepLook(look), [look]);
@@ -110,21 +133,20 @@ export function ProjectView({ id }: { id: string }) {
   const shownNote = reader && items.has(reader.id) && canOpen(items.get(reader.id)!) && !items.get(reader.id)!.removed ? items.get(reader.id) : undefined;
   const shownReader = reader && visible.some((item) => item.id === reader.id) ? reader : undefined;
   useEffect(() => {
-    if (active) localStorage.setItem(`active:${id}`, active);
-  }, [active, id]);
+    if (active && tab) localStorage.setItem(`active:${tab}`, active);
+  }, [active, tab]);
   useEffect(() => void (document.title = state ? `${state.project.name} · Wanderful` : "Wanderful"), [state?.project.name]);
 
-  const now = useRef({ state, active, past, reader: shownReader });
-  now.current = { state, active, past, reader: shownReader };
+  now.current = { state: whole, tab, active, past, reader: shownReader };
 
   /** The same as the server picks when nobody chose. */
   const firstModels = useMemo(() => ({
     models: models?.models ?? [],
     usual: (from?: string) => {
       const parent = from && state?.exchanges.find((one) => one.id === from)?.conversationId;
-      return parent ? state?.conversations.find((one) => one.id === parent)?.model : (state?.conversations.findLast((one) => one.model)?.model ?? suggested);
+      return parent ? state?.conversations.find((one) => one.id === parent)?.model : (whole?.conversations.findLast((one) => one.model)?.model ?? suggested);
     },
-  }), [models, state?.conversations, state?.exchanges, suggested]);
+  }), [models, whole?.conversations, state?.conversations, state?.exchanges, suggested]);
   const act = useMemo<Commands>(() => {
     const send = async (path: string, body?: unknown): Promise<boolean> => {
       setError(undefined);
@@ -139,7 +161,15 @@ export function ProjectView({ id }: { id: string }) {
     const to = (conversation: string, what: string, body?: unknown) => send(`conversation/${conversation}/${what}`, body);
     const remember = (step: Step) => setPast(({ done }) => ({ done: [...done.slice(-99), step], undone: [] }));
     const select = (conversation: string) => {
-      setChosen(conversation);
+      const { state, tab } = now.current;
+      const on = [...(state?.conversations ?? []), ...(state?.items ?? [])].find((one) => one.id === conversation)?.tab ?? tab;
+      setChosen(conversation, on);
+      if (on !== tab) {
+        setReader(undefined);
+        setWanted(on);
+        localStorage.setItem(`tab:${id}`, on);
+        return setGoal({ id: conversation });
+      }
       const isItem = now.current.state?.items.some((item) => item.id === conversation);
       if (isItem) setReader(undefined);
       if (now.current.reader && !isItem) setReader({ id: conversation });
@@ -186,7 +216,7 @@ export function ProjectView({ id }: { id: string }) {
         const [file, small] = await Promise.all([made.file && upload(id, made.file), made.small && upload(id, made.small)]);
         // The place comes first, so the box appears where it was dropped.
         setState((old) => old && { ...old, layout: put(old.layout, [layout]) });
-        await post(`projects/${id}/item`, { id: item, kind: made.kind, text: made.text, name: made.name, file, mime: made.file?.type, small, attach, from: made.from, pin: made.pin });
+        await post(`projects/${id}/item`, { id: item, tab: now.current.tab, kind: made.kind, text: made.text, name: made.name, file, mime: made.file?.type, small, attach, from: made.from, pin: made.pin });
         void send("layout", { by: PAGE, nodes: [layout] });
         remember({ back: () => void send(`item/${item}/remove`), forth: () => void send(`item/${item}/restore`) });
       },
@@ -246,7 +276,7 @@ export function ProjectView({ id }: { id: string }) {
         const node: NodeLayout = { id: branch.id, ...at, open: true };
         // The place comes first, so the branch appears where its draft was.
         if (at) setState((old) => old && { ...old, layout: put(old.layout, [node]) });
-        if (!(await send("branch", branch))) return false;
+        if (!(await send("branch", { ...branch, tab: now.current.tab }))) return false;
         if (at) void send("layout", { by: PAGE, nodes: [node] });
         select(branch.id);
         return true;
@@ -302,17 +332,17 @@ export function ProjectView({ id }: { id: string }) {
   // Say when another conversation has something new.
   const kinds = useRef<Map<string, string>>(undefined);
   useEffect(() => {
-    if (!state) return;
+    if (!whole) return;
     const before = kinds.current;
-    kinds.current = new Map(state.conversations.map((item) => [item.id, statusOf(item, state.exchanges.filter((one) => one.conversationId === item.id)).kind]));
+    kinds.current = new Map(whole.conversations.map((item) => [item.id, statusOf(item, whole.exchanges.filter((one) => one.conversationId === item.id)).kind]));
     if (!before) return;
-    for (const item of state.conversations) {
+    for (const item of whole.conversations) {
       const kind = kinds.current.get(item.id);
       if (item.id === active || item.removed || kind === before.get(item.id) || (kind !== "asking" && kind !== "new" && kind !== "failed")) continue;
       const what = { asking: "needs your answer", new: "has answered", failed: "has failed" }[kind];
-      setToast({ text: `“${nameOf(item)}” ${what}`, label: "Show", run: () => act.select(item.id) });
+      setToast({ text: `“${nameOf(item)}” ${what}${item.tab === now.current.tab ? "" : `, in ${whole.tabs.find((one) => one.id === item.tab)?.name}`}`, label: "Show", run: () => act.select(item.id) });
     }
-  }, [state, active, act]);
+  }, [whole, active, act]);
   useEffect(() => {
     if (!toast) return;
     const timer = setTimeout(() => setToast(undefined), 8000);
@@ -320,12 +350,33 @@ export function ProjectView({ id }: { id: string }) {
   }, [toast]);
 
   if (link === "signed-out") return <Gone />;
-  if (!state) return <main className="hin">{error ? <><p className="err" role="alert">{error}</p><a href="#">Projects</a></> : <p>Opening…</p>}</main>;
+  if (!whole || !state) return <main className="hin">{error ? <><p className="err" role="alert">{error}</p><a href="#">Projects</a></> : <p>Opening…</p>}</main>;
 
+  const goTab = (to: string) => {
+    setWanted(to);
+    localStorage.setItem(`tab:${id}`, to);
+    setReader(undefined);
+    setGoal(undefined);
+  };
+  const tabCall = (one: string, what: string, body?: unknown) => post(`projects/${id}/tab/${one}/${what}`, body).then(() => true, (error) => (fail(error), false));
+  const addTab = async () => {
+    const made = crypto.randomUUID();
+    const names = new Set(whole.tabs.map((one) => one.name));
+    let number = tabs.length + 1;
+    while (names.has(`Canvas ${number}`)) number++;
+    if (await tabCall(made, "add", { name: `Canvas ${number}` })) goTab(made);
+  };
+  const removeTab = async (gone: string) => {
+    const at = tabs.findIndex((one) => one.id === gone);
+    if (!(await tabCall(gone, "remove"))) return;
+    goTab((tabs[at + 1] ?? tabs[at - 1])!.id);
+    setToast({ text: `Removed “${tabs[at]!.name}”. Its files stay in the folder`, label: "Undo", run: () => void tabCall(gone, "restore").then((done) => done && goTab(gone)) });
+  };
+  const removedTabs = whole.tabs.filter((one) => one.removed);
   const removed = state.conversations.filter((item) => item.removed);
   const removedItems = state.items.filter((item) => item.removed);
   const setPlace = (place: Place) => post(`projects/${id}/place`, { place }).catch(fail);
-  const asking = visible.filter((item) => item.id !== active && statusOf(item, state.exchanges.filter((one) => one.conversationId === item.id)).kind === "asking");
+  const asking = whole.conversations.filter((item) => !item.removed && item.id !== active && tabs.some((one) => one.id === item.tab) && statusOf(item, whole.exchanges.filter((one) => one.conversationId === item.id)).kind === "asking");
   return (
     <CommandsContext value={act}><ModelsContext value={firstModels}><SlimContext value={look.theme === "minimal"}>
       <ItemsContext value={items}>
@@ -333,6 +384,7 @@ export function ProjectView({ id }: { id: string }) {
       <div className="page">
         <header id="bar">
           <a href="#">Projects</a><Icon name="chev" /><b title={state.project.path}>{state.project.name}</b>
+          {tabs.length < 2 && <button className="nwt" onClick={() => void addTab()} title="New canvas in this project"><Icon name="plus" /><span className="wide">New canvas</span></button>}
           {asking.length > 0 && <button className="asks" onClick={() => act.select(asking[0]!.id)}>{asking.length === 1 ? "1 needs your answer" : `${asking.length} need your answer`}</button>}
           {current && models && models.models.length > 0 && <ModelPicker name={nameOf(current)} model={current.model} models={models.models} pick={(model) => act.setModel(current.id, model)} />}
           {current && <span className="wide"><ModePicker name={nameOf(current)} mode={current.mode} pick={(mode) => act.setMode(current.id, mode)} /></span>}
@@ -340,6 +392,7 @@ export function ProjectView({ id }: { id: string }) {
           <button onClick={() => setMenu(!menu)} aria-expanded={menu}>View</button>
           <button className="wide" onClick={() => setSettings(!settings)} aria-expanded={settings}>Sign-ins</button>
         </header>
+        {tabs.length > 1 && <Tabs state={whole} tabs={tabs} open={tab} go={goTab} add={() => void addTab()} rename={(one, name) => void tabCall(one, "name", { name })} remove={(one) => void removeTab(one)} order={(ids) => void post(`projects/${id}/tabs`, { ids }).catch(fail)} />}
         {menu && (
           <div className="menu" onKeyDown={(event) => { if (event.key === "Escape") setMenu(false); }}>
             <label><input type="checkbox" name="context" autoFocus checked={look.context} onChange={() => setLook({ ...look, context: !look.context })} />Show what the agent knows</label>
@@ -353,7 +406,8 @@ export function ProjectView({ id }: { id: string }) {
             <PlaceChoice place={state.project.place} git={state.folder.git} pick={setPlace} />
             <p className="path" title={state.folder.path}>{state.folder.path}</p>
             {ON_THIS_MAC && <button className="chip" title={state.project.path} onClick={() => { setMenu(false); post(`projects/${id}/show-folder`).catch(fail); }}><Icon name="folder" />Open project in Finder</button>}
-            {removed.length + removedItems.length > 0 && <h2>Removed</h2>}
+            {removed.length + removedItems.length + removedTabs.length > 0 && <h2>Removed</h2>}
+            {removedTabs.map((one) => <div key={one.id}><span>Canvas “{one.name}”</span><button className="chip" onClick={() => void tabCall(one.id, "restore").then((done) => done && goTab(one.id))}>Restore</button></div>)}
             {removed.map((item) => <div key={item.id}><span>{nameOf(item)}</span><button className="chip" onClick={() => act.restore([item.id])}>Restore</button></div>)}
             {removedItems.map((item) => <div key={item.id}><span>{item.title}</span><button className="chip" onClick={() => post(`projects/${id}/item/${item.id}/restore`).catch(fail)}>Restore</button></div>)}
           </div>
@@ -377,7 +431,7 @@ export function ProjectView({ id }: { id: string }) {
         ))}
         {error && <div className="note" role="alert"><span className="err">{error}</span><button className="ib" onClick={() => setError(undefined)} aria-label="Dismiss"><Icon name="close" /></button></div>}
         <main className="body">
-          <MapView state={state} active={active} setActive={(id) => setChosen(id ?? NOTHING)} fail={fail} goal={goal} covered={!!shownReader || !!shownNote} showContext={look.context} colours={look.colours} snap={look.snap}
+          <MapView key={tab} tab={tab} first={tab === whole.tabs[0]?.id} state={state} active={active} setActive={(id) => setChosen(id ?? NOTHING)} fail={fail} goal={goal} covered={!!shownReader || !!shownNote} showContext={look.context} colours={look.colours} snap={look.snap}
             history={{ undo: past.done.length ? () => step("done") : undefined, redo: past.undone.length ? () => step("undone") : undefined }} />
           {shownReader && <Reader key={shownReader.id} state={state} id={shownReader.id} exchange={shownReader.exchange} close={() => { setGoal({ id: shownReader.id }); setReader(undefined); }} />}
           {shownNote && <NoteReader key={shownNote.id} item={shownNote} conversations={visible} close={() => { setGoal({ id: shownNote.id }); setReader(undefined); }} />}

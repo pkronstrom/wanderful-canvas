@@ -162,14 +162,14 @@ function useBlank({ blank, x, y, drop }: BlankParts, sent?: () => void) {
 
 function BlankForm({ of: { text, setText, sending, send, row }, field, onEscape }: { of: ReturnType<typeof useBlank>; field: React.RefObject<HTMLTextAreaElement | null>; onEscape: (event: React.KeyboardEvent) => void }) {
   return (
-    <><form className="cp" onSubmit={(event) => { event.preventDefault(); void send(); }}>
+    <form className="cp bf" onSubmit={(event) => { event.preventDefault(); void send(); }}>
       <textarea ref={field} rows={2} name="question" aria-label="First question" placeholder="What do you want to explore?" value={text} onChange={(event) => setText(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); }
           if (event.key === "Escape") onEscape(event);
         }} />
-      <button className="go" aria-label="Send" title="Send" disabled={!text.trim() || sending}><Icon name="send" /></button>
-    </form>{row}</>
+      <div className="bb">{row || <span className="fm" />}<button className="go" aria-label="Send" title="Send" disabled={!text.trim() || sending}><Icon name="send" /></button></div>
+    </form>
   );
 }
 

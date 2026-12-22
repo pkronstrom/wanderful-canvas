@@ -44,9 +44,14 @@ export type Tokens = { fresh: number; reused: number; output: number };
 export type ItemKind = "note" | "link" | "image" | "file";
 export type FileRef = { hash: string; mime: string; size: number };
 
+/** One canvas of a project. They share its folder. */
+export type Tab = { id: string; name: string; removed: boolean };
+
 /** A box on the canvas that is not a conversation. */
 export type Item = {
   id: string;
+  /** The canvas it is on. */
+  tab: string;
   kind: ItemKind;
   title: string;
   /** A note's words or a link's address. */
@@ -89,7 +94,7 @@ export type SeenItem = { id: string; version: number; end: number; all: boolean;
 /** An item as a question was given it. */
 export type UsedItem = Pick<Item, "id" | "kind" | "title" | "version">;
 
-export type NewItem = { id: string; kind: ItemKind; text?: string; name?: string; file?: { hash: string; mime: string }; small?: string; attach?: string; pin?: boolean; /** A file that is already in the project, from the list of those. Its kind follows from what it is. */ from?: string };
+export type NewItem = { id: string; /** Without one: the first canvas. */ tab?: string; kind: ItemKind; text?: string; name?: string; file?: { hash: string; mime: string }; small?: string; attach?: string; pin?: boolean; /** A file that is already in the project, from the list of those. Its kind follows from what it is. */ from?: string };
 
 /** `held`: a command was cut off, and the user chooses whether to go on. */
 export type ExchangeState = "queued" | "running" | "waiting" | "held" | "finished" | "failed" | "stopped";
@@ -129,6 +134,8 @@ export type RunningCommand = { id: string; command: string; locks: boolean };
 
 export type ConversationInfo = {
   id: string;
+  /** The canvas it is on. A branch is always on that of its parent. */
+  tab: string;
   /** Empty until the first question. */
   name: string;
   /** Where it branched off, and the passage it is about. */
@@ -162,6 +169,8 @@ export type MapState = {
   project: ProjectInfo;
   /** Where the canvas's files are. `git`: the project is in a repository. `became`: it was not at first, and the user was not told yet. */
   folder: { path: string; /** Why some boxes have no file. */ problem?: string; git: boolean; became: boolean };
+  /** In the order the user gave them. */
+  tabs: Tab[];
   /** Oldest first, so a branch always comes after what it branched from. */
   conversations: ConversationInfo[];
   exchanges: Exchange[];
@@ -175,6 +184,7 @@ export type LiveEvent =
   | { type: "exchange"; exchange: Exchange }
   | { type: "conversation"; conversation: ConversationInfo }
   | { type: "item"; item: Item }
+  | { type: "tabs"; tabs: Tab[] }
   | { type: "commands"; commands: RunningCommand[] }
   /** `by` is the page that moved them, so it can skip its own echo. */
   | { type: "layout"; nodes: NodeLayout[]; by: string }

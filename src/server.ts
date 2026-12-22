@@ -106,12 +106,18 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
       if (what === "open") return { conversation: await project.conversation(await defaultModel()) };
       if (what === "branch" && method === "POST") {
         const { id: conversation, questionId, question } = { id: text(body, "id"), questionId: text(body, "questionId"), question: text(body, "question") };
-        return project.branch({ id: conversation, from: optional(body, "from"), quote: optional(body, "quote"), questionId, question, items: list(body.items), model: body.model ? await wantedModel(body.model as Body) : undefined }, await defaultModel());
+        return project.branch({ id: conversation, tab: optional(body, "tab"), from: optional(body, "from"), quote: optional(body, "quote"), questionId, question, items: list(body.items), model: body.model ? await wantedModel(body.model as Body) : undefined }, await defaultModel());
       }
       if (what === "others" && method === "GET") return project.others();
       if (what === "show-folder" && method === "POST") return showFolder(project.info.path);
       if (what === "git-known" && method === "POST") return project.gitKnown();
       if (what === "place" && method === "POST") return projects.setPlace(id, placeOf(text(body, "place")));
+      if (what === "tabs" && method === "POST") return project.orderTabs(list(body.ids));
+      if (what === "tab" && item && method === "POST") {
+        if (path[4] === "add") return project.addTab(item, text(body, "name"), await defaultModel());
+        if (path[4] === "name") return project.renameTab(item, text(body, "name"));
+        if (path[4] === "remove" || path[4] === "restore") return project.removeTab(item, path[4] === "remove");
+      }
       if (what === "layout" && method === "POST") return project.setLayout(nodes(body), text(body, "by"));
       if (what === "restore" && method === "POST") return project.restore(list(body.ids));
       if (what === "item" && method === "POST") {
@@ -120,7 +126,7 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
           if (!KINDS.includes(kind)) throw new UserError("Unknown kind.");
           const file = optional(body, "file");
           return project.addItem({
-            id: text(body, "id"), kind, text: optional(body, "text"), name: optional(body, "name"), small: optional(body, "small"), attach: optional(body, "attach"), pin: body.pin === true, from: optional(body, "from"),
+            id: text(body, "id"), tab: optional(body, "tab"), kind, text: optional(body, "text"), name: optional(body, "name"), small: optional(body, "small"), attach: optional(body, "attach"), pin: body.pin === true, from: optional(body, "from"),
             file: file === undefined ? undefined : { hash: file, mime: optional(body, "mime") ?? "" },
           });
         }

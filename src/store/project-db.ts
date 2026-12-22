@@ -3,7 +3,7 @@ import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { openSqlite, type SqliteDatabase, type SqliteExecutor } from "../engine/sqlite.ts";
 import type { Given } from "../items.ts";
-import type { ExchangeState, FileRef, Item, ItemKind, Mode, ModelRef, NodeLayout, Part, SeenItem, Tokens, Told } from "../shared.ts";
+import type { Tab, ExchangeState, FileRef, Item, ItemKind, Mode, ModelRef, NodeLayout, Part, SeenItem, Tokens, Told } from "../shared.ts";
 import { privateDir } from "./paths.ts";
 import { schemaVersion, type Upgrade, upgrade } from "./upgrade.ts";
 
@@ -170,6 +170,13 @@ const UPGRADES: Upgrade[] = [
     `),
   // What an agent has read of notes, so that it hears what changed and never writes over words it has not seen.
   (tx) => tx.exec("ALTER TABLE exchange ADD COLUMN seen TEXT"),
+  // Several canvases in one project, as tabs. The one that was there is the first.
+  (tx) =>
+    tx.exec(`
+      ALTER TABLE map ADD COLUMN position INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE map ADD COLUMN removed_at INTEGER;
+      UPDATE map SET name = 'Main';
+    `),
 ];
 
 /** As stored in allow_changes, which began as a yes or no. */
@@ -180,6 +187,7 @@ const LAYOUT = "fragments";
 
 export type ConversationRow = {
   id: string;
+  tab: string;
   name: string;
   engineId: number;
   from?: { exchange: string; quote?: string };
@@ -279,6 +287,26 @@ export class ProjectDb {
     return id;
   }
 
+  /** The canvases of the project. There is always one. */
+  async tabs(person: string): Promise<Tab[]> {
+    const read = () => this.db.all<{ id: string; name: string; removed_at: number | null }>("SELECT id, name, removed_at FROM map ORDER BY position, rowid");
+    let rows = await read();
+    if (!rows.length) {
+      await this.addTab({ id: crypto.randomUUID(), name: "Main", removed: false }, 0, person);
+      rows = await read();
+    }
+    return rows.map((row) => ({ id: row.id, name: row.name, removed: row.removed_at !== null }));
+  }
+  addTab(tab: Tab, position: number, person: string) {
+    return this.db.run("INSERT INTO map (id, name, created_by, position) VALUES (?, ?, ?, ?)", tab.id, tab.name, person, position);
+  }
+  /** Keeps names, order and what is removed. */
+  setTabs(tabs: readonly Tab[]) {
+    return this.db.transaction(async (tx) => {
+      for (const [position, tab] of tabs.entries()) await tx.run("UPDATE map SET name = ?, position = ?, removed_at = CASE WHEN ? THEN coalesce(removed_at, ?) END WHERE id = ?", tab.name, position, tab.removed ? 1 : 0, Date.now(), tab.id);
+    });
+  }
+
   async conversations(person: string): Promise<ConversationRow[]> {
     const rows = await this.db.all<Record<string, string | number | null>>(
       `SELECT *, EXISTS (SELECT 1 FROM unread WHERE conversation_id = conversation.id AND person_id = ?) AS unread
@@ -287,6 +315,7 @@ export class ProjectDb {
     );
     return rows.map((row) => ({
       id: row.id as string,
+      tab: row.map_id as string,
       name: row.name as string,
       engineId: row.engine_id as number,
       from: row.from_exchange ? { exchange: row.from_exchange as string, quote: (row.from_quote as string) ?? undefined } : undefined,
@@ -302,12 +331,11 @@ export class ProjectDb {
 
   async addConversation(row: ConversationRow, workingCopy: string, person: string): Promise<void> {
     await this.db.transaction(async (tx) => {
-      const map = await mapOf(tx, person);
       await tx.run(
         `INSERT INTO conversation (id, map_id, name, engine_id, working_copy, model, instructions_hash, created_by, created_at, head_id, from_exchange, from_quote)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         row.id,
-        map,
+        row.tab,
         row.name,
         row.engineId,
         workingCopy,
@@ -363,12 +391,12 @@ export class ProjectDb {
   async items(): Promise<Item[]> {
     const attached = await this.db.all<{ item_id: string; conversation_id: string }>("SELECT item_id, conversation_id FROM connection ORDER BY rowid");
     const rows = await this.db.all<Record<string, string | number | null>>(
-      `SELECT item.id, item.kind, item.removed_at, item.private, item.pinned, item.made_by, item.suggested, version.* FROM item JOIN item_version AS version ON version.item_id = item.id
+      `SELECT item.id, item.map_id, item.kind, item.removed_at, item.private, item.pinned, item.made_by, item.suggested, version.* FROM item JOIN item_version AS version ON version.item_id = item.id
        WHERE number = (SELECT max(number) FROM item_version WHERE item_id = item.id) ORDER BY item.created_at, item.rowid`,
     );
     const file = (value: unknown): FileRef | undefined => (value ? JSON.parse(value as string) : undefined);
     return rows.map((row) => ({
-      id: row.id as string, kind: row.kind as ItemKind, title: row.title as string, text: row.text as string, file: file(row.file), small: file(row.small),
+      id: row.id as string, tab: row.map_id as string, kind: row.kind as ItemKind, title: row.title as string, text: row.text as string, file: file(row.file), small: file(row.small),
       version: row.number as number, gives: row.gives as Item["gives"], removed: row.removed_at !== null, private: row.private === 1, pinned: row.pinned === 1,
       madeBy: (row.made_by as string) ?? undefined, suggested: row.suggested === 1,
       attached: attached.filter((one) => one.item_id === row.id).map((one) => one.conversation_id),
@@ -377,7 +405,7 @@ export class ProjectDb {
 
   async addItem(item: Item, person: string): Promise<void> {
     await this.db.transaction(async (tx) => {
-      await tx.run("INSERT INTO item (id, map_id, kind, created_by, created_at, pinned, private, made_by, suggested) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", item.id, await mapOf(tx, person), item.kind, person, Date.now(), item.pinned ? 1 : 0, item.private ? 1 : 0, item.madeBy ?? null, item.suggested ? 1 : 0);
+      await tx.run("INSERT INTO item (id, map_id, kind, created_by, created_at, pinned, private, made_by, suggested) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", item.id, item.tab, item.kind, person, Date.now(), item.pinned ? 1 : 0, item.private ? 1 : 0, item.madeBy ?? null, item.suggested ? 1 : 0);
       await putVersion(tx, item);
       for (const id of item.attached) await tx.run("INSERT INTO connection VALUES (?, ?, ?)", item.id, id, person);
     });
@@ -539,14 +567,6 @@ export class ProjectDb {
       Date.now(),
     );
   }
-}
-
-async function mapOf(tx: SqliteExecutor, person: string): Promise<string> {
-  const known = await tx.get<{ id: string }>("SELECT id FROM map LIMIT 1");
-  if (known) return known.id;
-  const id = crypto.randomUUID();
-  await tx.run("INSERT INTO map VALUES (?, 'Map', ?)", id, person);
-  return id;
 }
 
 async function putVersion(tx: SqliteExecutor, item: Item): Promise<void> {

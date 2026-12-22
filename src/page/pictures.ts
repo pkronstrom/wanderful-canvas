@@ -3,7 +3,8 @@ import { messageOf, pictureAt } from "./api.ts";
 
 const escape = (text: string) => text.replace(/[&<>"]/g, (one) => `&#${one.charCodeAt(0)};`);
 // Text never becomes a picture by itself: loading one from the web can carry words out in its address.
-marked.use({ renderer: { image: ({ href, text }) => `<span data-picture="${escape(href)}" data-name="${escape(text)}">${escape(text)}</span>` } });
+// A form field would be taken out with everything else that can be typed in, so the box is drawn.
+marked.use({ renderer: { checkbox: ({ checked }) => `<span data-check="${checked ? "yes" : "no"}"></span>`, image: ({ href, text }) => `<span data-picture="${escape(href)}" data-name="${escape(text)}">${escape(text)}</span>` } });
 
 const isWeb = (address: string) => /^[a-z][a-z0-9+.-]*:/i.test(address);
 const SHOWN = "pictures:shown";

@@ -5,10 +5,13 @@ import type { Exchange, Item, Part } from "./shared.ts";
 export type Canvas = {
   name: string;
   /** Without removed and private ones, apart from the one that asks. Oldest first. */
-  conversations: { id: string; name: string; from?: { exchange: string; quote?: string } }[];
+  conversations: { id: string; tab: string; name: string; from?: { exchange: string; quote?: string } }[];
+  /** The canvases of the project. */
+  tabs: { id: string; name: string }[];
   exchanges: Exchange[];
   items: Item[];
-  private: number;
+  /** How many are not listed, by canvas. */
+  private: ReadonlyMap<string, number>;
   /** The text of a file, when it is text. */
   textOf(item: Item): Promise<string | undefined>;
 };
@@ -53,11 +56,20 @@ function itemLine(canvas: Canvas, item: Item): string {
   return [`- ${shortId(item.id)} ${item.kind} "${oneLine(item.title, 80)}"`, connected && `connected to ${connected}`, sent && `was given to ${sent}`].filter(Boolean).join(" · ");
 }
 
-/** Everything at a glance: what there is, what grew from what, and where it stands. */
-export function overview(canvas: Canvas, me: string): string {
+const count = (number: number, one: string, more: string) => `${number} ${number === 1 ? one : more}`;
+/** Says where something is, when that is not the canvas of the one that asks. */
+const elsewhere = (canvas: Canvas, tab: string, mine: string | undefined) => (tab === mine ? "" : ` in the canvas "${oneLine(canvas.tabs.find((one) => one.id === tab)?.name ?? "", 60)}"`);
+const tabOf = (canvas: Canvas, me: string) => canvas.conversations.find((one) => one.id === me)?.tab;
+
+/** One canvas at a glance, and that there are others: what there is, what grew from what, and where it stands. */
+export function overview(whole: Canvas, me: string): string {
+  const mine = tabOf(whole, me);
+  const canvas: Canvas = { ...whole, conversations: whole.conversations.filter((one) => one.tab === mine), items: whole.items.filter((one) => one.tab === mine) };
+  const hidden = whole.private.get(mine ?? "") ?? 0;
+  const others = whole.tabs.filter((one) => one.id !== mine);
   const lines = [
-    `Canvas "${canvas.name}": ${canvas.conversations.length} conversations, ${canvas.items.length} other boxes. You are in ${shortId(me)}. Read one with canvas_open.`,
-    ...(canvas.private ? [`${canvas.private} more are private and not listed.`] : []),
+    `Canvas "${canvas.name}${others.length ? `, ${whole.tabs.find((one) => one.id === mine)?.name}` : ""}": ${canvas.conversations.length} conversations, ${canvas.items.length} other boxes. You are in ${shortId(me)}. Read one with canvas_open.`,
+    ...(hidden ? [`${hidden} more are private and not listed.`] : []),
     "", "Conversations:",
   ];
   const children = new Map<string | undefined, Canvas["conversations"]>();
@@ -87,6 +99,8 @@ export function overview(canvas: Canvas, me: string): string {
   };
   write(undefined, 0);
   lines.push("", "Other boxes:", ...(canvas.items.length ? canvas.items.map((item) => itemLine(canvas, item)) : ["(none)"]));
+  if (others.length)
+    lines.push("", "Other canvases of this project, for other topics. Search looks in them too:", ...others.map((tab) => `- "${oneLine(tab.name, 60)}" · ${count(whole.conversations.filter((one) => one.tab === tab.id).length, "conversation", "conversations")}, ${count(whole.items.filter((one) => one.tab === tab.id).length, "other box", "other boxes")}`));
   const text = lines.join("\n");
   return text.length > PAGE ? `${text.slice(0, PAGE)}\n[Cut here. Use the search to find the rest.]` : text;
 }
@@ -96,19 +110,23 @@ export async function search(canvas: Canvas, me: string, words: string): Promise
   const wanted = words.trim().toLowerCase();
   if (!wanted) return "Give some words to search for.";
   const hits: string[] = [];
+  const mine = tabOf(canvas, me);
+  /** Its own canvas first. */
+  const near = <T extends { tab: string }>(list: T[]) => [...list.filter((one) => one.tab === mine), ...list.filter((one) => one.tab !== mine)];
   const look = (where: string, text: string | undefined) => {
     const at = text?.toLowerCase().indexOf(wanted) ?? -1;
     if (at >= 0) hits.push(`- ${where}: …${oneLine(text!.slice(Math.max(0, at - 80), at + wanted.length + 120), 260)}…`);
   };
-  for (const one of canvas.conversations.filter((item) => item.id !== me)) {
-    look(`${nameOf(canvas, one.id)}, name`, one.name);
+  for (const one of near(canvas.conversations.filter((item) => item.id !== me))) {
+    const name = `${nameOf(canvas, one.id)}${elsewhere(canvas, one.tab, mine)}`;
+    look(`${name}, name`, one.name);
     for (const item of askedIn(canvas, one.id)) {
-      look(`${nameOf(canvas, one.id)}, question ${item.number}`, item.question);
-      look(`${nameOf(canvas, one.id)}, answer ${item.number}`, said(item.parts));
+      look(`${name}, question ${item.number}`, item.question);
+      look(`${name}, answer ${item.number}`, said(item.parts));
     }
   }
-  for (const item of canvas.items) {
-    const where = `${shortId(item.id)} ${item.kind} "${oneLine(item.title, 80)}"`;
+  for (const item of near(canvas.items)) {
+    const where = `${shortId(item.id)} ${item.kind} "${oneLine(item.title, 80)}"${elsewhere(canvas, item.tab, mine)}`;
     const text = await canvas.textOf(item);
     look(where, text?.toLowerCase().includes(wanted) ? text : `${item.title} ${item.text}`);
   }

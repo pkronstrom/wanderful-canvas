@@ -36,7 +36,10 @@ const stored = <T,>(key: string): T | undefined => {
 };
 const escape = (id: string) => CSS.escape(id);
 
-export function MapView({ state, active, setActive, fail, goal, covered: reading, showContext, colours, snap, history }: {
+export function MapView({ tab, first, state, active, setActive, fail, goal, covered: reading, showContext, colours, snap, history }: {
+  tab: string;
+  /** The canvas from before there were tabs. Its view and drafts were kept for the project. */
+  first: boolean;
   state: MapState;
   active: string;
   /** Without an id, nothing is chosen. */
@@ -57,12 +60,12 @@ export function MapView({ state, active, setActive, fail, goal, covered: reading
   const project = state.project.id;
   const stage = useRef<HTMLDivElement>(null);
   const world = useRef<HTMLDivElement>(null);
-  const cam = useRef<Camera>(stored<Camera>(`camera:${project}`) ?? { x: 0, y: 0, z: 0 });
+  const cam = useRef<Camera>(stored<Camera>(`camera:${tab}`) ?? (first ? stored<Camera>(`camera:${project}`) : undefined) ?? { x: 0, y: 0, z: 0 });
   const [sizes, setSizes] = useState<ReadonlyMap<string, { w: number; h: number }>>(new Map());
   /** The draft that is open over the whole map. */
   const [large, setLarge] = useState<string>();
   const [closings, setClosings] = useState(0);
-  const [blanks, setBlanks] = useState<Blank[]>(() => stored<Blank[]>(`blanks:${project}`) ?? []);
+  const [blanks, setBlanks] = useState<Blank[]>(() => stored<Blank[]>(`blanks:${tab}`) ?? (first ? stored<Blank[]>(`blanks:${project}`) : undefined) ?? []);
   const [drag, setDragState] = useState<Drag>();
   const dragging = useRef<Drag>(undefined);
   const [port, setPort] = useState<Port>();
@@ -72,7 +75,7 @@ export function MapView({ state, active, setActive, fail, goal, covered: reading
   const [scrolled, setScrolled] = useState(0);
   const setDrag = (next: Drag | undefined) => setDragState((dragging.current = next));
 
-  useEffect(() => localStorage.setItem(`blanks:${project}`, JSON.stringify(blanks)), [blanks, project]);
+  useEffect(() => localStorage.setItem(`blanks:${tab}`, JSON.stringify(blanks)), [blanks, tab]);
 
   // ---- what is on the map
   const conversations = state.conversations.filter((item) => !item.removed);
@@ -164,8 +167,8 @@ export function MapView({ state, active, setActive, fail, goal, covered: reading
     stage.current!.style.backgroundSize = `${size}px ${size}px`;
     stage.current!.style.backgroundPosition = `${next.x}px ${next.y}px`;
     clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(() => localStorage.setItem(`camera:${project}`, JSON.stringify(next)), 300);
-  }, [project]);
+    saveTimer.current = setTimeout(() => localStorage.setItem(`camera:${tab}`, JSON.stringify(next)), 300);
+  }, [tab]);
   const zoom = useCallback((by: number, cx = stage.current!.clientWidth / 2, cy = stage.current!.clientHeight / 2) => {
     const { x, y, z } = cam.current;
     const next = Math.max(0.04, Math.min(2, z * by));

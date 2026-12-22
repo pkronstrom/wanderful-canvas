@@ -39,8 +39,8 @@ test("the index lists boxes and conversations, and only counts hidden ones", asy
 });
 
 test("names cannot break the Markdown", () => {
-  const item = { id: "i", kind: "file", title: "a](b) <i>", text: "" } as Item;
-  const canvas = { name: "x", conversations: [{ id: "c", name: "*odd*" }], exchanges: [exchange("q", `# Head\n\n- [Ferns](https://x.example) and **hostas** ${"word ".repeat(60)}`)], items: [item], private: 0, textOf: async () => undefined };
+  const item = { id: "i", tab: "t", kind: "file", title: "a](b) <i>", text: "" } as Item;
+  const canvas = { name: "x", tabs: [{ id: "t", name: "Main" }], conversations: [{ id: "c", tab: "t", name: "*odd*" }], exchanges: [exchange("q", `# Head\n\n- [Ferns](https://x.example) and **hostas** ${"word ".repeat(60)}`)], items: [item], private: new Map<string, number>(), textOf: async () => undefined };
   const text = indexOf(canvas, () => "files/a](b) <i>.txt");
   expect(text).toContain("- [a\\](b) \\<i\\>](<files/a](b) %3Ci%3E.txt>)");
   expect(text).toMatch(/- \\\*odd\\\* · Head Ferns and hostas (word )+word…\n/);
