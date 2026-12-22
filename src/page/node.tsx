@@ -1,3 +1,4 @@
+import { useFirstModel } from "./picker.tsx";
 import { memo, useLayoutEffect, useRef, useState } from "react";
 import type { ConversationInfo, Exchange, NodeLayout } from "../shared.ts";
 import { useCommands } from "./commands.ts";
@@ -142,6 +143,7 @@ function useBlank({ blank, x, y, drop }: BlankParts, sent?: () => void) {
   const act = useCommands();
   const [text, setText] = useDraft(`blank:${blank.id}`);
   const [sending, setSending] = useState(false);
+  const { picked, row } = useFirstModel(blank.from);
   const discard = () => {
     setText("");
     drop();
@@ -150,24 +152,24 @@ function useBlank({ blank, x, y, drop }: BlankParts, sent?: () => void) {
     if (!text.trim() || sending) return;
     setSending(true);
     // The branch keeps this id, so sending it again after a lost reply does not make a second one.
-    if (await act.branch({ id: blank.id, from: blank.from, quote: blank.quote, question: text, questionId: `${blank.id}-1`, items: blank.items }, { x, y })) {
+    if (await act.branch({ id: blank.id, from: blank.from, quote: blank.quote, question: text, questionId: `${blank.id}-1`, items: blank.items, model: picked }, { x, y })) {
       sent?.();
       discard();
     } else setSending(false);
   };
-  return { text, setText, sending, discard, send, title: blank.from ? "New branch" : "New conversation", about: blank.edit ? "Your earlier message, to change and ask again. The old answer and its branches stay as they are." : blank.from ? `From “${blank.label}”. The agent knows everything up to there.` : "Starts without any history." };
+  return { text, setText, sending, discard, send, row, title: blank.from ? "New branch" : "New conversation", about: blank.edit ? "Your earlier message, to change and ask again. The old answer and its branches stay as they are." : blank.from ? `From “${blank.label}”. The agent knows everything up to there.` : "Starts without any history." };
 }
 
-function BlankForm({ of: { text, setText, sending, send }, field, onEscape }: { of: ReturnType<typeof useBlank>; field: React.RefObject<HTMLTextAreaElement | null>; onEscape: (event: React.KeyboardEvent) => void }) {
+function BlankForm({ of: { text, setText, sending, send, row }, field, onEscape }: { of: ReturnType<typeof useBlank>; field: React.RefObject<HTMLTextAreaElement | null>; onEscape: (event: React.KeyboardEvent) => void }) {
   return (
-    <form className="cp" onSubmit={(event) => { event.preventDefault(); void send(); }}>
+    <><form className="cp" onSubmit={(event) => { event.preventDefault(); void send(); }}>
       <textarea ref={field} rows={2} name="question" aria-label="First question" placeholder="What do you want to explore?" value={text} onChange={(event) => setText(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); }
           if (event.key === "Escape") onEscape(event);
         }} />
       <button className="go" aria-label="Send" title="Send" disabled={!text.trim() || sending}><Icon name="send" /></button>
-    </form>
+    </form>{row}</>
   );
 }
 

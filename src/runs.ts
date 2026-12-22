@@ -264,14 +264,14 @@ export class Project {
    * Starts a conversation with its first question: from the end of an exchange, or with no history. The page makes both
    * ids, so sending the same one twice is harmless.
    */
-  async branch(b: { id: string; from?: string; quote?: string; questionId: string; question: string; items?: string[] }, defaultModel?: ModelRef): Promise<void> {
+  async branch(b: { id: string; from?: string; quote?: string; questionId: string; question: string; items?: string[]; model?: ModelRef }, defaultModel?: ModelRef): Promise<void> {
     if (!b.question.trim()) throw new UserError("Write a question first.");
     // Before anything is made: a box may be removed while its text is on the way.
     await this.textsOf(b.items);
     await this.inLine(async () => {
       if (this.conversations.has(b.id)) return;
       if (b.from === undefined) {
-        const model = [...this.conversations.values()].findLast((row) => row.model)?.model ?? defaultModel;
+        const model = b.model ?? [...this.conversations.values()].findLast((row) => row.model)?.model ?? defaultModel;
         await this.boxes.check(true);
         // Before anything is made, so a refused question leaves no empty conversation behind.
         await this.gather(b.items, model);
@@ -283,8 +283,9 @@ export class Project {
       if (!exchange.closed) throw new UserError("Wait until this answer has ended, then branch from it.");
       if (exchange.lastEntry === undefined) throw new UserError("This question was never sent, so there is nothing to branch from.");
       const quote = b.quote?.trim().slice(0, MAX_QUOTE) || undefined;
-      await this.gather(b.items, parent.model);
-      return this.add(b.id, parent.model, { exchange, quote });
+      const model = b.model ?? parent.model;
+      await this.gather(b.items, model);
+      return this.add(b.id, model, { exchange, quote });
     });
     await this.ask(b.id, b.questionId, b.question, b.items);
   }

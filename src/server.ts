@@ -61,6 +61,13 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
 
   const defaultModel = async (): Promise<ModelRef | undefined> => (await access.state()).suggested;
 
+  /** A model that a request names, when it can be used. */
+  const wantedModel = async (body: Body): Promise<ModelRef> => {
+    const model: ModelRef = { provider: text(body, "provider"), modelId: text(body, "modelId"), thinking: optional(body, "thinking") as Thinking | undefined };
+    if (!(await access.state()).models.some((known) => known.provider === model.provider && known.modelId === model.modelId)) throw new UserError("This model is not available.");
+    return model;
+  };
+
   async function call(method: string, path: string[], body: Body): Promise<unknown> {
     const [area, id, what, item] = path;
     if (area === "projects" && !id) {
@@ -99,7 +106,7 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
       if (what === "open") return { conversation: await project.conversation(await defaultModel()) };
       if (what === "branch" && method === "POST") {
         const { id: conversation, questionId, question } = { id: text(body, "id"), questionId: text(body, "questionId"), question: text(body, "question") };
-        return project.branch({ id: conversation, from: optional(body, "from"), quote: optional(body, "quote"), questionId, question, items: list(body.items) }, await defaultModel());
+        return project.branch({ id: conversation, from: optional(body, "from"), quote: optional(body, "quote"), questionId, question, items: list(body.items), model: body.model ? await wantedModel(body.model as Body) : undefined }, await defaultModel());
       }
       if (what === "others" && method === "GET") return project.others();
       if (what === "show-folder" && method === "POST") return showFolder(project.info.path);
@@ -166,12 +173,8 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
           }
           case "instructions":
             return project.useNewInstructions(item);
-          case "model": {
-            const model: ModelRef = { provider: text(body, "provider"), modelId: text(body, "modelId"), thinking: optional(body, "thinking") as Thinking | undefined };
-            if (!(await access.state()).models.some((known) => known.provider === model.provider && known.modelId === model.modelId))
-              throw new UserError("This model is not available.");
-            return db.set("model", await project.setModel(item, model));
-          }
+          case "model":
+            return db.set("model", await project.setModel(item, await wantedModel(body)));
         }
       }
     }

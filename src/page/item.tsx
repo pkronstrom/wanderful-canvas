@@ -1,3 +1,4 @@
+import { useFirstModel } from "./picker.tsx";
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { FileRef, Item, NodeLayout, Told, UsedItem } from "../shared.ts";
 import { follow, merge } from "../merge.ts";
@@ -274,6 +275,7 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, act
   const [sending, setSending] = useState(false);
   /** The same words keep the same ids until they are taken. */
   const pending = useRef<{ text: string; id: string }>(undefined);
+  const { picked, pick, row: modelRow } = useFirstModel();
   const field = useRef<HTMLTextAreaElement>(null);
   const { slim, asked, setAsked, toggle } = useAsking(active);
   // What was just added takes a question right away, except on a phone, where that would open the keyboard.
@@ -291,9 +293,10 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, act
     if (!text.trim() || sending) return;
     if (pending.current?.text !== text) pending.current = { text, id: crypto.randomUUID() };
     setSending(true);
-    if (await act.branch({ id: pending.current.id, question: text, questionId: `${pending.current.id}-1`, items: [id] }, { x: x + ((open ? layout?.w : layout?.lowW) ?? ITEM_WIDTH) + 110, y })) {
+    if (await act.branch({ id: pending.current.id, question: text, questionId: `${pending.current.id}-1`, items: [id], model: picked }, { x: x + ((open ? layout?.w : layout?.lowW) ?? ITEM_WIDTH) + 110, y })) {
       pending.current = undefined;
       setText("");
+      pick(undefined);
     }
     setSending(false);
   };
@@ -321,12 +324,12 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, act
           <div className="ibody">
             {item.problem ? <Trouble item={item} /> : item.kind === "note" ? (reading ? <div className="nv" data-passage={item.id}><Markdown text={item.text} breaks /></div> : <NoteBody item={item} focus={focus && !hidden && !item.text} />) : item.kind === "image" ? <Picture item={item} /> : item.kind === "link" ? <LinkBody item={item} /> : <FileBody item={item} />}
           </div>
-          {asking && <form className="cp" onSubmit={(event) => { event.preventDefault(); void send(); }}>
+          {asking && <div className={`qa ${text || picked ? "has" : ""}`}><form className="cp" onSubmit={(event) => { event.preventDefault(); void send(); }}>
             <textarea ref={field} rows={1} name="question" value={text} aria-label={`Ask about ${title}`} placeholder="Ask about this" onChange={(event) => { delete event.target.dataset.fresh; setText(event.target.value); }}
               onPointerDown={(event) => delete event.currentTarget.dataset.fresh} onBlur={(event) => delete event.target.dataset.fresh}
               onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } if (event.key === "Escape" && asked && !text) { event.stopPropagation(); setAsked(false); } }} />
             <button className="go" aria-label="Send" title="Send" disabled={!text.trim() || sending}><Icon name="send" /></button>
-          </form>}
+          </form>{modelRow}</div>}
         </>
       )}
       <div className={`rz ${open ? "" : "side"}`} data-size={id} />

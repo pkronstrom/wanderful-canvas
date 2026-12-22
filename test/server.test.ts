@@ -95,6 +95,7 @@ test("open a folder, pick a model, ask, and follow the answer", async () => {
   expect((await (await call("models")).json()) as ModelsState).toMatchObject({ suggested: { provider: "faux", modelId: "faux-1" }, models: [{ main: true, levels: ["off"] }] });
   expect((await call(`${at}/model`, { provider: "faux", modelId: "nope" })).status).toBe(400);
   expect((await call(`${at}/model`, { provider: "faux", modelId: "faux-1" })).status).toBe(200);
+  expect((await call(`projects/${id}/branch`, { id: "b", questionId: "bq", question: "hi", model: { provider: "faux", modelId: "nope" } })).status).toBe(400);
   const stop = new AbortController();
   const live = await fetch(`${origin}/api/projects/${id}/live`, { headers: { authorization: `Bearer ${key}` }, signal: stop.signal });
   expect((await call(`${at}/ask`, { id: "a", question: "hi" })).status).toBe(200);

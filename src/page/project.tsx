@@ -9,7 +9,7 @@ import { DueContext, ItemsContext, NoteReader, ReaderContext } from "./item.tsx"
 import { MapView } from "./map.tsx";
 import { keepLook, type Look, nextSize, readLook } from "./look.ts";
 import { nameOf, statusOf, useStable } from "./model.ts";
-import { ModelPicker, ModePicker } from "./picker.tsx";
+import { ModelPicker, ModelsContext, ModePicker } from "./picker.tsx";
 import { Icon } from "./parts.tsx";
 import { PassageAsk } from "./passage.tsx";
 import { PlaceChoice } from "./place.tsx";
@@ -117,6 +117,14 @@ export function ProjectView({ id }: { id: string }) {
   const now = useRef({ state, active, past, reader: shownReader });
   now.current = { state, active, past, reader: shownReader };
 
+  /** The same as the server picks when nobody chose. */
+  const firstModels = useMemo(() => ({
+    models: models?.models ?? [],
+    usual: (from?: string) => {
+      const parent = from && state?.exchanges.find((one) => one.id === from)?.conversationId;
+      return parent ? state?.conversations.find((one) => one.id === parent)?.model : (state?.conversations.findLast((one) => one.model)?.model ?? suggested);
+    },
+  }), [models, state?.conversations, state?.exchanges, suggested]);
   const act = useMemo<Commands>(() => {
     const send = async (path: string, body?: unknown): Promise<boolean> => {
       setError(undefined);
@@ -319,7 +327,7 @@ export function ProjectView({ id }: { id: string }) {
   const setPlace = (place: Place) => post(`projects/${id}/place`, { place }).catch(fail);
   const asking = visible.filter((item) => item.id !== active && statusOf(item, state.exchanges.filter((one) => one.conversationId === item.id)).kind === "asking");
   return (
-    <CommandsContext value={act}><SlimContext value={look.theme === "minimal"}>
+    <CommandsContext value={act}><ModelsContext value={firstModels}><SlimContext value={look.theme === "minimal"}>
       <ItemsContext value={items}>
       <DueContext value={due}><ReaderContext value={shownNote?.id}>
       <div className="page">
@@ -382,7 +390,7 @@ export function ProjectView({ id }: { id: string }) {
       </div>
       </ReaderContext></DueContext>
       </ItemsContext>
-    </SlimContext></CommandsContext>
+    </SlimContext></ModelsContext></CommandsContext>
   );
 }
 

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai/providers/faux";
 import { pathOf } from "../src/path.ts";
 import { folders, openProject } from "./helpers.ts";
 
@@ -143,4 +144,22 @@ test("branches, names, places and unread marks are there after a restart", async
   expect(p.map().layout).toMatchObject([{ id: a, w: 500, h: 400, open: false, lowW: 260, lowH: 120 }]);
   await ask("go on", a);
   expect(answer(a)).toBe("Seen: one | a | go on");
+});
+
+test("the first question of a branch or a new conversation goes to the model picked for it, and the parent keeps its own", async () => {
+  const small = fauxProvider({ provider: "small", models: [{ id: "small-1" }] });
+  small.setResponses([fauxAssistantMessage("Small here"), fauxAssistantMessage("Small again")]);
+  p.fake.models.setProvider(small.provider);
+  const model = { provider: "small", modelId: "small-1" };
+  const one = await ask("one");
+  for (const from of [one.id, undefined]) {
+    const id = crypto.randomUUID();
+    await p.project.branch({ id, from, questionId: `${id}-q`, question: "short, please", model });
+    await done(id);
+    expect(answer(id)).toStartWith("Small");
+    expect(p.view(id).conversation.model).toMatchObject(model);
+  }
+  expect(p.view().conversation.model).toMatchObject(p.fake.model);
+  await ask("two");
+  expect(answer(p.id)).toBe("Seen: one | two");
 });

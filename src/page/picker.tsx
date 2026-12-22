@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { createContext, useContext, useRef, useState } from "react";
 import type { Mode, ModelInfo, ModelRef, Thinking } from "../shared.ts";
 
 const PROVIDERS: Record<string, string> = { openai: "OpenAI", anthropic: "Claude", local: "Local" };
@@ -41,6 +41,16 @@ export function ModelPicker({ name, model, models, pick }: { name: string; model
       )}
     </>
   );
+}
+
+/** The models there are, and which one a new conversation gets by itself. `from`: the answer it branches from. */
+export const ModelsContext = createContext<{ models: ModelInfo[]; usual(from?: string): ModelRef | undefined }>({ models: [], usual: () => undefined });
+/** The model for a conversation that is not there yet. `picked` is only there when the user chose one. */
+export function useFirstModel(from?: string) {
+  const { models, usual } = useContext(ModelsContext);
+  const [picked, pick] = useState<ModelRef>();
+  const row = models.length > 0 && <div className="fm"><ModelPicker name="the new conversation" model={picked ?? usual(from)} models={models} pick={pick} /></div>;
+  return { picked, pick, row };
 }
 
 const MODES: Record<Mode, string> = { ask: "Ask first", edits: "Allow edits", auto: "Auto" };

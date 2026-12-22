@@ -2,7 +2,7 @@ import { createContext, useContext } from "react";
 import type { Made } from "./incoming.ts";
 import type { Item, Mode, ModelRef, NodeLayout } from "../shared.ts";
 
-export type Branch = { id: string; from?: string; quote?: string; question: string; questionId: string; items?: string[] };
+export type Branch = { id: string; from?: string; quote?: string; question: string; questionId: string; items?: string[]; /** Another one than it would get by itself. */ model?: ModelRef };
 
 /** Everything the map can ask for. The map knows only this, not where it is running or who answers. */
 export type Commands = {
