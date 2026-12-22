@@ -7,6 +7,7 @@ import { fakeModels } from "./fake.ts";
 import { UserError } from "../src/errors.ts";
 
 // No test asks the real web.
+Project.still = async () => { throw new UserError("Not in tests."); };
 Project.reader = async () => { throw new UserError("Not in tests."); };
 
 export function folders() {

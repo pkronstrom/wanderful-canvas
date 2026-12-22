@@ -69,11 +69,14 @@ function FileBody({ item }: { item: Item }) {
 function LinkBody({ item }: { item: Item }) {
   const [playing, setPlaying] = useState(false);
   const video = videoOf(item.text);
+  const { address } = useFile(item.small);
   return (
     <>
       {video && (playing
         ? <iframe src={`https://www.youtube-nocookie.com/embed/${video.id}?autoplay=1&start=${video.start}`} title="Video" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" referrerPolicy="strict-origin-when-cross-origin" sandbox="allow-scripts allow-same-origin allow-presentation allow-popups" />
-        : <button className="play" onClick={() => setPlaying(true)}><Icon name="play" />Play from YouTube</button>)}
+        : address
+          ? <button className="play poster" onClick={() => setPlaying(true)} aria-label="Play from YouTube" title="Play from YouTube"><img src={address} alt="" draggable={false} /><span><Icon name="play" /></span></button>
+          : <button className="play" onClick={() => setPlaying(true)}><Icon name="play" />Play from YouTube</button>)}
       <p className="what"><a href={item.text} target="_blank" rel="noopener noreferrer">{item.text}</a></p>
       <Found item={item} />
     </>

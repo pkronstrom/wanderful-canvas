@@ -53,7 +53,7 @@ export type Item = {
   text: string;
   /** What was dropped. For a link: the text that was found there. */
   file?: FileRef;
-  /** What agents are sent instead: a smaller copy of a picture, or the text of a PDF. */
+  /** What agents are sent instead: a smaller copy of a picture, or the text of a PDF. For a video: its still, which only the page shows. */
   small?: FileRef;
   /** Counts up when it changes after an agent was given it. */
   version: number;

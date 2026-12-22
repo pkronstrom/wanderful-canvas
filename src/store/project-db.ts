@@ -553,7 +553,7 @@ async function putVersion(tx: SqliteExecutor, item: Item): Promise<void> {
   const file = (value: FileRef | undefined) => (value ? JSON.stringify(value) : null);
   await tx.run(
     `INSERT INTO item_version VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT DO UPDATE SET title = excluded.title, text = excluded.text, gives = excluded.gives, created_at = excluded.created_at`,
+     ON CONFLICT DO UPDATE SET title = excluded.title, text = excluded.text, small = excluded.small, gives = excluded.gives, created_at = excluded.created_at`,
     item.id, item.version, item.title, item.text, file(item.file), file(item.small), item.gives, Date.now(),
   );
 }

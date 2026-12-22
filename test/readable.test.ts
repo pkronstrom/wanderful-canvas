@@ -159,3 +159,28 @@ test("a dropped PDF gives its words", async () => {
   expect(item(id)).toMatchObject({ title: "plan.pdf", gives: "all", path: "files/plan.pdf" });
   expect(p.answer()).toContain("Dig in April");
 });
+
+test("a video keeps its still, also without captions, and agents are not told of it", async () => {
+  await p.project.close();
+  const none = Project.still;
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
+  const wanted: string[] = [];
+  Project.still = async (id) => (wanted.push(id), png);
+  p = await openProject(base);
+  Project.still = none;
+  const id = await link("https://youtu.be/abcdefghijk");
+  let_(new Error("no captions"));
+  await p.until("the end of it", () => item(id).reading?.problem);
+  expect(wanted).toEqual(["abcdefghijk"]);
+  expect(item(id)).toMatchObject({ version: 1, gives: "name", small: { mime: "image/png", size: png.length } });
+  p.project.readItem(id);
+  let_({ title: "Ponds", text: "words" });
+  await p.until("the text", () => !item(id).reading);
+  const { small } = item(id);
+  await p.project.close();
+  p = await openProject(base);
+  expect(item(id)).toMatchObject({ small: small!, gives: "all", version: 2 });
+  await p.project.ask(p.id, "q", "What?", [id]);
+  await p.ended();
+  expect(p.answer()).toContain("words");
+});

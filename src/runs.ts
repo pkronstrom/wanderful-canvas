@@ -3,7 +3,8 @@ import { inGit } from "./canvas/folder.ts";
 import { indexOf, transcriptOf } from "./canvas/index-file.ts";
 import { Changed, UserError } from "./errors.ts";
 import { changedLines, merge } from "./merge.ts";
-import { webPicture } from "./pictures.ts";
+import { stillOf, webPicture } from "./pictures.ts";
+import { videoOf } from "./video.ts";
 import { createHash } from "node:crypto";
 import { basename, join, relative, resolve } from "node:path";
 import { Engine, ENGINE_VERSION, type Live, projectInstructions } from "./engine/index.ts";
@@ -473,6 +474,8 @@ export class Project {
   /** Reads what is behind an address. Tests put their own here. */
   static reader: (address: string) => Promise<Readable> = (address) => readLink(address);
   private reader = Project.reader;
+  static still: (id: string) => Promise<Uint8Array> = stillOf;
+  private still = Project.still;
 
   /** Texts that are being fetched. A question waits for those that go with it. */
   private readings = new Map<string, Promise<void>>();
@@ -502,6 +505,28 @@ export class Project {
     this.readings.set(id, work);
   }
   private async fetchText(item: Item): Promise<void> {
+    const video = item.kind === "link" ? videoOf(item.text) : undefined;
+    // Also when there are no captions. Without the still, the box is only plainer.
+    const still = video && this.addStill(item.id, video.id).catch(() => {});
+    try {
+      await this.fetchWords(item);
+    } finally {
+      await still;
+    }
+  }
+  private async addStill(id: string, video: string): Promise<void> {
+    const bytes = await this.still(video);
+    if (this.closing) return;
+    await this.inLine(async () => {
+      const now = this.items.get(id)!;
+      if (now.removed) return;
+      // Not a new version: for an agent nothing changed.
+      const next: Item = { ...now, small: { hash: this.files.add(bytes), mime: imageType(bytes)!, size: bytes.length } };
+      await this.db.setItem(next);
+      this.setItem(next);
+    });
+  }
+  private async fetchWords(item: Item): Promise<void> {
     const bytes = item.kind === "file" ? await this.files.read(item.file!.hash) : undefined;
     if (item.kind === "file" && !bytes) throw new UserError("The file is not there any more.");
     const { title, text } = bytes ? await readApart({ kind: "pdf", name: item.title }, bytes) : await this.reader(item.text);
