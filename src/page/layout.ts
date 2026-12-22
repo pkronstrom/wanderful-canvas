@@ -101,11 +101,119 @@ export function ends(a: Rect, b: Rect, y?: number): { x1: number; y1: number; x2
   return { x1: forward ? a.x + a.w : a.x, y1, x2: forward ? b.x : b.x + b.w, y2: inside(b, y1) };
 }
 
-/** A line with square corners from the side of one box to the side of another. `shift` keeps lines beside each other apart. */
-export function wire(x1: number, y1: number, x2: number, y2: number, shift = 0): string {
-  const middle = (x1 + x2) / 2 + (Math.abs(x2 - x1) > 80 ? shift : 0);
-  const [sx, sy] = [Math.sign(x2 - x1) || 1, Math.sign(y2 - y1) || 1];
-  const r = Math.min(5, Math.abs(y2 - y1) / 2, Math.abs(x2 - x1) / 2);
-  if (r < 1) return `M${x1} ${y1}L${x2} ${y2}`;
-  return `M${x1} ${y1}L${middle - sx * r} ${y1}Q${middle} ${y1} ${middle} ${y1 + sy * r}L${middle} ${y2 - sy * r}Q${middle} ${y2} ${middle + sx * r} ${y2}L${x2} ${y2}`;
+type Point = [x: number, y: number];
+/** A line through these points, with small round corners. */
+function through(points: Point[]): string {
+  // Without the points that change nothing.
+  const at = points.filter(([x, y], i) => {
+    const [before, after] = [points[i - 1], points[i + 1]];
+    return !before || !after || !((before[0] === x && x === after[0]) || (before[1] === y && y === after[1]));
+  });
+  let path = `M${at[0]![0]} ${at[0]![1]}`;
+  for (let i = 1; i < at.length - 1; i++) {
+    const [[ax, ay], [x, y], [bx, by]] = [at[i - 1]!, at[i]!, at[i + 1]!];
+    const [before, after] = [Math.hypot(x - ax, y - ay), Math.hypot(bx - x, by - y)];
+    const r = Math.min(5, before / 2, after / 2);
+    if (r < 1) path += `L${x} ${y}`;
+    else path += `L${x - ((x - ax) / before) * r} ${y - ((y - ay) / before) * r}Q${x} ${y} ${x + ((bx - x) / after) * r} ${y + ((by - y) / after) * r}`;
+  }
+  return `${path}L${at.at(-1)![0]} ${at.at(-1)![1]}`;
+}
+
+/** A line with square corners from the side of one box to the side of another. */
+export function wire(x1: number, y1: number, x2: number, y2: number): string {
+  const middle = (x1 + x2) / 2;
+  return through([[x1, y1], [middle, y1], [middle, y2], [x2, y2]]);
+}
+
+const APART = 7;
+/** How many boxes a line runs under. */
+const under = (points: Point[], boxes: Rect[]) =>
+  boxes.filter((box) => points.some(([x, y], i) => {
+    const next = points[i + 1];
+    return next && Math.max(x, next[0]) > box.x + 2 && Math.min(x, next[0]) < box.x + box.w - 2 && Math.max(y, next[1]) > box.y + 2 && Math.min(y, next[1]) < box.y + box.h - 2;
+  })).length;
+const lengthOf = (points: Point[]) => points.reduce((sum, [x, y], i) => (i ? sum + Math.abs(x - points[i - 1]![0]) + Math.abs(y - points[i - 1]![1]) : 0), 0);
+
+/**
+ * All lines of the map, planned together: lines from one box do not lie on each other or cross where that can be helped,
+ * and go round the boxes in between. `y` is how far down in its first box a line has to start.
+ */
+export function route(lines: { from: string; to: string; y?: number }[], rects: ReadonlyMap<string, Rect>): ({ path: string; x: number; y: number } | undefined)[] {
+  const all = lines.map((line) => {
+    const [a, b] = [rects.get(line.from), rects.get(line.to)];
+    if (!a || !b) return undefined;
+    const at = ends(a, b, line.y);
+    const upright = at.x1 === at.x2 && at.y1 !== at.y2;
+    const dir = at.x1 === a.x ? -1 : 1;
+    const points: Point[] = [[at.x1, at.y1], [at.x2, at.y2]];
+    return { line, a, b, ...at, upright, dir, turn: (at.x1 + at.x2) / 2, points };
+  });
+  const sides = new Map<string, NonNullable<(typeof all)[number]>[]>();
+  for (const one of all) if (one && !one.upright) sides.set(`${one.line.from} ${one.dir}`, [...(sides.get(`${one.line.from} ${one.dir}`) ?? []), one]);
+
+  for (const side of sides.values()) {
+    side.sort((a, b) => a.y1 - b.y1 || a.b.y - b.b.y);
+    side.forEach((one, i) => {
+      const before = side[i - 1];
+      if (before && one.y1 < before.y1 + APART && before.y1 + APART < one.a.y + one.a.h) {
+        one.y1 = before.y1 + APART;
+        one.y2 = Math.max(one.b.y + EDGE, Math.min(one.b.y + Math.max(EDGE, one.b.h - EDGE), one.y1));
+      }
+    });
+    // Going down, the lowest one turns first. Going up, the highest. Then none has to cross another.
+    const turning = side.filter((one) => one.y1 !== one.y2);
+    const order = [...turning.filter((one) => one.y2 < one.y1), ...turning.filter((one) => one.y2 > one.y1).reverse()];
+    const gap = Math.min(...order.map((one) => Math.max(0, (one.x2 - one.x1) * one.dir)));
+    const step = Math.min(APART + 2, gap / (order.length + 1));
+    order.forEach((one, i) => (one.turn = one.x1 + one.dir * (gap / 2 + (i - (order.length - 1) / 2) * step)));
+  }
+
+  /** The long parts of lines that have their place, so another one from somewhere else goes beside them. */
+  const taken: { x: number; from: number; to: number; box: string }[] = [];
+  const channels: { y: number; from: number; to: number }[] = [];
+  return all.map((one) => {
+    if (!one) return undefined;
+    const { a, b, dir } = one;
+    const others = [...rects].filter(([id]) => id !== one.line.from && id !== one.line.to).map(([, rect]) => rect);
+    if (!one.upright && one.y1 !== one.y2) {
+      const [from, to] = [Math.min(one.y1, one.y2), Math.max(one.y1, one.y2)];
+      const free = (x: number) => !taken.some((it) => it.box !== one.line.from && Math.abs(it.x - x) < APART - 1 && it.from < to && it.to > from);
+      const room = Math.abs(one.x2 - one.x1) / 2 - 12;
+      const found = [0, 1, -1, 2, -2, 3, -3].map((n) => one.turn + n * APART).find((x) => Math.abs(x - (one.x1 + one.x2) / 2) <= Math.max(room, 0) && free(x));
+      one.turn = found ?? one.turn;
+      one.points = [[one.x1, one.y1], [one.turn, one.y1], [one.turn, one.y2], [one.x2, one.y2]];
+    }
+    const cost = (points: Point[]) => under(points, others) * 2000 + lengthOf(points) + points.length * 20;
+    if (under(one.points, others)) {
+      let best = one.points;
+      const ways: Point[][] = [];
+      if (one.upright) {
+        const y = (box: Rect) => box.y + Math.min(EDGE, box.h / 2);
+        for (const x of [Math.max(a.x + a.w, b.x + b.w) + 18, Math.min(a.x, b.x) - 18]) {
+          const right = x > a.x;
+          ways.push([[right ? a.x + a.w : a.x, y(a)], [x, y(a)], [x, y(b)], [right ? b.x + b.w : b.x, y(b)]]);
+        }
+      } else {
+        const [low, high] = [Math.min(one.x1, one.x2), Math.max(one.x1, one.x2)];
+        const middle = (one.y1 + one.y2) / 2;
+        const between = others.filter((box) => box.x < high && box.x + box.w > low).flatMap((box) => [box.y - 14, box.y + box.h + 14]);
+        const near = between.sort((p, q) => Math.abs(p - middle) - Math.abs(q - middle)).slice(0, 24);
+        const [out, into] = [one.x1 + dir * 18, one.x2 - dir * 18];
+        for (const y of near) {
+          const lane = [0, 1, -1].map((n) => y + n * 5).find((y) => !channels.some((it) => Math.abs(it.y - y) < 4 && it.from < high && it.to > low)) ?? y;
+          for (const turn of [one.turn, out]) ways.push([[one.x1, one.y1], [turn, one.y1], [turn, lane], [into, lane], [into, one.y2], [one.x2, one.y2]]);
+        }
+      }
+      for (const way of ways) if (cost(way) < cost(best)) best = way;
+      one.points = best;
+    }
+    one.points.forEach(([x, y], i) => {
+      const next = one.points[i + 1];
+      if (!next) return;
+      if (next[0] === x) taken.push({ x, from: Math.min(y, next[1]), to: Math.max(y, next[1]), box: one.line.from });
+      else if (i > 0 && i < one.points.length - 2) channels.push({ y, from: Math.min(x, next[0]), to: Math.max(x, next[0]) });
+    });
+    return { path: through(one.points), x: one.points[0]![0], y: one.points[0]![1] };
+  });
 }

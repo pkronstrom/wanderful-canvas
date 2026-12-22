@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { type Box, beside, ends, nearest, organize, place, type Rect, settle } from "../src/page/layout.ts";
+import { type Box, beside, ends, nearest, organize, place, type Rect, settle, route } from "../src/page/layout.ts";
 
 const overlaps = (rects: Map<string, Rect>) => {
   const all = [...rects.values()];
@@ -67,4 +67,31 @@ test("a line enters a box where it is closest", () => {
   // Items have no row to start from: straight when they share a height, and straight down when one is below the other.
   expect(ends({ x: 0, y: 300, w: 250, h: 100 }, beside)).toEqual({ x1: 250, y1: 316, x2: 400, y2: 316 });
   expect(ends({ x: 420, y: 900, w: 200, h: 100 }, beside)).toEqual({ x1: 520, y1: 900, x2: 520, y2: 800 });
+});
+
+/** The straight parts of a path, without its round corners. */
+const partsOf = (path: string) => {
+  const points = [...path.matchAll(/(?:[ML]|Q[-\d.]+ [-\d.]+ )([-\d.]+) ([-\d.]+)/g)].map((m) => [Number(m[1]), Number(m[2])] as const);
+  return points.slice(1).map((to, i) => ({ x: Math.min(points[i]![0], to[0]), y: Math.min(points[i]![1], to[1]), X: Math.max(points[i]![0], to[0]), Y: Math.max(points[i]![1], to[1]) }));
+};
+const touches = (a: string, b: string) => partsOf(a).some((p) => partsOf(b).some((q) => p.x <= q.X && q.x <= p.X && p.y <= q.Y && q.y <= p.Y));
+
+test("branches of one box neither share a line nor cross", () => {
+  const rects = new Map(Object.entries({ a: { x: 0, y: 0, w: 300, h: 800 }, one: { x: 600, y: 0, w: 300, h: 370 }, two: { x: 600, y: 440, w: 300, h: 700 }, three: { x: 600, y: 1200, w: 300, h: 300 } }));
+  const ways = route([{ from: "a", to: "three", y: 290 }, { from: "a", to: "one", y: 160 }, { from: "a", to: "two", y: 160 }], rects).map((way) => way!.path);
+  expect(touches(ways[0]!, ways[1]!)).toBe(false);
+  expect(touches(ways[0]!, ways[2]!)).toBe(false);
+  expect(touches(ways[1]!, ways[2]!)).toBe(false);
+});
+
+test("a line goes round the box in between, and stays straight when nothing is there", () => {
+  const [a, wall, b] = [{ x: 0, y: 0, w: 300, h: 300 }, { x: 400, y: -50, w: 300, h: 400 }, { x: 800, y: 0, w: 300, h: 300 }];
+  const under = (path: string) => partsOf(path).some((p) => p.X > wall.x && p.x < wall.x + wall.w && p.Y > wall.y && p.y < wall.y + wall.h);
+  const line = [{ from: "a", to: "b", y: 100 }];
+  expect(route(line, new Map([["a", a], ["b", b]]))[0]!.path).toBe("M300 100L800 100");
+  expect(under(route(line, new Map([["a", a], ["wall", wall], ["b", b]]))[0]!.path)).toBe(false);
+  // One above the other, with a box between them.
+  const [top, mid, low] = [{ x: 400, y: -500, w: 300, h: 100 }, wall, { x: 400, y: 500, w: 300, h: 100 }];
+  expect(under(route([{ from: "top", to: "low" }], new Map([["top", top], ["mid", mid], ["low", low]]))[0]!.path)).toBe(false);
+  expect(route([{ from: "a", to: "gone" }], new Map([["a", a]]))).toEqual([undefined]);
 });

@@ -4,7 +4,7 @@ import type { ConversationInfo, Exchange, MapState, NodeLayout } from "../shared
 import { messageOf, SignedOut } from "./api.ts";
 import { type Choice, Menu, type MenuAt } from "./menu.tsx";
 import { useCommands } from "./commands.ts";
-import { beside, type Box, clear, ends, nearest, organize, place, type Rect, settle, wire } from "./layout.ts";
+import { beside, type Box, clear, nearest, organize, place, type Rect, route, settle, wire } from "./layout.ts";
 import { huesOf, nameOf, parentOf, useByConversation, useStable } from "./model.ts";
 import { TOUCH } from "./look.ts";
 import { type Blank, BlankNode, BlankReader, Node, WIDTH } from "./node.tsx";
@@ -861,30 +861,30 @@ function Edges({ rects, lines, world, tick, zoom, near, dim, loose }: {
     setStarts((before) => (JSON.stringify(before) === JSON.stringify(next) ? before : next));
   });
   void tick;
+  const ways = route(lines.map((line) => ({ from: line.from, to: line.to, y: line.exchange ? (starts[line.to]?.y ?? 16) : undefined })), rects);
   return (
     <>
     <svg className={`edges ${dim ? "dim" : ""}`} aria-hidden="true">
       {lines.map((line, index) => {
-        const [a, b] = [rects.get(line.from), rects.get(line.to)];
-        if (!a || !b) return null;
-        const { x1, y1, x2, y2 } = ends(a, b, line.exchange ? (starts[line.to]?.y ?? 16) : undefined);
+        const way = ways[index];
+        if (!way) return null;
         return (
           <g key={keyOf(line)} className={`${line.lit ? "lit" : ""} ${line.next ? "next" : ""} ${line.made ? "made" : ""}`} style={{ ["--bc" as string]: line.hue }}>
-            <path d={wire(x1, y1, x2, y2, ((index % 5) - 2) * 9)} />
-            <circle cx={x1} cy={y1} r="4" />
+            <path d={way.path} />
+            <circle cx={way.x} cy={way.y} r="4" />
           </g>
         );
       })}
       {loose && <path className="loose" d={wire(loose.from.x, loose.from.y, loose.to.x, loose.to.y)} />}
     </svg>
     <svg className="edges inner" aria-hidden="true">
-      {lines.map((line) => {
+      {lines.map((line, index) => {
         const [a, b, start] = [rects.get(line.from), rects.get(line.to), line.exchange ? starts[line.to] : undefined];
         if (!a || !b || start?.left === undefined || start.right === undefined || !(near.includes(line.from) || near.includes(line.to))) return null;
         const right = b.x + b.w / 2 > a.x + a.w / 2;
         return (
           <g key={line.to} className={line.lit ? "lit" : ""} style={{ ["--bc" as string]: line.hue }}>
-            <path d={`M${right ? a.x + a.w : a.x} ${a.y + start.y}H${a.x + (right ? start.right : start.left)}`} />
+            <path d={`M${right ? a.x + a.w : a.x} ${ways[index]?.y ?? a.y + start.y}H${a.x + (right ? start.right : start.left)}`} />
           </g>
         );
       })}
