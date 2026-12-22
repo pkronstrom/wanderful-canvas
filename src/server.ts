@@ -77,6 +77,13 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
       return projects.add(text(body, "path"), place === "suggested" ? undefined : placeOf(place));
     }
     if (area === "canvas" && method === "POST") return projects.newCanvas(optional(body, "about"));
+    if (area === "scratch" && method === "POST") {
+      if (!id) return projects.scratch(text(body, "path"), text(body, "name"), text(body, "brief"), await defaultModel());
+      const { project, projectId, tab } = await projects.scratched(id);
+      if (what === "where") return { project: projectId, tab };
+      if (what === "read") return { text: await project.pickup(tab, { open: text(body, "ref"), from: Number(body.from) || 0 }) };
+      if (what === "changed" || what === "tree") return { text: await project.pickup(tab, { all: what === "tree" }) };
+    }
     if (area === "settings") {
       if (method === "POST") await projects.setCanvases(text(body, "canvases"));
       return { canvases: await projects.canvases() };

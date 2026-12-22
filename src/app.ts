@@ -1,6 +1,7 @@
 import { Database } from "bun:sqlite";
 import { randomBytes } from "node:crypto";
-import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { chmodSync, closeSync, existsSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ModelAccess } from "./engine/models.ts";
 import { Projects } from "./projects.ts";
@@ -10,8 +11,10 @@ import { appDir, privateDir } from "./store/paths.ts";
 import { realPath } from "./tools/rules.ts";
 
 const PORT = 4747;
-type Running = { port: number; secret: string };
+type Running = { port: number; secret: string; pid?: number };
 
+/** Asks the copy that is running. */
+export type Call = <T>(path: string, body?: unknown) => Promise<T>;
 export type App = { address(project?: string): string; add(path: string): Promise<string>; close(): Promise<void> };
 
 /** Held for as long as we run. The system lets go of it even when we are killed. */
@@ -30,9 +33,9 @@ const address = ({ port, secret }: Running, project?: string) =>
   `http://127.0.0.1:${port}/#key=${secret}${project ? `&project=${project}` : ""}`;
 
 /** The copy that is already running, once it answers. */
-async function other(dir: string): Promise<App> {
+async function other(dir: string, limit = 50): Promise<App & { call: Call }> {
   const file = join(dir, "server.json");
-  for (let tries = 0; tries < 50; tries++, await Bun.sleep(100)) {
+  for (let tries = 0; tries < limit; tries++, await Bun.sleep(100)) {
     if (!existsSync(file)) continue;
     const running = JSON.parse(readFileSync(file, "utf8")) as Running;
     const call = (path: string, body?: unknown) =>
@@ -50,9 +53,28 @@ async function other(dir: string): Promise<App> {
         return answer.id;
       },
       close: async () => {},
+      call: async <T>(path: string, body?: unknown) => {
+        const reply = await call(path, body);
+        const answer = (await reply.json()) as T & { error?: string };
+        if (reply.status === 404) throw new Error("The Wanderful that is running is an older version. Restart it.");
+        if (!reply.ok) throw new Error(answer.error);
+        return answer;
+      },
     };
   }
   throw new Error("Wanderful is already running, but does not answer.");
+}
+
+/** The running copy. When there is none, one is started that goes on after we end. */
+export async function running(self: string[]): Promise<App & { call: Call }> {
+  const dir = privateDir(appDir());
+  const there = await other(dir, 1).catch(() => undefined);
+  if (there) return there;
+  // Its address holds the key, so only what goes wrong is kept.
+  const log = openSync(join(dir, "server.log"), "a", 0o600);
+  spawn(self[0]!, [...self.slice(1), "--no-open"], { detached: true, stdio: ["ignore", "ignore", log], cwd: dir }).unref();
+  closeSync(log);
+  return other(dir, 150);
 }
 
 /** Starts the app, or finds the running one. `prepare` lets tests add a model. */
@@ -78,7 +100,7 @@ export async function start(page: Page, prepare?: (access: ModelAccess, db: AppD
   } catch {
     server = listen(0); // the usual port is taken
   }
-  const running = { port: server.port!, secret };
+  const running = { port: server.port!, secret, pid: process.pid };
   writeFileSync(file, JSON.stringify(running), { mode: 0o600 });
   chmodSync(file, 0o600);
   void projects.resume();

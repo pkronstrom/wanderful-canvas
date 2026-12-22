@@ -6,7 +6,7 @@ import { inGit } from "./canvas/folder.ts";
 import { fileName, freeName } from "./canvas/names.ts";
 import type { Models } from "./engine/models.ts";
 import { Project, UserError } from "./runs.ts";
-import type { Choice, Place, ProjectInfo, ProjectListItem } from "./shared.ts";
+import type { Choice, ModelRef, Place, ProjectInfo, ProjectListItem } from "./shared.ts";
 import type { AppDb } from "./store/app-db.ts";
 import { appDir, canvasesDir } from "./store/paths.ts";
 import { isInside, realPath } from "./tools/rules.ts";
@@ -86,6 +86,21 @@ export class Projects {
     const found = statSync(path, { throwIfNoEntry: false });
     if (found && !found.isDirectory()) throw new UserError(`${input} is not a folder.`);
     await this.db.set("canvases", path);
+  }
+
+  /** A new canvas in the project of a folder. `id` names it for later, also after a restart. */
+  async scratch(path: string, name: string, brief: string, model: ModelRef | undefined): Promise<{ id: string; project: string; tab: string; conversation: string }> {
+    if (this.folderAt(path) === realPath(homedir())) throw new UserError("Start this from a project folder.");
+    const { id } = await this.add(path);
+    const made = await (await this.get(id)).scratch(name, brief, model);
+    return { ...made, project: id, id: `${id.slice(0, 8)}-${made.tab.slice(0, 8)}` };
+  }
+  async scratched(id: string): Promise<{ project: Project; projectId: string; tab: string }> {
+    const [, start, tab] = /^([\w]{8})-([\w]{8})$/.exec(id) ?? [];
+    const found = start ? (await this.db.projects()).filter((one) => one.id.startsWith(start)) : [];
+    if (found.length !== 1) throw new UserError("There is no such canvas.");
+    const project = await this.get(found[0]!.id);
+    return { project, projectId: found[0]!.id, tab: project.tabLike(tab!) };
   }
 
   /** Changes whether a canvas is right in its folder or kept apart in it. */

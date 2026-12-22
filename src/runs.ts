@@ -1,5 +1,6 @@
 import { Boxes, MAX_KEPT, readNote } from "./canvas/boxes.ts";
 import { inGit } from "./canvas/folder.ts";
+import { briefOf, treeOf } from "./pickup.ts";
 import { indexOf, transcriptOf } from "./canvas/index-file.ts";
 import { Changed, UserError } from "./errors.ts";
 import { changedLines, merge } from "./merge.ts";
@@ -287,6 +288,37 @@ export class Project {
       this.tell({ type: "tabs", tabs: this.tabs });
       await this.add(crypto.randomUUID(), this.usual(defaultModel), undefined, id);
     });
+  }
+  /** A canvas for exploring something on the side, for an agent in another program. Its brief goes with the first question, and nothing is sent. */
+  async scratch(name: string, brief: string, defaultModel: ModelRef | undefined): Promise<{ tab: string; conversation: string }> {
+    if (!brief.trim()) throw new UserError("Give the canvas a brief.");
+    const tab = crypto.randomUUID();
+    const title = tabName(name);
+    const text = /^#\s/.test(brief) ? brief : `# Brief: ${title}\n\n${brief}`;
+    if (text.length > MAX_NOTE) throw new UserError("This brief is too long.");
+    await this.addTab(tab, title, defaultModel);
+    const conversation = [...this.conversations.values()].find((row) => row.tab === tab)!.id;
+    await this.addItem({ id: briefOf(tab), tab, kind: "note", text, attach: conversation, pin: true });
+    return { tab, conversation };
+  }
+  /** The canvas whose id starts like this. */
+  tabLike(start: string): string {
+    const found = this.tabs.filter((one) => start.length >= 8 && one.id.startsWith(start));
+    if (found.length !== 1) throw new UserError("There is no such canvas.");
+    if (found[0]!.removed) throw new UserError(`The canvas "${found[0]!.name}" was removed. The user can restore it in the View menu.`);
+    return found[0]!.id;
+  }
+  /** What is on one canvas, for an agent in another program. It sees no more than the agents here. */
+  async pickup(tab: string, what: { all: boolean } | { open: string; from?: number }): Promise<string> {
+    await this.inLine(() => this.boxes.check(true));
+    const canvas = this.canvas();
+    if ("all" in what) return treeOf(canvas, tab, what.all);
+    const own = { ...canvas, conversations: canvas.conversations.filter((one) => one.tab === tab), items: canvas.items.filter((one) => one.tab === tab) };
+    const { text, box } = await openBox(own, what.open, what.from).catch((error) => {
+      throw new UserError(error instanceof Error ? error.message : String(error));
+    });
+    const path = own.items.find((one) => one.id === box?.id)?.path;
+    return path ? `File: ${path}\n${text}` : text;
   }
   async renameTab(id: string, wanted: string): Promise<void> {
     await this.inLine(async () => {
