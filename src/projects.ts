@@ -1,12 +1,35 @@
 import { Database } from "bun:sqlite";
-import { existsSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
+import { fileName, freeName } from "./canvas/names.ts";
 import type { Models } from "./engine/models.ts";
 import { Project, UserError } from "./runs.ts";
-import type { ProjectInfo, ProjectListItem } from "./shared.ts";
+import type { Choice, Place, ProjectInfo, ProjectListItem } from "./shared.ts";
 import type { AppDb } from "./store/app-db.ts";
-import { realPath } from "./tools/rules.ts";
+import { canvasesDir } from "./store/paths.ts";
+import { isInside, realPath } from "./tools/rules.ts";
+
+function fullPath(input: string): string {
+  const path = input.trim().replace(/^~(?=\/|$)/, homedir());
+  if (!isAbsolute(path)) throw new UserError("Give the folder's full path, such as ~/Projects/garden.");
+  return realPath(resolve(path));
+}
+
+/** Whether a folder is in a git repository. */
+export function inGit(path: string): boolean {
+  for (let at = path; ; at = dirname(at)) {
+    if (existsSync(join(at, ".git"))) return true;
+    if (dirname(at) === at) return false;
+  }
+}
+
+/** An empty folder is there for the canvas. One with files in it belongs to something else. */
+function suggest(path: string): { suggested: Place; git: boolean } {
+  const git = inGit(path);
+  const empty = readdirSync(path).every((name) => name === ".DS_Store" || name === ".localized");
+  return { suggested: empty && !git ? "expanded" : "contained", git };
+}
 
 /** Every project the app knows, and the open ones. */
 export class Projects {
@@ -23,13 +46,52 @@ export class Projects {
     }));
   }
 
-  /** Adds or finds the project for a folder the user named. */
-  add(input: string): Promise<ProjectInfo> {
-    const path = input.trim().replace(/^~(?=\/|$)/, homedir());
-    if (!isAbsolute(path)) throw new UserError("Give the folder's full path, such as ~/Projects/garden.");
-    const real = realPath(resolve(path));
+  private folderAt(input: string): string {
+    const real = fullPath(input);
     if (!statSync(real, { throwIfNoEntry: false })?.isDirectory()) throw new UserError(`There is no folder at ${input}`);
-    return this.db.projectAt(real);
+    return real;
+  }
+
+  /** The project for a folder the user named, or what to ask before it becomes one. */
+  async look(input: string): Promise<ProjectInfo | Choice> {
+    const path = this.folderAt(input);
+    return (await this.db.known(path)) ? this.db.projectAt(path, "contained") : { choose: true, path, ...suggest(path) };
+  }
+
+  /** Adds or finds the project for a folder. `place` counts only when it is new. */
+  add(input: string, place?: Place): Promise<ProjectInfo> {
+    const path = this.folderAt(input);
+    return this.db.projectAt(path, place ?? suggest(path).suggested);
+  }
+
+  /** A canvas with a folder of its own, named after what it is about. */
+  async newCanvas(about = ""): Promise<ProjectInfo> {
+    const place = await this.canvases();
+    const line = about.trim().split("\n")[0]!;
+    const words = line.length > 60 ? line.slice(0, 60).replace(/\s\S*$/, "") : line;
+    const name = words ? fileName(words, "") : `Canvas ${new Date().toLocaleDateString("sv-SE")}`;
+    try {
+      mkdirSync(place, { recursive: true });
+      const path = join(place, freeName(name, (name) => existsSync(join(place, name))));
+      mkdirSync(path);
+      return await this.db.projectAt(realPath(path), "expanded");
+    } catch (error) {
+      if (error instanceof UserError) throw error;
+      throw new UserError(`No folder could be made in ${place}. Choose another place for new canvases.`);
+    }
+  }
+
+  /** Where new canvases go. */
+  async canvases(): Promise<string> {
+    return (await this.db.setting<string>("canvases")) ?? canvasesDir();
+  }
+
+  async setCanvases(input: string): Promise<void> {
+    const path = fullPath(input);
+    if (path === "/" || path === realPath(homedir()) || isInside(realPath(this.dir), path)) throw new UserError("Choose a folder just for canvases, such as ~/Wanderful.");
+    const found = statSync(path, { throwIfNoEntry: false });
+    if (found && !found.isDirectory()) throw new UserError(`${input} is not a folder.`);
+    await this.db.set("canvases", path);
   }
 
   get(id: string): Promise<Project> {

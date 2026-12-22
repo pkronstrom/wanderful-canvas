@@ -1,6 +1,6 @@
 import { basename, join } from "node:path";
 import { openSqlite, type SqliteDatabase } from "../engine/sqlite.ts";
-import type { ProjectInfo } from "../shared.ts";
+import type { Place, ProjectInfo } from "../shared.ts";
 import { privateDir } from "./paths.ts";
 import { type Upgrade, upgrade } from "./upgrade.ts";
 
@@ -12,7 +12,11 @@ const UPGRADES: Upgrade[] = [
       ) STRICT;
       CREATE TABLE setting (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
     `),
+  // Where the files of the canvas are. Projects from before keep them apart from the user's own.
+  (tx) => tx.exec("ALTER TABLE project ADD COLUMN place TEXT NOT NULL DEFAULT 'contained'"),
 ];
+
+const SELECT = "SELECT id, name, path, opened_at AS openedAt, place FROM project";
 
 /** The project list and settings. */
 export class AppDb {
@@ -26,23 +30,32 @@ export class AppDb {
   }
 
   projects(): Promise<ProjectInfo[]> {
-    return this.db.all<ProjectInfo>("SELECT id, name, path, opened_at AS openedAt FROM project ORDER BY opened_at DESC");
+    return this.db.all<ProjectInfo>(`${SELECT} ORDER BY opened_at DESC`);
   }
 
   project(id: string): Promise<ProjectInfo | undefined> {
-    return this.db.get<ProjectInfo>("SELECT id, name, path, opened_at AS openedAt FROM project WHERE id = ?", id);
+    return this.db.get<ProjectInfo>(`${SELECT} WHERE id = ?`, id);
   }
 
-  /** The project for a folder (a real path), added on first use. */
-  async projectAt(path: string): Promise<ProjectInfo> {
+  known(path: string): Promise<ProjectInfo | undefined> {
+    return this.db.get<ProjectInfo>(`${SELECT} WHERE path = ?`, path);
+  }
+
+  setPlace(id: string, place: Place) {
+    return this.db.run("UPDATE project SET place = ? WHERE id = ?", place, id);
+  }
+
+  /** The project for a folder (a real path), added on first use. `place` counts only then. */
+  async projectAt(path: string, place: Place): Promise<ProjectInfo> {
     await this.db.run(
-      `INSERT INTO project VALUES (?, ?, ?, ?) ON CONFLICT (path) DO UPDATE SET opened_at = excluded.opened_at`,
+      `INSERT INTO project (id, path, name, opened_at, place) VALUES (?, ?, ?, ?, ?) ON CONFLICT (path) DO UPDATE SET opened_at = excluded.opened_at`,
       crypto.randomUUID(),
       path,
       basename(path) || path,
       Date.now(),
+      place,
     );
-    return (await this.db.get<ProjectInfo>("SELECT id, name, path, opened_at AS openedAt FROM project WHERE path = ?", path))!;
+    return (await this.known(path))!;
   }
 
   async setting<T>(key: string): Promise<T | undefined> {

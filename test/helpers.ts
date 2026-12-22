@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ConversationInfo, Exchange, LiveEvent, MapState, Part } from "../src/shared.ts";
+import type { ConversationInfo, Exchange, LiveEvent, MapState, Part, Place } from "../src/shared.ts";
 import { Project } from "../src/runs.ts";
 import { fakeModels } from "./fake.ts";
 
@@ -9,16 +9,17 @@ export function folders() {
   const base = realpathSync(mkdtempSync(join(tmpdir(), "wanderful-")));
   const root = join(base, "project");
   process.env.WANDERFUL_HOME = join(base, "home");
+  process.env.WANDERFUL_CANVASES = join(base, "canvases");
   mkdirSync(root);
   mkdirSync(process.env.WANDERFUL_HOME);
   return { base, root };
 }
 
 /** A project with the fake model, and what the page would show. */
-export async function openProject(base: string, speed?: number, onFailed?: () => void) {
+export async function openProject(base: string, speed?: number, onFailed?: () => void, place: Place = "contained") {
   const fake = fakeModels(speed);
   const problems: string[] = [];
-  const info = { id: "p", name: "project", path: join(base, "project"), openedAt: 0 };
+  const info = { id: "p", name: "project", path: join(base, "project"), openedAt: 0, place };
   const project = await Project.open(info, join(base, "home/projects/p"), fake.models, (message) => problems.push(message), onFailed);
   const id = await project.conversation(fake.model);
   let map!: MapState;

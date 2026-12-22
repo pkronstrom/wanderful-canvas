@@ -1,3 +1,4 @@
+import { UserError } from "./errors.ts";
 import { join } from "node:path";
 import { Engine, ENGINE_VERSION, type Live, projectInstructions } from "./engine/index.ts";
 import { check } from "./engine/checker.ts";
@@ -12,8 +13,7 @@ import { Leftovers } from "./tools/leftovers.ts";
 import { realPath } from "./tools/rules.ts";
 import { Turn } from "./tools/turn.ts";
 
-/** Something the user can correct. The page shows the message. */
-export class UserError extends Error {}
+export { UserError };
 
 type Listener = { send(event: LiveEvent): void; end(): void };
 

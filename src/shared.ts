@@ -123,7 +123,11 @@ export type ConversationInfo = {
 /** Where a conversation is on the map. Without a place or size, the page decides. */
 export type NodeLayout = { id: string; x?: number; y?: number; w?: number; h?: number; open?: boolean };
 
-export type ProjectInfo = { id: string; name: string; path: string; openedAt: number };
+/** Where a canvas keeps its files: right in the project's folder, or apart in `.wanderful` inside it. */
+export type Place = "expanded" | "contained";
+export type ProjectInfo = { id: string; name: string; path: string; openedAt: number; place: Place };
+/** A folder that was not opened before. The user decides about `place` first. */
+export type Choice = { choose: true; path: string; suggested: Place; git: boolean };
 export type ProjectListItem = ProjectInfo & { missing: boolean; status?: "working" | "asking" };
 
 export type MapState = {

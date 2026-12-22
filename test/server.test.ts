@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { rmSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import { type App, start } from "../src/app.ts";
 import type { LiveEvent, ModelsState, ProjectInfo } from "../src/shared.ts";
 import { fakeModels } from "./fake.ts";
@@ -50,7 +50,7 @@ test("one more address is let in when it is set, over HTTPS only", async () => {
 });
 
 test("files go in and out as they are, only for a caller with the secret", async () => {
-  const { id } = (await (await call("projects", { path: root })).json()) as ProjectInfo;
+  const { id } = (await (await call("projects", { path: root, place: "contained" })).json()) as ProjectInfo;
   const headers = { authorization: `Bearer ${key}` };
   const bytes = new Uint8Array([0, 255, 1, 2]);
   expect((await fetch(`${origin}/api/projects/${id}/file`, { method: "POST", body: bytes })).status).toBe(401);
@@ -67,7 +67,7 @@ test("files go in and out as they are, only for a caller with the secret", async
 test("open a folder, pick a model, ask, and follow the answer", async () => {
   expect((await call("projects", { path: "relative" })).status).toBe(400);
   expect((await call("projects", { path: `${base}/none` })).status).toBe(400);
-  const { id } = (await (await call("projects", { path: root })).json()) as ProjectInfo;
+  const { id } = (await (await call("projects", { path: root, place: "contained" })).json()) as ProjectInfo;
   const { conversation } = (await (await call(`projects/${id}/open`, {})).json()) as { conversation: string };
   const at = `projects/${id}/conversation/${conversation}`;
   // The only model there is was picked already.
@@ -95,4 +95,17 @@ test("starting it twice finds the first one", async () => {
   expect(second.own).toBe(false);
   expect(second.address()).toBe(app.address());
   expect(await second.add(root)).toBeString();
+});
+
+test("a new folder asks where to keep the canvas, and a canvas can start without one", async () => {
+  const empty = `${base}/empty`;
+  mkdirSync(empty);
+  expect(await (await call("projects", { path: empty })).json()).toMatchObject({ choose: true, suggested: "expanded", git: false });
+  expect((await call("projects", { path: empty, place: "anywhere" })).status).toBe(400);
+  const made = await (await call("projects", { path: empty, place: "suggested" })).json();
+  expect(made).toMatchObject({ name: "empty", place: "expanded" });
+  expect(await (await call("projects", { path: empty })).json()).toMatchObject({ id: (made as ProjectInfo).id });
+  expect(await (await call("canvas", { about: "Heat pumps?" })).json()).toMatchObject({ name: "Heat pumps", place: "expanded" });
+  expect(await (await call("settings")).json()).toEqual({ canvases: `${base}/canvases` });
+  expect((await call("settings", { canvases: "relative" })).status).toBe(400);
 });

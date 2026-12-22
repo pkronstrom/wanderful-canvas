@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import type { ModelAccess } from "./engine/models.ts";
 import type { Projects } from "./projects.ts";
 import { UserError } from "./runs.ts";
-import type { ItemKind, LiveEvent, Mode, ModelRef, Thinking, NodeLayout } from "./shared.ts";
+import type { ItemKind, LiveEvent, Mode, ModelRef, NodeLayout, Place, Thinking } from "./shared.ts";
 import type { AppDb } from "./store/app-db.ts";
 
 export type Page = { html: string; js: string; css: string };
@@ -37,6 +37,10 @@ const nodes = (body: Body): NodeLayout[] => {
     open: typeof node.open === "boolean" ? node.open : undefined,
   }));
 };
+const placeOf = (value: string): Place => {
+  if (value !== "expanded" && value !== "contained") throw new UserError("Unknown place.");
+  return value;
+};
 const provider = (value: string) => {
   if (value !== "openai" && value !== "anthropic" && value !== "local") throw new UserError("Unknown sign-in.");
   return value;
@@ -59,7 +63,14 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
     const [area, id, what, item] = path;
     if (area === "projects" && !id) {
       if (method === "GET") return projects.list();
-      return projects.add(text(body, "path"));
+      const place = optional(body, "place");
+      if (place === undefined) return projects.look(text(body, "path"));
+      return projects.add(text(body, "path"), place === "suggested" ? undefined : placeOf(place));
+    }
+    if (area === "canvas" && method === "POST") return projects.newCanvas(optional(body, "about"));
+    if (area === "settings") {
+      if (method === "POST") await projects.setCanvases(text(body, "canvases"));
+      return { canvases: await projects.canvases() };
     }
     if (area === "pick-folder" && method === "POST") return { path: await pickFolder() };
     if (area === "models" && method === "GET") return access.state();

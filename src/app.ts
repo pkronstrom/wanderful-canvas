@@ -45,7 +45,7 @@ async function other(dir: string): Promise<App> {
     return {
       address: (project) => address(running, project),
       add: async (path) => {
-        const answer = (await (await call("projects", { path })).json()) as { id?: string; error?: string };
+        const answer = (await (await call("projects", { path, place: "suggested" })).json()) as { id?: string; error?: string };
         if (!answer.id) throw new Error(answer.error);
         return answer.id;
       },
