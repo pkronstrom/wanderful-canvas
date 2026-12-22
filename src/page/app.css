@@ -158,3 +158,4 @@ button,.stage{-webkit-tap-highlight-color:transparent}button{touch-action:manipu
 /* What the agent did, folded to one quiet line. */
 .steps>.tl{font-size:calc(12px*var(--text));color:var(--off);min-height:20px}.steps>.tl span{flex:none}.steps>.tl code{color:var(--off)}.steps>.tl:hover,.steps[open]>.tl{color:var(--mut)}
 .steps>.tool{margin:0 0 0 18px}.steps>.tool:last-child{margin-bottom:4px}.steps:not([open])>.tl .i{transform:none}.steps>details:not([open])>.tl .i{transform:none}
+.node .med:has(+form,+.att){padding-bottom:0}.node .med:has(+form,+.att) p:last-child{margin-bottom:1px}

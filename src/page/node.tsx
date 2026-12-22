@@ -47,6 +47,10 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
     setRenaming(false);
     if (name.trim() && name.trim() !== conversation.name) act.rename(id, name);
   };
+  const busy = status.kind === "working" || status.kind === "asking";
+  /** A collapsed box takes a question while it is the current one, in place of its last line. */
+  const asking = active && !covered;
+  const expand = () => act.arrange([{ ...layout, id, open: true }]);
   const statusLine = <span className={`ns ${status.kind}`}>{status.kind === "working" && <i className="spin" />}{status.label}</span>;
   return (
     <section
@@ -83,11 +87,14 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
             })}
           </div>
           <Notes conversation={conversation} />
-          {!covered && <Composer conversation={conversation} working={status.kind === "working" || status.kind === "asking"} focus={focus} />}
+          {!covered && <Composer conversation={conversation} working={busy} focus={focus} />}
           <div className="rz" data-size={id} />
         </>
       ) : (
-        <div className="med" data-drag={id}><p>{lastWords(exchanges)}</p>{statusLine}</div>
+        <>
+          <div className="med" data-drag={id} onDoubleClick={expand}><p>{lastWords(exchanges)}</p>{(!asking || busy) && statusLine}</div>
+          {asking && <Composer conversation={conversation} working={busy} focus={focus} sent={expand} />}
+        </>
       )}
     </section>
   );

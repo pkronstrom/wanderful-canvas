@@ -89,7 +89,7 @@ export function useDraft(key: string) {
   return [text, set] as const;
 }
 
-export function Composer({ conversation, working, focus }: { conversation: ConversationInfo; working: boolean; focus?: boolean }) {
+export function Composer({ conversation, working, focus, sent }: { conversation: ConversationInfo; working: boolean; focus?: boolean; sent?: () => void }) {
   const act = useCommands();
   const [text, setText] = useDraft(conversation.id);
   const [sending, setSending] = useState(false);
@@ -118,6 +118,7 @@ export function Composer({ conversation, working, focus }: { conversation: Conve
       pending.current = undefined;
       // Something may have been typed meanwhile, here or in the other view of this conversation.
       if (localStorage.getItem(`draft:${conversation.id}`) === text) setText("");
+      sent?.();
     }
     setSending(false);
   };
