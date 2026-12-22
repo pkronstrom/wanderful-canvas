@@ -1,6 +1,7 @@
-import { Boxes } from "./canvas/boxes.ts";
+import { Boxes, MAX_KEPT, readNote } from "./canvas/boxes.ts";
+import { indexOf, transcriptOf } from "./canvas/index-file.ts";
 import { UserError } from "./errors.ts";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { Engine, ENGINE_VERSION, type Live, projectInstructions } from "./engine/index.ts";
 import { check } from "./engine/checker.ts";
 import type { Models } from "./engine/models.ts";
@@ -11,7 +12,7 @@ import { type Canvas, open as openBox, overview, search, type Seen } from "./ove
 import { dueOf, pathOf } from "./path.ts";
 import { type ConversationRow, type ExchangeRow, ProjectDb } from "./store/project-db.ts";
 import { Leftovers } from "./tools/leftovers.ts";
-import { realPath } from "./tools/rules.ts";
+import { holdsSecrets, realPath } from "./tools/rules.ts";
 import { Turn } from "./tools/turn.ts";
 
 export { UserError };
@@ -61,6 +62,8 @@ export class Project {
   private timer?: Timer;
   private closing = false;
   private checking?: Promise<void>;
+  /** Whether the index may say something else now. */
+  private changed = true;
   private boxes!: Boxes;
 
   private constructor(
@@ -102,6 +105,7 @@ export class Project {
           },
           autos: new Map(),
           look: (id, what) => project!.look(id, what),
+          hidden: (id) => project!.hidden(byEngine(id)!.id),
           mode: (id) => byEngine(id)?.mode ?? "ask",
           check: async (id, command, signal) => {
             const row = byEngine(id);
@@ -155,11 +159,21 @@ export class Project {
   private checkSoon(): void {
     if (this.checking) return;
     this.checking = this.inLine(async () => {
-      if (!this.closing) await this.boxes.check();
+      if (this.closing) return;
+      await this.boxes.check();
+      await this.writeIndex();
     })
       .catch((error) => void (this.closing || console.error("files", error)))
       .finally(() => (this.checking = undefined));
   }
+  /** Not before there is something to write down, so a folder that was only opened stays as it is. */
+  async writeIndex(): Promise<void> {
+    if (!this.changed) return;
+    this.changed = false;
+    const canvas = this.canvas();
+    if (canvas.items.length || canvas.exchanges.length) await this.boxes.writeIndex(indexOf(canvas, (item) => this.boxes.linkTo(item.id)));
+  }
+
   /** Looks at them now, for what is about to be sent. */
   checkFiles(): Promise<void> {
     return this.inLine(() => this.boxes.check(true));
@@ -334,6 +348,7 @@ export class Project {
   async addItem(wanted: NewItem): Promise<void> {
     await this.inLine(async () => {
       if (this.items.has(wanted.id) || this.conversations.has(wanted.id)) return;
+      if (wanted.from !== undefined) return this.addExisting(wanted.id, wanted.from);
       const { id, kind } = wanted;
       let text = wanted.text?.replaceAll("\r\n", "\n") ?? "";
       let gives: Item["gives"] = "all";
@@ -380,6 +395,40 @@ export class Project {
       }
       this.setItem(this.boxes.described(item));
     });
+  }
+
+  /** Files in the project that are not on the canvas. Without those that may hold secrets. */
+  others(): string[] {
+    return this.boxes.others().filter((path) => !holdsSecrets(path));
+  }
+
+  /** Puts a file that is already in the project on the map. It stays where it is, and the box follows it. */
+  private async addExisting(id: string, path: string): Promise<void> {
+    const found = this.others().includes(path) ? await this.boxes.inProject(path) : undefined;
+    if (!found) throw new UserError("This file is not in the project any more, or is already on the canvas.");
+    const { bytes, stamp } = found;
+    const name = basename(path);
+    const words = bytes && /\.(md|markdown)$/i.test(name) ? readNote(bytes) : undefined;
+    const base = { id, version: 1, attached: [], removed: false, private: false };
+    let item: Item;
+    if (words !== undefined) item = { ...base, kind: "note", title: titleOf("note", words), text: words, gives: words.length > MAX_SENT ? "part" : "all" };
+    else {
+      const picture = bytes && imageType(bytes);
+      const text = bytes && !picture ? textOf(bytes) : undefined;
+      const gives = picture ? (stamp.size > MAX_IMAGE ? "name" : "all") : text === undefined ? "name" : text.length > MAX_SENT ? "part" : "all";
+      if (bytes && stamp.size <= MAX_KEPT) this.files.add(bytes);
+      item = { ...base, kind: picture ? "image" : "file", title: name, text: "", file: { hash: stamp.hash, mime: picture ?? (Bun.file(name).type || "unknown type"), size: stamp.size }, gives };
+    }
+    await this.db.addItem(item, this.person);
+    await this.boxes.follow(id, path);
+    this.setItem(this.boxes.described(item));
+  }
+
+  /** Makes a note of a conversation: what was asked and answered. */
+  async saveConversation(conversationId: string, id: string): Promise<void> {
+    const text = transcriptOf(this.get(conversationId).name, this.exchanges.get(conversationId)!.map(toExchange));
+    if (text.length > MAX_NOTE) throw new UserError("This conversation is too long for one note.");
+    await this.addItem({ id, kind: "note", text });
   }
 
   /** Changes a note. What an agent was already given stays as it was. `stamp`: which content of its file was changed. */
@@ -442,13 +491,19 @@ export class Project {
     });
   }
 
-  /** The canvas as the agent of one conversation may see it. */
-  private canvas(me: string): Canvas {
+  /** Files of boxes that are hidden from one conversation, as real paths. */
+  private hidden(me: string): string[] {
+    const seen = new Set(this.canvas(me).items.map((item) => item.id));
+    return [...this.items.values()].flatMap((item) => (item.removed || seen.has(item.id) ? [] : (this.boxes.pathOf(item.id) ?? [])));
+  }
+
+  /** The canvas as the agent of one conversation may see it, or as everybody may. */
+  private canvas(me?: string): Canvas {
     const conversations = [...this.conversations.values()].filter((row) => !row.removed);
     const items = [...this.items.values()].filter((item) => !item.removed);
     const seen = conversations.filter((row) => !row.private || row.id === me);
     // A private one that this conversation was given as it is now can be read on: long ones are sent only in part.
-    const given = new Set(pathOf(me, [...this.conversations.values()], [...this.exchanges.values()].flat().map(toExchange)).flatMap((one) => one.used?.map(({ id, version }) => `${id} ${version}`) ?? []));
+    const given = new Set((me === undefined ? [] : pathOf(me, [...this.conversations.values()], [...this.exchanges.values()].flat().map(toExchange))).flatMap((one) => one.used?.map(({ id, version }) => `${id} ${version}`) ?? []));
     const open = items.filter((item) => !item.private || given.has(`${item.id} ${item.version}`));
     return {
       name: this.info.name,
@@ -806,6 +861,7 @@ export class Project {
   }
 
   private tell(event: LiveEvent): void {
+    this.changed ||= event.type === "item" || event.type === "conversation" || event.type === "snapshot" || (event.type === "exchange" && event.exchange.closed);
     for (const listener of this.listeners) listener.send(event);
   }
 

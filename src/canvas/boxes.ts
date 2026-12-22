@@ -1,10 +1,12 @@
-import { basename, join } from "node:path";
+import { basename, join, relative } from "node:path";
 import { Changed, UserError } from "../errors.ts";
 import { type Files, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf } from "../items.ts";
 import type { Item, Place } from "../shared.ts";
 import type { BoxFile, ProjectDb } from "../store/project-db.ts";
-import { CanvasFolder, type Stamp } from "./folder.ts";
-import { fileName, keptName, sameName } from "./names.ts";
+import { sameFile as sameName } from "../tools/rules.ts";
+import { CanvasFolder, hashOf, type Stamp } from "./folder.ts";
+import { MARK } from "./index-file.ts";
+import { fileName, freeName, keptName } from "./names.ts";
 
 /** Larger files are only in the canvas folder, not also in Wanderful's own storage. */
 export const MAX_KEPT = 5_000_000;
@@ -12,6 +14,7 @@ export const MAX_KEPT = 5_000_000;
 const MAX_READ = 50_000_000;
 const RENAME_AFTER = 5000;
 const MOVING = "moving";
+const INDEX = "index";
 
 type Glance = { size: number; mtime: number };
 const sameGlance = (a: Glance | undefined, b: Glance | undefined) => a?.size === b?.size && a?.mtime === b?.mtime;
@@ -55,12 +58,16 @@ export class Boxes {
   /** Versions that another program wrote. An edit here does not replace them. */
   private foreign = new Map<string, number>();
   private rounds = 0;
+  /** The index: where it is, and what it said when it was last written. */
+  private index?: string;
+  private indexed?: string;
 
   private constructor(private root: string, private bin: string, private place: Place, private db: ProjectDb, private files: Files, private host: Host, private folder: CanvasFolder, private project: CanvasFolder) {}
 
   static async open(root: string, dir: string, place: Place, db: ProjectDb, files: Files, host: Host): Promise<Boxes> {
     const bin = join(dir, "bin");
     const boxes = new Boxes(root, bin, place, db, files, host, CanvasFolder.open(root, place, bin), CanvasFolder.open(root, "expanded", bin));
+    boxes.index = await db.note(INDEX);
     for (const row of await db.boxFiles()) boxes.rows.set(row.itemId, row);
     return boxes;
   }
@@ -72,13 +79,32 @@ export class Boxes {
   // Boxes of files that were in the project before follow them there, wherever the canvas folder is.
   private at = (row: { mine: boolean }) => (row.mine ? this.folder : this.project);
   private live = () => [...this.rows.values()].filter((row) => this.host.items.get(row.itemId)?.removed === false);
-  private known = (folder: CanvasFolder) => this.live().filter((row) => this.at(row).dir === folder.dir).map((row) => row.path);
+  private known = (folder: CanvasFolder) => this.live().filter((row) => this.at(row).dir === folder.dir).map((row) => row.path).concat(this.index !== undefined && folder.dir === this.folder.dir ? [this.index] : []);
   private item = (row: BoxFile) => this.host.items.get(row.itemId)!;
 
   /** The real path of a box's file. */
   pathOf(id: string): string | undefined {
     const row = this.rows.get(id);
     return row && join(this.at(row).dir, row.path);
+  }
+
+  /** Where a box's file is, from the canvas folder. */
+  linkTo(id: string): string | undefined {
+    const path = this.pathOf(id);
+    return path && relative(this.folder.dir, path);
+  }
+
+  /** Writes the index when it says something else now. A `Canvas.md` that is not ours is left alone. */
+  async writeIndex(text: string): Promise<void> {
+    if (text === this.indexed) return;
+    const ours = (path: string) => this.folder.starts(path, MARK);
+    if (this.index === undefined || (this.folder.exists(this.index) && !ours(this.index))) {
+      this.index = freeName("Canvas.md", (name) => this.folder.glance(name) !== undefined && !ours(name));
+      await this.db.setNote(INDEX, this.index);
+    }
+    const bytes = new TextEncoder().encode(text);
+    if (this.folder.read(this.index)?.stamp.hash !== hashOf(bytes)) this.folder.write(this.index, bytes);
+    this.indexed = text;
   }
 
   private async set(row: BoxFile): Promise<void> {
@@ -99,8 +125,8 @@ export class Boxes {
   }
 
   /** Gives a box its file. The row goes first, so a file that was cut off is written again at the next start. */
-  async add(item: Item, empty = false): Promise<void> {
-    const bytes = (await this.saved(item)) ?? (empty ? new Uint8Array() : undefined);
+  async add(item: Item): Promise<void> {
+    const bytes = await this.saved(item);
     if (!bytes) return;
     const path = item.kind === "note" ? this.folder.free(fileName(item.title, ".md")) : this.folder.free(keptName(item.title), "files");
     const row: BoxFile = { itemId: item.id, path, mine: true, ownName: item.kind !== "note" };
@@ -118,7 +144,13 @@ export class Boxes {
   async follow(id: string, path: string): Promise<void> {
     await this.set({ itemId: id, path, stamp: await this.project.stamp(path), mine: false, ownName: true });
   }
-  readProject = (path: string) => this.project.read(path)?.bytes;
+  /** A file of the project. Without `bytes` it is too large to be read. */
+  async inProject(path: string): Promise<{ stamp: Stamp; bytes?: Uint8Array } | undefined> {
+    const glance = this.project.glance(path);
+    if (glance && glance.size <= MAX_READ) return this.project.read(path);
+    const stamp = await this.project.stamp(path);
+    return stamp && { stamp };
+  }
   /** Files in the project that no box shows. */
   others = () => this.project.others(this.known(this.project));
 
@@ -206,8 +238,10 @@ export class Boxes {
   async recover(id: string): Promise<void> {
     const item = this.host.items.get(id);
     if (!item || item.removed || item.problem !== "missing") throw new UserError("Its file is already there.");
-    if (item.kind !== "note" && !(await this.saved(item))) throw new UserError("Large files are kept only in the folder, so this one cannot be brought back.");
-    await this.add(item, item.kind === "note");
+    const bytes = item.kind === "note" ? writeNote(item.text) : await this.saved(item);
+    if (!bytes) throw new UserError("Large files are kept only in the folder, so this one cannot be brought back.");
+    const row = this.rows.get(id)!;
+    await this.set({ ...row, stamp: this.at(row).write(row.path, bytes, true) });
     await this.show(item);
   }
 
@@ -311,7 +345,7 @@ export class Boxes {
         const bytes = await this.saved(item);
         const there = row && bytes && this.folder.read(row.path);
         // Written just before a crash. With other words in it, it belongs to somebody else.
-        if (row && there && there.stamp.hash === new Bun.CryptoHasher("sha256").update(bytes).digest("hex")) await this.set({ ...row, stamp: there.stamp });
+        if (row && there && there.stamp.hash === hashOf(bytes)) await this.set({ ...row, stamp: there.stamp });
         else await this.add(item);
       }
       this.keepOnce(item);
@@ -342,6 +376,9 @@ export class Boxes {
       await this.set({ ...row, path });
       await this.show(this.item(row));
     }
+    if (this.index !== undefined) from.drop(this.index, MARK);
+    this.index = this.indexed = undefined;
+    await this.db.setNote(INDEX, undefined);
     from.leave();
     await this.db.setNote(MOVING, undefined);
   }

@@ -16,9 +16,6 @@ const split = (name: string) => {
   const dot = name.lastIndexOf(".");
   return dot > 0 ? [name.slice(0, dot), name.slice(dot)] as const : [name, ""] as const;
 };
-/** File systems of Macs and Windows see no difference between these. */
-export const sameName = (path: string) => path.normalize("NFC").toLowerCase();
-
 /** A readable file name for a title. */
 export function fileName(title: string, extension: string): string {
   const tidy = (text: string) => text.replace(/\s+/g, " ").replace(/^[. ]+|[. …]+$/g, "");

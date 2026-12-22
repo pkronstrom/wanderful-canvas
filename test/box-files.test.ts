@@ -264,3 +264,54 @@ test("a switch that was cut off is finished at the next start", async () => {
   await p.project.checkFiles();
   expect([item(one).text, readFileSync(join(root, "Plan.md"), "utf8")]).toEqual(["Plan", "the project's own"]);
 });
+
+test("file tools leave out a hidden box, but not for the conversation that was given it", async () => {
+  const id = await note("Plan\nhostas in the shade");
+  writeFileSync(join(root, "free.md"), "hostas too");
+  await p.project.setPrivate(id, true);
+  const said = async (...calls: [string, Record<string, unknown>][]) => {
+    await p.do(...calls);
+    await p.ended();
+    return p.tools().map((tool) => tool.output);
+  };
+  const path = ".wanderful/Plan.md";
+  const [found, grepped, one, ...refused] = await said(["find", {}], ["grep", { pattern: "hostas" }], ["grep", { pattern: "hostas", path }], ["read", { path }], ["read", { path: ".wanderful/PLAN.md" }], ["write", { path, content: "x" }], ["edit", { path, edits: [{ oldText: "Plan", newText: "x" }] }]);
+  for (const text of [found!, grepped!]) expect(text).toContain("free.md");
+  for (const text of [found!, grepped!, one!]) {
+    expect(text).toContain("the user hid from agents");
+    expect(text).not.toContain("Plan.md");
+  }
+  for (const text of refused) expect(text).toContain("The user hid this from agents");
+  expect(words("Plan.md")).toBe("Plan\nhostas in the shade");
+
+  await ask("look", [id]);
+  expect((await said(["read", { path }]))[0]).toContain("hostas in the shade");
+});
+
+test("a file in the folder becomes a box where it is, and removing the box leaves it", async () => {
+  writeFileSync(join(root, "Ideas.md"), "# Ideas\nferns");
+  const png = new Uint8Array(40);
+  png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  writeFileSync(join(root, "photo.png"), png);
+  writeFileSync(join(root, "x.zip"), new Uint8Array([80, 75, 0, 1]));
+  writeFileSync(join(root, "credentials.json"), "{}");
+  expect(p.project.others()).toEqual(["Ideas.md", "photo.png", "x.zip"]);
+  const [ideas, photo, zip] = [await add({ kind: "file", from: "Ideas.md" }), await add({ kind: "file", from: "photo.png" }), await add({ kind: "file", from: "x.zip" })];
+  expect([item(ideas), item(photo), item(zip)]).toMatchObject([{ kind: "note", title: "Ideas", path: "Ideas.md" }, { kind: "image", title: "photo.png", gives: "all" }, { kind: "file", gives: "name" }]);
+  expect([p.project.others(), existsSync(box)]).toEqual([[], false]);
+  for (const from of ["../x", ".env", "credentials.json", "Ideas.md", "nothing"]) await expect(add({ kind: "file", from })).rejects.toThrow(UserError);
+
+  await p.project.editItem(ideas, "# Other\nferns");
+  await later(() => p.project.checkFiles());
+  await p.project.setPlace("expanded", async () => {});
+  await p.project.setPlace("contained", async () => {});
+  expect([item(ideas).path, readFileSync(join(root, "Ideas.md"), "utf8")]).toEqual(["Ideas.md", "# Other\nferns"]);
+  await p.project.removeItem(ideas, true);
+  expect(existsSync(join(root, "Ideas.md"))).toBe(true);
+  await p.project.removeItem(ideas, false);
+  expect([item(ideas).path, item(ideas).problem]).toEqual(["Ideas.md", undefined]);
+  rmSync(join(root, "Ideas.md"));
+  await p.project.checkFiles();
+  await p.project.recoverItem(ideas);
+  expect(readFileSync(join(root, "Ideas.md"), "utf8")).toBe("# Other\nferns");
+});

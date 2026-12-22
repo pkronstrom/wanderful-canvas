@@ -21,7 +21,7 @@ import type { Context } from "@earendil-works/chord/context";
 import type { Ask, Mode } from "../shared.ts";
 import { AUTO, BOX, change, subject } from "./parts.ts";
 import type { Leftovers } from "../tools/leftovers.ts";
-import { reading, realPath } from "../tools/rules.ts";
+import { reading, realPath, sameFile } from "../tools/rules.ts";
 import { commandRule } from "../tools/commands.ts";
 import { confined, wasLimited } from "../tools/sandbox.ts";
 import { findFiles, grepFiles } from "../tools/search.ts";
@@ -84,6 +84,8 @@ export type ToolHost = {
   takeTurn(conversationId: number, command?: string): Promise<string | undefined>;
   /** Looks over the canvas, or opens one thing on it. */
   look(conversationId: number, what: { search?: string } | { open: string; from?: number }): Promise<Seen>;
+  /** Real paths of files behind boxes that are hidden from this conversation. */
+  hidden(conversationId: number): string[];
   /** Commands that Auto mode let through and that run now, with the reason. */
   autos: Map<number, string>;
   mode(conversationId: number): Mode;
@@ -150,6 +152,7 @@ export function guarded(env: ExecutionEnv | undefined, root: string, approved: s
 /** Our tools, prompt and approval gate. `changed` is called when what a conversation waits for changes. */
 export function wanderfulTools(host: ToolHost, changed: (conversationId: number) => void) {
   const { root } = host;
+  const hiddenFrom = (conversationId: number) => new Set(host.hidden(conversationId).map(sameFile));
   const inGuard = <T extends ReturnType<typeof createReadTool> | ReturnType<typeof createWriteTool> | ReturnType<typeof createEditTool>>(tool: T): T => ({
     ...tool,
     execute: async (args: never, api: Parameters<T["execute"]>[1], context: Context) => {
@@ -169,8 +172,8 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
         path: opt(str({ description: "Folder to look in, relative to the project" })),
       }),
       replay: "safe",
-      execute: async (args, _api, context) => ({
-        output: [{ type: "text", text: await findFiles(root, args, context.abortSignal) }],
+      execute: async (args, api, context) => ({
+        output: [{ type: "text", text: await findFiles(root, args, context.abortSignal, hiddenFrom(api.conversationId)) }],
       }),
     }),
     defineTool({
@@ -184,8 +187,8 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
         ignoreCase: opt(bool()),
       }),
       replay: "safe",
-      execute: async (args, _api, context) => ({
-        output: [{ type: "text", text: await grepFiles(root, args, context.abortSignal) }],
+      execute: async (args, api, context) => ({
+        output: [{ type: "text", text: await grepFiles(root, args, context.abortSignal, hiddenFrom(api.conversationId)) }],
       }),
     }),
     defineTool({
@@ -214,7 +217,7 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
         prepare: (execution, api) => {
           const { command } = execution;
           // What the user did not see runs with limits. The bookkeeping before it needs none.
-          const runs = host.autos.has(api.taskId) ? confined(root, command) : undefined;
+          const runs = host.autos.has(api.taskId) ? confined(root, command, host.hidden(api.conversationId)) : undefined;
           execution.command = host.leftovers.wrap(String(api.taskId), command, runs);
         },
       }),
@@ -223,10 +226,11 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
   ];
 
   /** What the rules say about a call, with the real path of the file it is about. */
-  function judge(name: string, path: string | undefined) {
+  function judge(name: string, path: string | undefined, conversationId: number) {
     if (["find", "grep", "canvas", "canvas_open"].includes(name)) return { kind: "allow" as const };
     if (name === "bash") return { kind: "ask" as const, reason: "Run a command", canAllowAll: false };
     if (path === undefined) return { kind: "refuse" as const, why: "This tool needs a path." };
+    if (hiddenFrom(conversationId).has(sameFile(path))) return { kind: "refuse" as const, why: "The user hid this from agents." };
     const verdict = reading(root, path);
     if (verdict === "refused") return { kind: "refuse" as const, why: "Wanderful's own files are off limits." };
     if (name === "read") {
@@ -288,7 +292,7 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
         path = absolute === undefined ? undefined : realPath(absolute);
         if (path !== absolute) target = path;
       }
-      const verdict = judge(call.name, path);
+      const verdict = judge(call.name, path, conversationId);
       if (verdict.kind === "refuse") return { block: verdict.why };
       if (verdict.kind === "allow") return undefined;
 

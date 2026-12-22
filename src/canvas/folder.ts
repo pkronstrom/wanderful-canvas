@@ -4,8 +4,8 @@ import { basename, dirname, join } from "node:path";
 import { UserError } from "../errors.ts";
 import type { Place } from "../shared.ts";
 import { privateDir } from "../store/paths.ts";
-import { realPath } from "../tools/rules.ts";
-import { freeName, sameName } from "./names.ts";
+import { realPath, sameFile as sameName } from "../tools/rules.ts";
+import { freeName } from "./names.ts";
 
 /** What a file was when it was last looked at. */
 export type Stamp = { hash: string; size: number; mtime: number };
@@ -17,7 +17,7 @@ const MAX_LOOKED_AT = 5000;
 const MAX_OTHERS = 500;
 
 const info = (path: string) => lstatSync(path, { throwIfNoEntry: false });
-const hashOf = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+export const hashOf = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
 /** Says in plain words why the disk said no. */
 function trying<T>(what: string, work: () => T): T {
@@ -106,6 +106,15 @@ export class CanvasFolder {
     const found = info(this.full(path));
     return found?.isFile() ? { size: found.size, mtime: found.mtimeMs } : undefined;
   }
+
+  /** Removes a file that is Wanderful's own, by its first line. */
+  drop(path: string, mark: string): void {
+    if (this.starts(path, mark)) rmSync(this.full(path));
+  }
+  starts = (path: string, mark: string) => {
+    const found = this.exists(path) && this.read(path);
+    return !!found && new TextDecoder().decode(found.bytes.subarray(0, 200)).startsWith(mark);
+  };
 
   /** A path that is not taken. `own` is the box's file now, which does not count. */
   free(name: string, sub?: string, own?: string): string {

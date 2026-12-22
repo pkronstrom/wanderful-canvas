@@ -13,7 +13,7 @@ const CACHES = ["Library/Caches", ".cache", ".npm", ".bun/install/cache", ".carg
 const PRIVATE = [".ssh", ".aws", ".gnupg", ".kube", ".docker", ".azure", ".config/gcloud", ".config/gh", ".secretstore", "Library/Keychains"];
 
 /** Later rules win. Reading and the network stay open, apart from the places that usually hold keys. */
-function profile(root: string, temporary: string[]): string {
+function profile(root: string, temporary: string[], hidden: string[]): string {
   const home = realPath(homedir());
   const inHome = (names: string[]) => names.map((name) => realPath(join(home, name)));
   return [
@@ -24,15 +24,16 @@ function profile(root: string, temporary: string[]): string {
     // Git runs programs that are named here, later and without any limits.
     `(deny file-write* ${under([join(root, ".git/hooks"), join(root, ".git/config")])})`,
     `(deny file-read* file-write* ${under([realPath(appDir()), ...inHome(PRIVATE)])})`,
+    ...(hidden.length ? [`(deny file-read* file-write* ${hidden.map((path) => `(literal ${JSON.stringify(path)})`).join(" ")})`] : []),
     // Signing a commit works when the system's key agent has the key. The private one is never readable here.
     `(allow file-read* (regex #"^${home.replace(/[^\w/]/g, "\\$&")}/\\.ssh/[^/]+\\.pub$"))`,
   ].join("\n");
 }
 
-/** `command` limited to writing in the project, or undefined where this system cannot do that. */
-export function confined(root: string, command: string, temporary = [realPath(tmpdir()), "/private/tmp"]): string | undefined {
+/** `command` limited to writing in the project and to reading what is not `hidden`, or undefined where this system cannot do that. */
+export function confined(root: string, command: string, hidden: Iterable<string> = [], temporary = [realPath(tmpdir()), "/private/tmp"]): string | undefined {
   if (process.platform !== "darwin" || !existsSync(TOOL)) return undefined;
-  return `exec ${TOOL} -p ${shell(profile(root, temporary))} /bin/bash -c ${shell(command)}`;
+  return `exec ${TOOL} -p ${shell(profile(root, temporary, [...hidden]))} /bin/bash -c ${shell(command)}`;
 }
 
 /** Whether a command that failed was probably stopped by these limits. */

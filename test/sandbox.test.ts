@@ -12,7 +12,7 @@ beforeEach(() => {
 afterEach(() => rmSync(base, { recursive: true, force: true }));
 
 const run = (command: string) => {
-  const { exitCode, stdout, stderr } = Bun.spawnSync(["/bin/bash", "-c", confined(root, command, [join(base, "tmp")])!], { cwd: root, env: { ...process.env, TMPDIR: join(base, "tmp") } });
+  const { exitCode, stdout, stderr } = Bun.spawnSync(["/bin/bash", "-c", confined(root, command, [join(root, "hidden.md")], [join(base, "tmp")])!], { cwd: root, env: { ...process.env, TMPDIR: join(base, "tmp") } });
   return { ok: exitCode === 0, text: stdout.toString() + stderr.toString() };
 };
 
@@ -29,4 +29,8 @@ test.if(process.platform === "darwin")("a limited command writes only in the pro
   run("bun -e 'require(\"fs\").writeFileSync(\"../new.txt\", \"x\")'");
   expect(existsSync(join(base, "new.txt"))).toBe(false);
   expect(run("exit 3").ok).toBe(false);
+  // What the user hid from agents.
+  writeFileSync(join(root, "hidden.md"), "secret plan");
+  for (const command of ["cat hidden.md", "cat HIDDEN.md", "grep -r plan .", "echo x > hidden.md", "cp hidden.md b.md"]) expect(run(command).text).not.toContain("secret plan");
+  expect(readFileSync(join(root, "hidden.md"), "utf8")).toBe("secret plan");
 });

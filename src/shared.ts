@@ -74,7 +74,7 @@ export type Item = {
 /** An item as a question was given it. */
 export type UsedItem = Pick<Item, "id" | "kind" | "title" | "version">;
 
-export type NewItem = { id: string; kind: ItemKind; text?: string; name?: string; file?: { hash: string; mime: string }; small?: string; attach?: string };
+export type NewItem = { id: string; kind: ItemKind; text?: string; name?: string; file?: { hash: string; mime: string }; small?: string; attach?: string; /** A file that is already in the project, from the list of those. Its kind follows from what it is. */ from?: string };
 
 /** `held`: a command was cut off, and the user chooses whether to go on. */
 export type ExchangeState = "queued" | "running" | "waiting" | "held" | "finished" | "failed" | "stopped";

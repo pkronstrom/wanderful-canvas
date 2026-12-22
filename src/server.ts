@@ -99,6 +99,7 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
         const { id: conversation, questionId, question } = { id: text(body, "id"), questionId: text(body, "questionId"), question: text(body, "question") };
         return project.branch({ id: conversation, from: optional(body, "from"), quote: optional(body, "quote"), questionId, question, items: list(body.items) }, await defaultModel());
       }
+      if (what === "others" && method === "GET") return project.others();
       if (what === "place" && method === "POST") return projects.setPlace(id, placeOf(text(body, "place")));
       if (what === "layout" && method === "POST") return project.setLayout(nodes(body), text(body, "by"));
       if (what === "restore" && method === "POST") return project.restore(list(body.ids));
@@ -108,7 +109,7 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
           if (!KINDS.includes(kind)) throw new UserError("Unknown kind.");
           const file = optional(body, "file");
           return project.addItem({
-            id: text(body, "id"), kind, text: optional(body, "text"), name: optional(body, "name"), small: optional(body, "small"), attach: optional(body, "attach"),
+            id: text(body, "id"), kind, text: optional(body, "text"), name: optional(body, "name"), small: optional(body, "small"), attach: optional(body, "attach"), from: optional(body, "from"),
             file: file === undefined ? undefined : { hash: file, mime: optional(body, "mime") ?? "" },
           });
         }
@@ -143,6 +144,8 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
             return project.goOn(item, body.go === true);
           case "name":
             return project.rename(item, text(body, "name"));
+          case "save":
+            return project.saveConversation(item, text(body, "id"));
           case "seen":
             return project.seen(item);
           case "remove":

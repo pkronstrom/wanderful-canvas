@@ -24,6 +24,9 @@ export function holdsSecrets(path: string): boolean {
   return SECRET_NAME.some((rule) => rule.test(name)) || parts.some((part) => SECRET_FOLDER.has(part));
 }
 
+/** How to look a file up in a list, on a disk where `Plan.md` and `plan.md` are the same one. */
+export const sameFile = (path: string) => path.normalize("NFC").toLowerCase();
+
 export function isInside(folder: string, path: string): boolean {
   const way = relative(folder, path);
   return way === "" || (way !== ".." && !way.startsWith(".." + sep) && !isAbsolute(way));
