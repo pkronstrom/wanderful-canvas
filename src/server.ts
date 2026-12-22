@@ -118,6 +118,8 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
         switch (path[4]) {
           case "text":
             return project.editItem(item, text(body, "text"), optional(body, "stamp"));
+          case "read":
+            return project.readItem(item);
           case "recover":
             return project.recoverItem(item);
           case "attach":

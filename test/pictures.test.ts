@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { isPublic, webPicture } from "../src/pictures.ts";
+import { webPicture } from "../src/pictures.ts";
+import { isPublic } from "../src/web.ts";
 import { folders, openProject } from "./helpers.ts";
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);

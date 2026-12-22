@@ -5,7 +5,8 @@ import type { Due } from "../path.ts";
 import { bytesOf } from "./api.ts";
 import { useCommands } from "./commands.ts";
 import { useDraft } from "./exchange.tsx";
-import { videoOf } from "./incoming.ts";
+import { canOpen, Found, isPdf, WholeText } from "./found.tsx";
+import { videoOf } from "../video.ts";
 import { TOUCH } from "./look.ts";
 import { Icon, Markdown } from "./parts.tsx";
 
@@ -56,11 +57,12 @@ function Picture({ item }: { item: Item }) {
 function FileBody({ item }: { item: Item }) {
   const act = useCommands();
   return (
-    <p className="what">
+    <><p className="what">
       {item.file!.mime} · {sizeOf(item.file!.size)} <button className="lk" onClick={() => act.saveFile(item)}>Save a copy</button>
-      {item.gives === "name" && <><br />The agent gets only the name.</>}
-      {item.gives === "part" && <><br />The agent gets the first 60,000 characters.</>}
+      {item.gives === "name" && !isPdf(item) && <><br />The agent gets only the name.</>}
+      {item.gives === "part" && !isPdf(item) && <><br />The agent gets the first 60,000 characters.</>}
     </p>
+    {isPdf(item) && <Found item={item} />}</>
   );
 }
 
@@ -72,7 +74,8 @@ function LinkBody({ item }: { item: Item }) {
       {video && (playing
         ? <iframe src={`https://www.youtube-nocookie.com/embed/${video.id}?autoplay=1&start=${video.start}`} title="Video" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" referrerPolicy="strict-origin-when-cross-origin" sandbox="allow-scripts allow-same-origin allow-presentation allow-popups" />
         : <button className="play" onClick={() => setPlaying(true)}><Icon name="play" />Play from YouTube</button>)}
-      <p className="what"><a href={item.text} target="_blank" rel="noopener noreferrer">{item.text}</a><br />The agent gets only the address.</p>
+      <p className="what"><a href={item.text} target="_blank" rel="noopener noreferrer">{item.text}</a></p>
+      <Found item={item} />
     </>
   );
 }
@@ -249,8 +252,8 @@ export function NoteReader({ item, conversations, close }: { item: Item; convers
         <nav aria-label="Note"><span><button aria-current>{item.title}</button></span></nav>{item.pinned && <Pin id={item.id} />}{item.private && <Private />}
         <button className="ib" onClick={close} aria-label="Back to the map" title="Back to the map"><Icon name="close" /></button>
       </header>
-      <div className="rs"><div className="col doc">{item.problem ? <Trouble item={item} /> : <NoteBody item={item} focus={!item.text && !TOUCH} large />}</div></div>
-      {connected.length > 0 && <div className="note calm"><span>Changes go with the next question in {connected.map((one, index) => <span key={one.id}>{index > 0 && ", "}<button className="lk" onClick={() => act.openReader(one.id)}>{one.name || "New conversation"}</button></span>)}</span></div>}
+      <div className="rs"><div className="col doc">{item.problem ? <Trouble item={item} /> : item.kind !== "note" ? <WholeText item={item} /> : <NoteBody item={item} focus={!item.text && !TOUCH} large />}</div></div>
+      {item.kind === "note" && connected.length > 0 && <div className="note calm"><span>Changes go with the next question in {connected.map((one, index) => <span key={one.id}>{index > 0 && ", "}<button className="lk" onClick={() => act.openReader(one.id)}>{one.name || "New conversation"}</button></span>)}</span></div>}
     </section>
   );
 }
@@ -288,7 +291,7 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, act
   return (
     <section className={`node item is-${item.kind} ${active ? "on" : ""} ${lit ? "lit" : ""}`} data-node={id} tabIndex={-1} aria-label={title} aria-current={active || undefined}
       style={{ left: x, top: y, width: (open ? layout?.w : layout?.lowW) ?? ITEM_WIDTH, height: open ? layout?.h : undefined, visibility: hidden ? "hidden" : undefined }}>
-      <header className="hd" data-drag={id} onDoubleClick={() => item.kind === "note" && act.openReader(id)}>
+      <header className="hd" data-drag={id} onDoubleClick={() => canOpen(item) && act.openReader(id)}>
         <Icon name={videoOf(item.text) && item.kind === "link" ? "play" : ICON[item.kind]} />
         <button className="nt" data-node-title={id} title={item.path ?? title} onClick={() => act.select(id)}>{title}</button>
         {item.pinned && <Pin id={id} />}
@@ -296,7 +299,7 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, act
         {unsent && <span className="un" role="img" title="Changed. The agent hears of it with your next question" aria-label="Changed, not sent yet" />}
         <button className="ib pen" onClick={() => act.removeItem(id)} aria-label={`Remove ${title}`} title="Remove from the map"><Icon name="trash" /></button>
         <button className={`ib ${open ? "op" : ""}`} onClick={() => act.arrange([{ ...layout, id, open: !open }])} aria-expanded={open} aria-label={open ? "Collapse" : "Expand"} title={open ? "Collapse" : "Expand"}><Icon name="chev" /></button>
-        {item.kind === "note" && <button className="ib" onClick={() => act.openReader(id)} aria-label={`Open ${title} full screen`} title="Open full screen"><Icon name="full" /></button>}
+        {canOpen(item) && <button className="ib" onClick={() => act.openReader(id)} aria-label={`Open ${title} full screen`} title="Open full screen"><Icon name="full" /></button>}
       </header>
       {open && (
         <>

@@ -27,6 +27,8 @@ export type Commands = {
   editItem(id: string, text: string, based?: string): Promise<{ stamp?: string; theirs?: { text: string; stamp: string } } | undefined>;
   /** Writes the last saved version of a file that is gone. */
   recoverItem(id: string): void;
+  /** Gets the text of a link or a PDF, again when it is there already. */
+  readItem(id: string): void;
   /** Makes a note of a conversation. */
   saveAsNote(conversation: string, layout: NodeLayout): void;
   removeItem(id: string): void;

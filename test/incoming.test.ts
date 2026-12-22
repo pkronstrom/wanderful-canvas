@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { makeOf, register, videoOf } from "../src/page/incoming.ts";
+import { makeOf, register } from "../src/page/incoming.ts";
+import { videoOf } from "../src/video.ts";
 
 test("the first handler that wants a piece gets it", async () => {
   expect(await makeOf({ text: " https://example.com/a?b=1 " })).toEqual({ kind: "link", text: "https://example.com/a?b=1" });

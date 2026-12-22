@@ -89,6 +89,7 @@ export function give(item: Item, text: string | undefined, changed = false, line
   const base = { id, kind, title, version };
   if (lines !== undefined) return { ...base, sent: `[Changed since you last saw it: note "${title}", ${shortId(id)}. Only the changed lines, - for before and + for now]\n${lines}\n[End of the changes in "${title}"]` };
   if (kind === "note") return { ...base, sent: quoted(changed ? "Changed since you were given it: note" : "Note", item.text) };
+  if (kind === "link" && text !== undefined) return { ...base, sent: quoted("Text from the web page", text).replace("\n", `\n${item.text}\n\n`) };
   if (kind === "link") return { ...base, sent: `[Link] ${item.text}\n(Only the address. Its content was not read.)` };
   if (kind === "image" && item.gives !== "name") {
     const { hash, mime } = item.small ?? item.file!;

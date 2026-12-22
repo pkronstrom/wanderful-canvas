@@ -3,6 +3,7 @@ import type { LiveEvent, MapState, ModelsState, NodeLayout, Place } from "../sha
 import { bytesOf, Conflict, follow, get, messageOf, post, SignedOut, upload } from "./api.ts";
 import { type Commands, CommandsContext } from "./commands.ts";
 import { dueOf, newsOf } from "../path.ts";
+import { canOpen } from "./found.tsx";
 import { DueContext, ItemsContext, NoteReader, ReaderContext } from "./item.tsx";
 import { MapView } from "./map.tsx";
 import { keepLook, type Look, nextSize, readLook } from "./look.ts";
@@ -105,7 +106,7 @@ export function ProjectView({ id }: { id: string }) {
       fail(error);
     });
   }, [first, ready, id, fail]);
-  const shownNote = reader && items.get(reader.id)?.kind === "note" && !items.get(reader.id)!.removed ? items.get(reader.id) : undefined;
+  const shownNote = reader && items.has(reader.id) && canOpen(items.get(reader.id)!) && !items.get(reader.id)!.removed ? items.get(reader.id) : undefined;
   const shownReader = reader && visible.some((item) => item.id === reader.id) ? reader : undefined;
   useEffect(() => {
     if (active) localStorage.setItem(`active:${id}`, active);
@@ -189,6 +190,7 @@ export function ProjectView({ id }: { id: string }) {
           return undefined;
         }
       },
+      readItem: (item) => void send(`item/${item}/read`),
       recoverItem: (item) => void send(`item/${item}/recover`),
       saveAsNote: async (conversation, layout) => {
         if (!(await to(conversation, "save", { id: layout.id }))) return;

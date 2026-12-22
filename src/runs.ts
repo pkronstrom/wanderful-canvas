@@ -13,6 +13,7 @@ import { type BoxChange, type Passed, type Put, REFUSED, type Waiting } from "./
 import { compose, Files, give, type Given, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf } from "./items.ts";
 import type { ConversationInfo, Exchange, FileRef, Item, LiveEvent, MapState, Mode, ModelRef, NewItem, NodeLayout, Place, ProjectInfo, RunningCommand, SeenItem } from "./shared.ts";
 import { type Canvas, open as openBox, overview, search, type Seen } from "./overview.ts";
+import { type Readable, readLink, readPdf } from "./readable.ts";
 import { pinsFor, pinText } from "./pins.ts";
 import { dueOf, newsOf, pathOf } from "./path.ts";
 import { type ConversationRow, type ExchangeRow, ProjectDb } from "./store/project-db.ts";
@@ -43,6 +44,8 @@ const toExchange = (row: ExchangeRow): Exchange => ({
 
 const MAX_QUOTE = 4000;
 const GIT = "git";
+/** Whether there may be text to fetch for a box. */
+const canRead = (item: Item) => item.kind === "link" || (item.kind === "file" && (/pdf$/i.test(item.file!.mime) || /\.pdf$/i.test(item.title)));
 /** What only Wanderful itself says about a new box. */
 type More = Partial<Pick<Item, "private" | "pinned" | "madeBy" | "suggested">>;
 const MAX_PICTURE = 20_000_000;
@@ -453,6 +456,54 @@ export class Project {
       this.setItem(this.boxes.described(item));
       if (maker && kind === "note") await this.sees(maker, this.items.get(id)!);
     });
+    // What the user brings is read right away. An address from an agent waits for the user's click.
+    if (!more.madeBy && this.items.get(wanted.id)?.version === 1) this.readItem(wanted.id);
+  }
+
+  /** The text of a file or of what a link leads to, when there is any. */
+  private async wordsOf(item: Item): Promise<string | undefined> {
+    const from = item.kind === "link" ? item.file : item.kind === "file" && item.gives !== "name" ? (item.small ?? item.file) : undefined;
+    const bytes = from && (await this.files.read(from.hash));
+    return bytes && textOf(bytes);
+  }
+
+  /** Reads what is behind an address. Tests put their own here. */
+  static reader: (address: string) => Promise<Readable> = (address) => readLink(address);
+  private reader = Project.reader;
+
+  /** Texts that are being fetched. A question waits for those that go with it. */
+  private readings = new Map<string, Promise<void>>();
+  /** Gets the text of a link or a PDF. Takes a while, and nothing else waits for it. */
+  readItem(id: string): void {
+    const item = this.item(id);
+    if (!canRead(item) || this.readings.has(id)) return;
+    this.setItem({ ...item, reading: {} });
+    const work = this.fetchText(item)
+      .catch((error) => {
+        const now = this.items.get(id);
+        if (!(error instanceof UserError)) console.error("read", error);
+        if (now && !this.closing) this.setItem({ ...now, reading: { problem: error instanceof UserError ? error.message : "The text could not be fetched." } });
+      })
+      .finally(() => this.readings.delete(id));
+    this.readings.set(id, work);
+  }
+  private async fetchText(item: Item): Promise<void> {
+    const bytes = item.kind === "file" ? await this.files.read(item.file!.hash) : undefined;
+    if (item.kind === "file" && !bytes) throw new UserError("The file is not there any more.");
+    const { title, text } = bytes ? await readPdf(bytes, item.title) : await this.reader(item.text);
+    if (this.closing) return;
+    const words = new TextEncoder().encode(text);
+    await this.inLine(async () => {
+      await this.boxes.check(true); // what was written in the file by hand is saved first
+      const now = this.items.get(item.id)!;
+      // Removed or changed in the meantime.
+      if (now.removed || (item.kind === "file" && now.file!.hash !== item.file!.hash)) return this.setItem({ ...now, reading: undefined });
+      const ref: FileRef = { hash: this.files.add(words), mime: "text/markdown", size: words.length };
+      const next: Item = { ...now, ...(now.kind === "link" ? { file: ref, title: now.title === titleOf("link", now.text) ? titleOf("link", now.text, title) : now.title } : { small: ref }), gives: text.length > MAX_SENT ? "part" : "all", version: now.version + 1, reading: undefined };
+      await this.db.setItem(next);
+      if (next.kind === "link") await this.boxes.fill(next);
+      else this.setItem(next);
+    });
   }
 
   /** Files in the project that are not on the canvas. Without those that may hold secrets. */
@@ -629,9 +680,7 @@ export class Project {
       private: conversations.length - seen.length + items.length - open.length,
       textOf: async (item) => {
         if (item.kind === "note") return item.text;
-        if (item.kind !== "file" || item.gives === "name") return undefined;
-        const bytes = await this.files.read(item.file!.hash);
-        return bytes && textOf(bytes);
+        return this.wordsOf(item);
       },
     };
   }
@@ -816,8 +865,7 @@ export class Project {
         seen.push({ id, version: item.version, end, all: end === item.text.length, after: conversationId === undefined ? undefined : this.cuts.get(conversationId) });
         continue;
       }
-      const bytes = item.kind === "file" && item.gives !== "name" ? await this.files.read(item.file!.hash) : undefined;
-      given.push(give(item, bytes && textOf(bytes), changed));
+      given.push(give(item, await this.wordsOf(item), changed));
     }
     if (given.some((one) => one.image)) this.mustSee(model);
     return given;
@@ -825,6 +873,8 @@ export class Project {
 
   /** Takes a question. The page makes the id, so sending the same question twice is harmless. */
   async ask(conversationId: string, id: string, question: string, items?: string[]): Promise<void> {
+    const texts = (items ?? []).flatMap((one) => this.readings.get(one) ?? []);
+    if (texts.length) await Promise.race([Promise.all(texts), Bun.sleep(20_000)]);
     await this.inLine(async () => {
       const row = this.get(conversationId);
       if (this.find(id)) return;

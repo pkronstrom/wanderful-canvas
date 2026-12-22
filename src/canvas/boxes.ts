@@ -164,7 +164,7 @@ export class Boxes {
   async add(item: Item, upgrade = false): Promise<void> {
     const bytes = await this.saved(item);
     if (!bytes) return;
-    const path = item.kind === "note" ? this.folder.free(fileName(item.title, ".md")) : this.folder.free(keptName(item.title), "files");
+    const path = item.kind === "note" ? this.folder.free(fileName(item.title, ".md")) : this.folder.free(item.kind === "link" ? fileName(item.title, ".md") : keptName(item.title), "files");
     const row: BoxFile = { itemId: item.id, path, mine: true, ownName: item.kind !== "note" };
     await this.set(row);
     try {
@@ -175,6 +175,18 @@ export class Boxes {
     }
     // What was there before the upgrade is kept twice, so nothing depends on the new folder alone.
     if (!upgrade) this.keepOnce(item);
+  }
+
+  /** Puts the text that was found for a link in its file. Nothing that was written there by hand is lost: it is an earlier version. */
+  async fill(item: Item): Promise<void> {
+    const row = this.rows.get(item.id);
+    if (!row) await this.add(item);
+    else {
+      const bytes = await this.saved(item);
+      this.walked.clear();
+      await this.set({ ...row, stamp: this.at(row).write(row.path, bytes!) });
+    }
+    await this.show(item);
   }
 
   /** Makes a box follow a file that is already in the project. */
@@ -266,7 +278,7 @@ export class Boxes {
       return this.show(item);
     }
     const mime = (bytes && imageType(bytes)) || (item.kind === "image" ? "unknown type" : item.file!.mime);
-    const words = item.kind === "file" && bytes ? textOf(bytes) : undefined;
+    const words = (item.kind === "file" || item.kind === "link") && bytes ? textOf(bytes) : undefined;
     const gives = item.kind === "image" ? (bytes && imageType(bytes) && stamp.size <= MAX_IMAGE ? "all" : "name") : words === undefined ? "name" : words.length > MAX_SENT ? "part" : "all";
     if (bytes && stamp.size <= MAX_KEPT) this.files.add(bytes);
     await this.show({ ...item, file: { hash: stamp.hash, mime, size: stamp.size }, small: undefined, gives, version: item.version + 1 }, true);

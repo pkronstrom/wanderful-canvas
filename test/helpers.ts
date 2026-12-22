@@ -4,6 +4,10 @@ import { join } from "node:path";
 import type { ConversationInfo, Exchange, LiveEvent, MapState, Part, Place } from "../src/shared.ts";
 import { Project } from "../src/runs.ts";
 import { fakeModels } from "./fake.ts";
+import { UserError } from "../src/errors.ts";
+
+// No test asks the real web.
+Project.reader = async () => { throw new UserError("Not in tests."); };
 
 export function folders() {
   const base = realpathSync(mkdtempSync(join(tmpdir(), "wanderful-")));

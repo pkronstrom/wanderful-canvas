@@ -51,13 +51,16 @@ export type Item = {
   title: string;
   /** A note's words or a link's address. */
   text: string;
+  /** What was dropped. For a link: the text that was found there. */
   file?: FileRef;
-  /** The smaller copy of a picture that agents are sent. */
+  /** What agents are sent instead: a smaller copy of a picture, or the text of a PDF. */
   small?: FileRef;
   /** Counts up when it changes after an agent was given it. */
   version: number;
   /** How much of it an agent gets. */
   gives: "all" | "part" | "name";
+  /** Its text is being fetched, or why that did not work. Not stored. */
+  reading?: { problem?: string };
   /** Its file in the canvas folder, or in the project for one that was there before. Links and empty notes have none. */
   path?: string;
   /** Wrong with its file. The last words that were read are kept. */
