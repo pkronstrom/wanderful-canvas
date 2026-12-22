@@ -1,5 +1,5 @@
-import { realpathSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
+import { readlinkSync, realpathSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { appDir } from "../store/paths.ts";
 
 export type Reading = "allowed" | "secret" | "outside" | "refused";
@@ -29,13 +29,25 @@ export function isInside(folder: string, path: string): boolean {
   return way === "" || (way !== ".." && !way.startsWith(".." + sep) && !isAbsolute(way));
 }
 
-/** The path after following links. For something that does not exist yet, its nearest existing folder is followed. */
-export function realPath(path: string): string {
+/**
+ * The path after following links. For something that does not exist yet, its nearest existing folder is followed. A
+ * link to something missing counts as where it leads, because writing to it creates the file there.
+ */
+export function realPath(path: string, links = 0): string {
   try {
     return realpathSync(path);
   } catch {
     const parent = dirname(path);
-    return parent === path ? path : join(realPath(parent), basename(path));
+    if (parent === path) return path;
+    const place = join(realPath(parent, links), basename(path));
+    let target: string;
+    try {
+      target = readlinkSync(place);
+    } catch {
+      return place;
+    }
+    // Links that go round in circles lead nowhere, which is not inside the project.
+    return links > 40 ? sep : realPath(resolve(dirname(place), target), links + 1);
   }
 }
 

@@ -1,6 +1,6 @@
-import { type Dirent, readdirSync } from "node:fs";
-import { join, relative } from "node:path";
-import { isInside, realPath, reading } from "./rules.ts";
+import { type Dirent, readdirSync, statSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
+import { holdsSecrets, isInside, realPath, reading } from "./rules.ts";
 
 const SKIP = new Set([".git", "node_modules", ".venv", "__pycache__", ".next", "dist", "build", "target"]);
 const MAX_FILES = 50_000;
@@ -30,8 +30,15 @@ async function output(argv: string[], cwd: string, signal: AbortSignal | undefin
 
 /** Every file an agent may read below `folder`, relative to `root`. Counts what the reading rules left out. */
 export async function listFiles(root: string, folder: string, signal?: AbortSignal): Promise<FileList> {
-  const start = realPath(join(root, folder));
+  const given = resolve(root, folder);
+  const start = realPath(given);
   if (!isInside(root, start)) throw new Error(`${folder} is outside the project. Search covers only the project.`);
+  const info = statSync(start, { throwIfNoEntry: false });
+  if (!info) throw new Error(`There is no ${folder} in the project.`);
+  if (!info.isDirectory()) {
+    const secret = reading(root, start) !== "allowed" || holdsSecrets(given);
+    return { files: secret ? [] : [relative(root, start)], secret: secret ? 1 : 0, outside: 0, cut: false };
+  }
 
   let found: string[];
   let cut = false;

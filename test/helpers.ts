@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ConversationInfo, Exchange, MapState, Part } from "../src/shared.ts";
+import type { ConversationInfo, Exchange, LiveEvent, MapState, Part } from "../src/shared.ts";
 import { Project } from "../src/runs.ts";
 import { fakeModels } from "./fake.ts";
 
@@ -15,24 +15,25 @@ export function folders() {
 }
 
 /** A project with the fake model, and what the page would show. */
-export async function openProject(base: string, speed?: number) {
+export async function openProject(base: string, speed?: number, onFailed?: () => void) {
   const fake = fakeModels(speed);
   const problems: string[] = [];
   const info = { id: "p", name: "project", path: join(base, "project"), openedAt: 0 };
-  const project = await Project.open(info, join(base, "home/projects/p"), fake.models, (message) => problems.push(message));
+  const project = await Project.open(info, join(base, "home/projects/p"), fake.models, (message) => problems.push(message), onFailed);
   const id = await project.conversation(fake.model);
   let map!: MapState;
   const put = <T extends { id: string }>(list: T[], item: T) => {
     const at = list.findIndex((one) => one.id === item.id);
     list[at < 0 ? list.length : at] = structuredClone(item);
   };
-  project.watch((event) => {
+  const show = (event: LiveEvent) => {
     if (event.type === "snapshot") map = structuredClone(event);
     else if (event.type === "conversation") put(map.conversations, event.conversation);
     else if (event.type === "commands") map.commands = event.commands;
     else if (event.type === "layout") for (const node of event.nodes) put(map.layout, node);
     else if (event.type === "exchange") put(map.exchanges, event.exchange);
-  });
+  };
+  project.watch({ send: show, end: () => {} });
   /** The first conversation, or another one. */
   const view = (of = id): { conversation: ConversationInfo & Pick<MapState, "commands">; exchanges: Exchange[] } => ({
     conversation: { ...map.conversations.find((item) => item.id === of)!, commands: map.commands },

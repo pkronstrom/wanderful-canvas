@@ -47,6 +47,8 @@ type Options = {
   tools: ToolHost;
   onLive(live: Live): void;
   onProblem(message: string): void;
+  /** The engine gave up, for example because the disk is full. Opening it again continues where it was. */
+  onFailed(): void;
 };
 
 /** The project's instruction file, if the reading rules allow it. */
@@ -96,6 +98,9 @@ export class Engine {
       },
       context,
     );
+    void engine.harness.closed.then((end) => {
+      if (end.kind === "failed") options.onFailed();
+    });
     const graph = await engine.harness.watchTaskGraph(context);
     const readHolds = (tasks: typeof graph.value.tasks) => {
       const before = [...engine.holds.keys()];

@@ -1,22 +1,27 @@
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { AssistantEntry, type EntryRecord, type LiveState, ToolResultEntry } from "@earendil-works/pi-durable";
+import { createEditTool } from "@earendil-works/pi-durable/tools";
 import type { Part, Tokens, ToolState } from "../shared.ts";
 import type { Waiting } from "./tools.ts";
 
 const MAX_OUTPUT = 20_000;
 const text = (value: unknown) => (typeof value === "string" ? value : value === undefined ? "" : JSON.stringify(value));
 
-function subject(name: string, args: Record<string, unknown>): string {
+const { prepareArguments } = createEditTool();
+
+export function subject(name: string, args: Record<string, unknown>): string {
   if (name === "bash") return text(args.command);
   if (name === "find") return text(args.glob) || text(args.path) || "all files";
   if (name === "grep") return [text(args.pattern), args.path && `in ${text(args.path)}`, args.glob && `(${text(args.glob)})`].filter(Boolean).join(" ");
   return text(args.path);
 }
 
-function change(name: string, args: Record<string, unknown>): { before?: string; after: string }[] | undefined {
+/** What a call wants to write. The edit tool also understands other shapes than its own, and those must show here too. */
+export function change(name: string, args: Record<string, unknown>): { before?: string; after: string }[] | undefined {
   if (name === "write") return [{ after: text(args.content) }];
-  if (name === "edit" && Array.isArray(args.edits))
-    return args.edits.map((edit) => ({ before: text(edit?.oldText), after: text(edit?.newText) }));
+  const edits = name === "edit" ? (prepareArguments!(args) as { edits?: unknown }).edits : undefined;
+  if (Array.isArray(edits))
+    return edits.map((edit) => ({ before: text(edit?.oldText), after: text(edit?.newText) }));
   return undefined;
 }
 
@@ -64,6 +69,8 @@ export function toParts(entries: readonly EntryRecord[], live?: LiveState, waiti
         const wait = slot?.taskId === undefined ? undefined : waiting?.get(slot.taskId);
         const action = slot?.status === "running" ? String(slot.taskId) : undefined;
         const state = !live ? "stopped" : wait || slot?.status === "sleeping" ? "waiting" : "running";
+        // While it waits, show what the gate looked at. That is exactly what will run.
+        if (wait) Object.assign(part, wait.shows);
         parts.push({ ...part, state, action, output: (slot?.output ?? "").slice(-MAX_OUTPUT), ask: wait?.ask, note: wait?.note });
       }
     }

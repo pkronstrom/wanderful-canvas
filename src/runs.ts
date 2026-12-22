@@ -10,7 +10,7 @@ import { realPath } from "./tools/rules.ts";
 /** Something the user can correct. The page shows the message. */
 export class UserError extends Error {}
 
-type Listener = (event: LiveEvent) => void;
+type Listener = { send(event: LiveEvent): void; end(): void };
 
 const toExchange = (row: ExchangeRow): Exchange => ({
   id: row.id,
@@ -47,6 +47,8 @@ export class Project {
   /** Questions are taken one at a time per conversation, so their order is the order they were sent in. */
   private line: Promise<unknown> = Promise.resolve();
   private stale = new Set<string>();
+  /** Questions answered since the start, so a second answer from another page is refused. */
+  private answered = new Set<string>();
   private commandsSeen = "";
   private timer?: Timer;
   private closing = false;
@@ -60,7 +62,7 @@ export class Project {
     private person: string,
   ) {}
 
-  static async open(info: ProjectInfo, dir: string, models: Models, onProblem: (message: string) => void): Promise<Project> {
+  static async open(info: ProjectInfo, dir: string, models: Models, onProblem: (message: string) => void, onFailed: () => void = () => {}): Promise<Project> {
     const db = await ProjectDb.open(dir, ENGINE_VERSION);
     const leftovers = new Leftovers(join(dir, "commands"));
     const waiting = new Map<number, Waiting>();
@@ -85,6 +87,10 @@ export class Project {
         },
         onLive: (live) => project?.showLive(live),
         onProblem,
+        onFailed: () => {
+          project?.leave();
+          onFailed();
+        },
       });
     } catch (error) {
       await db.db.close();
@@ -245,9 +251,10 @@ export class Project {
       if (!row.model) throw new UserError("Sign in and pick a model first.");
       const list = this.exchanges.get(conversationId)!;
       const last = list.at(-1);
-      if (last && !last.closed && last.state === "failed") {
-        await this.db.closeExchange(last.id);
-        last.closed = true;
+      for (const failed of list.filter((item) => !item.closed && item.state === "failed")) {
+        await this.db.closeExchange(failed.id);
+        failed.closed = true;
+        this.tell({ type: "exchange", exchange: toExchange(failed) });
       }
       if (!last && !row.name) {
         row.name = shortName(question);
@@ -272,12 +279,12 @@ export class Project {
     });
   }
 
-  /** Tries the last question again after it failed. */
+  /** Tries the failed question again. Questions after it were never sent, so it is still the last one the agent knows. */
   async again(conversationId: string): Promise<void> {
     await this.inLine(async () => {
       this.get(conversationId);
-      const last = this.exchanges.get(conversationId)!.at(-1);
-      if (!last || last.closed || last.state !== "failed") throw new UserError("There is nothing to try again.");
+      const last = this.exchanges.get(conversationId)!.findLast((item) => !item.closed && item.state === "failed");
+      if (!last) throw new UserError("There is nothing to try again.");
       const runId = crypto.randomUUID();
       await this.db.addRun(runId, last.id);
       last.state = "running";
@@ -312,18 +319,29 @@ export class Project {
   }
 
   /** Answers a question about one action. */
-  async decide(conversationId: string, action: string, key: string, allow: boolean, forConversation: boolean): Promise<void> {
+  decide(conversationId: string, action: string, key: string, allow: boolean, forConversation: boolean): Promise<void> {
+    return this.inLine(() => this.decideNow(conversationId, action, key, allow, forConversation));
+  }
+
+  private async decideNow(conversationId: string, action: string, key: string, allow: boolean, forConversation: boolean): Promise<void> {
     const row = this.get(conversationId);
     const item = this.waiting.get(Number(action));
-    if (!item?.ask || item.ask.key !== key || item.conversationId !== row.engineId)
+    if (!item?.ask || item.ask.key !== key || item.conversationId !== row.engineId || this.answered.has(`${action} ${key}`))
       throw new UserError("This question has changed or was already answered.");
     const all = allow && forConversation;
     if (all && !item.ask.canAllowAll) throw new UserError("This can only be allowed once.");
     const exchange = this.exchanges.get(conversationId)!.find((one) => !one.closed && one.state !== "failed");
     if (!exchange) throw new UserError("This question is no longer open.");
+    const before = row.allowChanges;
     await this.db.addApproval({ action, key, exchangeId: exchange.id, what: item.what, allowed: allow, all, person: this.person });
     if (all) await this.setAllowChanges(row, true);
-    if (!(await this.engine.decide(action, key, allow))) throw new UserError("This was already answered.");
+    if (!(await this.engine.decide(action, key, allow))) {
+      // It ended before the answer counted, so the record must not say otherwise.
+      await this.db.dropApproval(action, key);
+      if (all) await this.setAllowChanges(row, before);
+      throw new UserError("This was already answered.");
+    }
+    this.answered.add(`${action} ${key}`);
   }
 
   async goOn(conversationId: string, go: boolean): Promise<void> {
@@ -388,7 +406,7 @@ export class Project {
 
   /** Sends the whole map, then every change, until the returned function is called. */
   watch(listener: Listener): () => void {
-    listener({ type: "snapshot", ...this.snapshot() });
+    listener.send({ type: "snapshot", ...this.snapshot() });
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   }
@@ -399,9 +417,16 @@ export class Project {
     return open.length ? "working" : undefined;
   }
 
-  async close(): Promise<void> {
+  /** Ends every live view. A page that is still open connects again. */
+  private leave(): void {
     this.closing = true;
     clearInterval(this.timer);
+    for (const listener of this.listeners) listener.end();
+    this.listeners.clear();
+  }
+
+  async close(): Promise<void> {
+    this.leave();
     await this.engine.close(); // also closes the database file they share
   }
 
@@ -442,7 +467,7 @@ export class Project {
   }
 
   private tell(event: LiveEvent): void {
-    for (const listener of this.listeners) listener(event);
+    for (const listener of this.listeners) listener.send(event);
   }
 
   private find(exchangeId: string): ExchangeRow | undefined {

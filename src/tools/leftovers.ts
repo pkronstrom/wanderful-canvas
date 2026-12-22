@@ -6,6 +6,16 @@ export type Leftover = { id: string; command: string; group: number; started: st
 
 const quote = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;
 
+/** Changes at every start of the computer. Process numbers from before then mean nothing. */
+const BOOT = (() => {
+  try {
+    if (process.platform === "linux") return readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim();
+    return Bun.spawnSync(["/usr/sbin/sysctl", "-n", "kern.bootsessionuuid"]).stdout.toString().trim();
+  } catch {
+    return "";
+  }
+})();
+
 /**
  * Remembers which commands may still be running. A command keeps going when we are killed, so each one writes its
  * process group and start time to a file before it does anything else.
@@ -20,7 +30,7 @@ export class Leftovers {
     const file = join(this.dir, id);
     writeFileSync(`${file}.cmd`, command, { mode: 0o600 });
     // Written aside and renamed, so a half-written record is never read. If it cannot be written, nothing runs.
-    return `{ printf '%s\\n' "$$"; LC_ALL=C ps -o lstart= -p "$$"; } > ${quote(`${file}.tmp`)} && mv ${quote(`${file}.tmp`)} ${quote(`${file}.pid`)} || exit 125\n${command}`;
+    return `{ printf '%s\\n' "$$"; LC_ALL=C ps -o lstart= -p "$$"; echo ${quote(BOOT)}; } > ${quote(`${file}.tmp`)} && mv ${quote(`${file}.tmp`)} ${quote(`${file}.pid`)} || exit 125\n${command}`;
   }
 
   /** Commands with a program still running. Records of finished ones are removed. */
@@ -29,9 +39,9 @@ export class Leftovers {
     for (const name of readdirSync(this.dir)) {
       if (!name.endsWith(".pid")) continue;
       const id = name.slice(0, -4);
-      const [group, started = ""] = readFileSync(join(this.dir, name), "utf8").split("\n").map((line) => line.trim());
+      const [group, started = "", boot] = readFileSync(join(this.dir, name), "utf8").split("\n").map((line) => line.trim());
       const record = { id, group: Number(group), started, command: this.command(id) };
-      if (alive(record)) found.push(record);
+      if (boot === BOOT && alive(record)) found.push(record);
       else this.release(id);
     }
     return found;
@@ -59,7 +69,7 @@ export class Leftovers {
 
 /**
  * Whether the recorded group still has a program in it. If its first process is still there, its start time must match:
- * otherwise the number was given to somebody else. If only later members are left, the number cannot have been reused.
+ * otherwise the number was given to somebody else. If only later members are left, the number is still taken by them.
  */
 function alive({ group, started }: { group: number; started: string }): boolean {
   if (!Number.isInteger(group) || group <= 1) return false;

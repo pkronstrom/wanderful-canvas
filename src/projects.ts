@@ -48,7 +48,10 @@ export class Projects {
     const info = await this.db.project(id);
     if (!info) throw new UserError("This project is not in the list.");
     if (!existsSync(info.path)) throw new UserError(`The folder ${info.path} is gone.`);
-    return Project.open(info, this.folder(id), this.models, (message) => console.error(`${info.name}: ${message}`));
+    return Project.open(info, this.folder(id), this.models, (message) => console.error(`${info.name}: ${message}`), () => {
+      this.ready.delete(id);
+      this.open.delete(id);
+    });
   }
 
   /** Opens the projects that were in the middle of something, so their answers go on without the page. */

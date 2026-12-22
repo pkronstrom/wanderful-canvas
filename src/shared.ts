@@ -5,6 +5,8 @@ export type Ask = {
   action: string;
   key: string;
   reason: string;
+  /** The file really meant, when a link leads there. */
+  target?: string;
   /** Whether "allow for this conversation" is offered. Never for commands. */
   canAllowAll: boolean;
 };

@@ -146,12 +146,12 @@ export function serve({ port, secret, page, projects, access, db }: Options) {
       if (!url.pathname.startsWith("/api/")) return json({ error: "Not found" }, 404);
       if (!same(request.headers.get("authorization") ?? "", `Bearer ${secret}`)) return json({ error: "Not signed in" }, 401);
 
-      const path = url.pathname.slice(5).split("/").map(decodeURIComponent);
       try {
+        const path = url.pathname.slice(5).split("/").map(decodeURIComponent);
         if (path[0] === "projects" && path[2] === "live" && request.method === "GET") {
           const project = await projects.get(path[1]!);
           server.timeout(request, 0);
-          return new Response(live((listener) => project.watch(listener), request.signal), {
+          return new Response(live((send, end) => project.watch({ send, end }), request.signal), {
             headers: { ...SAFE, "content-type": "application/x-ndjson" },
           });
         }
@@ -160,6 +160,7 @@ export function serve({ port, secret, page, projects, access, db }: Options) {
         const result = await call(request.method, path, body ?? {});
         return result === NOT_FOUND ? json({ error: "Not found" }, 404) : json(result);
       } catch (error) {
+        if (error instanceof URIError) return json({ error: "Wrong address" }, 400);
         if (error instanceof UserError) return json({ error: error.message }, 400);
         console.error(error);
         return json({ error: `Something went wrong: ${error instanceof Error ? error.message : error}` }, 500);
@@ -172,7 +173,7 @@ export function serve({ port, secret, page, projects, access, db }: Options) {
 const NOT_FOUND = Symbol("not found");
 
 /** Live events, one JSON object per line. A page that falls far behind is cut off, and gets everything when it reconnects. */
-function live(watch: (listener: (event: LiveEvent) => void) => () => void, signal: AbortSignal): ReadableStream<Uint8Array> {
+function live(watch: (send: (event: LiveEvent) => void, end: () => void) => () => void, signal: AbortSignal): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
   let stop = () => {};
   return new ReadableStream<Uint8Array>(
@@ -184,9 +185,13 @@ function live(watch: (listener: (event: LiveEvent) => void) => () => void, signa
           controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
           // The first event is everything there is. Cutting that off would only repeat it.
           if (event.type !== "snapshot" && (controller.desiredSize ?? 0) < 0) {
-            stop();
-            controller.close();
+            end();
           }
+        };
+        const end = () => {
+          if (ended) return;
+          stop();
+          controller.close();
         };
         let unwatch = () => {};
         const ping = setInterval(() => send({ type: "ping" }), 15_000);
@@ -195,7 +200,7 @@ function live(watch: (listener: (event: LiveEvent) => void) => () => void, signa
           clearInterval(ping);
           unwatch();
         };
-        unwatch = watch(send);
+        unwatch = watch(send, end);
         if (ended) unwatch();
         signal.addEventListener("abort", () => stop());
       },

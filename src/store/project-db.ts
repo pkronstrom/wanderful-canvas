@@ -328,6 +328,10 @@ export class ProjectDb {
     return this.db.run("UPDATE exchange SET closed_at = ? WHERE id = ? AND closed_at IS NULL", Date.now(), id);
   }
 
+  dropApproval(action: string, key: string) {
+    return this.db.run("DELETE FROM approval WHERE action = ? AND key = ?", action, key);
+  }
+
   addApproval(a: { action: string; key: string; exchangeId: string; what: string; allowed: boolean; all: boolean; person: string }) {
     return this.db.run(
       "INSERT OR REPLACE INTO approval VALUES (?, ?, ?, ?, ?, ?, ?, ?)",

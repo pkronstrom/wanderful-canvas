@@ -19,6 +19,7 @@ import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { createBashTool, createEditTool, createReadTool, createWriteTool } from "@earendil-works/pi-durable/tools";
 import type { Context } from "@earendil-works/chord/context";
 import type { Ask } from "../shared.ts";
+import { change, subject } from "./parts.ts";
 import type { Leftovers } from "../tools/leftovers.ts";
 import { reading, realPath } from "../tools/rules.ts";
 import { findFiles, grepFiles } from "../tools/search.ts";
@@ -53,7 +54,14 @@ const HoldTask = defineTask<null, { phase: "ask" } | { phase: "answered" }, { te
 });
 
 /** A call that is not running yet: it has a question for the user, or a reason to wait. */
-export type Waiting = { conversationId: number; what: string; ask?: Ask; note?: string };
+/** `shows` is what the gate looked at, for the question. */
+export type Waiting = {
+  conversationId: number;
+  what: string;
+  shows: { subject: string; change?: { before?: string; after: string }[] };
+  ask?: Ask;
+  note?: string;
+};
 
 export type ToolHost = {
   /** The project folder, as a real path. */
@@ -191,6 +199,11 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
     return { kind: "ask" as const, reason, canAllowAll: plain };
   }
 
+  /** Conversations where a command of the answer now running was cut off. */
+  const cutOff = new Set<number>();
+  const wasCutOff = (codes: readonly { code?: string }[] | undefined) =>
+    codes?.some((item) => item.code === "interrupted" || item.code === "restart_limit") ?? false;
+
   const gate = hook(ToolTask, {
     beforeTool: async (call, api, context) => {
       const { waiting } = host;
@@ -199,17 +212,23 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
       const conversationId: number = api.conversationId;
       const what = `${call.name} ${typeof args.command === "string" ? args.command : String(args.path ?? "")}`;
 
+      const shows = { subject: subject(call.name, args), change: change(call.name, args) };
+      if (changes && cutOff.has(conversationId))
+        return { block: "Not done, because a command before it was interrupted. Check what it did first." };
+
       const locked = changes ? host.lockedBy() : undefined;
       if (locked !== undefined) {
-        waiting.set(api.taskId, { conversationId, what, note: "Waiting for a command from before the restart to end" });
+        waiting.set(api.taskId, { conversationId, what, shows, note: "Waiting for a command from before the restart to end" });
         changed(conversationId);
         return { sleep: { until: api.now() + 1000 } };
       }
 
       let path: string | undefined;
+      let target: string | undefined;
       if (call.name !== "bash" && typeof args.path === "string") {
         const absolute = await envPath(root, args.path, context);
         path = absolute === undefined ? undefined : realPath(absolute);
+        if (path !== absolute) target = path;
       }
       const verdict = judge(call.name, path);
       if (verdict.kind === "refuse") return { block: verdict.why };
@@ -229,27 +248,32 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
       }
       const answer = await api.readSignal(Decision, key, context);
       if (!answer) {
-        const ask = { action: String(api.taskId), key, reason: verdict.reason, canAllowAll: verdict.canAllowAll };
-        waiting.set(api.taskId, { conversationId, what, ask });
+        const ask = { action: String(api.taskId), key, reason: verdict.reason, target, canAllowAll: verdict.canAllowAll };
+        waiting.set(api.taskId, { conversationId, what, shows, ask });
         changed(conversationId);
         return { sleep: { signals: [Decision.key(key)] } };
       }
       waiting.delete(api.taskId);
       return answer.kind === "value" && answer.value.allow ? undefined : { block: "The user refused this." };
     },
-    afterTool: (_call, _result, api) => {
+    afterTool: async (call, result, api) => {
       host.waiting.delete(api.taskId);
+      // Right away, not after the round: the next call of the same answer must not go ahead on an earlier yes.
+      if (CHANGES.has(call.name) && wasCutOff(result.diagnostics)) {
+        cutOff.add(api.conversationId);
+        await host.interrupted(api.conversationId);
+      }
       return undefined;
     },
   });
 
   const hold = hook(GenerationTask, {
     afterTools: async (_assistant, results, api, context) => {
+      cutOff.delete(api.conversationId);
       for (const id of results) {
         const entry = await api.entry(ToolResultEntry, id, context);
         const message = entry?.model?.[0];
-        const cutOff = entry?.data.diagnostics.some((item) => item.code === "interrupted" || item.code === "restart_limit");
-        if (cutOff && message?.role === "toolResult" && CHANGES.has(message.toolName)) {
+        if (wasCutOff(entry?.data.diagnostics) && message?.role === "toolResult" && CHANGES.has(message.toolName)) {
           await host.interrupted(api.conversationId);
           return { tasks: [hookTask(HoldTask, null)] };
         }

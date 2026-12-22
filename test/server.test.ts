@@ -31,6 +31,7 @@ test("only a caller with the secret, the right address and no foreign website ge
   expect((await call("projects", undefined, { host: "evil.example" })).status).toBe(403);
   expect((await call("projects", undefined, { origin: "https://evil.example" })).status).toBe(403);
   expect((await call("projects", undefined, { origin })).status).toBe(200);
+  expect((await call("%E0%A4%A")).status).toBe(400);
   const front = await fetch(origin);
   expect(await front.text()).not.toContain(key);
   expect(front.headers.get("content-security-policy")).toContain("default-src 'none'");
