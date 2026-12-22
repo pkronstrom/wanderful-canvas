@@ -3,7 +3,7 @@ import { marked } from "marked";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import { useCommands } from "./commands.ts";
 import type { Part } from "../shared.ts";
-import { showPictures } from "./pictures.ts";
+import { dropPictures, type Pictures, showPictures } from "./pictures.ts";
 
 const ICONS = {
   chev: "m6 3.5 4.5 4.5L6 12.5",
@@ -87,12 +87,9 @@ export const Markdown = memo(({ text, marks = NO_MARKS, breaks = false }: { text
     return marks.length ? withMarks(clean, marks) : clean;
   }, [text, marks, breaks]);
   const root = useRef<HTMLDivElement>(null);
-  const own = useRef(new Map<string, string>());
+  const own = useRef<Pictures>(new Map());
   useLayoutEffect(() => showPictures(root.current!, own.current), [html]);
-  useEffect(() => () => {
-    for (const address of own.current.values()) URL.revokeObjectURL(address);
-    own.current.clear();
-  }, []);
+  useEffect(() => () => dropPictures(own.current), []);
   return <div className="ans" ref={root} dangerouslySetInnerHTML={{ __html: html }} />;
 });
 

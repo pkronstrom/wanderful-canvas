@@ -206,8 +206,11 @@ export function ProjectView({ id }: { id: string }) {
       },
       setPinned: (item, on) => {
         const set = (on: boolean) => void send(`pin/${item}`, { on });
+        const { state } = now.current;
+        const before = [...(state?.items ?? []), ...(state?.conversations ?? [])].find((one) => one.id === item)?.pinned;
         set(on);
-        remember({ back: () => set(!on), forth: () => set(on) });
+        // Saying no to a suggestion changes no pin.
+        if (before !== on) remember({ back: () => set(!on), forth: () => set(on) });
       },
       attach: (item, conversation, on) => {
         const set = (on: boolean) => void send(`item/${item}/attach`, { to: conversation, on });

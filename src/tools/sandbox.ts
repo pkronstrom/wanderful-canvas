@@ -29,7 +29,7 @@ function profile(root: string, temporary: string[], hidden: string[], kept: stri
     `(deny file-write* ${under([join(root, ".git/hooks"), join(root, ".git/config")])})`,
     `(deny file-read* file-write* ${under([realPath(appDir()), ...inHome(PRIVATE)])})`,
     ...(hidden.length ? [`(deny file-read* file-write* ${literal(hidden)})`] : []),
-    ...(above.size ? [`(deny file-write* ${literal([...above, ...kept])})`] : []),
+    ...(above.size ? [`(deny file-write* ${literal(above)}${kept.length ? ` ${under(kept)}` : ""})`] : []),
     // Signing a commit works when the system's key agent has the key. The private one is never readable here.
     `(allow file-read* (regex #"^${home.replace(/[^\w/]/g, "\\$&")}/\\.ssh/[^/]+\\.pub$"))`,
   ].join("\n");

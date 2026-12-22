@@ -75,6 +75,8 @@ export type Waiting = {
 
 /** What an agent wants on the canvas: words, a web address or a file of the project. With `id` the words of a box that is there. */
 export type Put = { id?: string; text?: string; link?: string; path?: string; pin?: boolean };
+/** The text that the gate let an agent replace, and whether the user was asked. */
+export type Passed = { before: string; asked: boolean };
 export type BoxChange = { refuse: string } | { id: string; title: string; before: string; ask: boolean };
 
 export type ToolHost = {
@@ -91,14 +93,15 @@ export type ToolHost = {
   look(conversationId: number, what: { search?: string } | { open: string; from?: number }): Promise<Seen>;
   /** Files behind boxes that are hidden from this conversation. */
   hidden(conversationId: number): Hidden;
-  /** Files that belong to boxes. */
+  /** Files that belong to boxes, and the canvas folder when it is one of its own. */
   boxFiles(): string[];
   /** The name of the box behind a file, when this conversation may not change that box without a question. */
   keptBox(conversationId: number, path: string): string | undefined;
   /** What has to happen before this conversation changes a box. */
-  boxChange(conversationId: number, id: string): BoxChange;
+  /** `known`: the text it was allowed to change, from before a restart. */
+  boxChange(conversationId: number, id: string, known?: string): BoxChange;
   /** Makes a box, or changes the words of a note. `call` is the same when a call is run again. */
-  put(conversationId: number, call: string, wanted: Put): Promise<{ id: string; title: string }>;
+  put(conversationId: number, call: string, wanted: Put, passed?: Passed): Promise<{ id: string; title: string }>;
   /** Commands that Auto mode let through and that run now, with the reason. */
   autos: Map<number, string>;
   mode(conversationId: number): Mode;
@@ -144,12 +147,14 @@ const WRITES = new Set(["writeFile", "appendFile", "truncateFile", "renameFile",
  * An environment that opens only what the reading rules allow, or exactly `approved`. The gate has already decided;
  * this checks the file that is really opened, in case a link was changed in between.
  */
-export function guarded(env: ExecutionEnv | undefined, root: string, approved: string | undefined): ExecutionEnv | undefined {
+export function guarded(env: ExecutionEnv | undefined, root: string, approved: string | undefined, hidden?: () => Hidden): ExecutionEnv | undefined {
   if (!env) return undefined;
   const check = async (path: string, writes: boolean, context: Context) => {
     const absolute = await env.absolutePath(path, context);
     if (!absolute.ok) throw absolute.error;
     const real = realPath(absolute.value);
+    // Also here: the tool tries other spellings of a name, which the gate never saw.
+    if (hidden?.().has(real)) throw new Error("The user hid this from agents.");
     if (real === approved || (!writes && reading(root, real) === "allowed")) return;
     throw new Error(`${path} is not the file that was approved. Nothing was ${writes ? "changed" : "read"}.`);
   };
@@ -173,7 +178,7 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
     ...tool,
     execute: async (args: never, api: Parameters<T["execute"]>[1], context: Context) => {
       const approved = await api.memo<string>("wanderful.path", context);
-      return tool.execute(args, { ...api, env: guarded(api.env, root, approved) } as never, context);
+      return tool.execute(args, { ...api, env: guarded(api.env, root, approved, () => host.hidden(api.conversationId)) } as never, context);
     },
   });
 
@@ -237,9 +242,9 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
         suggest_pin: opt(bool({ description: "Suggest to the user that every conversation should know of this box. Only for what the whole project depends on" })),
       }),
       replay: "safe",
-      execute: async (args, api) => {
+      execute: async (args, api, context) => {
         const { suggest_pin: pin, ...wanted } = args;
-        const box = await host.put(api.conversationId, String(api.taskId), { ...wanted, pin });
+        const box = await host.put(api.conversationId, String(api.taskId), { ...wanted, pin }, await api.memo<Passed>("wanderful.box", context));
         return { output: [{ type: "text", text: `${args.id ? "Changed" : "Made"} ${shortId(box.id)} "${box.title}".` }], details: { [BOX]: box } };
       },
     }),
@@ -333,13 +338,15 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
       let verdict: ReturnType<typeof judge> = judge(call.name, path, conversationId);
       let box: string | undefined;
       if (call.name === "canvas_put" && args.id !== undefined) {
-        const found = host.boxChange(conversationId, String(args.id));
+        const known = await api.memo<Passed>("wanderful.box", context);
+        const found = host.boxChange(conversationId, String(args.id), known?.before);
         if ("refuse" in found) return { block: found.refuse };
         // Exactly these words are replaced. If they change while the question waits, nothing is done.
         box = found.before;
+        if (!known) await api.memo<Passed>("wanderful.box", { before: found.before, asked: found.ask }, context);
         shows.subject = found.title;
         shows.change = [{ before: found.before, after: String(args.text ?? "") }];
-        if (found.ask) verdict = { kind: "ask", reason: `Change “${found.title}” on the canvas`, canAllowAll: false };
+        if (found.ask || known?.asked) verdict = { kind: "ask", reason: `Change “${found.title}” on the canvas`, canAllowAll: false };
       }
       if (verdict.kind === "refuse") return { block: verdict.why };
       if (verdict.kind === "allow") return undefined;

@@ -115,7 +115,14 @@ export class Boxes {
     return this.live().find((row) => row.mine && sameName(join(this.at(row).dir, row.path)) === sameName(path))?.itemId;
   }
   /** Every file of the canvas's own, as full paths. */
-  ownFiles = () => this.live().filter((row) => row.mine).map((row) => join(this.at(row).dir, row.path));
+  ownFiles = () => [...this.live().filter((row) => row.mine).map((row) => join(this.at(row).dir, row.path)), ...[this.folder, this.old].flatMap((folder) => (folder && folder.dir !== this.project.dir ? [folder.dir] : []))];
+  /** Whether a box shows a file that was in the project before. */
+  isProjects = (id: string) => this.rows.get(id)?.mine === false;
+  /** Whether a file of the project can get a box: it has none, and is not in Git's folder or a canvas folder. */
+  isFree(path: string): boolean {
+    const steps = path.toLowerCase().split("/");
+    return !steps.includes(".git") && steps[0] !== ".wanderful" && !this.known(this.project).some((one) => sameName(one) === sameName(path));
+  }
 
   /** Where a box's file is, from the canvas folder. */
   linkTo(id: string): string | undefined {
@@ -275,7 +282,11 @@ export class Boxes {
   async restore(item: Item): Promise<void> {
     const row = this.rows.get(item.id);
     if (!row) return this.add(item);
-    if (!row.mine) return;
+    if (!row.mine) {
+      if (!this.isFree(row.path)) throw new UserError("Another box shows this file already.");
+      return;
+    }
+    this.stuck.delete(item.id);
     const path = this.folder.fromBin(item.id, row.path);
     if (path) return this.set({ ...row, path, stamp: row.stamp && { ...row.stamp, ino: this.folder.glance(path)?.ino } });
     if (!this.folder.exists(row.path) || this.known(this.folder).some((one) => sameName(one) === sameName(row.path))) await this.add(item);
@@ -321,6 +332,8 @@ export class Boxes {
     const glance = folder.glance(row.path);
     if (glance && sameGlance(glance, row.stamp)) {
       this.seen.delete(row.itemId);
+      // From before this was stored.
+      if (row.stamp!.ino === undefined) await this.set({ ...row, stamp: { ...row.stamp!, ino: glance.ino } });
       if (item.problem) await this.show(item);
       return false;
     }
@@ -406,6 +419,8 @@ export class Boxes {
     if (title !== known.title) await this.show(item, true);
     const row = this.rows.get(item.id);
     if (row?.stamp) {
+      const glance = row.stamp.ino === undefined ? this.at(row).glance(row.path) : undefined;
+      if (glance && sameGlance(glance, row.stamp)) await this.set({ ...row, stamp: { ...row.stamp, ino: glance.ino } });
       if (!row.ownName) this.edited.set(item.id, 0);
     } else {
       const bytes = await this.saved(item);

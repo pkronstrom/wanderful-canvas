@@ -14,9 +14,10 @@ export function pinsFor(conversationId: string, items: readonly Item[], conversa
   const told = new Map<string, Told>();
   for (const exchange of lineOf(conversationId, conversations, exchanges))
     if (exchange.sent || (!exchange.closed && exchange.state !== "failed")) for (const one of exchange.told ?? []) told.set(one.id, one);
+  // Conversations last: there are few of them, and the first ones are left out when there are too many.
   const pinned: Told[] = [
-    ...conversations.filter((one) => one.pinned && !one.removed && !one.private && one.id !== conversationId).map(({ id, name }) => ({ id, what: "conversation", title: clean(name ?? "") || "New conversation" })),
     ...items.filter((one) => one.pinned && !one.removed && !one.private).map(({ id, kind, title }) => ({ id, what: wordOf[kind], title: clean(title) })),
+    ...conversations.filter((one) => one.pinned && !one.removed && !one.private && one.id !== conversationId).map(({ id, name }) => ({ id, what: "conversation", title: clean(name ?? "") || "New conversation" })),
   ];
   const now = new Set(pinned.map((one) => one.id));
   return [

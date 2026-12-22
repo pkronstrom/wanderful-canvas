@@ -12,7 +12,8 @@ export type Canvas = {
   /** The text of a file, when it is text. */
   textOf(item: Item): Promise<string | undefined>;
 };
-export type Seen = { text: string; box?: { id: string; title: string } };
+/** `from` and `end`: which part of a long text this is. `length`: all of it. */
+export type Seen = { text: string; box?: { id: string; title: string }; part?: { from: number; end: number; length: number } };
 
 const PAGE = 30_000;
 const MAX_HITS = 40;
@@ -128,5 +129,5 @@ export async function open(canvas: Canvas, id: string, from = 0): Promise<Seen> 
   }
   const at = Math.max(0, Math.floor(from) || 0);
   const rest = text.length - at - PAGE;
-  return { box: { id: found.id, title }, text: `${shortId(found.id)} "${title}"\n\n${text.slice(at, at + PAGE)}${rest > 0 ? `\n[${rest} more characters. Go on with from: ${at + PAGE}]` : ""}` };
+  return { box: { id: found.id, title }, part: { from: at, end: at + PAGE, length: text.length }, text: `${shortId(found.id)} "${title}"\n\n${text.slice(at, at + PAGE)}${rest > 0 ? `\n[${rest} more characters. Go on with from: ${at + PAGE}]` : ""}` };
 }
