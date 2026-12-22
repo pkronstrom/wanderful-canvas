@@ -184,3 +184,4 @@ button,.stage{-webkit-tap-highlight-color:transparent}button{touch-action:manipu
 [data-theme=minimal]{--grid:color-mix(in srgb,var(--line) 32%,transparent)}
 [data-theme=minimal] .stage{background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px)}
 [data-theme=minimal] .note{background:none;border-top-color:var(--hair);color:var(--mut)}[data-theme=minimal] .note .chip{min-height:0;padding:0;border:0;background:none;color:var(--mag)}[data-theme=minimal] .node .note{padding-right:24px}
+.pop{flex-wrap:wrap}.pop input{min-width:0}.pop .to{flex-basis:100%;display:flex;align-items:center;gap:6px;font-size:calc(12px*var(--text))}.pop .to select{flex:1;min-width:0;color:var(--ink);background:var(--paper)}

@@ -13,7 +13,7 @@ const isText = (item: Item) => item.kind === "file" && !isPdf(item) && item.give
 export const textRef = (item: Item) => (item.kind === "link" || isText(item) ? item.file : isPdf(item) ? item.small : undefined);
 /** Code, tables of data and the like are shown letter by letter. */
 const isPlain = (item: Item) => isText(item) && !/\.(md|markdown)$/i.test(item.title) && !/markdown/i.test(item.file!.mime);
-const Words = ({ item, text }: { item: Item; text: string }) => <div className="nv still">{isPlain(item) ? <pre className="ft">{text}</pre> : <Markdown text={text} />}</div>;
+const Words = ({ item, text }: { item: Item; text: string }) => <div className="nv still" data-passage={item.id}>{isPlain(item) ? <pre className="ft">{text}</pre> : <Markdown text={text} />}</div>;
 /** Boxes that open over the whole page. */
 export const canOpen = (item: Item) => item.kind === "note" || !!textRef(item);
 /** Whether a link has text that can be fetched again. */

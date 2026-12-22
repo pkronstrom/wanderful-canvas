@@ -208,10 +208,10 @@ function NoteBody({ item, focus, large = false }: { item: Item; focus: boolean; 
     <>
       {theirs && <p className="what" role="alert">The same lines were changed somewhere else while you were writing. <button className="lk" onClick={() => choose(theirs, "one")}>Keep mine</button> <button className="lk" onClick={() => choose(theirs, "other")}>Use the other</button></p>}
       {!editing && text.trim() ? (
-        <div className="nv" tabIndex={0} aria-label="Note. Press Enter to edit" title="Click to edit"
+        <div className="nv" data-passage={item.id} tabIndex={0} aria-label="Note. Press Enter to edit" title="Click to edit"
           onClick={(event) => { if (!(event.target as Element).closest("a, button") && getSelection()?.isCollapsed !== false) setEditing(true); }}
           onKeyDown={(event) => { if (event.key === "Enter" && event.target === event.currentTarget) { event.preventDefault(); setEditing(true); } }}><Markdown text={text} breaks /></div>
-      ) : <textarea ref={field} className="nb" name="note" placeholder="Write a note" aria-label="Note" value={text} spellCheck={false} rows={Math.min(large ? 1000 : 12, Math.max(large ? 12 : 2, text.split("\n").length + Math.floor(text.length / (large ? 85 : 45))))} onFocus={() => setEditing(true)} onBlur={shut}
+      ) : <textarea ref={field} className="nb" data-passage={item.id} name="note" placeholder="Write a note" aria-label="Note" value={text} spellCheck={false} rows={Math.min(large ? 1000 : 12, Math.max(large ? 12 : 2, text.split("\n").length + Math.floor(text.length / (large ? 85 : 45))))} onFocus={() => setEditing(true)} onBlur={shut}
         onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); event.currentTarget.blur(); } }}
         onChange={(event) => { change(event.target.value); keepDraft(event.target.value); clearTimeout(timer.current); if (!theirs) timer.current = setTimeout(() => void last.current(), 800); }} />}
       {failed && <p className="what" role="alert">Not saved, so agents get the earlier words. <button className="lk" onClick={() => void save()}>Save</button></p>}
@@ -319,7 +319,7 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, act
         <>
           {item.suggested && <p className="what sug">Every conversation should know this? <button className="lk" onClick={() => act.setPinned(id, true)}>Pin</button> <button className="lk" onClick={() => act.setPinned(id, false)}>No</button></p>}
           <div className="ibody">
-            {item.problem ? <Trouble item={item} /> : item.kind === "note" ? (reading ? <div className="nv"><Markdown text={item.text} breaks /></div> : <NoteBody item={item} focus={focus && !hidden && !item.text} />) : item.kind === "image" ? <Picture item={item} /> : item.kind === "link" ? <LinkBody item={item} /> : <FileBody item={item} />}
+            {item.problem ? <Trouble item={item} /> : item.kind === "note" ? (reading ? <div className="nv" data-passage={item.id}><Markdown text={item.text} breaks /></div> : <NoteBody item={item} focus={focus && !hidden && !item.text} />) : item.kind === "image" ? <Picture item={item} /> : item.kind === "link" ? <LinkBody item={item} /> : <FileBody item={item} />}
           </div>
           {asking && <form className="cp" onSubmit={(event) => { event.preventDefault(); void send(); }}>
             <textarea ref={field} rows={1} name="question" value={text} aria-label={`Ask about ${title}`} placeholder="Ask about this" onChange={(event) => { delete event.target.dataset.fresh; setText(event.target.value); }}

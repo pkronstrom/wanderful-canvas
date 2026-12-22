@@ -376,7 +376,7 @@ export function ProjectView({ id }: { id: string }) {
             {toast && <div className="toast"><span>{toast.text}</span>{toast.run && <button onClick={() => { toast.run!(); setToast(undefined); }}>{toast.label}</button>}</div>}
           </div>
         </main>
-        <PassageAsk />
+        <PassageAsk conversations={visible} current={current?.id} conversationOf={(exchange) => state.exchanges.find((one) => one.id === exchange)?.conversationId} />
         <GoTo select={act.select} />
       </div>
       </ReaderContext></DueContext>

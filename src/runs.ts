@@ -52,7 +52,8 @@ const canRead = (item: Item) => item.kind === "link" || isPdf(item);
 type More = Partial<Pick<Item, "private" | "pinned" | "madeBy" | "suggested">>;
 const MAX_PICTURE = 20_000_000;
 const shortName = (question: string) => {
-  const line = question.trim().replace(/\s+/g, " ");
+  // A quoted passage before the question is not its name.
+  const line = (question.replace(/^>.*$/gm, "").trim() || question.trim()).replace(/\s+/g, " ");
   return line.length > 60 ? `${line.slice(0, 60).replace(/\s\S*$/, "")}…` : line;
 };
 /** What the agent is sent. A branch about a passage starts with it. Always the same for the same question. */

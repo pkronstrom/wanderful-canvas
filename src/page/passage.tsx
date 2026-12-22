@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useCommands } from "./commands.ts";
+import { addToDraft, quoted } from "./exchange.tsx";
+import { useItems } from "./item.tsx";
 import { TOUCH } from "./look.ts";
 import { Icon } from "./parts.tsx";
 
@@ -37,29 +39,41 @@ function rowOf(block: Element): Row | undefined {
   return { block, left: Math.min(last.right + 3, frame.right - size), top: middle - size / 2 };
 }
 
-type Pick = { exchange: string; quote: string; left: number; top: number; id: string };
+/** Where a passage is from: an answer, or a note, file or link. */
+type Source = { exchange?: string; item?: string };
+/** `writing`: it was selected in a note that is being changed, so the cursor stays there. */
+type Pick = Source & { quote: string; left: number; top: number; id: string; writing?: boolean };
 
-/** Highlight a passage in a finished answer, and ask about it in a new branch. */
-export function PassageAsk() {
+/**
+ * Highlight a passage, and ask about it in a new conversation, or add it to what is being written in one that is there.
+ * `conversationOf` an answer. `current`: the conversation that was used last.
+ */
+export function PassageAsk({ conversations, current, conversationOf }: { conversations: { id: string; name: string }[]; current?: string; conversationOf: (exchange: string) => string | undefined }) {
+  const items = useItems();
   const act = useCommands();
   const [pick, setPick] = useState<Pick>();
   const [busy, setBusy] = useState(false);
   const [row, setRow] = useState<Row>();
   const pop = useRef<HTMLFormElement>(null);
-  const open = (range: Range, quote: string, exchange: string) => {
-    CSS.highlights?.set("pick", new Highlight(range.cloneRange()));
-    const box = range.getBoundingClientRect();
+  const open = (range: Range | undefined, quote: string, source: Source, box = range!.getBoundingClientRect()) => {
+    if (range) CSS.highlights?.set("pick", new Highlight(range.cloneRange()));
     setRow(undefined);
     setPick({
-      id: crypto.randomUUID(), exchange, quote,
+      id: crypto.randomUUID(), ...source, quote, writing: !range,
       left: Math.max(8, Math.min(innerWidth - 338, box.left + box.width / 2 - 165)),
-      top: box.bottom + 60 < innerHeight ? box.bottom + 8 : Math.max(44, box.top - 54),
+      top: box.bottom + 100 < innerHeight ? box.bottom + 8 : Math.max(44, box.top - 92),
     });
   };
   useEffect(() => {
     const look = (event: Event) => {
       if (pop.current?.contains(event.target as Node)) return;
       if (event instanceof KeyboardEvent && !(event.shiftKey && event.key.startsWith("Arrow"))) return;
+      const field = (event.target as Element).closest?.<HTMLTextAreaElement>("textarea[data-passage]");
+      if (field && event instanceof PointerEvent)
+        return void setTimeout(() => {
+          const quote = field.value.slice(field.selectionStart, field.selectionEnd).trim();
+          if (quote.length >= 3) open(undefined, quote, { item: field.dataset.passage }, new DOMRect(event.clientX, event.clientY - 10, 0, 20));
+        });
       if ((event.target as Element).closest?.("input, textarea")) return;
       setTimeout(() => {
         const selection = getSelection();
@@ -67,9 +81,9 @@ export function PassageAsk() {
         const range = selection.getRangeAt(0);
         const quote = selection.toString().trim();
         const start = range.commonAncestorContainer;
-        const answer = (start instanceof Element ? start : start.parentElement)?.closest(".ans")?.closest<HTMLElement>("[data-answer]");
+        const answer = (start instanceof Element ? start : start.parentElement)?.closest(".ans, .ft")?.closest<HTMLElement>("[data-answer], [data-passage]");
         if (!answer || quote.length < 3) return;
-        open(range, quote, answer.dataset.answer!);
+        open(range, quote, answer.dataset.answer ? { exchange: answer.dataset.answer } : { item: answer.dataset.passage });
       });
     };
     const leave = (event: PointerEvent) => {
@@ -77,10 +91,14 @@ export function PassageAsk() {
       setPick(undefined);
       if (!(event.target as Element).closest?.(".rowb")) setRow(undefined);
     };
+    // Typing goes on in the note, so this is out of the way.
+    const type = (event: KeyboardEvent) => void (!pop.current?.contains(event.target as Node) && !event.shiftKey && setPick(undefined));
+    document.addEventListener("keydown", type);
     document.addEventListener("pointerup", look);
     document.addEventListener("keyup", look);
     document.addEventListener("pointerdown", leave, true);
     return () => {
+      document.removeEventListener("keydown", type);
       document.removeEventListener("pointerup", look);
       document.removeEventListener("keyup", look);
       document.removeEventListener("pointerdown", leave, true);
@@ -150,23 +168,42 @@ export function PassageAsk() {
       if (!exchange) return setRow(undefined);
       const range = rangeOf(row.block);
       const quote = row.block.matches("tr") ? [...row.block.children].map((cell) => cell.textContent!.trim()).join(" ") : range.toString().trim();
-      open(range, quote, exchange);
+      open(range, quote, { exchange });
     };
     return <button className="rowb" style={{ left: row.left, top: row.top }} onClick={ask} aria-label="Ask about this in a new branch" title="Ask about this in a new branch"><Icon name="branch" /></button>;
   }
+  const own = pick.exchange && conversationOf(pick.exchange);
+  const connected = pick.item ? items.get(pick.item)?.attached ?? [] : [];
+  const first = [own, ...connected, current].find((id) => conversations.some((one) => one.id === id)) ?? conversations[0]?.id;
+  const title = pick.item && items.get(pick.item)?.title;
+  const add = (to: string) => {
+    addToDraft(to, `${quoted(pick.quote)}${title ? `\n> (from “${title}”)` : ""}`);
+    act.select(to);
+    setPick(undefined);
+  };
   return (
-    <form className="pop" ref={pop} style={{ left: pick.left, top: pick.top }} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); setPick(undefined); } }}
+    <form className="pop" ref={pop} key={pick.id} style={{ left: pick.left, top: pick.top }} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); setPick(undefined); } }}
       onSubmit={async (event) => {
         event.preventDefault();
         const question = String(new FormData(event.currentTarget).get("question")).trim();
         if (!question || busy) return;
         setBusy(true);
-        const done = await act.branch({ id: pick.id, from: pick.exchange, quote: pick.quote, question, questionId: `${pick.id}-1` });
+        const node = pick.item && document.querySelector<HTMLElement>(`[data-node="${CSS.escape(pick.item)}"]`);
+        const done = await act.branch(
+          pick.item ? { id: pick.id, question: `${quoted(pick.quote)}\n\n${question}`, questionId: `${pick.id}-1`, items: [pick.item] } : { id: pick.id, from: pick.exchange, quote: pick.quote, question, questionId: `${pick.id}-1` },
+          node ? { x: parseFloat(node.style.left) + node.offsetWidth + 110, y: parseFloat(node.style.top) } : undefined,
+        );
         setBusy(false);
         if (done) setPick(undefined);
       }}>
-      <input name="question" autoFocus={!TOUCH} aria-label="Question about the passage, in a new branch" placeholder="Ask about this in a new branch" autoComplete="off" />
-      <button disabled={busy}><Icon name="branch" />Branch</button>
+      <input name="question" autoFocus={!TOUCH && !pick.writing} aria-label="Question about the passage, in a new conversation" placeholder={pick.item ? "Ask in a new conversation" : "Ask about this in a new branch"} autoComplete="off" />
+      <button disabled={busy}><Icon name={pick.item ? "chat" : "branch"} />{pick.item ? "Ask" : "Branch"}</button>
+      {first && (
+        <div className="to"><span>or add to</span>
+          <select name="to" aria-label="Conversation to add the passage to" defaultValue={first}>{conversations.map((one) => <option key={one.id} value={one.id}>{one.name || "New conversation"}{one.id === own ? " (this one)" : ""}</option>)}</select>
+          <button type="button" onClick={(event) => add((event.currentTarget.form!.elements.namedItem("to") as HTMLSelectElement).value)}>Add</button>
+        </div>
+      )}
     </form>
   );
 }

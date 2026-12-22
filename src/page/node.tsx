@@ -62,8 +62,9 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
   const busy = status.kind === "working" || status.kind === "asking";
   const { slim, asked, setAsked, toggle } = useAsking(active);
   const waits = useDue(id).length > 0;
+  const [draft] = useDraft(id);
   /** In the slim look it shows without a tap only when it holds something: words, what goes along, or Stop. */
-  const needed = (active && (waits || !!localStorage.getItem(`draft:${id}`))) || ((open || active) && (busy || !exchanges.length));
+  const needed = (active && (waits || !!draft || !!localStorage.getItem(`draft:${id}`))) || ((open || active) && (busy || !exchanges.length));
   /** Otherwise a collapsed box takes a question while it is the current one, in place of its last line. */
   const asking = !covered && (slim ? asked || needed : open || active);
   const composer = (sent?: () => void) => <Composer conversation={conversation} working={busy} focus={focus && (!slim || !exchanges.length)} asked={asked} sent={() => { setAsked(true); sent?.(); }} close={slim ? () => setAsked(false) : undefined} />;

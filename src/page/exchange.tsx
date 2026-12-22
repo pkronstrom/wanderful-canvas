@@ -85,12 +85,32 @@ export function useFollow(changes: unknown) {
 /** Text that survives closing the page. */
 export function useDraft(key: string) {
   const [text, setText] = useState(() => localStorage.getItem(`draft:${key}`) ?? "");
+  // A passage can be added from elsewhere on the page.
+  useEffect(() => {
+    const added = (event: Event) => (event as CustomEvent<string>).detail === key && setText(localStorage.getItem(`draft:${key}`) ?? "");
+    addEventListener("draft-added", added);
+    return () => removeEventListener("draft-added", added);
+  }, [key]);
   const set = (next: string) => {
     if (next) localStorage.setItem(`draft:${key}`, next);
     else localStorage.removeItem(`draft:${key}`);
     setText(next);
   };
   return [text, set] as const;
+}
+/** A passage as Markdown quotes it. */
+export const quoted = (words: string) => words.split("\n").map((line) => `> ${line}`.trimEnd()).join("\n");
+/** Puts words after what is being written in a conversation, and the cursor behind them. */
+export function addToDraft(key: string, words: string): void {
+  const before = localStorage.getItem(`draft:${key}`)?.trimEnd();
+  localStorage.setItem(`draft:${key}`, `${before ? `${before}\n\n` : ""}${words}\n\n`);
+  dispatchEvent(new CustomEvent("draft-added", { detail: key }));
+  setTimeout(() => {
+    const field = [...document.querySelectorAll<HTMLTextAreaElement>(`[data-composer="${CSS.escape(key)}"] textarea`)].at(-1);
+    field?.focus({ preventScroll: true });
+    field?.setSelectionRange(field.value.length, field.value.length);
+    if (field) field.scrollTop = field.scrollHeight;
+  }, 60);
 }
 
 /** Whether boxes keep their question row out of the way, as in the minimal theme. */

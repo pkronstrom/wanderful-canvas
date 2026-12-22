@@ -105,3 +105,8 @@ test("a first question does not call a canvas empty that has a box on it", async
   await told();
   expect(open.fake.sent.at(-1)).not.toContain("nothing else on the canvas");
 });
+
+test("a conversation about a passage is named after the question, not the passage", async () => {
+  await open.project.branch({ id: "44444444-d", questionId: "fourth", question: "> A passage\n> (from “Plan”)\n\nIs this right?" });
+  expect(open.map().conversations.find((one) => one.id === "44444444-d")!.name).toBe("Is this right?");
+});
