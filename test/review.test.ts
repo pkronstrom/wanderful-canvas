@@ -77,7 +77,7 @@ test("after a crash during a command, later changes of the same answer do not go
   await app.until("the choice", () => app!.last().state === "held", 9000);
   expect(app.tools().map((tool) => tool.state)).toEqual(["interrupted", "refused"]);
   expect(existsSync(join(root, "after.txt"))).toBe(false);
-  expect(app.view().conversation.allowChanges).toBe(false);
+  expect(app.view().conversation.mode).toBe("ask");
 }, 20_000);
 
 test("a failed question can be tried again with others behind it, and closes with the next one", async () => {

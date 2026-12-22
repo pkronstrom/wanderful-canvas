@@ -4,6 +4,8 @@ import { createEditTool } from "@earendil-works/pi-durable/tools";
 import type { Part, Tokens, ToolState } from "../shared.ts";
 import type { Waiting } from "./tools.ts";
 
+/** Marks a result whose call Auto mode let through. */
+export const AUTO = "wanderful.auto";
 const MAX_OUTPUT = 20_000;
 const text = (value: unknown) => (typeof value === "string" ? value : value === undefined ? "" : JSON.stringify(value));
 
@@ -28,7 +30,7 @@ export function change(name: string, args: Record<string, unknown>): { before?: 
 const isAttempt = (message: AssistantMessage) => message.stopReason === "error" || message.stopReason === "aborted";
 
 /** The engine's history of one exchange, in our own plain format. `live` adds what is happening right now. */
-export function toParts(entries: readonly EntryRecord[], live?: LiveState, waiting?: ReadonlyMap<number, Waiting>): Part[] {
+export function toParts(entries: readonly EntryRecord[], live?: LiveState, waiting?: ReadonlyMap<number, Waiting>, autos?: ReadonlyMap<number, string>): Part[] {
   const parts: Part[] = [];
   const answers = entries.filter((entry) => AssistantEntry.is(entry)).map((entry) => entry.model?.[0] as AssistantMessage);
   const results = new Map(
@@ -62,7 +64,8 @@ export function toParts(entries: readonly EntryRecord[], live?: LiveState, waiti
                 : result.message.isError
                   ? "failed"
                   : "done";
-          parts.push({ ...part, state, output: output.slice(-MAX_OUTPUT) });
+          const auto = result.entry.data.diagnostics.find((item) => item.code === AUTO)?.message;
+          parts.push({ ...part, state, output: output.slice(-MAX_OUTPUT), auto });
           continue;
         }
         const slot = live?.tools?.find((item) => item.callId === block.id);
@@ -71,7 +74,7 @@ export function toParts(entries: readonly EntryRecord[], live?: LiveState, waiti
         const state = !live ? "stopped" : wait || slot?.status === "sleeping" ? "waiting" : "running";
         // While it waits, show what the gate looked at. That is exactly what will run.
         if (wait) Object.assign(part, wait.shows);
-        parts.push({ ...part, state, action, output: (slot?.output ?? "").slice(-MAX_OUTPUT), ask: wait?.ask, note: wait?.note });
+        parts.push({ ...part, state, action, output: (slot?.output ?? "").slice(-MAX_OUTPUT), ask: wait?.ask, note: wait?.note, auto: slot?.taskId === undefined ? undefined : autos?.get(slot.taskId) });
       }
     }
   });

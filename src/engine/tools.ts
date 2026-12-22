@@ -18,17 +18,22 @@ import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { createBashTool, createEditTool, createReadTool, createWriteTool } from "@earendil-works/pi-durable/tools";
 import type { Context } from "@earendil-works/chord/context";
-import type { Ask } from "../shared.ts";
-import { change, subject } from "./parts.ts";
+import type { Ask, Mode } from "../shared.ts";
+import { AUTO, change, subject } from "./parts.ts";
 import type { Leftovers } from "../tools/leftovers.ts";
 import { reading, realPath } from "../tools/rules.ts";
+import { commandRule } from "../tools/commands.ts";
 import { findFiles, grepFiles } from "../tools/search.ts";
+import type { Checked } from "./checker.ts";
 
 /** Tools whose effects cannot be repeated safely. Commands count, because nobody can tell in advance. */
 const CHANGES = new Set(["write", "edit", "bash"]);
 
 export const Decision = defineSignal({ name: "wanderful.decision", version: 1, schema: obj({ allow: bool() }) });
 export const GoOn = defineSignal({ name: "wanderful.go-on", version: 1, schema: obj({ go: bool() }) });
+
+/** What the agent is told, and how a refusal by the user is recognised later. */
+export const REFUSED = "The user refused this.";
 
 export const HOLD = "wanderful.hold";
 
@@ -73,8 +78,11 @@ export type ToolHost = {
   lockedBy(): string | undefined;
   /** Takes the turn to change files, or says why it must wait. `command` is the action about to run one. */
   takeTurn(conversationId: number, command?: string): Promise<string | undefined>;
-  /** "Allow file changes in this conversation". */
-  changesAllowed(conversationId: number): boolean;
+  /** Commands that Auto mode let through and that run now, with the reason. */
+  autos: Map<number, string>;
+  mode(conversationId: number): Mode;
+  /** Lets a small model decide about a command. */
+  check(conversationId: number, command: string, signal: AbortSignal | undefined): Promise<Checked>;
   /** A command or file change was cut off in this conversation. */
   interrupted(conversationId: number): Promise<void>;
 };
@@ -256,26 +264,56 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
         waiting.delete(api.taskId);
         return { block: `${args.path} changed while this was waiting, so nothing was done. Look at it again first.` };
       }
-      if (verdict.canAllowAll && host.changesAllowed(conversationId)) return go();
+      if (verdict.canAllowAll && host.mode(conversationId) !== "ask") return go();
       const answer = await api.readSignal(Decision, key, context);
+      let why: string | undefined;
+      if (!answer && call.name === "bash" && host.mode(conversationId) === "auto") {
+        const command = String(args.command);
+        const rule = commandRule(root, command);
+        let checked: Checked = { allow: rule.say === "run", why: rule.say === "check" ? "" : rule.why };
+        if (rule.say === "check") {
+          // Kept with the call, so waiting for a turn or a restart does not ask the checker again.
+          const known = await api.memo<Checked>("wanderful.check", context);
+          if (!known) {
+            waiting.set(api.taskId, { conversationId, what, shows, note: "Checking whether this may run" });
+            changed(conversationId);
+          }
+          checked = known ?? (await api.memo<Checked>("wanderful.check", await host.check(conversationId, command, context.abortSignal), context));
+        }
+        // The user may have gone back to asking while the checker was thinking.
+        if (checked.allow && host.mode(conversationId) === "auto") {
+          await api.memo(AUTO, checked.why, context);
+          const wait = await go();
+          if (!wait) {
+            host.autos.set(api.taskId, checked.why);
+            changed(conversationId);
+          }
+          return wait;
+        }
+        if (!checked.allow) why = checked.why;
+      }
       if (!answer) {
-        const ask = { action: String(api.taskId), key, reason: verdict.reason, target, canAllowAll: verdict.canAllowAll };
+        const ask = { action: String(api.taskId), key, reason: verdict.reason, target, canAllowAll: verdict.canAllowAll, why };
         waiting.set(api.taskId, { conversationId, what, shows, ask });
         changed(conversationId);
         return { sleep: { signals: [Decision.key(key)] } };
       }
       if (answer.kind === "value" && answer.value.allow) return go();
       waiting.delete(api.taskId);
-      return { block: "The user refused this." };
+      return { block: REFUSED };
     },
-    afterTool: async (call, result, api) => {
+    afterTool: async (call, result, api, context) => {
       host.waiting.delete(api.taskId);
+      const auto = host.autos.get(api.taskId) ?? (call.name === "bash" ? await api.memo<string>(AUTO, context) : undefined);
+      host.autos.delete(api.taskId);
       // Right away, not after the round: the next call of the same answer must not go ahead on an earlier yes.
       if (CHANGES.has(call.name) && wasCutOff(result.diagnostics)) {
         cutOff.add(api.conversationId);
         await host.interrupted(api.conversationId);
       }
-      return undefined;
+      const blocked = result.diagnostics?.some((item) => item.code === "blocked");
+      if (auto === undefined || blocked) return undefined;
+      return { ...result, diagnostics: [...(result.diagnostics ?? []), { severity: "info" as const, code: AUTO, message: auto }] };
     },
   });
 

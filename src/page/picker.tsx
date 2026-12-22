@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import type { ModelInfo, ModelRef, Thinking } from "../shared.ts";
+import type { Mode, ModelInfo, ModelRef, Thinking } from "../shared.ts";
 
 const PROVIDERS: Record<string, string> = { openai: "OpenAI", anthropic: "Claude", local: "Local" };
 const LEVELS: Record<Thinking, string> = { off: "No thinking", minimal: "Thinking: minimal", low: "Thinking: low", medium: "Thinking: medium", high: "Thinking: high", xhigh: "Thinking: extra high", max: "Thinking: max" };
@@ -42,3 +42,12 @@ export function ModelPicker({ name, model, models, pick }: { name: string; model
     </>
   );
 }
+
+const MODES: Record<Mode, string> = { ask: "Ask first", edits: "Allow edits", auto: "Auto" };
+
+/** What a conversation may do without asking. */
+export const ModePicker = ({ name, mode, pick }: { name: string; mode: Mode; pick(mode: Mode): void }) => (
+  <select aria-label={`Permissions for ${name}`} title="Ask first: every change and command asks. Allow edits: file changes in the project run. Auto: a checker also decides about commands, and asks you when unsure." value={mode} onChange={(event) => pick(event.target.value as Mode)}>
+    {Object.entries(MODES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+  </select>
+);

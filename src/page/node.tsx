@@ -98,7 +98,7 @@ export function Notes({ conversation }: { conversation: ConversationInfo }) {
   return (
     <>
       {conversation.instructionsChanged && <div className="note"><span>The project's instruction file has changed since this conversation started.</span><button className="chip" onClick={() => act.useNewInstructions(conversation.id)}>Use the new one</button></div>}
-      {conversation.allowChanges && <div className="note calm"><span>File changes are allowed here.</span><button className="chip" onClick={() => act.askAgain(conversation.id)}>Ask me again</button></div>}
+      {conversation.mode !== "ask" && <div className="note calm"><span>{conversation.mode === "auto" ? "Auto: file changes run, and a checker decides about commands." : "File changes are allowed here."}</span><button className="chip" onClick={() => act.setMode(conversation.id, "ask")}>Ask me again</button></div>}
     </>
   );
 }

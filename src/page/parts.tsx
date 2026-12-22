@@ -97,6 +97,7 @@ export function ToolCall({ tool, decide, busy }: { tool: Tool; decide: Decide; b
     return (
       <section className="askbox" aria-label={tool.ask.reason}>
         <h3>{tool.ask.reason}</h3>
+        {tool.ask.why && <p>Auto did not decide this: {tool.ask.why}</p>}
         <pre>{tool.subject}</pre>
         {tool.ask.target && <p>This is a link. It leads to <code>{tool.ask.target}</code></p>}
         <Change change={tool.change} />
@@ -110,13 +111,15 @@ export function ToolCall({ tool, decide, busy }: { tool: Tool; decide: Decide; b
       </section>
     );
   const state = <span className={`ts ${tool.state}`}>{tool.state === "running" && <i className="spin" />}{tool.note ?? STATES[tool.state]}</span>;
-  if (!tool.output && !tool.change && !tool.subject.includes("\n")) return <div className="tool"><div className="tl">{label}{state}</div></div>;
+  const auto = tool.auto && <p className="auto">Allowed by Auto: {tool.auto}</p>;
+  if (!tool.output && !tool.change && !tool.subject.includes("\n")) return <div className="tool"><div className="tl">{label}{state}</div>{auto}</div>;
   return (
     <details className="tool">
       <summary className="tl"><Icon name="chev" />{label}{state}</summary>
       {tool.subject.includes("\n") && <pre>{tool.subject}</pre>}
       <Change change={tool.change} />
       {tool.output && <pre>{tool.output}</pre>}
+      {auto}
     </details>
   );
 }

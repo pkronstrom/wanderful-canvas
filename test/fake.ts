@@ -1,6 +1,7 @@
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 
+type Check = { userMessages: string[]; refusedBefore: string[]; command: string };
 type Call = [name: string, args: Record<string, unknown>];
 
 /**
@@ -9,6 +10,7 @@ type Call = [name: string, args: Record<string, unknown>];
  */
 export function fakeModels(speed = 2000) {
   const faux = fauxProvider({ tokensPerSecond: speed });
+  const checks: Check[] = [];
   let calls = 0;
   let failing = false;
   faux.setResponses(
@@ -19,6 +21,13 @@ export function fakeModels(speed = 2000) {
           : (message.content as { type?: string; text?: string; data?: string }[]).map((block) => (block.type === "image" ? `<picture of ${Buffer.from(block.data!, "base64").length} bytes>` : (block.text ?? ""))).join("");
       const messages = context.messages.filter((message) => message.role !== "system");
       const last = messages.at(-1)!;
+      if (last.role === "user" && text(last).startsWith('{"projectFolder"')) {
+        const asked = JSON.parse(text(last)) as Check;
+        checks.push(asked);
+        if (asked.command.includes("odd")) return fauxAssistantMessage("Sure, go ahead!");
+        const allow = asked.command.includes("fine");
+        return fauxAssistantMessage(JSON.stringify({ allow, why: allow ? "It fits the question." : "It is not clear why." }));
+      }
       const questions = messages.filter((message) => message.role === "user").map(text);
       if (last.role === "user" && text(last).startsWith("DO ")) {
         const list = JSON.parse(text(last).slice(3)) as Call[];
@@ -35,5 +44,5 @@ export function fakeModels(speed = 2000) {
   );
   const models = createModels();
   models.setProvider(faux.provider);
-  return { models, model: { provider: "faux", modelId: "faux-1" }, state: faux.state, fail: (on: boolean) => void (failing = on) };
+  return { models, model: { provider: "faux", modelId: "faux-1" }, state: faux.state, checks, fail: (on: boolean) => void (failing = on) };
 }

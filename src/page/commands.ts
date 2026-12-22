@@ -1,6 +1,6 @@
 import { createContext, useContext } from "react";
 import type { Made } from "./incoming.ts";
-import type { Item, ModelRef, NodeLayout } from "../shared.ts";
+import type { Item, Mode, ModelRef, NodeLayout } from "../shared.ts";
 
 export type Branch = { id: string; from?: string; quote?: string; question: string; questionId: string; items?: string[] };
 
@@ -13,7 +13,7 @@ export type Commands = {
   decide(conversation: string, action: string, key: string, allow: boolean, forConversation: boolean): void;
   goOn(conversation: string, go: boolean): void;
   stop(conversation: string): void;
-  askAgain(conversation: string): void;
+  setMode(conversation: string, mode: Mode): void;
   useNewInstructions(conversation: string): void;
   setModel(conversation: string, model: ModelRef): void;
   rename(conversation: string, name: string): void;

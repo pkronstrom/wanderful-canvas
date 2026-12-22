@@ -2,7 +2,7 @@ import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { openSqlite, type SqliteDatabase, type SqliteExecutor } from "../engine/sqlite.ts";
 import type { Given } from "../items.ts";
-import type { ExchangeState, FileRef, Item, ItemKind, ModelRef, NodeLayout, Part, Tokens } from "../shared.ts";
+import type { ExchangeState, FileRef, Item, ItemKind, Mode, ModelRef, NodeLayout, Part, Tokens } from "../shared.ts";
 import { privateDir } from "./paths.ts";
 import { schemaVersion, type Upgrade, upgrade } from "./upgrade.ts";
 
@@ -133,6 +133,9 @@ const UPGRADES: Upgrade[] = [
     `),
 ];
 
+/** As stored in allow_changes, which began as a yes or no. */
+const MODES: readonly Mode[] = ["ask", "edits", "auto"];
+
 /** The only layout so far. Others keep their own places. */
 const LAYOUT = "fragments";
 
@@ -143,7 +146,7 @@ export type ConversationRow = {
   from?: { exchange: string; quote?: string };
   model?: ModelRef;
   instructionsHash: string;
-  allowChanges: boolean;
+  mode: Mode;
   unread: boolean;
   removed: boolean;
 };
@@ -223,7 +226,7 @@ export class ProjectDb {
       from: row.from_exchange ? { exchange: row.from_exchange as string, quote: (row.from_quote as string) ?? undefined } : undefined,
       model: row.model ? JSON.parse(row.model as string) : undefined,
       instructionsHash: row.instructions_hash as string,
-      allowChanges: row.allow_changes === 1,
+      mode: MODES[row.allow_changes as number] ?? "ask",
       unread: row.unread === 1,
       removed: row.removed_at !== null,
     }));
@@ -323,8 +326,8 @@ export class ProjectDb {
       : this.db.run("DELETE FROM connection WHERE item_id = ? AND conversation_id = ?", item, conversation);
   }
 
-  setAllowChanges(id: string, allow: boolean) {
-    return this.db.run("UPDATE conversation SET allow_changes = ? WHERE id = ?", allow ? 1 : 0, id);
+  setMode(id: string, mode: Mode) {
+    return this.db.run("UPDATE conversation SET allow_changes = ? WHERE id = ?", MODES.indexOf(mode), id);
   }
   setInstructions(id: string, hash: string) {
     return this.db.run("UPDATE conversation SET instructions_hash = ? WHERE id = ?", hash, id);

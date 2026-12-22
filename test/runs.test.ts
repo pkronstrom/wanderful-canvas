@@ -113,7 +113,7 @@ test("file changes: once, for the conversation, and never for risky places", asy
   await app.project.decide(app.id, ask!.action, ask!.key, true, true);
   await app.ended();
   expect(readFileSync(join(root, "sub/new.txt"), "utf8")).toBe("one");
-  expect(app.view().conversation.allowChanges).toBe(true);
+  expect(app.view().conversation.mode).toBe("edits");
   await app.do(["edit", { path: "sub/new.txt", edits: [{ oldText: "one", newText: "two" }] }]);
   await app.ended();
   expect(readFileSync(join(root, "sub/new.txt"), "utf8")).toBe("two");

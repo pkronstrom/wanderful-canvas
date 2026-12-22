@@ -1,9 +1,10 @@
 import { join } from "node:path";
 import { Engine, ENGINE_VERSION, type Live, projectInstructions } from "./engine/index.ts";
+import { check } from "./engine/checker.ts";
 import type { Models } from "./engine/models.ts";
-import type { Waiting } from "./engine/tools.ts";
+import { REFUSED, type Waiting } from "./engine/tools.ts";
 import { compose, Files, give, type Given, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf } from "./items.ts";
-import type { ConversationInfo, Exchange, FileRef, Item, LiveEvent, MapState, ModelRef, NewItem, NodeLayout, ProjectInfo, RunningCommand } from "./shared.ts";
+import type { ConversationInfo, Exchange, FileRef, Item, LiveEvent, MapState, Mode, ModelRef, NewItem, NodeLayout, ProjectInfo, RunningCommand } from "./shared.ts";
 import { type ConversationRow, type ExchangeRow, ProjectDb } from "./store/project-db.ts";
 import { Leftovers } from "./tools/leftovers.ts";
 import { realPath } from "./tools/rules.ts";
@@ -94,10 +95,16 @@ export class Project {
               ? `Waiting for “${name}” to finish changing files`
               : `Waiting for a command from “${name}” to end: ${shortName(other.command)}`;
           },
-          changesAllowed: (id) => byEngine(id)?.allowChanges ?? false,
+          autos: new Map(),
+          mode: (id) => byEngine(id)?.mode ?? "ask",
+          check: async (id, command, signal) => {
+            const row = byEngine(id);
+            if (!row?.model) return { allow: false, why: "There is no model to check it with." };
+            return check(models, { model: row.model, root: realPath(info.path), command, ...project!.told(row) }, signal);
+          },
           interrupted: async (id) => {
             const row = byEngine(id);
-            if (row) await project!.setAllowChanges(row, false);
+            if (row) await project!.setMode(row, "ask");
           },
         },
         onLive: (live) => project?.showLive(live),
@@ -191,7 +198,7 @@ export class Project {
       model,
       instructionsHash: made.instructionsHash,
       // A yes to file changes was given to the other conversation, not to this one.
-      allowChanges: false,
+      mode: "ask",
       unread: false,
       removed: false,
     };
@@ -483,6 +490,21 @@ export class Project {
     });
   }
 
+  /** What the user said and refused up to now, also before a branch. Only their own words, never an answer or a passage from one. */
+  private told(row: ConversationRow): { questions: string[]; refused: string[] } {
+    let known: ExchangeRow[] = [];
+    let last = Infinity;
+    for (let at: ConversationRow | undefined = row; at; ) {
+      known = [...this.exchanges.get(at.id)!.filter((item) => item.number <= last && item.state !== "queued"), ...known];
+      const from: ExchangeRow | undefined = at.from && this.find(at.from.exchange);
+      last = from?.number ?? 0;
+      at = from && this.conversations.get(from.conversationId);
+    }
+    const cut = (text: string) => (text.length > 2000 ? `${text.slice(0, 2000)}… (cut)` : text);
+    const refused = known.flatMap((item) => item.parts.flatMap((part) => (part.type === "tool" && part.state === "refused" && part.output.includes(REFUSED) ? [cut(`${part.name}: ${part.subject}`)] : [])));
+    return { questions: known.slice(-40).map((item) => cut(item.question)), refused: refused.slice(-20) };
+  }
+
   /** Answers a question about one action. */
   decide(conversationId: string, action: string, key: string, allow: boolean, forConversation: boolean): Promise<void> {
     return this.inLine(() => this.decideNow(conversationId, action, key, allow, forConversation));
@@ -497,13 +519,13 @@ export class Project {
     if (all && !item.ask.canAllowAll) throw new UserError("This can only be allowed once.");
     const exchange = this.exchanges.get(conversationId)!.find((one) => !one.closed && one.state !== "failed");
     if (!exchange) throw new UserError("This question is no longer open.");
-    const before = row.allowChanges;
+    const before = row.mode;
     await this.db.addApproval({ action, key, exchangeId: exchange.id, what: item.what, allowed: allow, all, person: this.person });
-    if (all) await this.setAllowChanges(row, true);
+    if (all && before === "ask") await this.setMode(row, "edits");
     if (!(await this.engine.decide(action, key, allow))) {
       // It ended before the answer counted, so the record must not say otherwise.
       await this.db.dropApproval(action, key);
-      if (all) await this.setAllowChanges(row, before);
+      if (all) await this.setMode(row, before);
       throw new UserError("This was already answered.");
     }
     this.answered.add(`${action} ${key}`);
@@ -534,10 +556,11 @@ export class Project {
     return model;
   }
 
-  async setAllowChanges(row: ConversationRow | string, allow: boolean): Promise<void> {
+  /** What may run here without asking. */
+  async setMode(row: ConversationRow | string, mode: Mode): Promise<void> {
     const conversation = typeof row === "string" ? this.get(row) : row;
-    await this.db.setAllowChanges(conversation.id, allow);
-    conversation.allowChanges = allow;
+    await this.db.setMode(conversation.id, mode);
+    conversation.mode = mode;
     this.tellInfo(conversation);
   }
 
@@ -624,7 +647,7 @@ export class Project {
       model: row.model,
       unread: row.unread,
       removed: row.removed,
-      allowChanges: row.allowChanges,
+      mode: row.mode,
       instructionsChanged: currentInstructions !== row.instructionsHash,
     };
   }

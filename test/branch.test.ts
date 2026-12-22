@@ -102,7 +102,7 @@ test("a yes to file changes stays in the conversation it was given in", async ()
   const { ask: question } = await p.asked();
   await p.project.decide(p.id, question!.action, question!.key, true, true);
   const first = await done(p.id);
-  expect(p.view().conversation.allowChanges).toBe(true);
+  expect(p.view().conversation.mode).toBe("edits");
   const a = await branch(first.id, 'DO [["write",{"path":"a.txt","content":"c"}]]');
   const asked = await p.until("a question in the branch", () => p.view(a).exchanges[0]?.parts.find((part) => part.type === "tool" && part.ask));
   expect(asked).toBeDefined();

@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import type { ModelAccess } from "./engine/models.ts";
 import type { Projects } from "./projects.ts";
 import { UserError } from "./runs.ts";
-import type { ItemKind, LiveEvent, ModelRef, Thinking, NodeLayout } from "./shared.ts";
+import type { ItemKind, LiveEvent, Mode, ModelRef, Thinking, NodeLayout } from "./shared.ts";
 import type { AppDb } from "./store/app-db.ts";
 
 export type Page = { html: string; js: string; css: string };
@@ -134,9 +134,11 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
             return { removed: await project.remove(item) };
           case "stop":
             return project.stop(item);
-          case "allow-changes":
-            // Turning it on happens only together with a yes to a real change.
-            return project.setAllowChanges(item, false);
+          case "mode": {
+            const mode = text(body, "mode") as Mode;
+            if (!["ask", "edits", "auto"].includes(mode)) throw new UserError("Unknown mode.");
+            return project.setMode(item, mode);
+          }
           case "instructions":
             return project.useNewInstructions(item);
           case "model": {

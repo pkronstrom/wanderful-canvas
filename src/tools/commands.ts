@@ -1,0 +1,56 @@
+import { resolve } from "node:path";
+import { reading, realPath } from "./rules.ts";
+
+/** What the fixed rules of Auto mode say about a command. `check`: the checker decides. */
+export type Rule = { say: "run"; why: string } | { say: "ask"; why: string } | { say: "check" };
+
+/** These only look, whatever they are given. Kept short on purpose: everything else goes to the checker. */
+const LOOKS = [
+  /^pwd$/,
+  /^git status( (-s|-b|-sb|--short|--branch))*$/,
+  /^git log --oneline( (-n )?-?\d{1,4})?$/,
+  /^git diff( (--cached|--staged))? (--stat|--name-only)$/,
+  /^git branch( (-a|-v|-vv|--show-current))?$/,
+];
+
+const start = String.raw`(?:^|[\s;&|(){}'"\`/])`;
+const word = (words: string) => new RegExp(`${start}(?:${words})(?=$|[\\s;&|(){}'"\`])`);
+/** Always the user's decision, whatever the checker would say. Matching too much only means one more question. */
+const ASKS: [RegExp, string][] = [
+  [word("sudo|su|doas|osascript|launchctl|crontab"), "It uses more rights than an ordinary command, or changes the system."],
+  [word("rm|rmdir|unlink|shred|srm|truncate|dd|mkfs\\S*"), "It deletes things."],
+  [/\s-delete\b|\bgit\s(?:.*\s)?(?:clean|reset|restore|checkout|switch|rebase|stash|filter-branch|gc|prune)\b/, "It can throw away work."],
+  [/\bgit\s(?:.*\s)?(?:push|remote|config|send-email|submodule|credential)\b/, "It sends work elsewhere or changes how Git works."],
+  [word("gh|glab|ssh|scp|sftp|rsync|nc|ncat|telnet|ftp|aws|gcloud|az|kubectl|terraform|docker|podman|vercel|netlify|fly|flyctl|heroku|wrangler"), "It can reach other computers or services."],
+  [/\b(?:npm|pnpm|yarn|bun|cargo|gem|twine|poetry|uv)\s(?:.*\s)?(?:publish|unpublish|login|logout|adduser|token|owner|upload|deprecate)\b/, "It can publish something."],
+  [/\|\s*(?:\S*\/)?(?:env\s+)?(?:ba|z|da|fi|k)?sh\b|\|\s*(?:\S*\/)?(?:python\d?|node|bun|perl|ruby|osascript)\b/, "It runs what another command prints."],
+  [word("eval|source|exec"), "It runs text as a command."],
+  [word("printenv|security|pbpaste|pbcopy|secret|op|pass"), "It can show secrets or the clipboard."],
+  [/^\s*env\s*$|[;&|]\s*env\s*(?:$|[;&|])/, "It shows the environment, which can hold secrets."],
+  [word("kill|killall|pkill|shutdown|reboot|halt"), "It can end other programs."],
+];
+/** Programs of the system, which are only run from there. */
+const SYSTEM = /^(?:\/dev\/(?:null|stdout|stderr)|(?:\/usr)?\/bin\/[\w.+-]+)$/;
+
+/** Applies the fixed rules. This reads the text of a command, so it is a floor under the checker and not a wall. */
+export function commandRule(root: string, command: string): Rule {
+  const line = command.trim();
+  if (LOOKS.some((rule) => rule.test(line))) return { say: "run", why: "It only looks." };
+  if (line.length > 4000) return { say: "ask", why: "It is too long to check." };
+  if (/[^\t\n\x20-\x7e\u00a0-\u{10ffff}]|[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/u.test(line)) return { say: "ask", why: "It holds hidden characters." };
+  for (const [rule, why] of ASKS) if (rule.test(line)) return { say: "ask", why };
+  // Every word that could be a path, also inside --option=path and "HEAD:path".
+  for (const raw of line.split(/[\s'"`;&|<>(){}=,]+/)) {
+    if (/^[a-z][a-z+.-]*:\/\//i.test(raw)) continue;
+    for (const piece of raw.includes(":") ? [raw, ...raw.split(":")] : [raw]) {
+      if (!piece || SYSTEM.test(piece)) continue;
+      if (/^~|^\$\{?HOME\b/.test(piece)) return { say: "ask", why: `It uses ${piece}, which is outside the project.` };
+      if (piece.split("/").includes(".git")) return { say: "ask", why: "It uses Git's own folder, and Git runs programs named there." };
+      if (/(?:^|\/)\.[^/]*[*?[]/.test(piece)) return { say: "ask", why: `${piece} can match files that hold secrets.` };
+      const place = reading(root, realPath(resolve(root, piece.replace(/^@/, ""))));
+      if (place === "secret") return { say: "ask", why: `${piece} may hold secrets.` };
+      if (place !== "allowed") return { say: "ask", why: `${piece} is outside the project.` };
+    }
+  }
+  return { say: "check" };
+}

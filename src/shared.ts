@@ -7,6 +7,8 @@ export type Ask = {
   reason: string;
   /** The file really meant, when a link leads there. */
   target?: string;
+  /** Why Auto mode did not decide this by itself. */
+  why?: string;
   /** Whether "allow for this conversation" is offered. Never for commands. */
   canAllowAll: boolean;
 };
@@ -29,6 +31,8 @@ export type Part =
       action?: string;
       output: string;
       ask?: Ask;
+      /** Auto mode let it run, and why. */
+      auto?: string;
       /** Why it is waiting when there is nothing to answer. */
       note?: string;
     };
@@ -83,6 +87,9 @@ export type Exchange = {
   used?: UsedItem[];
 };
 
+/** What may run without asking. `edits`: file changes in the project. `auto`: those, and commands a checker lets through. */
+export type Mode = "ask" | "edits" | "auto";
+
 /** How long a model thinks before it answers. */
 export type Thinking = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 
@@ -102,7 +109,7 @@ export type ConversationInfo = {
   unread: boolean;
   /** In the bin. Restoring brings it back. */
   removed: boolean;
-  allowChanges: boolean;
+  mode: Mode;
   /** AGENTS.md or CLAUDE.md is different from what this conversation was started with. */
   instructionsChanged: boolean;
 };
