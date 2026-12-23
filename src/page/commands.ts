@@ -39,6 +39,8 @@ export type Commands = {
   /** Makes a note of a conversation. */
   saveAsNote(conversation: string, layout: NodeLayout): void;
   removeItem(id: string): void;
+  /** Takes it off the map for good, with its file in the computer's Trash. */
+  trashItem(id: string): void;
   /** Takes several boxes off the map, as one step to undo. */
   removeAll(conversations: string[], items: string[]): void;
   /** Whether agents see it when they look over the canvas. */

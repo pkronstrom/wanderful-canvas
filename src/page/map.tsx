@@ -56,7 +56,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
   /** Shows an error, or without one takes the last one away. */
   fail: (error?: unknown) => void;
   /** A conversation to bring into view. A new object asks again. */
-  goal?: { id: string };
+  goal?: { id: string; calm?: boolean };
   covered: boolean;
   showContext: boolean;
   colours: boolean;
@@ -264,6 +264,10 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
   useEffect(() => {
     if (!goal || !measured || reached.current === goal || !latest.current.has(goal.id)) return;
     reached.current = goal;
+    if (goal.calm) {
+      const [{ x, y, z }, rect, { clientWidth: W, clientHeight: H }] = [cam.current, latest.current.get(goal.id)!, stage.current!];
+      if (x + (rect.x + rect.w) * z > 0 && x + rect.x * z < W && y + (rect.y + rect.h) * z > 0 && y + rect.y * z < H) return;
+    }
     show(goal.id);
   });
   useEffect(() => {
@@ -598,6 +602,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
         hide(id, item.private),
         fold,
         { label: "Remove", icon: "trash", run: () => act.removeItem(id) },
+        !!item.own && !!item.path && { label: "Move its file to the Trash", icon: "trash", run: () => act.trashItem(id) },
       ]);
     }
     const conversation = conversations.find((one) => one.id === id);

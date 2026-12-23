@@ -75,6 +75,10 @@ export type Item = {
   /** Conversations it is connected to. It goes with their next question; a note also later, each time it has changed. */
   attached: string[];
   removed: boolean;
+  /** Its file went to the computer's Trash, so it cannot be restored here. */
+  trashed?: boolean;
+  /** Wanderful made its file. Not so for one that was in the project before. */
+  own?: boolean;
   /** Agents do not see it when they look over the canvas. */
   private: boolean;
   /** Every conversation is told that it is there. */

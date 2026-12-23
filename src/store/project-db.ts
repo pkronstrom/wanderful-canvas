@@ -190,6 +190,8 @@ const UPGRADES: Upgrade[] = [
     `),
   // What a collapsed conversation says.
   (tx) => tx.exec("ALTER TABLE conversation ADD COLUMN summary TEXT"),
+  // Boxes whose file went to the Trash.
+  (tx) => tx.exec("ALTER TABLE item ADD COLUMN trashed INTEGER NOT NULL DEFAULT 0"),
 ];
 
 /** As stored in allow_changes, which began as a yes or no. */
@@ -420,14 +422,14 @@ export class ProjectDb {
   async items(): Promise<Item[]> {
     const attached = await this.db.all<{ item_id: string; conversation_id: string }>("SELECT item_id, conversation_id FROM connection ORDER BY rowid");
     const rows = await this.db.all<Record<string, string | number | null>>(
-      `SELECT item.id, item.map_id, item.kind, item.removed_at, item.private, item.pinned, item.made_by, item.suggested, version.* FROM item JOIN item_version AS version ON version.item_id = item.id
+      `SELECT item.id, item.map_id, item.kind, item.removed_at, item.private, item.pinned, item.made_by, item.suggested, item.trashed, version.* FROM item JOIN item_version AS version ON version.item_id = item.id
        WHERE number = (SELECT max(number) FROM item_version WHERE item_id = item.id) ORDER BY item.created_at, item.rowid`,
     );
     const file = (value: unknown): FileRef | undefined => (value ? JSON.parse(value as string) : undefined);
     return rows.map((row) => ({
       id: row.id as string, tab: row.map_id as string, kind: row.kind as ItemKind, title: row.title as string, text: row.text as string, file: file(row.file), small: file(row.small),
       version: row.number as number, gives: row.gives as Item["gives"], removed: row.removed_at !== null, private: row.private === 1, pinned: row.pinned === 1,
-      madeBy: (row.made_by as string) ?? undefined, suggested: row.suggested === 1,
+      madeBy: (row.made_by as string) ?? undefined, suggested: row.suggested === 1, trashed: row.trashed === 1 || undefined,
       attached: attached.filter((one) => one.item_id === row.id).map((one) => one.conversation_id),
     }));
   }
@@ -442,6 +444,9 @@ export class ProjectDb {
   /** Replaces the version with this number, or adds it. The caller knows whether the old one may still change. */
   async setItem(item: Item): Promise<void> {
     await this.db.transaction((tx) => putVersion(tx, item));
+  }
+  setItemTrashed(id: string) {
+    return this.db.run("UPDATE item SET trashed = 1 WHERE id = ?", id);
   }
   setItemRemoved(id: string, removed: boolean) {
     return this.db.run("UPDATE item SET removed_at = ? WHERE id = ?", removed ? Date.now() : null, id);

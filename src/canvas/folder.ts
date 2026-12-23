@@ -180,7 +180,11 @@ export class CanvasFolder {
   }
 
   inBin(id: string, path: string): boolean {
-    return !!info(join(this.bin, id, basename(path)))?.isFile();
+    return this.binPath(id, path) !== undefined;
+  }
+  binPath(id: string, path: string): string | undefined {
+    const at = join(this.bin, id, basename(path));
+    return info(at)?.isFile() ? at : undefined;
   }
 
   /** Moves a file here from another canvas folder and says where it is now. */

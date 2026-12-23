@@ -7,6 +7,7 @@ import { dueOf, newsOf } from "../path.ts";
 import { SlimContext } from "./exchange.tsx";
 import { canOpen } from "./found.tsx";
 import { DueContext, ItemsContext, NoteReader, ReaderContext } from "./item.tsx";
+import { Jump } from "./jump.tsx";
 import { MapView } from "./map.tsx";
 import { keepLook, type Look, nextSize, readLook } from "./look.ts";
 import { nameOf, statusOf, useStable } from "./model.ts";
@@ -80,7 +81,9 @@ export function ProjectView({ id }: { id: string }) {
   // From before there were tabs, it was kept for the project.
   const chosen = chosens[tab] ?? localStorage.getItem(`active:${tab}`) ?? (tab === whole?.tabs[0]?.id ? localStorage.getItem(`active:${id}`) : undefined) ?? "";
   const setChosen = useCallback((value: string, on = now.current.tab) => setChosens((old) => ({ ...old, [on]: value })), []);
-  const [goal, setGoal] = useState<{ id: string }>();
+  /** `calm`: only when it cannot be seen at all, so the view stays as it was. */
+  const [goal, setGoal] = useState<{ id: string; calm?: boolean }>();
+  const [jump, setJump] = useState(false);
   /** Undo is for the canvas that is open. */
   const [pasts, setPasts] = useState<Record<string, Past>>({});
   const past = pasts[tab] ?? NO_PAST;
@@ -283,6 +286,7 @@ export function ProjectView({ id }: { id: string }) {
         remember(step);
         setToast({ text: "Removed from the map", label: "Undo", run: () => { step.back(); setPast(({ done, undone }) => ({ done: done.filter((one) => one !== step), undone })); } });
       },
+      trashItem: (item) => void send(`item/${item}/trash`).then((done) => done && setToast({ text: "Moved to the Trash" })),
       setPrivate: (item, on) => {
         const set = (on: boolean) => send(`private/${item}`, { on });
         const { state } = now.current;
@@ -372,6 +376,16 @@ export function ProjectView({ id }: { id: string }) {
     return () => document.removeEventListener("keydown", keys);
   }, [step]);
 
+  useEffect(() => {
+    const keys = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== "k") return;
+      event.preventDefault();
+      setMenu(false);
+      setJump((on) => !on);
+    };
+    document.addEventListener("keydown", keys);
+    return () => document.removeEventListener("keydown", keys);
+  }, []);
   // The menu closes with Escape or a press anywhere else.
   useEffect(() => {
     if (!menu) return;
@@ -444,7 +458,7 @@ export function ProjectView({ id }: { id: string }) {
   };
   const removedTabs = whole.tabs.filter((one) => one.removed);
   const removed = state.conversations.filter((item) => item.removed);
-  const removedItems = state.items.filter((item) => item.removed);
+  const removedItems = state.items.filter((item) => item.removed && !item.trashed);
   const setPlace = (place: Place) => post(`projects/${id}/place`, { place }).catch(fail);
   const asking = whole.conversations.filter((item) => !item.removed && item.id !== active && tabs.some((one) => one.id === item.tab) && statusOf(item, whole.exchanges.filter((one) => one.conversationId === item.id)).kind === "asking");
   return (
@@ -456,6 +470,7 @@ export function ProjectView({ id }: { id: string }) {
           <a href="#">Projects</a><Icon name="chev" /><b title={state.project.path}>{state.project.name}</b>
           {tabs.length < 2 && <button className="nwt" onClick={() => void addTab()} title="New canvas in this project"><Icon name="plus" /><span className="wide">New canvas</span></button>}
           {asking.length > 0 && <button className="asks" onClick={() => act.select(asking[0]!.id)}>{asking.length === 1 ? "1 needs your answer" : `${asking.length} need your answer`}</button>}
+          <button className="cog" onClick={() => { setMenu(false); setJump(true); }} aria-label="Go to a box" title={`Go to a box (${/Mac/.test(navigator.platform) ? "⌘" : "Ctrl+"}K)`}><Icon name="search" /></button>
           <button className="cog" ref={cog} onClick={() => setMenu(!menu)} aria-expanded={menu} aria-label="Settings" title="Settings"><Icon name="cog" /></button>
         </header>
         {tabs.length > 1 && <Tabs state={whole} tabs={tabs} open={tab} go={goTab} add={() => void addTab()} rename={(one, name) => void tabCall(one, "name", { name })} remove={(one) => void removeTab(one)} order={(ids) => void post(`projects/${id}/tabs`, { ids }).catch(fail)} />}
@@ -477,7 +492,7 @@ export function ProjectView({ id }: { id: string }) {
             {removed.length + removedItems.length + removedTabs.length > 0 && <h2>Removed</h2>}
             {removedTabs.map((one) => <div key={one.id}><span>Canvas “{one.name}”</span><button className="chip" onClick={() => void tabCall(one.id, "restore").then((done) => done && goTab(one.id))}>Restore</button></div>)}
             {removed.map((item) => <div key={item.id}><span>{nameOf(item)}</span><button className="chip" onClick={() => act.restore([item.id])}>Restore</button></div>)}
-            {removedItems.map((item) => <div key={item.id}><span>{item.title}</span><button className="chip" onClick={() => post(`projects/${id}/item/${item.id}/restore`).catch(fail)}>Restore</button></div>)}
+            {removedItems.map((item) => <div key={item.id}><span>{item.title}</span><button className="chip" onClick={() => post(`projects/${id}/item/${item.id}/restore`).catch(fail)}>Restore</button><button className="ib" onClick={() => act.trashItem(item.id)} aria-label={`Move ${item.title} to the Trash`} title={item.own && item.path ? "Move its file to the Trash" : "Take it out of this list"}><Icon name="trash" /></button></div>)}
           </div>
         )}
         {state.folder.became && !toldGit && (
@@ -501,12 +516,13 @@ export function ProjectView({ id }: { id: string }) {
         <main className="body">
           <MapView key={tab} tab={tab} first={tab === whole.tabs[0]?.id} state={state} active={active} setActive={(id) => setChosen(id ?? NOTHING)} fail={fail} goal={goal} covered={!!shownReader || !!shownNote} showContext={look.context} colours={look.colours} snap={look.snap}
             history={{ undo: past.done.length ? () => step("done") : undefined, redo: past.undone.length ? () => step("undone") : undefined }} />
-          {shownReader && <Reader key={shownReader.id} state={state} id={shownReader.id} exchange={shownReader.exchange} close={() => { setGoal({ id: shownReader.id }); setReader(undefined); }} />}
-          {shownNote && <NoteReader key={shownNote.id} item={shownNote} conversations={visible} close={() => { setGoal({ id: shownNote.id }); setReader(undefined); }} />}
+          {shownReader && <Reader key={shownReader.id} state={state} id={shownReader.id} exchange={shownReader.exchange} close={() => { setGoal({ id: shownReader.id, calm: true }); setReader(undefined); }} />}
+          {shownNote && <NoteReader key={shownNote.id} item={shownNote} conversations={visible} close={() => { setGoal({ id: shownNote.id, calm: true }); setReader(undefined); }} />}
           <div className="toasts" role="status">
             {toast && <div className="toast"><span>{toast.text}</span>{toast.run && <button onClick={() => { toast.run!(); setToast(undefined); }}>{toast.label}</button>}</div>}
           </div>
         </main>
+        {jump && <Jump state={whole} tab={tab} close={() => setJump(false)} go={(to) => { setJump(false); act.select(to); }} />}
         <PassageAsk conversations={visible} current={current?.id} conversationOf={(exchange) => state.exchanges.find((one) => one.id === exchange)?.conversationId} />
         <GoTo select={act.select} />
       </div>

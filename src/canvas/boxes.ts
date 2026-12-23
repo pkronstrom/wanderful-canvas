@@ -150,7 +150,7 @@ export class Boxes {
   /** A box with what is known of its file. */
   described(item: Item, problem?: Item["problem"]): Item {
     const row = this.rows.get(item.id);
-    return { ...item, path: row?.path, stamp: row?.stamp?.hash, problem };
+    return { ...item, own: row?.mine === true, path: row?.path, stamp: row?.stamp?.hash, problem };
   }
   private show = (item: Item, store = false, problem?: Item["problem"]) => this.host.put(this.described(item, problem), store);
 
@@ -332,6 +332,12 @@ export class Boxes {
   remove(id: string): void {
     const row = this.rows.get(id);
     if (row?.mine) this.at(row).toBin(id, row.path);
+  }
+
+  /** Where the file of a removed box is now. */
+  binned(id: string): string | undefined {
+    const row = this.rows.get(id);
+    return row?.mine ? this.folder.binPath(id, row.path) : undefined;
   }
 
   async restore(item: Item): Promise<void> {

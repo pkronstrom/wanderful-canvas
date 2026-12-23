@@ -1,0 +1,70 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { existsSync, readFileSync, renameSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { findBoxes } from "../src/page/find.ts";
+import { Project } from "../src/runs.ts";
+import { folders, openProject } from "./helpers.ts";
+
+let base: string, root: string, p: Awaited<ReturnType<typeof openProject>>;
+const never = Project.trash;
+beforeEach(async () => {
+  ({ base, root } = folders());
+  p = await openProject(base);
+});
+afterEach(async () => {
+  Project.trash = never;
+  await p.project.close();
+  rmSync(base, { recursive: true, force: true });
+});
+const note = (id: string, text: string, tab?: string) => p.project.addItem({ id, kind: "note", text, tab });
+
+test("boxes are found by title first, then by words, on every canvas, but not when they were removed", async () => {
+  const main = p.map().tabs[0]!.id;
+  await p.project.addTab("research", "Research", p.fake.model);
+  await note("a", "# Harbour walk\nalong the shore");
+  await note("b", "# Rain plan\nThe museum by the HARBOUR, at noon");
+  await note("c", "# Harbour food", "research");
+  await note("d", "# Harbour, old");
+  await p.project.removeItem("d", true);
+  const ids = (words: string, tab = main) => findBoxes(p.map(), words, tab).map((one) => one.id);
+  expect(ids("harbour")).toEqual(["a", "c", "b"]);
+  expect(ids("harbour", "research")).toEqual(["c", "a", "b"]);
+  expect(ids("noon rain")).toEqual(["b"]);
+  expect(findBoxes(p.map(), "museum", main)[0]!.near).toContain("The museum by the HARBOUR");
+  expect(ids("nothing like it")).toEqual([]);
+  await p.ask("Which ferry?");
+  await p.ended();
+  expect(ids("ferry")).toEqual([p.id]);
+  expect(ids("").length).toBe(5);
+  await p.project.removeTab("research", true);
+  expect(ids("harbour")).toEqual(["a", "b"]);
+});
+
+test("a note goes to the Trash with its file, stays away after a restart, and only then cannot be restored", async () => {
+  await note("a", "# Scrap\nwords");
+  const file = join(root, ".wanderful/Scrap.md");
+  expect(existsSync(file)).toBe(true);
+  // When the Trash does not take it, it is only removed.
+  await expect(p.project.trashItem("a")).rejects.toThrow("Not in tests");
+  expect([p.map().items[0]!.removed, p.map().items[0]!.trashed ?? false]).toEqual([true, false]);
+  await p.project.removeItem("a", false);
+  expect(existsSync(file)).toBe(true);
+  const gone: string[] = [];
+  Project.trash = async (path) => { gone.push(readFileSync(path, "utf8")); renameSync(path, join(base, "trash.md")); };
+  await p.project.trashItem("a");
+  await p.project.trashItem("a");
+  expect([gone, existsSync(file)]).toEqual([["# Scrap\nwords"], false]);
+  await p.project.close();
+  p = await openProject(base);
+  expect(p.map().items[0]).toMatchObject({ removed: true, trashed: true });
+  await expect(p.project.removeItem("a", false)).rejects.toThrow("in the Trash");
+  expect(existsSync(file)).toBe(false);
+});
+
+test("a file that was in the project before never goes to the Trash", async () => {
+  await Bun.write(join(root, "mine.md"), "mine");
+  await p.project.addItem({ id: "m", kind: "file", from: "mine.md" });
+  expect(p.map().items[0]!.own).toBe(false);
+  await p.project.trashItem("m");
+  expect([readFileSync(join(root, "mine.md"), "utf8"), p.map().items[0]!.trashed]).toEqual(["mine", true]);
+});

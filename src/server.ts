@@ -172,6 +172,8 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
             return project.removeItem(item, true);
           case "restore":
             return project.removeItem(item, false);
+          case "trash":
+            return project.trashItem(item);
         }
       }
       if (what === "command" && item && method === "POST") {
