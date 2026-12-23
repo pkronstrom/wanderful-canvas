@@ -6,9 +6,9 @@ import { Plugins } from "./plugins.ts";
 import type { Projects } from "./projects.ts";
 import { Changed, UserError } from "./errors.ts";
 import { imageType } from "./items.ts";
-import type { ItemKind, LiveEvent, Mode, ModelRef, NodeLayout, Place, Thinking } from "./shared.ts";
+import type { AlwaysOffer, ItemKind, LiveEvent, Mode, ModelRef, NodeLayout, Place, Thinking } from "./shared.ts";
 import type { AppDb } from "./store/app-db.ts";
-import { listAllowed, removeAllowed } from "./tools/allowed.ts";
+import { allowByHand, listAllowed, offersByHand, removeAllowed } from "./tools/allowed.ts";
 
 export type Page = { html: string; js: string; css: string };
 type Options = { port: number; secret: string; page: Page; projects: Projects; access: ModelAccess; db: AppDb; also?: string };
@@ -122,6 +122,14 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
     }
     if (area === "allowed") {
       if (method === "POST" && id === "remove") removeAllowed(text(body, "id"));
+      if (method === "POST" && (id === "offers" || id === "add")) {
+        const wanted = text(body, "project");
+        const path = (await projects.list()).find((one) => one.id === wanted)?.path;
+        if (!path) throw new UserError("This project is not there.");
+        const command = text(body, "command").trim();
+        if (id === "offers") return offersByHand(path, command).map(({ rules, ...offer }): AlwaysOffer => offer);
+        allowByHand(path, command, text(body, "choice"));
+      }
       return listAllowed();
     }
     if (area === "pick-folder" && method === "POST") return { path: await pickFolder() };

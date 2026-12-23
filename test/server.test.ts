@@ -119,7 +119,7 @@ test("open a folder, pick a model, ask, and follow the answer", async () => {
   expect(events.findLast((event) => event.type === "exchange")).toMatchObject({ exchange: { parts: [{ type: "text", text: "Seen: hi" }] } });
 });
 
-test("the list of allowed commands can only be read and shortened from the page", async () => {
+test("the page can shorten the list of allowed commands, and add only what the server offers for a command", async () => {
   expect((await fetch(`${origin}/api/allowed`)).status).toBe(401);
   writeFileSync(`${process.env.WANDERFUL_HOME}/allowed.toml`, `[[allow]]\nproject = "/x"\ncommand = ["bun", "test"]\n`, { mode: 0o600 });
   const { rules } = (await (await call("allowed")).json()) as AllowedCommands;
@@ -128,6 +128,14 @@ test("the list of allowed commands can only be read and shortened from the page"
   // There is no way to send a rule.
   expect(((await (await call("allowed", { project: "/x", command: ["rm"], rules: [{ project: "/x", command: ["rm"] }] })).json()) as AllowedCommands).rules).toEqual(rules);
   expect(await (await call("allowed/remove", { id: rules[0]!.id })).json()).toMatchObject({ rules: [] });
+  const { id } = (await (await call("projects", { path: root, place: "suggested" })).json()) as { id: string };
+  expect(await (await call("allowed/offers", { project: id, command: "bun test" })).json()).toEqual([
+    { id: "exact", says: "Exactly this", covers: ["bun test"] }, { id: "wider", says: "This, also with more after it", covers: ["bun test …"] },
+  ]);
+  for (const bad of [{ project: id, command: "rm x" }, { project: "other", command: "bun test" }]) expect((await call("allowed/add", { ...bad, choice: "exact" })).status).toBe(400);
+  const { rules: [added] } = (await (await call("allowed/add", { project: id, command: "bun test", choice: "exact", rules: [{ project: "/x", command: ["rm"] }] })).json()) as AllowedCommands;
+  expect(added).toMatchObject({ says: "bun test" });
+  expect(await (await call("allowed/remove", { id: added!.id })).json()).toMatchObject({ rules: [] });
 });
 
 test("limited commands are kept from both ports of the app", () => {

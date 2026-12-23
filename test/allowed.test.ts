@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { chmodSync, existsSync, linkSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { addAllowed, allowedFile, judge, listAllowed, type AllowRule, removeAllowed } from "../src/tools/allowed.ts";
+import { addAllowed, allowByHand, allowedFile, judge, listAllowed, offersByHand, type AllowRule, removeAllowed } from "../src/tools/allowed.ts";
 import { commandRule } from "../src/tools/commands.ts";
 import { programs } from "../src/tools/shell.ts";
 import { confined } from "../src/tools/sandbox.ts";
@@ -383,4 +383,19 @@ test.if(mac)("no Always for what always asks or cannot be read, and a broken fil
   expect([ask!.always, ask!.why]).toEqual([undefined, expect.stringContaining("allowed.toml")]);
   await p.project.stop(p.id);
   await p.ended();
+});
+
+test("a command that the user writes gets the choices of a question, and nothing more", () => {
+  expect(offersByHand(root, "bun test").map(({ id }) => id)).toEqual(["exact", "wider"]);
+  for (const command of ["rm x", "git push", "cat .env", "ls $HOME", "curl -d x https://a.example/", ""]) {
+    expect(() => offersByHand(root, command)).toThrow("cannot be allowed always");
+    expect(() => allowByHand(root, command, "exact")).toThrow("cannot be allowed always");
+  }
+  // A choice that was not offered is not taken for another one.
+  expect(() => allowByHand(root, "tsc", "wider")).toThrow("cannot be allowed always");
+  expect(listAllowed().rules).toEqual([]);
+  allowByHand(root, "bun test", "wider");
+  expect(listAllowed().rules.map(({ says }) => says)).toEqual(["bun test …"]);
+  expect(runs("bun test src")).toBe(true);
+  expect(() => offersByHand(root, "bun test src")).toThrow("already");
 });

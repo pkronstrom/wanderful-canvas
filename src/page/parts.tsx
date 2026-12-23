@@ -12,6 +12,7 @@ const ICONS = {
   send: "M8 13V3M4 7l4-4 4 4",
   stop: "M4.5 4.5h7v7h-7z",
   folder: "M2 4h4.5L8 6h6v7H2z",
+  check: "m3.5 8.5 3 3 6-7",
   close: "m4 4 8 8M12 4l-8 8",
   chat: "M3 3.5h10v7H7.5L4.5 13v-2.5H3z",
   /** An agent at work: a spark, not the bubble that opens the question field. */
@@ -167,7 +168,7 @@ export function ToolCall({ tool, decide, busy }: { tool: Tool; decide: Decide; b
 }
 
 /** What "Always allow" can cover. The server worked these out, and gets back only which one was taken. */
-const Always = ({ offers, busy, pick }: { offers: AlwaysOffer[]; busy: boolean; pick(id: AlwaysOffer["id"]): void }) => (
+export const Always = ({ offers, busy, pick }: { offers: AlwaysOffer[]; busy: boolean; pick(id: AlwaysOffer["id"]): void }) => (
   <div className="always" role="group" aria-label="Always allow">
     <p>It then runs without a question in this project, in every conversation, and can change files only in the project folder, among temporary files and in the caches of build tools. You can take it back in Settings, under Commands. Options after it that are not known to be harmless still ask.</p>
     {offers.map((offer) => (

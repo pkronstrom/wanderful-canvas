@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useState } from "react";
 import type { PluginDetail, PluginInfo, PluginOffer, PluginShelf, PluginWant } from "../shared.ts";
+import { Icon } from "./parts.tsx";
 import { get, messageOf, post } from "./api.ts";
 import { HERE } from "./look.ts";
 import { forgetPages, hostOf } from "./plugin.tsx";
@@ -43,14 +44,18 @@ export function PluginSettings({ plugins, set, loadError }: { plugins?: readonly
       {shelf && !fresh.length && <p>Nothing more in {shelf.folder}</p>}
       {!!shelf?.broken.length && <><h3>Not working</h3>
         {shelf.broken.map(({ id, why, installed }) => (
-          <section key={`${id} ${installed}`}><b>{id}</b><small>{installed ? "Installed" : `In ${shelf.folder}`}. {why}</small>
-            {installed && <div className="acts"><button className="lk" onClick={() => void call(`${id}/remove`)}>Remove the plugin</button>{shelf.offers.some((one) => one.id === id) && <button className="chip" onClick={() => void call(`${id}/install`)}>Install it again</button>}</div>}
+          <section key={`${id} ${installed}`} className="has">{installed && <Remove name={id} run={() => void call(`${id}/remove`)} />}<b>{id}</b><small>{installed ? "Installed" : `In ${shelf.folder}`}. {why}</small>
+            {installed && shelf.offers.some((one) => one.id === id) && <div className="acts"><button className="chip" onClick={() => void call(`${id}/install`)}>Install it again</button></div>}
           </section>
         ))}</>}
       <OtherFolder call={call} fail={(error) => setError(messageOf(error))} />
     </div>
   );
 }
+
+const Remove = ({ name, run }: { name: string; run: () => void }) => (
+  <button className="ib bin" onClick={run} aria-label={`Remove ${name}`} title="Remove the plugin. What it made stays on your canvases"><Icon name="trash" /></button>
+);
 
 const About = ({ of: { readme, details } }: { of: { readme: string; details: PluginDetail[] } }) => (
   <details><summary>Details</summary>
@@ -61,7 +66,8 @@ const About = ({ of: { readme, details } }: { of: { readme: string; details: Plu
 
 function Installed({ plugin: one, update, call }: { plugin: PluginInfo; update?: PluginOffer; call: Call }) {
   return (
-    <section>
+    <section className="has">
+      <Remove name={one.name} run={() => void call(`${one.id}/remove`)} />
       <label className="on"><input type="checkbox" checked={one.enabled} onChange={() => void call(`${one.id}/set`, { enabled: !one.enabled })} /><span><b>{one.name}</b> {one.version}<small>{one.description} {one.does.join(". ")}.</small></span></label>
       {update && (
         <div className="news" role="group" aria-label={`Update of ${one.name}`}>
@@ -72,7 +78,6 @@ function Installed({ plugin: one, update, call }: { plugin: PluginInfo; update?:
       )}
       {one.wants.map((want) => <Want key={want.name} id={one.id} want={want} on={one.enabled} call={call} />)}
       <About of={one} />
-      <button className="lk" onClick={() => void call(`${one.id}/remove`)}>Remove the plugin</button><small> What it made stays on your canvases.</small>
     </section>
   );
 }

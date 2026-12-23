@@ -265,3 +265,17 @@ export function judge(root: string, command: string, readingIsEnough: boolean): 
   if (!missing.length && without.length < all.length) return { run: BY_RULE };
   return { offers: offersFor(root, missing.length ? missing : without) };
 }
+
+/** What can be allowed for a command that the user writes in Settings: the same as when an agent asks to run it, so nothing gets in here that always asks. */
+export function offersByHand(root: string, command: string): Offer[] {
+  const judged = judge(root, command, false);
+  if ("run" in judged) throw new UserError("This runs without a question already.");
+  if (judged.trouble) throw new UserError(judged.trouble);
+  if (!judged.offers.length) throw new UserError("This cannot be allowed always. Commands that delete, send or reach outside the project ask each time, and so does what cannot be read with certainty, such as $NAME or *.");
+  return judged.offers;
+}
+export function allowByHand(root: string, command: string, choice: string): void {
+  const offer = offersByHand(root, command).find(({ id }) => id === choice);
+  if (!offer) throw new UserError("This cannot be allowed always.");
+  addAllowed(offer.rules);
+}
