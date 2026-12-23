@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { LiveEvent, MapState, ModelsState, NodeLayout, Place } from "../shared.ts";
+import type { Frame, LiveEvent, MapState, ModelsState, NodeLayout, Place } from "../shared.ts";
 import { bytesOf, Conflict, follow, get, messageOf, post, postAgain, SignedOut, upload } from "./api.ts";
 import { type Commands, CommandsContext } from "./commands.ts";
 import { copy } from "./copy.ts";
@@ -36,6 +36,7 @@ function apply(state: MapState | undefined, event: LiveEvent): MapState | undefi
     case "conversation": return { ...state, conversations: put(state.conversations, [event.conversation]) };
     case "exchange": return { ...state, exchanges: put(state.exchanges, [event.exchange]) };
     case "tabs": return { ...state, tabs: event.tabs };
+    case "frame": return { ...state, frames: put(state.frames, [event.frame]) };
     case "item": return { ...state, items: put(state.items, [event.item]) };
     case "commands": return { ...state, commands: event.commands };
     case "layout": return event.by === PAGE ? state : { ...state, layout: put(state.layout, event.nodes) };
@@ -47,7 +48,7 @@ function apply(state: MapState | undefined, event: LiveEvent): MapState | undefi
 function onTab(whole: MapState, tab: string): MapState {
   const conversations = whole.conversations.filter((one) => one.tab === tab);
   const here = new Set(conversations.map((one) => one.id));
-  return { ...whole, conversations, exchanges: whole.exchanges.filter((one) => here.has(one.conversationId)), items: whole.items.filter((one) => one.tab === tab) };
+  return { ...whole, conversations, exchanges: whole.exchanges.filter((one) => here.has(one.conversationId)), items: whole.items.filter((one) => one.tab === tab), frames: whole.frames.filter((one) => one.tab === tab) };
 }
 
 /** A change to the map, and how to take it back. Never a question or anything an agent did. */
@@ -71,6 +72,8 @@ export function ProjectView({ id }: { id: string }) {
   const [models, setModels] = useState<ModelsState>();
   const [settings, setSettings] = useState(false);
   const [menu, setMenu] = useState(false);
+  const menuBox = useRef<HTMLDivElement>(null);
+  const cog = useRef<HTMLButtonElement>(null);
   const [toast, setToast] = useState<Toast>();
   const [reader, setReader] = useState<{ id: string; exchange?: string }>();
   const [chosens, setChosens] = useState<Record<string, string>>({});
@@ -212,6 +215,15 @@ export function ProjectView({ id }: { id: string }) {
     };
     return {
       ask: (conversation, question, questionId, items) => to(conversation, "ask", { id: questionId, question, items }),
+      setFrame: (frame, place) => {
+        const before = now.current.state?.frames.find((one) => one.id === frame.id) ?? { ...frame, removed: true };
+        const set = async (frame: Frame, place?: NodeLayout) => {
+          setState((old) => old && { ...old, frames: put(old.frames, [frame]), layout: place ? put(old.layout, [place]) : old.layout });
+          if (await send(`frame/${frame.id}`, frame) && place) await send("layout", { by: PAGE, nodes: [place] });
+        };
+        void set(frame, place);
+        remember({ back: () => void set(before), forth: () => void set(frame) });
+      },
       addItem: async (made, layout, attach) => {
         const { id: item } = layout;
         const [file, small] = await Promise.all([made.file && upload(id, made.file), made.small && upload(id, made.small)]);
@@ -314,7 +326,7 @@ export function ProjectView({ id }: { id: string }) {
         setError(undefined);
         try {
           const { earlier, removed } = await post<{ earlier?: string; removed?: boolean }>(`projects/${id}/rewind/${exchange}`, { question, questionId, items });
-          if (earlier) setToast(removed ? { text: "Went back to this question. The earlier answers are under View, Removed", label: "Bring back as a branch", run: () => restore([earlier]) } : { text: "Went back to this question. The earlier answers have branches, so they stay as one too", label: "Show", run: () => select(earlier) });
+          if (earlier) setToast(removed ? { text: "Went back to this question. The earlier answers are under Settings, Removed", label: "Bring back as a branch", run: () => restore([earlier]) } : { text: "Went back to this question. The earlier answers have branches, so they stay as one too", label: "Show", run: () => select(earlier) });
           return true;
         } catch (error) {
           fail(error);
@@ -359,6 +371,24 @@ export function ProjectView({ id }: { id: string }) {
     document.addEventListener("keydown", keys);
     return () => document.removeEventListener("keydown", keys);
   }, [step]);
+
+  // The menu closes with Escape or a press anywhere else.
+  useEffect(() => {
+    if (!menu) return;
+    const leave = (event: Event) => { if (!menuBox.current?.contains(event.target as Node) && !cog.current?.contains(event.target as Node)) setMenu(false); };
+    const key = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      setMenu(false);
+      cog.current?.focus();
+    };
+    document.addEventListener("pointerdown", leave, true);
+    document.addEventListener("keydown", key, true);
+    return () => {
+      document.removeEventListener("pointerdown", leave, true);
+      document.removeEventListener("keydown", key, true);
+    };
+  }, [menu]);
 
   // What the user is looking at counts as seen.
   const unseen = current?.unread;
@@ -428,21 +458,19 @@ export function ProjectView({ id }: { id: string }) {
           {asking.length > 0 && <button className="asks" onClick={() => act.select(asking[0]!.id)}>{asking.length === 1 ? "1 needs your answer" : `${asking.length} need your answer`}</button>}
           {current && models && models.models.length > 0 && <ModelPicker name={nameOf(current)} model={current.model} models={models.models} pick={(model) => act.setModel(current.id, model)} />}
           {current && <span className="wide"><ModePicker name={nameOf(current)} mode={current.mode} pick={(mode) => act.setMode(current.id, mode)} /></span>}
-          <span className="wide"><TextSize look={look} setLook={setLook} /></span>
-          <button onClick={() => setMenu(!menu)} aria-expanded={menu}>View</button>
-          <button className="wide" onClick={() => setSettings(!settings)} aria-expanded={settings}>Sign-ins</button>
+          <button className="cog" ref={cog} onClick={() => setMenu(!menu)} aria-expanded={menu} aria-label="Settings" title="Settings"><Icon name="cog" /></button>
         </header>
         {tabs.length > 1 && <Tabs state={whole} tabs={tabs} open={tab} go={goTab} add={() => void addTab()} rename={(one, name) => void tabCall(one, "name", { name })} remove={(one) => void removeTab(one)} order={(ids) => void post(`projects/${id}/tabs`, { ids }).catch(fail)} />}
         {menu && (
-          <div className="menu" onKeyDown={(event) => { if (event.key === "Escape") setMenu(false); }}>
+          <div className="menu" ref={menuBox} role="dialog" aria-label="Settings">
+            <div><span>Text size</span><TextSize look={look} setLook={setLook} /></div>
             <label><input type="checkbox" name="context" autoFocus checked={look.context} onChange={() => setLook({ ...look, context: !look.context })} />Show what the agent knows</label>
             <label><input type="checkbox" name="colours" checked={look.colours} onChange={() => setLook({ ...look, colours: !look.colours })} />Colour branches</label>
             <label title="Hold Option or Alt to place a box freely"><input type="checkbox" name="snap" checked={look.snap} onChange={() => setLook({ ...look, snap: !look.snap })} />Snap to grid</label>
             <label><input type="checkbox" name="debug" checked={look.debug} onChange={() => setLook({ ...look, debug: !look.debug })} />Debug info, such as tokens</label>
-            <label>Theme <select name="theme" value={look.theme} onChange={(event) => setLook({ ...look, theme: event.target.value as Look["theme"] })}><option value="minimal">Minimal</option><option value="technical">Technical</option></select></label>
-            <div className="narrow"><span>Text size</span><TextSize look={look} setLook={setLook} chip /></div>
+            <label>Theme <select name="theme" value={look.theme} onChange={(event) => setLook({ ...look, theme: event.target.value as Look["theme"] })}><option value="minimal">Minimal</option><option value="technical">Technical</option><option value="technical-dark">Technical dark</option></select></label>
             {current && <label className="narrow">Permissions <ModePicker name={nameOf(current)} mode={current.mode} pick={(mode) => act.setMode(current.id, mode)} /></label>}
-            <button className="chip narrow" onClick={() => { setMenu(false); setSettings(!settings); }}>Sign-ins</button>
+            <button className="chip" onClick={() => { setMenu(false); setSettings(!settings); }}>Sign-ins…</button>
             <PlaceChoice place={state.project.place} git={state.folder.git} pick={setPlace} />
             <p className="path" title={state.folder.path}>{state.folder.path}</p>
             {ON_THIS_MAC && <button className="chip" title={state.project.path} onClick={() => { setMenu(false); post(`projects/${id}/show-folder`).catch(fail); }}><Icon name="folder" />Open project in Finder</button>}
@@ -509,10 +537,10 @@ function GoTo({ select }: { select: (id: string) => void }) {
   return null;
 }
 
-function TextSize({ look, setLook, chip }: { look: Look; setLook: (look: Look) => void; chip?: boolean }) {
+function TextSize({ look, setLook }: { look: Look; setLook: (look: Look) => void }) {
   const step = (up: boolean, label: string, sign: string) => {
     const text = nextSize(look.text, up);
-    return <button className={chip ? "chip" : undefined} disabled={text === undefined} onClick={() => setLook({ ...look, text: text! })} aria-label={label} title={`${label}, now ${Math.round(look.text * 100)}%`}>{sign}</button>;
+    return <button className="chip" disabled={text === undefined} onClick={() => setLook({ ...look, text: text! })} aria-label={label} title={`${label}, now ${Math.round(look.text * 100)}%`}>{sign}</button>;
   };
   return <span className="size">{step(false, "Smaller text", "A−")}{step(true, "Larger text", "A+")}</span>;
 }

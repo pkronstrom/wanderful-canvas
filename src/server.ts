@@ -139,6 +139,7 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
         if (path[4] === "name") return project.renameTab(item, text(body, "name"));
         if (path[4] === "remove" || path[4] === "restore") return project.removeTab(item, path[4] === "remove");
       }
+      if (what === "frame" && item && method === "POST") return project.setFrame({ id: item, tab: text(body, "tab"), title: text(body, "title"), removed: body.removed === true });
       if (what === "layout" && method === "POST") return project.setLayout(nodes(body), text(body, "by"));
       if (what === "restore" && method === "POST") return project.restore(list(body.ids));
       if (what === "item" && method === "POST") {

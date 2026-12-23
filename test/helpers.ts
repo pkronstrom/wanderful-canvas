@@ -36,6 +36,7 @@ export async function openProject(base: string, speed?: number, onFailed?: () =>
     if (event.type === "snapshot") map = structuredClone(event);
     else if (event.type === "conversation") put(map.conversations, event.conversation);
     else if (event.type === "item") put(map.items, event.item);
+    else if (event.type === "frame") put(map.frames, event.frame);
     else if (event.type === "tabs") map.tabs = structuredClone(event.tabs);
     else if (event.type === "commands") map.commands = event.commands;
     else if (event.type === "layout") for (const node of event.nodes) put(map.layout, node);

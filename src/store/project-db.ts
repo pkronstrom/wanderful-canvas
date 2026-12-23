@@ -3,7 +3,7 @@ import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { openSqlite, type SqliteDatabase, type SqliteExecutor } from "../engine/sqlite.ts";
 import type { Given } from "../items.ts";
-import type { Tab, ExchangeState, FileRef, Item, ItemKind, Mode, ModelRef, NodeLayout, Part, SeenItem, Tokens, Told } from "../shared.ts";
+import type { Tab, ExchangeState, FileRef, Frame, Item, ItemKind, Mode, ModelRef, NodeLayout, Part, SeenItem, Tokens, Told } from "../shared.ts";
 import { privateDir } from "./paths.ts";
 import { schemaVersion, type Upgrade, upgrade } from "./upgrade.ts";
 
@@ -177,6 +177,17 @@ const UPGRADES: Upgrade[] = [
       ALTER TABLE map ADD COLUMN removed_at INTEGER;
       UPDATE map SET name = 'Main';
     `),
+  // Titled areas. Their places are in the layout.
+  (tx) =>
+    tx.exec(`
+      CREATE TABLE frame (
+        id TEXT PRIMARY KEY,
+        map_id TEXT NOT NULL REFERENCES map,
+        title TEXT NOT NULL,
+        created_by TEXT NOT NULL REFERENCES person,
+        removed_at INTEGER
+      ) STRICT;
+    `),
 ];
 
 /** As stored in allow_changes, which began as a yes or no. */
@@ -305,6 +316,17 @@ export class ProjectDb {
     return this.db.transaction(async (tx) => {
       for (const [position, tab] of tabs.entries()) await tx.run("UPDATE map SET name = ?, position = ?, removed_at = CASE WHEN ? THEN coalesce(removed_at, ?) END WHERE id = ?", tab.name, position, tab.removed ? 1 : 0, Date.now(), tab.id);
     });
+  }
+
+  async frames(): Promise<Frame[]> {
+    const rows = await this.db.all<{ id: string; map_id: string; title: string; removed_at: number | null }>("SELECT id, map_id, title, removed_at FROM frame ORDER BY rowid");
+    return rows.map((row) => ({ id: row.id, tab: row.map_id, title: row.title, removed: row.removed_at !== null }));
+  }
+  setFrame({ id, tab, title, removed }: Frame, person: string) {
+    return this.db.run(
+      "INSERT INTO frame (id, map_id, title, created_by, removed_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET title = excluded.title, removed_at = excluded.removed_at",
+      id, tab, title, person, removed ? Date.now() : null,
+    );
   }
 
   async conversations(person: string): Promise<ConversationRow[]> {

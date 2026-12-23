@@ -154,6 +154,9 @@ export type ConversationInfo = {
   instructionsChanged: boolean;
 };
 
+/** A titled area on a canvas. What stands in it moves along. Its place is in the layout, and agents do not know of it. */
+export type Frame = { id: string; tab: string; title: string; removed: boolean };
+
 /** Where a conversation is on the map. Without a place or size, the page decides. */
 /** `lowW` and `lowH`: its size while it is collapsed. */
 export type NodeLayout = { id: string; x?: number; y?: number; w?: number; h?: number; open?: boolean; lowW?: number; lowH?: number };
@@ -175,6 +178,7 @@ export type MapState = {
   conversations: ConversationInfo[];
   exchanges: Exchange[];
   items: Item[];
+  frames: Frame[];
   layout: NodeLayout[];
   commands: RunningCommand[];
 };
@@ -185,6 +189,7 @@ export type LiveEvent =
   | { type: "conversation"; conversation: ConversationInfo }
   | { type: "item"; item: Item }
   | { type: "tabs"; tabs: Tab[] }
+  | { type: "frame"; frame: Frame }
   | { type: "commands"; commands: RunningCommand[] }
   /** `by` is the page that moved them, so it can skip its own echo. */
   | { type: "layout"; nodes: NodeLayout[]; by: string }

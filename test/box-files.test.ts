@@ -192,7 +192,7 @@ test("an older canvas gets its files once, after a backup", async () => {
     rmSync(box, { recursive: true });
     rmSync(join(base, "home/projects/p/bin"), { recursive: true });
     const db = store();
-    db.exec("DROP TABLE box_file; ALTER TABLE item DROP COLUMN pinned; ALTER TABLE item DROP COLUMN made_by; ALTER TABLE item DROP COLUMN suggested; ALTER TABLE exchange DROP COLUMN seen; ALTER TABLE conversation DROP COLUMN pinned; ALTER TABLE exchange DROP COLUMN told; ALTER TABLE map DROP COLUMN position; ALTER TABLE map DROP COLUMN removed_at; UPDATE meta SET value = '5' WHERE key = 'schema'");
+    db.exec("DROP TABLE frame; DROP TABLE box_file; ALTER TABLE item DROP COLUMN pinned; ALTER TABLE item DROP COLUMN made_by; ALTER TABLE item DROP COLUMN suggested; ALTER TABLE exchange DROP COLUMN seen; ALTER TABLE conversation DROP COLUMN pinned; ALTER TABLE exchange DROP COLUMN told; ALTER TABLE map DROP COLUMN position; ALTER TABLE map DROP COLUMN removed_at; UPDATE meta SET value = '5' WHERE key = 'schema'");
     db.close();
   });
   expect([names(), item(one).path, item(picture).path]).toEqual([["Old note.md", "files"], "Old note.md", "files/dots.bin"]);

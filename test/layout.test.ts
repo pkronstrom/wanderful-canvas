@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { allOnGrid, type Box, beside, ends, inFrame, nearest, organize, place, type Rect, settle, shift, route, snapped } from "../src/page/layout.ts";
+import { allOnGrid, around, holds, within, type Box, beside, ends, inBand, nearest, organize, place, type Rect, settle, shift, route, snapped } from "../src/page/layout.ts";
 
 const overlaps = (rects: Map<string, Rect>) => {
   const all = [...rects.values()];
@@ -144,5 +144,14 @@ test("boxes that move together keep their distances and end where nothing is in 
 
 test("a frame takes the boxes it touches, whichever way it is drawn", () => {
   const boxes = new Map(Object.entries({ a: { x: 0, y: 0, w: 100, h: 100 }, b: { x: 200, y: 0, w: 100, h: 100 }, c: { x: 0, y: 300, w: 100, h: 100 } }));
-  expect([inFrame({ x: -10, y: -10 }, { x: 210, y: 20 }, boxes), inFrame({ x: 50, y: 350 }, { x: 40, y: 50 }, boxes), inFrame({ x: 110, y: 110 }, { x: 150, y: 150 }, boxes)]).toEqual([["a", "b"], ["a", "c"], []]);
+  expect([inBand({ x: -10, y: -10 }, { x: 210, y: 20 }, boxes), inBand({ x: 50, y: 350 }, { x: 40, y: 50 }, boxes), inBand({ x: 110, y: 110 }, { x: 150, y: 150 }, boxes)]).toEqual([["a", "b"], ["a", "c"], []]);
+});
+
+test("a frame holds the boxes with their middle in it, and fits around them on the grid", () => {
+  const boxes = new Map<string, Rect>([["in", { x: 50, y: 50, w: 100, h: 100 }], ["mostly", { x: 330, y: 50, w: 120, h: 100 }], ["barely", { x: 380, y: 50, w: 200, h: 100 }]]);
+  const frame = { x: 0, y: 0, w: 400, h: 200 };
+  expect(within(frame, boxes)).toEqual(["in", "mostly"]);
+  const fitted = around([boxes.get("in")!, boxes.get("mostly")!]);
+  expect([fitted.x, fitted.y, fitted.w, fitted.h].every((at) => at % 24 === 0)).toBe(true);
+  expect([holds(fitted, boxes.get("in")!), holds(fitted, boxes.get("mostly")!), holds(frame, boxes.get("mostly")!)]).toEqual([true, true, false]);
 });

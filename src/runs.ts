@@ -15,7 +15,7 @@ import { check } from "./engine/checker.ts";
 import type { Models } from "./engine/models.ts";
 import { type BoxChange, type Passed, type Put, type WebPicture, REFUSED, type Waiting } from "./engine/tools.ts";
 import { compose, Files, give, type Given, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf, isHtml, isPdf, pageWidth } from "./items.ts";
-import type { ConversationInfo, Exchange, FileRef, Item, LiveEvent, MapState, Mode, ModelRef, NewItem, NodeLayout, Place, ProjectInfo, RunningCommand, SeenItem, Tab } from "./shared.ts";
+import type { ConversationInfo, Exchange, FileRef, Frame, Item, LiveEvent, MapState, Mode, ModelRef, NewItem, NodeLayout, Place, ProjectInfo, RunningCommand, SeenItem, Tab } from "./shared.ts";
 import { type Canvas, open as openBox, overview, search, type Seen } from "./overview.ts";
 import { type Readable, readApart } from "./parse.ts";
 import { readLink } from "./readable.ts";
@@ -71,6 +71,7 @@ const NOTHING_ELSE = "(From Wanderful: there is nothing else on the canvas yet, 
 const MAX_GALLERY = 24;
 const MAX_PAGE = 400_000;
 const MAX_TABS = 200;
+const MAX_FRAMES = 2000;
 const tabName = (wanted: string) => wanted.replace(/\s+/g, " ").trim().slice(0, 60) || "Canvas";
 /** One part of an address in Markdown, where brackets would end it. */
 const addressed = (part: string) => encodeURIComponent(part).replace(/[()]/g, (one) => (one === "(" ? "%28" : "%29"));
@@ -81,6 +82,7 @@ export class Project {
   private exchanges = new Map<string, ExchangeRow[]>();
   private items = new Map<string, Item>();
   private tabs: Tab[] = [];
+  private frames = new Map<string, Frame>();
   private layout = new Map<string, NodeLayout>();
   private listeners = new Set<Listener>();
   private runExchange = new Map<string, string>();
@@ -233,6 +235,7 @@ export class Project {
   /** Reads what is stored and picks up every run that had not ended. */
   private async recover(onProblem: (message: string) => void): Promise<void> {
     this.tabs = await this.db.tabs(this.person);
+    for (const frame of await this.db.frames()) this.frames.set(frame.id, frame);
     for (const node of await this.db.layout(this.person)) this.layout.set(node.id, node);
     for (const item of await this.db.items()) this.items.set(item.id, item);
     await this.boxes.settle().catch((error) => {
@@ -306,7 +309,7 @@ export class Project {
   tabLike(start: string): string {
     const found = this.tabs.filter((one) => start.length >= 8 && one.id.startsWith(start));
     if (found.length !== 1) throw new UserError("There is no such canvas.");
-    if (found[0]!.removed) throw new UserError(`The canvas "${found[0]!.name}" was removed. The user can restore it in the View menu.`);
+    if (found[0]!.removed) throw new UserError(`The canvas "${found[0]!.name}" was removed. The user can restore it in Settings, at the top right.`);
     return found[0]!.id;
   }
   /** What is on one canvas, for an agent in another program. It sees no more than the agents here. */
@@ -521,9 +524,22 @@ export class Project {
     }
   }
 
+  /** Adds a frame, or changes its title or whether it is there. It never goes to another canvas. */
+  async setFrame({ id, tab, title, removed }: Frame): Promise<void> {
+    await this.inLine(async () => {
+      const known = this.frames.get(id);
+      if (!known && (this.conversations.has(id) || this.items.has(id))) throw new UserError("This is not a frame.");
+      if (!known && this.frames.size >= MAX_FRAMES) throw new UserError(`A project can have ${MAX_FRAMES} frames.`);
+      const frame = { id, tab: known?.tab ?? this.tab(tab), title: title.replace(/\s+/g, " ").trim().slice(0, 80) || "Frame", removed };
+      await this.db.setFrame(frame, this.person);
+      this.frames.set(id, frame);
+      this.tell({ type: "frame", frame });
+    });
+  }
+
   /** Stores where things are on the map. `by` is the page that moved them. */
   async setLayout(nodes: NodeLayout[], by: string): Promise<void> {
-    const known = nodes.filter((node) => this.conversations.has(node.id) || this.items.has(node.id));
+    const known = nodes.filter((node) => this.conversations.has(node.id) || this.items.has(node.id) || this.frames.has(node.id));
     await this.db.setLayout(known, this.person);
     for (const node of known) this.layout.set(node.id, node);
     if (known.length) this.tell({ type: "layout", nodes: known, by });
@@ -1433,6 +1449,7 @@ export class Project {
       conversations: [...this.conversations.values()].map((row) => this.describe(row, hash)),
       exchanges: [...this.exchanges.values()].flat().map(toExchange),
       items: [...this.items.values()],
+      frames: [...this.frames.values()],
       layout: [...this.layout.values()],
       commands: this.commands(),
     };

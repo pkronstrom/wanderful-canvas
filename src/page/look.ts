@@ -1,5 +1,5 @@
 /** How things look, kept in this browser. */
-export type Look = { theme: "minimal" | "technical"; context: boolean; colours: boolean; /** Boxes line up when they are moved. */ snap: boolean; debug: boolean; text: number };
+export type Look = { theme: "minimal" | "technical" | "technical-dark"; context: boolean; colours: boolean; /** Boxes line up when they are moved. */ snap: boolean; debug: boolean; text: number };
 /** Text sizes to choose from, where 1 is the normal one. */
 export const TEXT_SIZES = [0.8, 0.9, 1, 1.15, 1.3, 1.5];
 /** The next size up or down, or nothing at the end. */
@@ -9,8 +9,13 @@ export function readLook(): Look {
   return { theme: "minimal", context: true, colours: true, snap: true, debug: false, text: 1, ...JSON.parse(localStorage.getItem("look") ?? "{}") };
 }
 
+/** The other themes are light or dark like the rest of the system. */
+const DARK = globalThis.matchMedia?.("(prefers-color-scheme: dark)");
+DARK?.addEventListener("change", () => showLook(readLook()));
+
 export function showLook(look: Look): void {
-  document.documentElement.dataset.theme = look.theme;
+  document.documentElement.dataset.theme = look.theme === "technical-dark" ? "technical" : look.theme;
+  document.documentElement.toggleAttribute("data-dark", look.theme === "technical-dark" || DARK?.matches === true);
   document.documentElement.style.setProperty("--text", `${look.text}`);
   document.documentElement.toggleAttribute("data-debug", look.debug);
 }

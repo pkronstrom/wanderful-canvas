@@ -43,8 +43,23 @@ export function shift(moving: Rect[], others: Rect[]): { x: number; y: number } 
   // No room around here: below everything.
   return { x: 0, y: Math.ceil((Math.max(...others.map((item) => item.y + item.h)) + GAP - Math.min(...moving.map((box) => box.y))) / GRID) * GRID };
 }
-/** The boxes that a frame drawn between two corners touches. */
-export function inFrame(a: { x: number; y: number }, b: { x: number; y: number }, boxes: ReadonlyMap<string, Rect>): string[] {
+/** What stands in an area: every box with its middle in it. */
+export function within(area: Rect, boxes: ReadonlyMap<string, Rect>): string[] {
+  const inside = (x: number, y: number) => x >= area.x && x <= area.x + area.w && y >= area.y && y <= area.y + area.h;
+  return [...boxes].flatMap(([id, box]) => (inside(box.x + box.w / 2, box.y + box.h / 2) ? [id] : []));
+}
+/** Whether all of `box` is in `area`. */
+export const holds = (area: Rect, box: Rect) => box.x >= area.x && box.y >= area.y && box.x + box.w <= area.x + area.w && box.y + box.h <= area.y + area.h;
+/** The area around boxes, on the grid and with some room at the edges. */
+export function around(boxes: Rect[]): Rect {
+  const down = (at: number) => Math.floor(at / GRID - 1) * GRID;
+  const up = (at: number) => Math.ceil(at / GRID + 1) * GRID;
+  const [x, y] = [down(Math.min(...boxes.map((box) => box.x))), down(Math.min(...boxes.map((box) => box.y)))];
+  return { x, y, w: up(Math.max(...boxes.map((box) => box.x + box.w))) - x, h: up(Math.max(...boxes.map((box) => box.y + box.h))) - y };
+}
+
+/** The boxes that a band drawn between two corners touches. */
+export function inBand(a: { x: number; y: number }, b: { x: number; y: number }, boxes: ReadonlyMap<string, Rect>): string[] {
   const [left, right, top, bottom] = [Math.min(a.x, b.x), Math.max(a.x, b.x), Math.min(a.y, b.y), Math.max(a.y, b.y)];
   return [...boxes].flatMap(([id, box]) => (box.x < right && box.x + box.w > left && box.y < bottom && box.y + box.h > top ? [id] : []));
 }
