@@ -165,7 +165,7 @@ export function Notes({ conversation, known }: { conversation: ConversationInfo;
   if (useViewing()) return null;
   return (
     <>
-      {conversation.instructionsChanged && <div className="note calm" title="Nothing breaks if you leave it. The new ones count from your next question, and what was said here stays. New conversations have them already."><span>Skills or the project's instructions changed. This conversation still uses the earlier ones.</span><button className="chip" onClick={() => act.useNewInstructions(conversation.id)}>Use the new ones</button></div>}
+      {conversation.instructionsChanged && <div className="note calm" title="Nothing breaks if you leave it. The new ones count from your next question, and what was said here stays. New conversations have them already."><span>Skills, plugins or the project's instructions changed. This conversation still uses the earlier ones.</span><button className="chip" onClick={() => act.useNewInstructions(conversation.id)}>Use the new ones</button></div>}
       {!known && conversation.mode !== "ask" && <div className="note calm"><span>{MODE_SAYS[conversation.mode]}</span><button className="chip" onClick={() => act.setMode(conversation.id, "ask")}>Ask me again</button></div>}
     </>
   );

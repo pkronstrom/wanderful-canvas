@@ -191,18 +191,19 @@ export function serve({ port, secret, page, projects, access, db, services, jobs
       return services.state(true);
     }
     if (area === "plugins") {
+      const heard = <T>(done: T): T => (projects.instructionsChanged(), done);
       if (!id) return plugins.list();
-      if (id === "add" && method === "POST") return plugins.add(resolve(text(body, "folder").trim().replace(/^~(?=\/)/, homedir())));
+      if (id === "add" && method === "POST") return heard(plugins.add(resolve(text(body, "folder").trim().replace(/^~(?=\/)/, homedir()))));
       if (id === "shelf" && !what && method === "GET") return plugins.shelf();
-      if (what === "install" && method === "POST") return plugins.install(id);
+      if (what === "install" && method === "POST") return heard(plugins.install(id));
       if (what === "page" && method === "GET") return { html: plugins.page(id) };
       if (what === "ask" && item && method === "POST") return plugins.ask(id, item, (body.values ?? {}) as Body);
-      if (what === "remove" && method === "POST") return plugins.remove(id), plugins.list();
+      if (what === "remove" && method === "POST") return plugins.remove(id), heard(plugins.list());
       if (what === "set" && method === "POST") {
         const [want, type] = [body.want, body.type] as (Body | undefined)[];
         const yes = (value: unknown) => (typeof value === "boolean" ? value : undefined);
-        plugins.choose(id, { enabled: yes(body.enabled), want: want && { name: text(want, "name"), on: yes(want.on), address: optional(want, "address"), key: optional(want, "key") }, type: type && { id: text(type, "id"), on: type.on === true } });
-        return plugins.list();
+        plugins.choose(id, { enabled: yes(body.enabled), agents: yes(body.agents), want: want && { name: text(want, "name"), on: yes(want.on), address: optional(want, "address"), key: optional(want, "key") }, type: type && { id: text(type, "id"), on: type.on === true } });
+        return heard(plugins.list());
       }
     }
     if (area === "projects" && id) {

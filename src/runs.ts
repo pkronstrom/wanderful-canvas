@@ -28,6 +28,7 @@ import { printOf, type Range, rangesOf, seenOf, together } from "./reading.ts";
 import { sectionsOf } from "./sections.ts";
 import { plain, readApart } from "./parse.ts";
 import { isPlainPath } from "./names.ts";
+import { drawnFor, madeName } from "./drawn.ts";
 import { Plugins } from "./plugins.ts";
 import { type LinkFound, readLink } from "./readable.ts";
 import { pinsFor, pinText } from "./pins.ts";
@@ -1272,7 +1273,7 @@ export class Project {
     }
     if (item.problem) return { refuse: "The file of this note is gone or cannot be read. Tell the user." };
     if (this.boxes.isProjects(item.id)) return { refuse: `This box shows ${item.path}, a file of the project. Change that file with edit or write.` };
-    if (wanted.link !== undefined || wanted.path !== undefined || wanted.pictures || wanted.page || (wanted.text === undefined) === (wanted.replace === undefined)) return { refuse: "To change a note, give either text or replace." };
+    if (wanted.link !== undefined || wanted.path !== undefined || wanted.pictures || wanted.page || wanted.file || (wanted.text === undefined) === (wanted.replace === undefined)) return { refuse: "To change a note, give either text or replace." };
     let after = (wanted.text ?? item.text).replaceAll("\r\n", "\n");
     const whole = this.hasAll(me, item);
     if (wanted.text === undefined) {
@@ -1324,9 +1325,10 @@ export class Project {
   /** What an agent puts on the canvas. The id follows from the call, so running it again after a crash makes nothing twice. */
   private async put(me: string, call: string, wanted: Put, passed?: Passed): Promise<PutDone> {
     if (wanted.id !== undefined) return this.change(me, wanted.id, passed!);
-    const { text, link, path, pictures, page } = wanted;
-    if (wanted.replace || [pictures ?? text, link, path, page].filter((one) => one !== undefined).length !== 1) throw new UserError("Give exactly one of text, page, pictures, link and path. Only pictures can have text too.");
+    const { text, link, path, pictures, page, file } = wanted;
+    if (wanted.replace || [pictures ?? text, link, path, page, file].filter((one) => one !== undefined).length !== 1) throw new UserError("Give exactly one of text, page, file, pictures, link and path. Only pictures can have text too.");
     if (page && (!page.html.trim() || page.html.length > MAX_PAGE)) throw new UserError(`A page takes 1 to ${MAX_PAGE} characters of HTML.`);
+    if (file && (!file.text.trim() || file.text.length > MAX_PAGE)) throw new UserError(`A file takes 1 to ${MAX_PAGE} characters.`);
     let id: string;
     let missing: string[] | undefined;
     {
@@ -1346,6 +1348,11 @@ export class Project {
           const { hash } = this.addFile(new TextEncoder().encode(page.html));
           await this.addItem({ id, kind: "file", name, file: { hash, mime: "text/html" } }, more);
         }
+      } else if (file) {
+        if (!this.items.has(id)) {
+          const name = madeName(file.name, new Plugins().drawn());
+          await this.addItem({ id, kind: "file", name, file: { ...this.addFile(new TextEncoder().encode(file.text)), mime: "" } }, more);
+        }
       } else if (path !== undefined) {
         const root = realPath(this.info.path);
         const from = relative(root, realPath(resolve(root, path)));
@@ -1358,7 +1365,7 @@ export class Project {
       } else await this.addItem(link === undefined ? { id, kind: "note", text } : { id, kind: "link", text: link }, more);
     }
     const item = this.items.get(id)!;
-    return { id, title: item.title, missing, unfetched: item.kind === "link" && !item.file };
+    return { id, title: item.title, path: file && this.pathFor(item), missing, unfetched: item.kind === "link" && !item.file };
   }
 
   /** Whether an item goes with the next question of a conversation. */
@@ -1706,12 +1713,13 @@ export class Project {
   }
 
   private where = () => ({ id: this.info.id, root: realPath(this.info.path) });
-  /** What a new conversation starts with: the project's instruction file, and which skills there are. */
-  private instructions = () => projectInstructions(realPath(this.info.path), this.skills.told(this.where()));
+  /** What a new conversation starts with: the project's instruction file, which skills there are, and which files plugins draw. */
+  private instructions = () => projectInstructions(realPath(this.info.path), this.skills.told(this.where()) + drawnFor(new Plugins().drawn()));
   skillsState = (): SkillsState => this.skills.state(this.where());
-  /** Skills were switched on or off, so conversations may have started with others. */
+  /** Skills or plugins were switched on or off, so conversations may have started with others. */
   skillsChanged(): void {
-    for (const row of this.conversations.values()) this.tellInfo(row);
+    const { hash } = this.instructions();
+    for (const row of this.conversations.values()) this.tellInfo(row, hash);
   }
   /** For an agent: skills that are on, and those that the user started in what it knows. */
   private readSkill(me: string, name: string, file?: string, from?: number): string {
@@ -1830,8 +1838,8 @@ export class Project {
     this.tell({ type: "exchange", exchange: toExchange(exchange) });
   }
 
-  private tellInfo(row: ConversationRow): void {
-    this.tell({ type: "conversation", conversation: this.describe(row, this.instructions().hash) });
+  private tellInfo(row: ConversationRow, hash = this.instructions().hash): void {
+    this.tell({ type: "conversation", conversation: this.describe(row, hash) });
   }
 
   private tell(event: LiveEvent): void {

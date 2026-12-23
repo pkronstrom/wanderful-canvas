@@ -3,7 +3,8 @@ import { dirname, join } from "node:path";
 import { UserError } from "./errors.ts";
 import { type CheckedCard, readCard } from "./cards.ts";
 import { imageType } from "./items.ts";
-import { type Checked, checkAddress, detailsOf, doesOf, filesOf, PLUGIN_ID as ID, readManifest, seam, typesOf } from "./manifest.ts";
+import type { Drawn } from "./drawn.ts";
+import { changesOf, type Checked, checkAddress, detailsOf, doesOf, filesOf, PLUGIN_ID as ID, readManifest, seam, typesOf } from "./manifest.ts";
 import type { Answer, Want, WebAnswer } from "./plugin-api.ts";
 import { fillWords, findProgram, runForSound, runProgram } from "./programs.ts";
 import type { LinkFound } from "./readable.ts";
@@ -13,8 +14,8 @@ import type { Place, Source } from "./services/jobs.ts";
 import { type PluginInfo, type PluginOffer, type PluginShelf, type PluginWant, type SoundOffer, viewOf } from "./shared.ts";
 import { appDir, privateDir } from "./store/paths.ts";
 
-/** What the user chose. `types`: only those that were switched, because all others are on. Kept outside the plugin, which can be replaced. `at`: the program that was allowed. `from`: the folder it came from, unless that is the one that comes with Wanderful. */
-type Choice = { enabled: boolean; from?: string; wants: Record<string, { on: boolean; address?: string; key?: string; at?: string }>; types?: Record<string, boolean> };
+/** What the user chose. `types`: only those that were switched, because all others are on. Kept outside the plugin, which can be replaced. `at`: the program that was allowed. `from`: the folder it came from, unless that is the one that comes with Wanderful. `agents`: the line for agents that the user agreed to, word for word, or "" after a no. */
+type Choice = { agents?: string; enabled: boolean; from?: string; wants: Record<string, { on: boolean; address?: string; key?: string; at?: string }>; types?: Record<string, boolean> };
 
 const MAX_CODE = 3_000_000;
 const MAX_ANSWER = 3_000_000;
@@ -68,6 +69,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
  * files is more than to read them, and larger files are more than it was given before.
  */
 const onlyReads = (manifest: Checked) => seam(manifest, "file.view")?.readOnly ?? [];
+const agentsOf = (manifest: Checked) => seam(manifest, "file.view")?.agents;
 const placesOf = ({ attaches }: Checked) => attaches.map((one) => ({ to: one.to, for: one.for.toSorted(), readOnly: "readOnly" in one ? one.readOnly!.toSorted() : [] })).sort((a, b) => (a.to < b.to ? -1 : 1));
 const isTypeOn = (choice: Choice | undefined, id: string) => choice?.types?.[id] !== false;
 /** Whether something is asked for by a type of link that is on. What no type names belongs to the whole plugin. */
@@ -90,6 +92,7 @@ function newsOf(before: Checked | undefined, next: Checked): string[] {
   const changes = onlyReads(before).filter((one) => seam(next, "file.view")?.for.includes(one) && !onlyReads(next).includes(one));
   return [
     ...(moved ? [...doesOf(next).filter((one) => !doesOf(before).includes(one)).map((one) => `New: ${one}.`), ...(changes.length ? [`New: Can change files that end in ${changes.join(", ")}. Until now it only read them.`] : []), "It is switched off until you switch it on again."] : []),
+    ...(agentsOf(before) === agentsOf(next) ? [] : agentsOf(next) ? [`${agentsOf(before) ? "Changed" : "New"}: Tells agents “${agentsOf(next)}”. Off until you allow it${agentsOf(before) ? " again" : ""}.`] : ["No longer tells agents how to make its files."]),
     ...typesOf(next).filter(({ id }) => typesOf(before).length && !typesOf(before).some((one) => one.id === id)).map(({ name, shows }) => `New type of link: ${name}. ${shows}.`),
     ...Object.entries(next.wants).flatMap(([name, want]) => (!before.wants[name] ? [`New: ${saysOf(want)}. Off until you allow it.`] : same(before.wants[name], want) ? [] : [`Changed: ${saysOf(want)}. Off until you allow it again.`])),
     ...Object.entries(before.wants).flatMap(([name, want]) => (next.wants[name] ? [] : [`No longer asks for: ${want.why}.`])),
@@ -138,6 +141,7 @@ export class Plugins {
     const { name, version, description, wants } = manifest;
     const view = seam(manifest, "file.view");
     return {
+      ...(view?.agents && { agents: { says: view.agents, on: choice?.agents === view.agents } }),
       id, name, version, description, enabled: choice?.enabled === true, opens: view?.for ?? [], readOnly: onlyReads(manifest), create: view?.new, does: doesOf(manifest), details: detailsOf(manifest),
       readme: (readPart(join(this.dir, id), "README.md") ?? "").slice(0, 20_000),
       types: typesOf(manifest).map((one) => ({ ...one, on: isTypeOn(choice, one.id) })),
@@ -167,6 +171,23 @@ export class Plugins {
     });
   }
 
+  /** What agents hear of: files that they can make, and that plugins which are on draw. */
+  drawn(): Drawn[] {
+    const choices = this.choices();
+    return idsIn(this.dir).filter((id) => choices[id]?.enabled === true).flatMap((id) => {
+      try {
+        const manifest = this.manifest(id);
+        const view = seam(manifest, "file.view");
+        const makes = view ? changesOf(view) : [];
+        if (!view || !makes.length) return [];
+        // Word for word what the user saw. After an update with other words, nothing of them is told before the user agrees.
+        return [{ name: manifest.name, opens: view.for, readOnly: view.readOnly ?? [], makes, ...(view.agents && choices[id]!.agents === view.agents && { says: view.agents }) }];
+      } catch (error) {
+        return whyOf(error), [];
+      }
+    });
+  }
+
   /** What there is to install or to update, and what is broken, with the reason. */
   shelf(): PluginShelf {
     const broken: PluginShelf["broken"] = [];
@@ -187,7 +208,7 @@ export class Plugins {
         if (next.manifest.id !== id) throw new UserError("Its folder has another name than its id.");
         const now = here.get(id);
         if (now && same(now.files, next.files)) return [];
-        return [{ id, name, version, description, does: doesOf(next.manifest), details: detailsOf(next.manifest), asks: Object.values(wants).map(saysOf), readme: (next.files["README.md"] ?? "").slice(0, 20_000), installed: here.has(id), before: now?.manifest.version, news: newsOf(now?.manifest, next.manifest) }];
+        return [{ id, name, version, description, does: doesOf(next.manifest), details: detailsOf(next.manifest), asks: Object.values(wants).map(saysOf), agents: agentsOf(next.manifest), readme: (next.files["README.md"] ?? "").slice(0, 20_000), installed: here.has(id), before: now?.manifest.version, news: newsOf(now?.manifest, next.manifest) }];
       } catch (error) {
         broken.push({ id, why: whyOf(error), installed: false });
         return [];
@@ -227,6 +248,7 @@ export class Plugins {
     const old = from === undefined || known?.from === from ? known : undefined;
     this.keep(id, {
       from,
+      agents: old?.agents,
       enabled: old?.enabled === true && same(placesOf(before!), placesOf(manifest)),
       wants: Object.fromEntries(Object.entries(old?.wants ?? {}).filter(([name]) => manifest.wants[name] && same(before!.wants[name], manifest.wants[name]))),
       types: Object.fromEntries(Object.entries(old?.types ?? {}).filter(([type]) => typesOf(manifest).some(({ id }) => id === type))),
@@ -245,9 +267,16 @@ export class Plugins {
   }
 
   /** `key`: an empty one takes it away, none leaves it. */
-  choose(id: string, wanted: { enabled?: boolean; want?: { name: string; on?: boolean; address?: string; key?: string }; type?: { id: string; on: boolean } }): void {
+  choose(id: string, wanted: { enabled?: boolean; agents?: boolean; want?: { name: string; on?: boolean; address?: string; key?: string }; type?: { id: string; on: boolean } }): void {
     const manifest = this.manifest(id);
     const choice = this.choices()[id] ?? { enabled: false, wants: {} };
+    const line = agentsOf(manifest);
+    // Its line for agents stands beside the switch, so who switches it on agrees to that too, unless they said no to it before.
+    if (wanted.enabled && !choice.enabled && choice.agents !== "") choice.agents = line;
+    if (wanted.agents !== undefined) {
+      if (!line) throw new UserError("This plugin has no words for agents.");
+      choice.agents = wanted.agents ? line : "";
+    }
     if (wanted.enabled !== undefined) choice.enabled = wanted.enabled;
     if (wanted.type) {
       const { id: type, on } = wanted.type;

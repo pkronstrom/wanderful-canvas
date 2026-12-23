@@ -77,6 +77,12 @@ function Installed({ plugin: one, update, call }: { plugin: PluginInfo; update?:
           <button className="chip" onClick={() => void call(`${one.id}/install`)}>Update</button>
         </div>
       )}
+      {one.agents && (
+        <div className="want">
+          <label><input type="checkbox" checked={one.agents.on} disabled={!one.enabled} onChange={() => void call(`${one.id}/set`, { agents: !one.agents!.on })} />
+            <span>Tell agents about its files<small>Every conversation gets these words: “{one.agents.says}”{!one.enabled && !one.agents.on && " Switching the plugin on allows this too, and you can take it off again."}</small></span></label>
+        </div>
+      )}
       {one.types.map((type) => <Type key={type.id} plugin={one} type={type} call={call} />)}
       {one.wants.filter(({ name }) => !one.types.some(({ uses }) => uses.includes(name))).map((want) => <Want key={want.name} id={one.id} want={want} on={one.enabled} call={call} />)}
       <About of={one} />
@@ -135,6 +141,7 @@ function Available({ offer: one, call }: { offer: PluginOffer; call: Call }) {
     <section>
       <span><b>{one.name}</b> {one.version}</span><small>{one.description} {one.does.join(". ")}.</small>
       {one.asks.length > 0 && <><p>It will ask for:</p><ul>{one.asks.map((ask) => <li key={ask}>{ask}</li>)}</ul></>}
+      {one.agents && <p>While it is on, agents are told: “{one.agents}”</p>}
       <About of={one} />
       <div className="acts"><button className="chip" aria-label={`Install ${one.name}`} onClick={() => void call(`${one.id}/install`)}>Install</button><small>It stays off until you switch it on.</small></div>
     </section>

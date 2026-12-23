@@ -51,8 +51,12 @@ export class Projects {
     // Before anything is stored, so a project that is not there leaves nothing behind.
     if (project !== undefined) await this.get(project);
     await this.skills.set(skill, project);
-    for (const one of this.ready.values()) one.skillsChanged();
+    this.instructionsChanged();
     return this.skillsIn(project);
+  }
+  /** Skills or plugins were switched on or off, and open conversations may have started with others. */
+  instructionsChanged(): void {
+    for (const one of this.ready.values()) one.skillsChanged();
   }
 
   async list(): Promise<ProjectListItem[]> {

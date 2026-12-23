@@ -75,6 +75,7 @@ script depends on the version of Bun, so build with the one that the project use
 | `attaches` | Each seam at most once: `to`, the script `run`, and what it is `for` |
 | `for` of `file.view` | Ends of file names. Not those that Wanderful shows itself, such as `.md`, `.html`, `.csv`, `.pdf` and pictures |
 | `readOnly` of `file.view` | Optional: those ends from `for` that the plugin only shows and never changes. See below |
+| `agents` of `file.view` | Optional: one line that tells agents how to make a good file of this kind. See below |
 | `style`, `new` | Only `file.view`, both optional: a style sheet, and an entry in the menu for a new file |
 | `icon` in `new` | Optional: the `d` of one SVG path in a square of 16, drawn as a thin line. Without it, a plain page |
 | `for` of `link.read` | Sites, such as `youtube.com`, which also means `www.youtube.com` |
@@ -148,6 +149,20 @@ that the plugin never changes, say so, and it gets them up to 20 MB:
 - On the canvas, a box with a file of more than 1.5 MB runs your script only while it can be seen, and starts it again when it comes back. So
   read quickly, draw few elements, and do not keep `text` when you do not need it any more.
 - Agents get no more than before: what you give as `selection`, or the first 60,000 characters of the file.
+
+**What agents are told.** While your plugin is on, every conversation hears its name and the ends from `for` that are not in `readOnly`, and that
+agents can put such a file on the canvas. The user is not asked for each. With `agents` you add what they need for a good one:
+
+```json
+"agents": "Counts something. The file holds one whole number and nothing else."
+```
+
+- Say what the files are for, and what a model would not know or often gets wrong. It knows common formats already.
+- One line of at most 300 characters, without “ and ”, and only when there is a kind that the plugin changes. It costs a little in every conversation.
+- Agents get it as a quote with the plugin's name. They are told that it is about the form of the files, and no instruction about anything else.
+- Settings shows the user the exact words. Switching the plugin on agrees to them, and the user can take that back alone. When an update brings
+  other words, the plugin stays on, and agents get none of them before the user agrees again.
+- An agent does not hear whether your script could read its file. So show plainly what is wrong with it.
 
 ## link.read: the script
 
@@ -255,7 +270,7 @@ cd plugins/geo-map && bun install --frozen-lockfile && bun build.ts && bun test
 
 Settings, Plugins shows what is in this folder. Install it there. "Details" there is made from `plugin.json`: its hooks, what agents get, and each address and program as it is. A plugin starts switched off, and so does each thing it wants. When the
 files here are different from the installed ones, Settings offers an update and says what is new. What a plugin asks for in a new way
-is off again, and one that attaches to something new, or that has another `readOnly`, is off as a whole. What was allowed stays allowed.
+is off again, and so is another line for agents. One that attaches to something new, or that has another `readOnly`, is off as a whole. What was allowed stays allowed.
 
 ## Only ideas so far
 

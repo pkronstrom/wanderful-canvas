@@ -28,6 +28,12 @@ const words = (value: unknown, what: string, most = 300): string => {
   if (typeof value !== "string" || !value.trim() || value.length > most || /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(value)) throw new UserError(`This plugin's ${what} is missing, too long or has signs that cannot be shown.`);
   return value.trim();
 };
+/** Words that agents get between “ and ”. So these cannot be in them, and nothing that the user would not see when agreeing to them. */
+const forAgents = (value: unknown): string => {
+  const line = words(value, "line for agents");
+  if (/[“”„‟]|[^\P{Z} ]|\p{Default_Ignorable_Code_Point}/u.test(line)) throw new UserError("This plugin's line for agents has signs that cannot be shown, or “ and ”.");
+  return line;
+};
 const pathIn = (value: unknown, end: string): string => {
   const path = words(value, "file to run", 200);
   if (!PATH.test(path) || !path.endsWith(end)) throw new UserError(`This plugin names a file that is not a ${end} file in its own folder.`);
@@ -48,11 +54,15 @@ export function checkAddress(address: string, open = false): string {
 
 /** Only what a path is made of: it starts with a move, and holds no words, addresses or tags. */
 const ICON = /^[Mm][MmLlHhVvCcSsQqTtAaZz0-9\s,.-]{1,600}$/;
+/** The ends that it changes. One that also fits an end that is only read is never changed. */
+export const changesOf = ({ for: ends, readOnly = [] }: Pick<FileView, "for" | "readOnly">) => ends.filter((one) => !readOnly.some((end) => one.endsWith(end)));
 function fileView(raw: Raw): FileView {
   const ends = names(raw.for, /^(\.[a-z0-9-]{1,20}){1,3}$/, 20, "This plugin does not say which files it opens.");
   if (ends.some((one) => OURS.test(one))) throw new UserError("This plugin takes files that Wanderful opens itself.");
   const readOnly = raw.readOnly === undefined ? [] : names(raw.readOnly, /^\./, 20, "This plugin does not say properly which files it only reads.");
   if (readOnly.some((one) => !ends.includes(one))) throw new UserError("This plugin says that it only reads files that it does not open.");
+  const agents = raw.agents === undefined ? undefined : forAgents(raw.agents);
+  if (agents && !changesOf({ for: ends, readOnly }).length) throw new UserError("This plugin tells agents how to make files that it only reads.");
   const fresh = raw.new;
   if (fresh !== undefined && !isObject(fresh)) throw new UserError("This plugin's new file could not be read.");
   if (fresh && !ends.some((one) => String(fresh.name).toLowerCase().endsWith(one) && !String(fresh.name).includes("/"))) throw new UserError("This plugin makes files that it does not open.");
@@ -62,6 +72,7 @@ function fileView(raw: Raw): FileView {
   return {
     to: "file.view", run: pathIn(raw.run, ".js"), for: ends,
     ...(readOnly.length && { readOnly }),
+    ...(agents && { agents }),
     ...(raw.style !== undefined && { style: pathIn(raw.style, ".css") }),
     ...(fresh && { new: { label: words(fresh.label, "label", 40), name: words(fresh.name, "file name", 80), text: fresh.text as string, ...(fresh.icon !== undefined && { icon: fresh.icon as string }) } }),
   };
@@ -161,10 +172,17 @@ export const filesOf = ({ attaches }: Checked): string[] => [...new Set(attaches
 export const doesOf = ({ attaches }: Checked): string[] => attaches.flatMap((one) => (one.to === "file.view"
   ? [`Opens every box whose name ends in ${one.for.join(", ")}`, ...(one.readOnly ? [`Only reads ${one.readOnly.join(", ")}, and never changes these files. Gets them up to ${MAX_READ_ONLY / 1e6} MB`] : [])]
   : [`Reads links to ${one.for.join(", ")}`]));
-/** The first half of a line about a file viewer. An end that also fits one that is only read is never changed. */
-function showsOf({ for: ends, readOnly = [] }: FileView): string {
+/** What agents get by it. */
+function agentsGet(one: Attach): string {
+  if (one.to === "link.read") return "Agents read the text it got, with the tools they have";
+  const changes = changesOf(one);
+  return `Agents work on the file itself, with the tools they have${changes.length ? `. While this is on, they hear that it draws ${changes.join(", ")}, and can put new files of that kind on the canvas without asking` : ""}`;
+}
+/** The first half of a line about a file viewer. */
+function showsOf(view: FileView): string {
+  const { for: ends, readOnly = [] } = view;
   if (!readOnly.length) return `Shows and changes files that end in ${ends.join(", ")}, in a sealed frame`;
-  const changes = ends.filter((one) => !readOnly.some((end) => one.endsWith(end)));
+  const changes = changesOf(view);
   return `Shows files that end in ${ends.join(", ")}, in a sealed frame. ${changes.length ? `Changes ${changes.join(", ")}, and only` : "Only"} reads ${readOnly.join(", ")}`;
 }
 /**
@@ -177,7 +195,7 @@ export function detailsOf({ attaches, wants }: Checked): Detail[] {
       ? { name: "Hook file.view", says: `${showsOf(one)}${one.new ? `. Adds “${one.new.label}” to the menu` : ""}` }
       : { name: "Hook link.read", says: `Gets the text behind a link to ${one.for.join(", ")}, in a sealed process` }),
     ...attaches.flatMap((one) => ("types" in one ? (one.types ?? []) : [])).map(({ name, shows, uses }): Detail => ({ name: `Type ${name}`, says: `${shows}. Uses ${uses.join(", ") || "nothing"}` })),
-    { name: "Tools for agents", says: `None. ${attaches.map((one) => (one.to === "file.view" ? "Agents work on the file itself, with the tools they have" : "Agents read the text it got, with the tools they have")).join(". ")}` },
+    { name: "Tools for agents", says: `None. ${attaches.map(agentsGet).join(". ")}` },
     ...Object.entries(wants).map(([name, want]): Detail => ("program" in want
       ? { name: `Program ${name}`, code: `${want.program} ${want.words.join(" ")}` }
       : want.web === "any" ? { name: `Web ${name}`, says: "Any public https address, only for sound, and only when you press Transcribe" }

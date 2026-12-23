@@ -30,6 +30,11 @@ export type FileView = {
   for: string[];
   /** Those from `for` that it only shows. Wanderful saves nothing from it there, and gives it files of up to 20 MB instead of 1.5 MB. */
   readOnly?: string[];
+  /**
+   * For agents: what the files are for, and what is needed to make a good one. One line of at most 300 characters, without “ and ”. Agents
+   * get it as a quote with the plugin's name, once the user agreed to it. Without it, they hear only the name and the ends that are not read only.
+   */
+  agents?: string;
   /** An entry in the menu for a new file. */
   new?: { label: string; name: string; text: string; /** The `d` of one SVG path, drawn as a line of 1.3 in a square of 16. */ icon?: string };
 };

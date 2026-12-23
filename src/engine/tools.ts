@@ -89,12 +89,12 @@ export type Waiting = { /** Which signal makes it look at the permissions again.
 /** A picture from the web for a gallery. `from`: the page it is on. */
 export type WebPicture = { address: string; name: string; from?: string };
 /** What an agent wants on the canvas: words, a web address or a file of the project. With `id` the words of a box that is there. */
-export type Put = { id?: string; text?: string; pictures?: WebPicture[]; page?: { name: string; html: string }; replace?: { old: string; new: string }[]; link?: string; path?: string; pin?: boolean };
+export type Put = { id?: string; text?: string; pictures?: WebPicture[]; page?: { name: string; html: string }; file?: { name: string; text: string }; replace?: { old: string; new: string }[]; link?: string; path?: string; pin?: boolean };
 /** What the gate let an agent change. `whole`: it knew all of the text before. */
 export type Passed = { before: string; after: string; asked: boolean; whole: boolean };
 /** `merged`: somebody else changed other lines meanwhile. `unread`: the agent has not read all of the note. `there`: where the box was already, so none was made. `missing`: pictures that could not be loaded, with the reason. */
-/** `unfetched`: a link of which only the address is there. */
-export type PutDone = { id: string; title: string; unfetched?: boolean; merged?: boolean; unread?: boolean; there?: string; missing?: string[] };
+/** `unfetched`: a link of which only the address is there. `path`: of a file that was made, for changing it. */
+export type PutDone = { path?: string; id: string; title: string; unfetched?: boolean; merged?: boolean; unread?: boolean; there?: string; missing?: string[] };
 export type BoxChange = { refuse: string } | { id: string; title: string; before: string; after: string; ask: boolean; whole: boolean };
 
 export type ToolHost = {
@@ -311,12 +311,13 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
     defineTool({
       name: "canvas_put",
       description:
-        "Put a box on the user's canvas, linked to this answer: a Markdown document, a page written in HTML that is drawn live (a layout, a mockup, a diagram), a web link, a gallery of pictures from the web, or a picture or other file that is in the project. With id, changes a note that is there: give replace for some passages, or text for all of it. Change your own note instead of making a second one. The user may be writing in the same note; changes in other places are kept. The user is asked first when it is pinned or not made in this conversation. Then say in a sentence what you made, and do not repeat its content.",
+        "Put a box on the user's canvas, linked to this answer: a Markdown document, a page written in HTML that is drawn live (a layout, a mockup, or a diagram that no plugin draws), a text file of a kind that is drawn here, a web link, a gallery of pictures from the web, or a picture or other file that is in the project. With id, changes a note that is there: give replace for some passages, or text for all of it. Change your own note instead of making a second one. The user may be writing in the same note; changes in other places are kept. The user is asked first when it is pinned or not made in this conversation. Then say in a sentence what you made, and do not repeat its content.",
       parameters: obj({
         text: opt(str({ description: "Markdown. Begin with a # heading, which becomes its name" })),
         replace: opt(arr(obj({ old: str({ description: "Exact words that are in the note once" }), new: str() }), { description: "With id: passages to change. Better than text when most of the note stays" })),
         pictures: opt(arr(obj({ address: str({ description: "The https address of the picture itself, one you have seen" }), name: str({ description: "What it shows, in a few words" }), from: opt(str({ description: "The page it is from" })) }), { description: "Makes a gallery of pictures from the web, at most 24. They are saved in the project. text is its # heading, and words above the pictures. The user is asked once for all of them" })),
         page: opt(obj({ name: str({ description: "What sets this one apart, in a few words" }), html: str({ description: `One complete HTML document, with its CSS, scripts and SVG inside. It is drawn in the box and can be used full screen. Nothing loads from the web and nothing can be stored, so no CDNs, web fonts, remote pictures or localStorage. It is laid out 1280 pixels wide; for a phone screen say so with <meta name="viewport" content="width=390">` }) }, { description: "Makes a box that shows a page" })),
+        file: opt(obj({ name: str({ description: "A short name with its ending" }), text: str({ description: "All that is in the file" }) }, { description: "Makes a box with a new file, kept with the canvas and not in the project's own folders. Only of a kind that is drawn there: .csv and .tsv as a table, and those that you were told plugins draw. Change it later with edit" })),
         link: opt(str({ description: "A web address. Only the address is kept: its text is read when the user asks for that" })),
         path: opt(str({ description: "A file in the project. The box follows that file" })),
         id: opt(str({ description: "The note to change, as canvas gives it" })),
@@ -329,6 +330,7 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
         const name = `${shortId(box.id)} "${nameFor(box.title)}"`;
         const said = [
           box.there ? `Nothing new was made: ${name} is ${box.there} already.` : `${args.id ? "Changed" : "Made"} ${name}.`,
+          box.path && `It is the file ${box.path}. Change it with edit.`,
           box.unfetched && "Only the address is in it: nothing was read. The user can fetch the text with “Get the text” in the menu of the box, and canvas_open then gives it.",
           box.missing?.length && `These pictures could not be loaded: ${box.missing.join("; ")}`,
           box.merged && "Somebody else changed other lines in the meantime, and both are kept. Open it to see all of it.",

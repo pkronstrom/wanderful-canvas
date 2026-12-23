@@ -156,6 +156,8 @@ export type PluginInfo = {
   opens: string[];
   /** Those of them that it only reads. */
   readOnly: string[];
+  /** Its own line for agents. `on`: the user agreed to these words. */
+  agents?: { says: string; on: boolean };
   /** For making a new file of its kind. */
   create?: { label: string; name: string; text: string; /** An SVG path. */ icon?: string };
   wants: PluginWant[];
@@ -165,7 +167,7 @@ export type PluginInfo = {
 /** One that can be installed, or that is newer than the installed one. `before`: the version that is installed. `news`: what is different in what it may ask for. */
 /** One line about how a plugin works. `code`: an address or a command, as it is. */
 export type PluginDetail = { name: string; says?: string; code?: string };
-export type PluginOffer = { id: string; name: string; version: string; description: string; readme: string; does: string[]; details: PluginDetail[]; asks: string[]; installed: boolean; before?: string; news: string[] };
+export type PluginOffer = { id: string; name: string; version: string; description: string; readme: string; does: string[]; details: PluginDetail[]; asks: string[]; agents?: string; installed: boolean; before?: string; news: string[] };
 export type PluginShelf = { folder: string; offers: PluginOffer[]; broken: { id: string; why: string; installed: boolean }[] };
 
 /** Where sound goes to become text: it stays on this Mac, goes to a computer in the house, or leaves it. */
