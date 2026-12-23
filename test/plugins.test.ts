@@ -178,3 +178,14 @@ test("a proposal is found in later answers of a conversation that was given the 
   expect(proposalOf("demo", "box", [first, says("2", "c", 2, block("two")), says("3", "other", 3, block("three"))])).toMatchObject({ id: "2" });
   expect(proposalOf("demo", "box", [says("0", "c", 0, block("before")), first])).toBeUndefined();
 });
+
+test("the example in the guide for plugins can be installed and shown", () => {
+  const guide = readFileSync(join(import.meta.dir, "../plugins/README.md"), "utf8");
+  const [json, js] = ["json", "js"].map((kind) => new RegExp("```" + kind + "\\n([\\s\\S]*?)```").exec(guide)![1]!);
+  writeFileSync(join(from, "plugin.json"), json!);
+  writeFileSync(join(from, "main.js"), js!);
+  expect(plugins.add(from)).toMatchObject({ id: "counter", opens: [".count"], wants: [{ name: "facts", on: false }] });
+  plugins.choose("counter", { enabled: true });
+  expect(plugins.page("counter")).toContain("parent.postMessage");
+  expect(() => new Function(js!)).not.toThrow();
+});
