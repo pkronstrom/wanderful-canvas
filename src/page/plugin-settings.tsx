@@ -1,5 +1,5 @@
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
-import { asksAny, asksOf, canWork, linesOf, quoted, saysOf, stateOf, usedOf, waitingFor } from "../consent.ts";
+import { asksAny, asksOf, canWork, linesOf, previewsBy, quoted, saysOf, stateOf, usedOf, waitingFor } from "../consent.ts";
 import type { PluginAnswer, PluginDetail, PluginInfo, PluginOffer, PluginShelf, PluginWant } from "../shared.ts";
 import { Fold, Icon } from "./parts.tsx";
 import { get, messageOf, post } from "./api.ts";
@@ -106,6 +106,7 @@ function Installed({ plugin: one, update, call, error }: { plugin: PluginInfo; u
   const { id, name, enabled, stamp } = one;
   const [asking, setAsking] = useState<"on" | "update">();
   const state = stateOf(one);
+  const previews = previewsBy(one);
   const run = (path: string, body?: unknown) => call(`${id}/${path}`, body, id);
   const done = (went: boolean) => { if (went) { setAsking(undefined); focusOn(id); } };
   const close = () => { setAsking(undefined); focusOn(id); };
@@ -127,6 +128,7 @@ function Installed({ plugin: one, update, call, error }: { plugin: PluginInfo; u
           yes={(answer) => run("install", enabled ? { answer } : {}).then(done)} without={enabled && (stops || asksAny(update)) ? () => run("install").then(done) : undefined} stops={stops} close={close} /> : undefined}>
       {one.types.length > 0 && <div role="group" aria-label="Kinds of links">
         {one.types.map(({ id: type, name, shows, on }) => <Tick key={type} on={on} set={(on) => void run("set", { type: { id: type, on } })} says={shows}>{name}</Tick>)}
+        {previews && <Tick on={previews.page!.agents} set={(agents) => void run("set", { want: { name: previews.name, agents }, stamp })} says="An agent can put words of your project into an address, and its site gets them before you see it">Also load links from agents by themselves</Tick>}
       </div>}
       {one.serves && <ServedModels plugin={id} on={`${enabled} ${one.wants.map(({ on }) => on)}`} />}
       {(one.wants.length > 0 || one.agents) && <details><summary>Choose one by one</summary>

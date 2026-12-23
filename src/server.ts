@@ -211,8 +211,8 @@ export function serve({ port, secret, page, projects, access, db, services, jobs
       if (what === "set" && method === "POST") {
         const [want, type] = [body.want, body.type] as (Body | undefined)[];
         const yes = (value: unknown) => (typeof value === "boolean" ? value : undefined);
-        if (want?.on === true || body.agents === true) plugins.checkSeen(id, optional(body, "stamp"));
-        plugins.choose(id, { enabled: yes(body.enabled), agents: yes(body.agents), want: want && { name: text(want, "name"), on: yes(want.on), address: optional(want, "address"), key: optional(want, "key") }, type: type && { id: text(type, "id"), on: type.on === true } });
+        if (want?.on === true || want?.agents === true || body.agents === true) plugins.checkSeen(id, optional(body, "stamp"));
+        plugins.choose(id, { enabled: yes(body.enabled), agents: yes(body.agents), want: want && { name: text(want, "name"), on: yes(want.on), address: optional(want, "address"), key: optional(want, "key"), agents: yes(want.agents) }, type: type && { id: text(type, "id"), on: type.on === true } });
         return heard(plugins.list());
       }
     }

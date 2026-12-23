@@ -122,8 +122,14 @@ mark{background:color-mix(in srgb,var(--bc,var(--mag)) 9%,transparent);color:inh
 .lcard .lc2{margin-top:7px}.lcard ul{margin:7px 0 0;padding:0;list-style:none}.lcard small{color:var(--mut)}.lcard .lc3{margin-top:7px;font-size:calc(11.5px*var(--text))}.lcard+.what{padding-top:4px}
 .lcard.large{padding:0 0 18px;margin-bottom:18px;border-bottom:1px solid var(--hair);user-select:text;-webkit-user-select:text}.large .lc1{gap:18px}.large .lc1 img{width:140px!important;max-height:220px!important}.lcard.large b{font-size:1.25em}
 .addr{display:flex}.addr>span:first-child{flex:0 1 auto;overflow-wrap:anywhere}.addr>span+span{flex:1 1 0;min-width:2em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lcard:last-child{padding-bottom:9px}
+/* A page describes itself in as many words as it likes. Two lines tell what it is. */
+.lcard.page:not(.large) .lc1 :is(b,p){display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+/* The row of a link that nobody read: one quiet word at its end, which its buttons do not cover. */
+.pvw{flex:none;min-width:calc(56px*var(--text));padding:0 4px;text-align:right;color:var(--mut);font-size:calc(11.5px*var(--text))}button.pvw:is(:hover,:focus-visible){color:var(--link);text-decoration:underline}.pvw.again:not(:focus-visible){opacity:0}.node:is(:hover,.on) .pvw.again{opacity:1}.low>.hd:has(>.pvw) .hb{right:calc(56px*var(--text) + 10px)}@media(pointer:coarse){button.pvw{min-height:36px}}
+.pvl{padding:8px 10px;outline:0}.pvl ul{margin:0 0 8px;padding:0;max-height:180px;overflow:auto;list-style:none;user-select:text;-webkit-user-select:text}.pvl li{overflow-wrap:anywhere;font-size:calc(11.5px*var(--text))}.pvl li+li{margin-top:5px}.pvl .acts{display:flex;flex-wrap:wrap;gap:6px}
 /* The head of the box says it already. In the bare look there is no head. */
-.lcard.same b{display:none}.lcard.same b+dl{margin-top:0}.bare .lcard.same b{display:block}.bare .lcard.same b+dl{margin-top:6px}
+.lcard.lcard.same:not(.large) .lc1 b{display:none}.lcard.same b+dl{margin-top:0}.bare .lcard.lcard.same:not(.large) .lc1 b{display:block}.bare .lcard.same b+dl{margin-top:6px}
 .lcard:not(.large) .lc2{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5;overflow:hidden}
 /* Closed, a line of its own for the site, so that no title can push it out of sight. */
 .low>.hd .nt:has(small){display:block}.low .nt :is(span,small){display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.low .nt small{color:var(--mut);font-weight:400}

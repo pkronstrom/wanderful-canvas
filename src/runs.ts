@@ -813,7 +813,9 @@ export class Project {
       if (maker && kind === "note") await this.sees(maker, this.items.get(id)!);
     });
     // What the user brings is read right away. An address from an agent waits for the user's click.
-    if (!more.madeBy && this.items.get(wanted.id)?.version === 1) this.readItem(wanted.id, true);
+    // Only when the user chose it, a page behind one is read by itself too.
+    const item = this.items.get(wanted.id);
+    if (item?.version === 1 && !item.removed && (!more.madeBy || (item.kind === "link" && Project.previewed(item.text)?.agents))) this.readItem(wanted.id, true);
   }
 
   /** The text of a file or of what a link leads to, when there is any. */
@@ -824,7 +826,9 @@ export class Project {
   }
 
   /** Reads what is behind an address. Tests put their own here. */
-  static reader: (address: string) => Promise<LinkFound> = (address) => readLink(address, { reader: (address) => new Plugins().reader(address) });
+  static reader: (address: string) => Promise<LinkFound> = (address) => readLink(address, { reader: (address) => new Plugins().reader(address), previewer: (address) => new Plugins().previewer(address) });
+  /** What the plugins would do with an address. Tests put their own here. */
+  static previewed = (address: string) => new Plugins().previewed(address);
   private reader = Project.reader;
   /** Searches the web for agents. Tests put their own here. */
   static web = { through: searchesThrough, search: searchWeb };
@@ -849,11 +853,12 @@ export class Project {
       const now = this.items.get(id);
       if (now && !this.closing) this.setItem(now);
     };
-    say({});
+    const quiet = item.kind === "link" && Project.previewed(item.text)?.quiet ? { quiet: true as const } : {};
+    say(quiet);
     const work = this.fetchText(item, added)
       .then(() => say(undefined), (error) => {
         if (!(error instanceof UserError)) console.error("read", error);
-        say({ problem: error instanceof UserError ? error.message : "The text could not be fetched." });
+        say({ problem: error instanceof UserError ? error.message : "The text could not be fetched.", ...quiet });
       })
       .finally(() => this.readings.delete(id));
     this.readings.set(id, work);
@@ -883,10 +888,10 @@ export class Project {
   private async fetchWords(item: Item, added: boolean): Promise<void> {
     const bytes = item.kind === "file" ? await this.files.read(item.file!.hash) : undefined;
     if (item.kind === "file" && !bytes) throw new UserError("The file is not there any more.");
-    const { title, text, problem, card, sound }: LinkFound = bytes ? await readApart({ kind: "pdf", name: item.title }, bytes) : await this.reader(item.text);
+    const { title, text, problem, card, sound, plain }: LinkFound = bytes ? await readApart({ kind: "pdf", name: item.title }, bytes) : await this.reader(item.text);
     if (this.closing) return;
     // What a plugin got before is better than what is found without it.
-    await (text && !(problem && item.file) ? this.keepWords(item, title, text, card, sound) : this.keepTitle(item, title));
+    await (text && !(problem && item.file) ? this.keepWords(item, title, text, { card, sound, plain }) : this.keepTitle(item, title));
     if (problem) throw new UserError(problem);
     if (!text && !added && videoOf(item.text)) throw new UserError(NO_VIDEO);
   }
@@ -900,7 +905,7 @@ export class Project {
       this.setItem(next);
     });
   }
-  private async keepWords(item: Item, title: string, facts: string, found?: LinkFound["card"], offer?: LinkFound["sound"]): Promise<void> {
+  private async keepWords(item: Item, title: string, facts: string, { card: found, sound: offer, plain }: Pick<LinkFound, "card" | "sound" | "plain">): Promise<void> {
     await this.inLine(async () => {
       await this.boxes.check(true); // what was written in the file by hand is saved first
       const now = this.items.get(item.id)!;
@@ -911,7 +916,7 @@ export class Project {
       const text = said === undefined ? facts : joined(facts, said);
       const from = offer ?? (said === undefined ? undefined : now.sound);
       const sound = from && { ...from, said: said === undefined ? undefined : (true as const) };
-      const ref = this.markdown(text);
+      const ref = { ...this.markdown(text), ...(plain && { plain }) };
       // The card goes with this text. An earlier one would say something else.
       const card = found && { ...found, picture: found.picture && { hash: this.files.add(found.picture), mime: imageType(found.picture)!, size: found.picture.length } };
       const next: Item = { ...now, ...(now.kind === "link" ? { file: ref, card, sound, title: now.title === titleOf("link", now.text) ? titleOf("link", now.text, title) : now.title } : { small: ref }), gives: text.length > MAX_SENT ? "part" : "all", version: now.version + 1 };

@@ -10,7 +10,8 @@ import type { Due } from "../path.ts";
 import { hostOf, PluginCard, PluginsContext, usePlugin } from "./plugin.tsx";
 import { isTable } from "./table.tsx";
 import { useFile } from "./item-file.ts";
-import { Address, isBareLink, isOnlyAddress, LinkCard } from "./link-card.tsx";
+import { Address, LinkCard, PreviewButton, PreviewLook } from "./link-card.tsx";
+import { isBareLink, isOnlyAddress, startsOpen } from "./links.ts";
 import { useCommands, useViewing } from "./commands.ts";
 import { zIndexOf } from "./layout.ts";
 import { LockMark, MoreButton, RemoveButton } from "./menu.tsx";
@@ -279,9 +280,10 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, z, hidden, 
   const title = nameOf(item);
   const plugin = usePlugin(item);
   const opens = canOpen(item, useContext(PluginsContext));
-  const open = layout?.open ?? true;
+  const open = layout?.open ?? startsOpen(item);
   /** Always one row, whatever was chosen. It only opens for a question. */
   const slim = isBareLink(item);
+  const [look, setLook] = useState<string[]>();
   const reading = useContext(ReaderContext) === id;
   const unsent = [...useContext(DueContext).values()].some((due) => due.some((one) => one.id === id && one.changed));
   const [text, setText] = useDraft(`item:${id}`);
@@ -327,7 +329,7 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, z, hidden, 
       style={{ left: x, top: y, zIndex: zIndexOf(z), width: (open ? layout?.w : layout?.lowW) ?? (open && isPage(item) ? pageWidth(item) : ITEM_WIDTH), [words ? "maxHeight" : "height"]: open && !slim ? layout?.h : undefined, visibility: hidden ? "hidden" : undefined }}>
       <header className="hd" data-drag={id} onDoubleClick={() => opens && act.openReader(id)}>
         <Icon name={videoOf(item.text) && item.kind === "link" ? "play" : isSketch(item) ? "sketch" : isPage(item) ? "page" : ICON[item.kind]} />
-        {isOnlyAddress(item) ? <span className="nt"><a data-node-title={id} href={item.text} target="_blank" rel="noopener noreferrer" title={item.text} draggable={false}>{title}</a></span> : <button className="nt" data-node-title={id} title={item.path ?? title} onClick={() => act.select(id)}>{!open && item.card ? <><span>{title}</span><small>{hostOf(item.text)}</small></> : title}</button>}
+        {isOnlyAddress(item) ? <span className="nt"><a data-node-title={id} href={item.text} target="_blank" rel="noopener noreferrer" title={item.text} draggable={false}>{title}</a></span> : <button className="nt" data-node-title={id} title={item.path ?? title} onClick={() => act.select(id)}>{!open && (item.card || item.file?.plain) ? <><span>{title}</span><small>{hostOf(item.text)}</small></> : title}</button>}
         {open && item.pinned && <Pin id={id} />}
         {item.private && <Private />}
         {unsent && <span className="un" role="img" title="Changed. The agent hears of it with your next question" aria-label="Changed, not sent yet" />}
@@ -339,9 +341,12 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, z, hidden, 
           {!layout?.locked && !slim && <button className={`ib fold ${open ? "op" : ""}`} onClick={() => act.arrange([{ ...layout, id, open: !open }])} aria-expanded={open} aria-label={open ? "Collapse" : "Expand"} title={open ? "Collapse" : "Expand"}><Icon name="chev" /></button>}
           {(open || viewing) && opens && <button className="ib" onClick={() => act.openReader(id)} aria-label={`Open ${title} full screen`} title="Open full screen"><Icon name="full" /></button>}
         </span>
+        {slim && <PreviewButton item={item} look={setLook} />}
       </header>
       {(open || slim) && (
         <>
+          {slim && look && !viewing && <PreviewLook ids={look} close={() => setLook(undefined)} />}
+          {slim && active && item.reading?.problem && <p className="what" role="alert">{item.reading.problem}</p>}
           {item.suggested && !viewing && <p className="what sug">Every conversation should know this? <button className="lk" onClick={() => act.setPinned(id, true)}>Pin</button> <button className="lk" onClick={() => act.setPinned(id, false)}>No</button></p>}
           {!slim && <div className="ibody" {...(plugin || isSketch(item) || isPage(item) || item.kind === "image" ? {} : whole())}>
             {item.problem ? <Trouble item={item} /> : item.kind === "note" ? (reading ? <div className="nv" {...whole()} data-passage={item.id}><Markdown text={item.text} breaks /></div> : <NoteBody item={item} focus={focus && !hidden && !item.text} />) : isSketch(item) && !reading ? <Sketch item={item} active={active} /> : item.kind === "image" ? <Picture item={item} /> : item.kind === "link" ? <LinkBody item={item} /> : isPage(item) ? <WebPage item={item} /> : plugin ? <PluginCard item={item} plugin={plugin} covered={reading} /> : <FileBody item={item} />}

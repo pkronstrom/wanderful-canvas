@@ -115,7 +115,12 @@ test("the other register is asked only when the first does not know the paper", 
 });
 
 test("a type that is off stays an ordinary link, and nothing is asked", async () => {
-  for (const [address, type] of [["https://en.wikipedia.org/wiki/Frog", "wikipedia"], ["https://www.goodreads.com/book/show/5907", "book"], ["https://arxiv.org/abs/1706.03762", "paper"]] as const) expect(await link(address, {}, { on: types.filter((one) => one !== type) })).toBeUndefined();
+  for (const [address, type] of [["https://en.wikipedia.org/wiki/Frog", "wikipedia"], ["https://www.goodreads.com/book/show/5907", "book"], ["https://arxiv.org/abs/1706.03762", "paper"]] as const) {
+    expect(await link(address, {}, { on: types.filter((one) => one !== type) })).toBeUndefined();
+    // It is a page like any other then.
+    expect(asked).toEqual([["page", {}]]);
+  }
+  expect(await link("https://arxiv.org/abs/1706.03762", {}, { on: [] })).toBeUndefined();
   expect(asked).toEqual([]);
 });
 
@@ -129,4 +134,35 @@ test("no words from outside can pass for ours", async () => {
     expect(text.split("\n").filter((one) => /^\s{0,3}#/.test(one)).length).toBeLessThanOrEqual(2);
     expect(text).not.toMatch(/(?<!\\)<script|[\r\u2028\u202e]/);
   }
+});
+
+const page = (meta: Record<string, string>, more: object = {}) => ({ page: { title: "Ponds | Site", meta, data: [], ...more } });
+test("any other page: picture, title and first words, as the page gives them", async () => {
+  const { text, card } = (await link("https://site.example/ponds", page({ "og:title": "Ponds &amp; <b>lakes</b>\u202e", description: "All about ponds. ".repeat(20), "og:image": "/p.png?a=1&amp;b" })))!;
+  // Agents get the text that Wanderful finds in the page.
+  expect(text).toBe("");
+  expect(card).toMatchObject({ title: "Ponds & lakes", picture: { want: "page", values: { address: "/p.png?a=1&amp;b" } } });
+  expect(card!.subtitle).toMatch(/^All about ponds\. .*[a-z]…$/);
+  expect(card!.subtitle!.length).toBeLessThanOrEqual(121);
+  const shop = { "@graph": [{ "@type": "Organization", name: "Shop", logo: "x" }, { "@type": ["Product"], name: "Lily", description: "Floats", image: [{ url: "https://a.example/l.png" }] }] };
+  expect((await link("https://shop.example/1", page({}, { data: [null, 3, shop] })))!.card).toEqual({ title: "Lily", facts: [], subtitle: "Floats", picture: { want: "page", values: { address: "https://a.example/l.png" } } });
+});
+
+test("a long name is not said twice, and a sentence keeps its start", async () => {
+  const says = async (title: string, description: string) => (await link("https://site.example/", page({ "og:title": title, description })))?.card!.subtitle;
+  expect(await says("BILLY bookcase, white, 80x28x202 cm", "BILLY bookcase, white, 80x28x202 cm Shelves for all")).toBe("Shelves for all");
+  expect(await says("NASA", "NASA.gov brings you news")).toBe("NASA.gov brings you news");
+  expect(await says("React", "React is a library")).toBe("React is a library");
+});
+
+test("a page that says too little stays an ordinary link, and the other types come first", async () => {
+  for (const odd of [page({}), page({ description: "Ponds | Site" }), page({ "og:image": "x" }, { title: "" }), { page: null }, { page: [] }, { page: { title: 3, meta: "x", data: [[[]], { "@type": 3, image: {} }] } }, {}]) expect(await link("https://site.example/", odd)).toBeUndefined();
+  const good = page({ description: "Words" });
+  expect(await link("https://site.example/", good, { on: ["wikipedia"] })).toBeUndefined();
+  expect(await link("https://site.example/", good, { may: ["english"] })).toBeUndefined();
+  expect(asked).toEqual([]);
+  expect((await link("https://en.wikipedia.org/wiki/Common_frog", { english: frog, ...good }))!.title).toBe("Common frog");
+  expect(asked.map(([what]) => what)).toEqual(["english"]);
+  // The front page is no article.
+  expect((await link("https://en.wikipedia.org/", good))!.card!.subtitle).toBe("Words");
 });

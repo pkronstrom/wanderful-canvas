@@ -2,6 +2,8 @@ import { Readability } from "@mozilla/readability";
 import { parseHTML } from "linkedom";
 import TurndownService from "turndown";
 import { UserError } from "./errors.ts";
+import { dataOf } from "./page-data.ts";
+import type { PageData } from "./plugin-api.ts";
 
 /** What a link or a file says, as Markdown. */
 export type Readable = { title: string; text: string };
@@ -13,12 +15,15 @@ export const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 export const plain = (text: string) => text.replace(/([\\`*_[\]<>#|~])/g, "\\$1");
 export const limited = ({ title, text }: Readable): Readable => ({ title: oneLine(title).slice(0, 200), text: text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}\n\n(Cut here. The rest was left out.)` : text });
 
-/** The article of a page, without menus and advertisements. */
-export function article(html: string, url: URL): Readable {
+function pageOf(html: string): Document {
   if (html.length > 8_000_000) throw new UserError("This page is too large to read.");
-  const { document } = parseHTML(html);
+  return parseHTML(html).document as unknown as Document;
+}
+export const article = (html: string, url: URL): Readable => articleOf(pageOf(html), url);
+/** The article of a page, without menus and advertisements. Takes the page apart. */
+function articleOf(document: Document, url: URL): Readable {
   const title = oneLine(document.querySelector('meta[property="og:title"]')?.getAttribute("content") ?? (document.title || document.querySelector("title")?.textContent) ?? "") || url.hostname;
-  const found = new Readability(document as unknown as Document, { charThreshold: 200 }).parse();
+  const found = new Readability(document, { charThreshold: 200 }).parse();
   if (!found?.content || oneLine(found.textContent ?? "").length < 80) throw new UserError("No text was found on this page. It may need a sign-in, or show its text only in a browser.");
   const turn = new TurndownService({ headingStyle: "atx", bulletListMarker: "-", codeBlockStyle: "fenced" });
   turn.remove(["script", "style", "noscript", "iframe", "form", "button"] as never);
@@ -64,6 +69,19 @@ export async function readPdf(bytes: Uint8Array, name: string): Promise<Readable
   }
 }
 
+/** A page: its article, or why there is none, and what it says about itself. */
+export type Page = { data: PageData } & ({ found: Readable } | { problem: string });
+/** Both from one reading, because the page was visited once. */
+function readPage(html: string, url: URL): Page {
+  const document = pageOf(html);
+  const data = dataOf(document);
+  try {
+    return { data, found: articleOf(document, url) };
+  } catch (error) {
+    return { data, problem: error instanceof UserError ? error.message : PROBLEM };
+  }
+}
+
 type What = { kind: "page"; address: string } | { kind: "pdf"; name: string };
 const PROBLEM = "This could not be read. It may be too large or broken.";
 /** What the other process is allowed. */
@@ -77,7 +95,9 @@ const waiting: (() => void)[] = [];
  * Pages and PDFs come from anywhere, and a small one can take minutes or gigabytes to read. That happens in a process of
  * its own, which is stopped then, and not in the one that everything else runs in.
  */
-export async function readApart(what: What, bytes: Uint8Array): Promise<Readable> {
+export async function readApart(what: Extract<What, { kind: "page" }>, bytes: Uint8Array): Promise<Page>;
+export async function readApart(what: Extract<What, { kind: "pdf" }>, bytes: Uint8Array): Promise<Readable>;
+export async function readApart(what: What, bytes: Uint8Array): Promise<Readable | Page> {
   if (running >= 2) await new Promise<void>((go) => waiting.push(go));
   else running++;
   try {
@@ -89,8 +109,8 @@ export async function readApart(what: What, bytes: Uint8Array): Promise<Readable
     }, 200);
     const said = await new Response(run.stdout).text().finally(() => clearInterval(watch));
     if ((await run.exited) !== 0) throw new UserError(PROBLEM);
-    const found = JSON.parse(said) as Readable | { problem: string };
-    if ("problem" in found) throw new UserError(found.problem);
+    const found = JSON.parse(said) as Readable | Page | { problem: string };
+    if ("problem" in found && !("data" in found)) throw new UserError(found.problem);
     return found;
   } finally {
     const next = waiting.shift();
@@ -103,7 +123,7 @@ export async function readApart(what: What, bytes: Uint8Array): Promise<Readable
 export async function readOne(): Promise<void> {
   const what = JSON.parse(process.argv.at(-1)!) as What;
   const bytes = await Bun.stdin.bytes();
-  const found = await (async () => (what.kind === "pdf" ? readPdf(bytes, what.name) : article(new TextDecoder().decode(bytes), new URL(what.address))))().catch((error) => ({ problem: error instanceof UserError ? error.message : PROBLEM }));
+  const found = await (async () => (what.kind === "pdf" ? readPdf(bytes, what.name) : readPage(new TextDecoder().decode(bytes), new URL(what.address))))().catch((error) => ({ problem: error instanceof UserError ? error.message : PROBLEM }));
   await Bun.write(Bun.stdout, JSON.stringify(found));
   process.exit(0);
 }

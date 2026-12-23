@@ -1,4 +1,4 @@
-import { isBareLink } from "./link-card.tsx";
+import { isBareLink, startsOpen } from "./links.ts";
 import { chosenIn } from "../amount.ts";
 import { answerOf, copiesOf, wholeOf } from "./copy.ts";
 import { highest } from "./tall.tsx";
@@ -703,7 +703,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     ], [
       conversations.some((one) => own.get(one.id)?.length) && { label: "Summarise the canvas", icon: "tidy", run: () => { const id = crypto.randomUUID(); void act.branch({ id, questionId: `${id}-1`, question: SUMMARISE }, at(from)); } },
     ]);
-    const open = layouts.get(id)?.open ?? true;
+    const open = layouts.get(id)?.open ?? startsOpen(items.find((one) => one.id === id));
     const locked = isLocked(id);
     const fold: Choice | false = !locked && { label: open ? "Collapse" : "Expand", icon: "chev", run: () => act.arrange([{ ...layouts.get(id), id, open: !open }]) };
     const mine = layouts.get(id);
@@ -922,7 +922,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
       return box && x > box.x && x < box.x + box.w && y > box.y && y < box.y + box.h;
     })?.id;
   };
-  const isOpen = (id: string) => layouts.get(id)?.open ?? true;
+  const isOpen = (id: string) => layouts.get(id)?.open ?? startsOpen(items.find((one) => one.id === id));
   /** Collapsed notes, files and pictures are only their title, and some links are never more, so just their width can change. */
   const tall = (id: string) => (isOpen(id) && !items.some((one) => one.id === id && isBareLink(one))) || conversations.some((one) => one.id === id);
   const sized = (id: string, { w, h }: Rect): NodeLayout => ({ ...layouts.get(id), id, ...(isOpen(id) ? { w, ...(tall(id) && { h }) } : { lowW: w, lowH: tall(id) ? h : undefined }) });
