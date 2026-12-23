@@ -45,7 +45,7 @@ const has = async (limit: number, find: () => boolean) => { for (const end = Dat
 test("the presets that come along, and the sample for an own one, can be read", async () => {
   const { services: found, broken } = await new Services(keys).state();
   expect(broken).toEqual([]);
-  expect(found.map(({ id, where }) => [id, where]).sort()).toEqual([["groq/whisper-large-v3-turbo", "outside"], ["openai/gpt-transcribe", "outside"]]);
+  expect(found.map(({ id, where }) => [id, where]).sort()).toEqual([["groq/whisper-large-v3-turbo", "outside"], ["openai/gpt-transcribe", "outside"], ["openrouter/nvidia/parakeet-tdt-0.6b-v3", "outside"], ["openrouter/openai/gpt-transcribe", "outside"], ["openrouter/openai/whisper-large-v3-turbo", "outside"]]);
   expect(found.every((one) => !one.allowed && !one.chosen)).toBe(true);
   expect(readPreset(SAMPLE)).toMatchObject({ name: "My server", stop: "idle", format: "verbose_json" });
 });
@@ -267,4 +267,25 @@ test("the key for models counts for services at the same host only, and a sign-i
   writeFileSync(join(dir, "auth.json"), JSON.stringify({ openai: { type: "oauth", access: "a", refresh: "b", expires: 1 } }));
   expect(await access.serviceKey("api.openai.com")).toBeUndefined();
   expect((await access.state()).signIn.providers.find((one) => one.id === "openai")!.in).toBe("browser");
+});
+
+test("OpenRouter hears with the key of its account, in the form that its documentation has", async () => {
+  const sent: [string, string | null, Record<string, unknown>][] = [];
+  globalThis.fetch = (async (to: string, options: RequestInit) => {
+    const form = options.body as FormData;
+    sent.push([String(to), new Headers(options.headers).get("authorization"), { model: form.get("model"), format: form.get("response_format"), file: form.get("file") instanceof File, redirect: options.redirect }]);
+    return Response.json({ text: CLIP, segments: [{ start: 0.2, end: 4.8, text: CLIP }], usage: { cost: 0.0001 } });
+  }) as typeof fetch;
+  const access = await ModelAccess.open(process.env.WANDERFUL_HOME!, { setting: async () => undefined, set: async () => {} }, (async () => new Response("{}")) as unknown as typeof fetch);
+  await access.setKey("openrouter", "made-up");
+  const mine = new Services({ read: (host) => access.serviceKey(host), write: (host, key) => access.setServiceKey(host, key) });
+  const one = (await mine.state()).services.find(({ id }) => id === "openrouter/openai/whisper-large-v3-turbo")!;
+  expect(one).toMatchObject({ hasKey: true, allowed: false });
+  await mine.use(one.id, one.asks);
+  expect(await mine.try(one.id)).toEqual({ heard: CLIP, times: true });
+  expect(sent).toEqual([["https://openrouter.ai/api/v1/audio/transcriptions", "Bearer made-up", { model: "openai/whisper-large-v3-turbo", format: "verbose_json", file: true, redirect: "error" }]]);
+  // Another of its models is a choice of its own, and no more sound is no reason to end the chats.
+  expect((await mine.state()).services.filter(({ chosen }) => chosen)).toHaveLength(1);
+  await mine.forget(one.id);
+  expect(await access.serviceKey("openrouter.ai")).toBe("made-up");
 });

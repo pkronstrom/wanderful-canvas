@@ -10,6 +10,7 @@ import { MODEL_TIMES, ModelServers, type Served } from "./model-servers.ts";
 import { asksOf, type Listener, listenersOf, placeOf, readProvider, SAMPLE, whereOf } from "./provider.ts";
 import groq from "./providers/groq.toml" with { type: "text" };
 import openai from "./providers/openai.toml" with { type: "text" };
+import openrouter from "./providers/openrouter.toml" with { type: "text" };
 import { NotKnown, saidOf, Servers } from "./server.ts";
 
 /** Keys are kept with the other sign-ins, each for one host, so that no file can have a key sent elsewhere. */
@@ -22,7 +23,7 @@ type Choices = { chosen?: string; was: Record<string, string>; yes: Record<strin
 
 const HOURS = 10;
 const OWN = /^[a-z0-9][a-z0-9-]{0,40}$/;
-const SHIPPED: Record<string, string> = { openai, groq };
+const SHIPPED: Record<string, string> = { openai, groq, openrouter };
 const month = () => new Date().toISOString().slice(0, 7);
 const hostOf = ({ url }: Pick<Listener, "url">) => new URL(url).host;
 /** One from a folder. `allowed`: the folder is on, and its program may be started. */
