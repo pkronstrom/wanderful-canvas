@@ -208,14 +208,15 @@ card: {
 **Sound.** When what is said can only be heard, offer the sound beside `title` and `text`. The box then has a button, “Transcribe”:
 
 ```ts
-sound: { want: "sound", values: { address: "https://files.example.com/episode.mp3" } }
+sound: { want: "sound", values: { address: "https://files.example.com/episode.mp3" }, length: 3725 }
 ```
 ```json
 "sound": { "gives": "sound", "web": "any", "why": "Get the sound of an episode, to write down what is said", "learns": "which episode it is" },
 "video": { "gives": "sound", "program": "yt-dlp", "words": ["--output", "sound.%(ext)s", "--", "{address}"], "why": "…", "learns": "…" }
 ```
 
-- The script only offers. It cannot ask for sound, and gets neither the sound nor its text. Nothing is fetched before the user presses.
+- The script only offers. It cannot ask for sound, and gets neither the sound nor its text. Nothing is fetched before the user presses,
+  or says yes to an agent that asks for it. That question shows `length`, in seconds, so give it when you know it.
 - `"web": "any"` takes the public address in the value `address`. Wanderful follows it only over https and only to public addresses, also when it leads
   elsewhere, and takes nothing but sound or video. A program leaves exactly one file. At most 1 GB and 6 hours.
 - The user chooses in Settings which service hears it. A plugin does not choose one, and does not name one.

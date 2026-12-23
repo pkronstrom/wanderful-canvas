@@ -81,7 +81,7 @@ const siteIs = (host: string, sites: string[]) => sites.some((site) => host === 
 
 /** What a want means, in words for the user. All the words of a program are in its details, and where the user allows it. */
 function saysOf({ why, learns, ...want }: Want): string {
-  if (want.gives) return `${why}, only when you press Transcribe. ${"program" in want ? `Runs ${want.program} on this computer, with your own rights. The web` : "The place where the sound is"} learns ${learns}`;
+  if (want.gives) return `${why}, only when you press Transcribe or say yes to an agent. ${"program" in want ? `Runs ${want.program} on this computer, with your own rights. The web` : "The place where the sound is"} learns ${learns}`;
   if ("program" in want) return `${why}. Runs ${want.program} on this computer, with your own rights. The web learns ${learns}`;
   return want.web === true ? `${why}. Needs the address of a service, which learns ${learns}` : `${why}. ${hostOf(want.web)} learns ${learns}`;
 }
@@ -359,13 +359,14 @@ export class Plugins {
   /** The sound that a script offers, if it is something that the plugin may ask the user for. */
   private offered(id: string, raw: unknown): SoundOffer | undefined {
     if (typeof raw !== "object" || raw === null) return undefined;
-    const { want: name, values = {} } = raw as Record<string, unknown>;
+    const { want: name, values = {}, length } = raw as Record<string, unknown>;
     const { wants } = this.manifest(id);
     const want = typeof name === "string" && Object.hasOwn(wants, name) ? wants[name]! : undefined;
     if (!want?.gives || typeof values !== "object" || values === null) return undefined;
     const all = Object.entries(values);
     if (all.length > 10 || !all.every(([gap, value]) => /^\w{1,40}$/.test(gap) && typeof value === "string" && value.length <= 2000)) return undefined;
-    const offer = { plugin: id, want: name as string, values: Object.fromEntries(all) as Record<string, string> };
+    const known = typeof length === "number" && length > 0 && length < 1e6;
+    const offer = { plugin: id, want: name as string, values: Object.fromEntries(all) as Record<string, string>, ...(known && { length: Math.round(length) }) };
     if ("program" in want) return offer;
     const url = URL.parse(offer.values.address ?? "");
     return url && /^https?:$/.test(url.protocol) ? { ...offer, host: url.hostname } : undefined;

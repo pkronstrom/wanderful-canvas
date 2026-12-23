@@ -5,7 +5,7 @@ import { indexOf, transcriptOf } from "./canvas/index-file.ts";
 import { Changed, UserError } from "./errors.ts";
 import { changedLines, merge } from "./merge.ts";
 import { stillOf, webPicture } from "./pictures.ts";
-import { videoOf } from "./video.ts";
+import { NO_VIDEO, videoOf } from "./video.ts";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -25,6 +25,7 @@ import { type UserAnswer, MAX_DATA, type ConversationInfo, type Exchange, type F
 import { amountOf } from "./amount.ts";
 import { type Canvas, type Doc, type How, open as openBox, overview, search, type Seen } from "./overview.ts";
 import { printOf, type Range, rangesOf, seenOf, together } from "./reading.ts";
+import { type Hears, hearsWith, Texts } from "./fetch-text.ts";
 import { sectionsOf } from "./sections.ts";
 import { plain, readApart } from "./parse.ts";
 import { isPlainPath } from "./names.ts";
@@ -142,7 +143,7 @@ export class Project {
     private skills: Skills,
   ) {}
 
-  static async open(info: ProjectInfo, dir: string, models: Models, onProblem: (message: string) => void, onFailed: () => void = () => {}, helpers?: () => Promise<Helpers | undefined>, skills = new Skills()): Promise<Project> {
+  static async open(info: ProjectInfo, dir: string, models: Models, onProblem: (message: string) => void, onFailed: () => void = () => {}, helpers?: () => Promise<Helpers | undefined>, skills = new Skills(), hears: Hears = hearsWith(() => undefined, info.id)): Promise<Project> {
     const db = await ProjectDb.open(dir, ENGINE_VERSION);
     const leftovers = new Leftovers(join(dir, "commands"));
     const waiting = new Map<number, Waiting>();
@@ -170,6 +171,7 @@ export class Project {
           },
           autos: new Map(),
           look: (id, what) => project!.look(id, what),
+          texts: { wanted: (id, call, box, more) => project!.texts.wanted(byEngine(id)!.id, call, box, more), now: (started) => project!.texts.now(started) },
           hidden: (id) => project!.hidden(byEngine(id)!.id),
           boxFiles: () => project!.boxes.ownFiles(),
           keptBox: (id, path) => {
@@ -215,6 +217,7 @@ export class Project {
     project = new Project(info, db, engine, leftovers, waiting, await db.person(), files, turn, skills);
     project.stale = stale;
     project.models = models;
+    project.texts = project.textsWith(hears);
     if (helpers) project.helpers = helpers;
     try {
       await project.openFolder(dir);
@@ -360,7 +363,7 @@ export class Project {
   async pickup(tab: string, what: { all: boolean } | { open: string; from?: number }): Promise<string> {
     await this.inLine(() => this.boxes.check(true));
     // Full paths: the one that reads this does not know where the canvas keeps its files.
-    const seen = { ...this.canvas(), pathOf: undefined };
+    const seen = { ...this.canvas(), pathOf: undefined, asks: false };
     const canvas = { ...seen, items: seen.items.map((one) => ({ ...one, path: this.boxes.pathOf(one.id) })) };
     if ("all" in what) return treeOf(canvas, tab, what.all);
     const own = { ...canvas, conversations: canvas.conversations.filter((one) => one.tab === tab), items: canvas.items.filter((one) => one.tab === tab) };
@@ -858,7 +861,7 @@ export class Project {
     // What a plugin got before is better than what is found without it.
     await (text && !(problem && item.file) ? this.keepWords(item, title, text, card, sound) : this.keepTitle(item, title));
     if (problem) throw new UserError(problem);
-    if (!text && !added && videoOf(item.text)) throw new UserError("What is said in a video needs a plugin that is on and allowed. See Settings, Plugins.");
+    if (!text && !added && videoOf(item.text)) throw new UserError(NO_VIDEO);
   }
   /** Only the name was found. A text that is there from before stays. */
   private async keepTitle(item: Item, title: string): Promise<void> {
@@ -894,6 +897,29 @@ export class Project {
   private markdown(text: string): FileRef {
     const words = new TextEncoder().encode(text);
     return { hash: this.files.add(words), mime: "text/markdown", size: words.length, chars: text.length };
+  }
+
+  /** Texts that agents ask for. */
+  private texts!: Texts;
+  private textsWith = (hears: Hears) => new Texts({
+    seen: (me) => {
+      const { tab } = this.get(me);
+      const { items } = this.canvas(me);
+      return [...items.filter((one) => one.tab === tab), ...items.filter((one) => one.tab !== tab)];
+    },
+    get: (id) => this.items.get(id),
+    add: (me, id, address) => {
+      const { tab, private: hidden } = this.get(me);
+      return this.addItem({ id, kind: "link", text: address }, { tab, private: hidden, madeBy: this.running(me)?.id });
+    },
+    read: (id) => this.readItem(id),
+    isRead: (id) => this.readings.has(id),
+    soundOf: (id) => this.soundOf(id),
+  }, hears);
+  /** Whether the user did meanwhile what an agent is asking for. */
+  private lookAtTexts({ id, kind, text }: Item): void {
+    if (![...this.waiting.values()].some((one) => one.text)) return;
+    void this.lookAgain(({ text: of }) => !!of && (of.box === id || (kind === "link" && of.address === text))).catch(() => {});
   }
 
   /** How far the sound of a box is on its way to text. The jobs say it. */
@@ -1219,6 +1245,7 @@ export class Project {
         return this.wordsOf(item);
       },
       pathOf: (item) => this.pathFor(item),
+      asks: true,
     };
   }
 
@@ -1400,6 +1427,7 @@ export class Project {
     const item = { ...given, reading: this.readState.get(given.id), hearing: this.hearing(given.id) };
     this.items.set(item.id, item);
     this.tell({ type: "item", item });
+    this.lookAtTexts(item);
   }
 
   private item(id: string): Item {
@@ -1676,8 +1704,13 @@ export class Project {
     if (!(await this.engine.goOn(this.get(conversationId).engineId, go))) throw new UserError("This was already answered.");
   }
 
-  stop(conversationId: string): Promise<void> {
-    return this.engine.stop(this.get(conversationId).engineId);
+  async stop(conversationId: string): Promise<void> {
+    const { engineId } = this.get(conversationId);
+    // Sound that this answer asked for is not needed any more, unless another conversation waits for it too.
+    const own = [...this.waiting].filter(([, one]) => one.conversationId === engineId && one.going?.sound);
+    await this.engine.stop(engineId);
+    for (const [task] of own) this.waiting.delete(task);
+    for (const [, { going }] of own) if (going!.mine && ![...this.waiting.values()].some((one) => one.going?.box === going!.box)) await this.texts.stop(going!.box);
   }
 
   /** Returns the model with the thinking level it got. */

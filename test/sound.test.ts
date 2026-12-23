@@ -60,7 +60,7 @@ test("cuts are in silences, no part is too long, and none is only a few seconds"
 const heard = (at: number, pieces: Heard["pieces"], by = "Mine, m"): Heard => ({ at, length: 600, by, pieces });
 test("the text has a heading for each five minutes, and says that a machine wrote it", () => {
   const text = written([heard(0, [{ at: 1, text: "Hello." }, { at: 20, text: "Again." }, { at: 60, text: "Later." }, { at: 310, text: "Much later." }]), heard(3590, [{ at: 20, text: "The end." }])], "2026-12-23");
-  expect(text).toBe("## What is said\n\nWritten down by a machine (Mine, m) on 2026-12-23. Names and numbers in it can be wrong, and it does not say who is speaking.\n\n### 0:01\n\n0:01 Hello. Again.\n\n1:00 Later.\n\n### 5:10\n\n5:10 Much later.\n\n### 1:00:10\n\n1:00:10 The end.\n");
+  expect(text).toBe("## What is said\n\nAll of it, written down by a machine (Mine, m) on 2026-12-23. Names and numbers in it can be wrong, and it does not say who is speaking.\n\n### 0:01\n\n0:01 Hello. Again.\n\n1:00 Later.\n\n### 5:10\n\n5:10 Much later.\n\n### 1:00:10\n\n1:00:10 The end.\n");
   // Without times, each part gets its own.
   expect(written([heard(0, [{ text: "One. Two." }]), heard(280, [{ text: "Three." }])], "d")).toContain("### 0:00\n\nOne. Two.\n\n### 4:40\n\nThree.\n");
   expect(written([heard(0, [])], "d")).toContain("Nothing that is said was found in it.");

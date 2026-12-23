@@ -11,4 +11,9 @@ export const nameFor = (title: string): string => title.replace(UNSEEN, "").repl
 export const isPlainPath = (path: string): boolean => !/["\p{Cc}]|\]\s/u.test(path) && path.replace(UNSEEN, "") === path;
 
 /** For a link of which only the address is known. An agent should neither guess what is there nor think that it was read. */
-export const NOT_READ = "Only the address: nothing behind it was read, so do not say what is there. The user can fetch it with “Get the text” in the menu of this box.";
+export const NOT_READ = "Only the address: nothing behind it was read, so do not say what is there. If the question needs it, canvas_open with fetch asks the user.";
+/** The same for an agent in another program, which cannot ask. */
+export const NOT_READ_THERE = "Only the address: nothing behind it was read, so do not say what is there. The user can fetch it with “Get the text” in the menu of this box.";
+/** For a recording. */
+export const NOT_HEARD = "Only the name: what is said in it was not written down, so do not say what it is.";
+export const ASK_TO_HEAR = " If the question needs it, canvas_open with fetch asks the user.";

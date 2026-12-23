@@ -29,7 +29,7 @@ function paragraphs(text: string): string[] {
 /** The text of the whole sound, with a heading for each five minutes, or for each part when the service does not say when something is said. */
 export function written(parts: readonly Heard[], date: string): string {
   const by = [...new Set(parts.map((one) => one.by))].map(plain).join(" and ");
-  const lines: string[] = [HEADING, `Written down by a machine (${by}) on ${date}. Names and numbers in it can be wrong, and it does not say who is speaking.`];
+  const lines: string[] = [HEADING, `All of it, written down by a machine (${by}) on ${date}. Names and numbers in it can be wrong, and it does not say who is speaking.`];
   let heading = -Infinity;
   const head = (at: number) => { heading = at; lines.push(`### ${clock(at)}`); };
   let open: { at: number; words: string[] } | undefined;

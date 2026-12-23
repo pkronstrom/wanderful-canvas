@@ -6,7 +6,8 @@ It reads links to one episode in Pocket Casts (pca.st and pocketcasts.com) and A
 The box shows a card with the cover, the show, the date, the length and the first words of the show notes.
 
 What is said in the episode is not here at first. “Transcribe” in the box writes it down from the sound, with the service that you chose under
-“Sound to text” in Settings, Plugins. Nothing of the sound is fetched before you press that. Pocket Casts makes transcripts and chapters for some
+“Sound to text” in Settings, Plugins. Nothing of the sound is fetched before you press that, or
+say yes to an agent that asks for it. Pocket Casts makes transcripts and chapters for some
 episodes, but only for those who pay for it, so the plugin leaves them alone.
 
 What it needs, each allowed by itself:

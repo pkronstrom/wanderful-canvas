@@ -122,7 +122,7 @@ function textOf(address, episode, more) {
     [date && `Published on ${date}`, length && `${clock(length)} long`].filter(Boolean).join(" \xB7 "),
     address,
     more.start && `The link leads to ${clock(more.start)}`,
-    isWeb(sound) ? "What is said in it is not here, unless there is a part \u201CWhat is said\u201D below. The user can make that with \u201CTranscribe\u201D in the box." : "What is said in it is not here.",
+    isWeb(sound) ? "All that is said in it is in the part \u201CWhat is said\u201D at the end. Without that part it is not here: the user can make it with \u201CTranscribe\u201D in the box, and an agent can ask for it." : "What is said in it is not here.",
     ...more.missing
   ].filter(Boolean);
   const parts = [
@@ -132,7 +132,7 @@ function textOf(address, episode, more) {
 `), ...parts].join(`
 
 `)}
-`, card: cardOf(episode, { ...more, page: address }), ...isWeb(sound) && { sound: { want: "sound", values: { address: sound } } } };
+`, card: cardOf(episode, { ...more, page: address }), ...isWeb(sound) && { sound: { want: "sound", values: { address: sound }, ...length && { length } } } };
 }
 
 // src/read.ts

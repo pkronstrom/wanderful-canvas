@@ -22,6 +22,7 @@ export const textOf = ({ content }: Message) => (typeof content === "string" ? c
 /** With the standing instructions and the list of tools, which stand beside the words of the first message. */
 const lengthOf = (messages: readonly Message[]) => messages.reduce((sum, message) => sum + textOf(message).length + (message.role === "system" ? JSON.stringify([message.sections, message.toolsAdded]).length : 0), 0);
 
+export type ToolPart = Extract<Exchange["parts"][number], { type: "tool" }>;
 type Reply = Parameters<ReturnType<typeof fauxProvider>["setResponses"]>[0][number];
 
 async function modelsOf(fake: ((messages: Message[]) => Reply) | undefined): Promise<{ models: Models; model: { provider: string; modelId: string } }> {
@@ -43,8 +44,8 @@ async function modelsOf(fake: ((messages: Message[]) => Reply) | undefined): Pro
   return { models, model };
 }
 
-/** `fake`: what stands in for the model. `web`: what a search of the web gives, perhaps by the question. */
-export async function openTry(fake?: (messages: Message[]) => Reply, web?: string | ((question: string) => string)) {
+/** `fake`: what stands in for the model. `web`: what a search of the web gives, perhaps by the question. `hears`: what makes text of sound. */
+export async function openTry(fake?: (messages: Message[]) => Reply, web?: string | ((question: string) => string), hears?: Parameters<typeof Project.open>[7]) {
   const real = await modelsOf(fake);
   /** Every request to the model, oldest first. */
   const requests: Message[][] = [];
@@ -61,7 +62,7 @@ export async function openTry(fake?: (messages: Message[]) => Reply, web?: strin
   if (web !== undefined) Project.web = { through: async () => "own", search: async (_, question) => (typeof web === "string" ? web : web(question)) };
   const { base, root } = folders();
   const problems: string[] = [];
-  const project = await Project.open({ id: "p", name: "project", path: root, openedAt: 0, place: "contained" }, join(base, "home/projects/p"), models, (message) => problems.push(message));
+  const project = await Project.open({ id: "p", name: "project", path: root, openedAt: 0, place: "contained" }, join(base, "home/projects/p"), models, (message) => problems.push(message), undefined, undefined, undefined, hears);
   await project.conversation(real.model);
   const exchanges = new Map<string, Exchange>();
   project.watch({
@@ -72,8 +73,8 @@ export async function openTry(fake?: (messages: Message[]) => Reply, web?: strin
     end: () => {},
   });
 
-  /** Asks and waits for the end. A question to the user gets “You decide”. Whatever needs the user's yes is refused, so nothing outside the thrown-away folder is touched. `edits`: except changes of files on its canvas. */
-  const ask = async (question: string, items: string[] = [], chosen: string[] = [], conversation?: string, edits = false) => {
+  /** Asks and waits for the end. A question to the user gets “You decide”. Whatever needs the user's yes is refused, so nothing outside the thrown-away folder is touched. `yes`: which of these get it, by what is asked and by which call. */
+  const ask = async (question: string, items: string[] = [], chosen: string[] = [], conversation?: string, yes: (asks: string, part: ToolPart) => boolean = () => false) => {
     const start = requests.length;
     const earlier = new Set(requests.flat().flatMap(callsOf).map((call) => call.id));
     const id = crypto.randomUUID();
@@ -85,9 +86,9 @@ export async function openTry(fake?: (messages: Message[]) => Reply, web?: strin
       if (Date.now() > late) throw new Error(`No answer in time to: ${question}`);
       for (const part of exchanges.get(id)?.parts ?? [])
         if (part.type === "tool" && part.ask && !refused.has(part.ask.key) && !allowed.has(part.ask.key)) {
-          const mine = edits && part.name === "edit" && /^\.wanderful\/files\/[^/]+$/.test(part.subject) && !part.ask.target;
-          (mine ? allowed : refused).add(part.ask.key);
-          await project.decide(of, part.ask.action, part.ask.key, mine, false).catch(() => {}); // it may have ended by itself
+          const may = yes(part.ask.reason ?? "", part);
+          (may ? allowed : refused).add(part.ask.key);
+          await project.decide(of, part.ask.action, part.ask.key, may, false).catch(() => {}); // it may have ended by itself
         } else if (part.type === "tool" && part.question?.key && !answered.has(part.question.key)) {
           answered.add(part.question.key);
           await project.answerAgent(of, part.question.action!, part.question.key, { chosen: [], words: "", skip: true }).catch(() => {});

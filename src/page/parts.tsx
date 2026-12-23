@@ -145,6 +145,7 @@ export function ToolCall({ tool, decide, reply, busy }: { tool: Tool; decide: De
         <h3>{tool.ask.reason}</h3>
         {tool.ask.why && <p>Why you are asked: {tool.ask.why}</p>}
         <pre>{tool.subject}</pre>
+        {tool.ask.about && <p>{tool.ask.about}</p>}
         {tool.ask.target && <p>This is a link. It leads to <code>{tool.ask.target}</code></p>}
         <Change change={tool.change} />
         <div className="acts">
@@ -158,7 +159,7 @@ export function ToolCall({ tool, decide, reply, busy }: { tool: Tool; decide: De
         {tool.ask.always && !viewing && choosing && <Always offers={tool.ask.always} busy={busy} pick={(id) => decide(tool, true, false, id)} />}
       </section>
     );
-  const state = <span className={`ts ${tool.state}`}>{tool.state === "running" && <i className="spin" />}{tool.note ?? `${tool.auto === BY_RULE ? "Always allowed · " : tool.auto ? "Auto · " : ""}${STATES[tool.state]}`}</span>;
+  const state = <span className={`ts ${tool.state}`}>{tool.state === "running" && <i className="spin" />}{tool.note ?? `${tool.auto === BY_RULE ? "Always allowed · " : tool.auto ? "Auto · " : ""}${STATES[tool.state]}`}{tool.hears && !viewing && <button className="lk" title="The agent then goes on without the text" onClick={() => act.stopHearing(tool.hears!)}>Stop</button>}</span>;
   const auto = tool.auto && <p className="auto">{tool.auto === BY_RULE ? tool.auto : `Allowed by Auto: ${tool.auto}`}</p>;
   if (!tool.output && !tool.change && !tool.subject.includes("\n")) return <div className="tool"><div className="tl">{label}{state}</div>{auto}</div>;
   return (

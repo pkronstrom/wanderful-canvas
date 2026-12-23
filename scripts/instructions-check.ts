@@ -135,7 +135,7 @@ for (const one of TASKS.filter((_, at) => chosen.includes(at + 1))) {
     else attached.push(id);
     console.log(`${pin ? "Pinned" : "Attached"}: ${id.slice(0, 8)} “${file ?? text.split("\n")[0]!.slice(2)}”`);
   }
-  const got = await it.ask(task, attached, [], undefined, edits);
+  const got = await it.ask(task, attached, [], undefined, (_, part) => !!edits && part.name === "edit" && /^\.wanderful\/files\/[^/]+$/.test(part.subject) && !part.ask!.target);
   const count = new Map<string, number>();
   for (const call of got.calls) count.set(kindOf(call), (count.get(kindOf(call)) ?? 0) + 1);
   console.log(`${task}${plugins.length ? ` (with the plugins ${plugins.join(", ")})` : ""}\n  wanted: ${wanted}`);

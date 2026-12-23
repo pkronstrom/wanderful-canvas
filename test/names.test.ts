@@ -49,7 +49,7 @@ test("an agent is told that a link was not read, and what helps", async () => {
   expect(await ask("What does it say?", [id])).toMatch(/\[Link "example\.com\/frogs", \w{8}\]\nhttps:\/\/example\.com\/frogs\n\(Only the address: nothing behind it was read/);
   expect(await look({})).toMatch(/link "example\.com\/frogs" · not read/);
   expect(await look({ open: id })).toContain("nothing behind it was read");
-  expect(await ask('DO [["canvas_put",{"link":"https://example.com/toads"}]]')).toContain("nothing was read. The user can fetch the text");
+  expect(await ask('DO [["canvas_put",{"link":"https://example.com/toads"}]]')).toContain("nothing was read. If the question needs it, canvas_open with fetch asks the user");
 });
 
 test("an agent that wants to change a file as if it were a note hears how it is done", async () => {

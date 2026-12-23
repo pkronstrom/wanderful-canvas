@@ -7,3 +7,5 @@ export function videoOf(address: string): { id: string; start: number } | undefi
   const [, h = 0, m = 0, s = 0] = (url!.searchParams.get("t") ?? url!.searchParams.get("start") ?? "").match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/) ?? [];
   return { id, start: Number(h) * 3600 + Number(m) * 60 + Number(s) };
 }
+/** Only its name can be read without one. */
+export const NO_VIDEO = "What is said in a video needs a plugin that is on and allowed. See Settings, Plugins.";
