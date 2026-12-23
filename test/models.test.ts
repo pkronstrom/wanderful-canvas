@@ -81,8 +81,8 @@ test("a local model is asked to think or not through its chat template", async (
   const answers = [await access.models.completeSimple(model, said, { reasoning: "medium" }), await access.models.completeSimple(model, said, {})];
   expect(answers.map((answer) => answer.stopReason)).toEqual(["stop", "stop"]);
   expect(asked.map((one) => one.enable_thinking)).toEqual([true, false]);
-  await access.setSummaries({ on: true, models: { local: "qwen", openai: "gone" } });
-  expect((await access.state()).summaries).toEqual({ on: true, models: { local: "qwen" } });
+  await access.setHelpers({ on: true, models: { local: "qwen", openai: "gone" }, check: { local: "qwen", openai: "gone" }, search: "gone" });
+  expect((await access.state()).helpers).toEqual({ on: true, models: { local: "qwen" }, check: { local: "qwen" }, search: undefined });
   await server.stop(true);
   rmSync(home, { recursive: true, force: true });
 });

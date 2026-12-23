@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ConversationInfo, Exchange, LiveEvent, MapState, Part, Place, Summaries } from "../src/shared.ts";
+import type { ConversationInfo, Exchange, LiveEvent, MapState, Part, Place, Helpers } from "../src/shared.ts";
 import { Project } from "../src/runs.ts";
 import { fakeModels } from "./fake.ts";
 import { UserError } from "../src/errors.ts";
@@ -23,7 +23,7 @@ export function folders() {
 }
 
 /** A project with the fake model, and what the page would show. */
-export async function openProject(base: string, speed?: number, onFailed?: () => void, place: Place = "contained", summaries?: Summaries) {
+export async function openProject(base: string, speed?: number, onFailed?: () => void, place: Place = "contained", summaries?: Helpers) {
   const fake = fakeModels(speed);
   const problems: string[] = [];
   const info = { id: "p", name: "project", path: join(base, "project"), openedAt: 0, place };

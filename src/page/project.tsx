@@ -10,9 +10,10 @@ import { Jump } from "./jump.tsx";
 import { MapView } from "./map.tsx";
 import { keepLook, type Look, nextSize, readLook } from "./look.ts";
 import { nameOf, statusOf, useStable } from "./model.ts";
-import { ModelPicker, ModelsContext, ModePicker, SummaryChoice } from "./picker.tsx";
+import { ModelPicker, ModelsContext, ModePicker, HelperModels } from "./picker.tsx";
 import { Icon } from "./parts.tsx";
 import { PassageAsk } from "./passage.tsx";
+import { Bin } from "./bin.tsx";
 import { PluginsContext, PluginSettings } from "./plugin.tsx";
 import { PlaceChoice } from "./place.tsx";
 import { Reader } from "./reader.tsx";
@@ -86,6 +87,7 @@ export function ProjectView({ id }: { id: string }) {
   const [jump, setJump] = useState(false);
   const [plugins, setPlugins] = useState<PluginInfo[]>([]);
   const [choosing, setChoosing] = useState(false);
+  const [sheet, setSheet] = useState<"helpers" | "bin">();
   /** Undo is for the canvas that is open. */
   const [pasts, setPasts] = useState<Record<string, Past>>({});
   const past = pasts[tab] ?? NO_PAST;
@@ -357,7 +359,7 @@ export function ProjectView({ id }: { id: string }) {
         setError(undefined);
         try {
           const { earlier, removed } = await post<{ earlier?: string; removed?: boolean }>(`projects/${id}/rewind/${exchange}`, { question, questionId, items, named });
-          if (earlier) setToast(removed ? { text: "Went back to this question. The earlier answers are under Settings, Removed", label: "Bring back as a branch", run: () => restore([earlier]) } : { text: "Went back to this question. The earlier answers have branches, so they stay as one too", label: "Show", run: () => select(earlier) });
+          if (earlier) setToast(removed ? { text: "Went back to this question. The earlier answers are in the bin, under Settings", label: "Bring back as a branch", run: () => restore([earlier]) } : { text: "Went back to this question. The earlier answers have branches, so they stay as one too", label: "Show", run: () => select(earlier) });
           return true;
         } catch (error) {
           fail(error);
@@ -511,6 +513,7 @@ export function ProjectView({ id }: { id: string }) {
   const removedTabs = whole.tabs.filter((one) => one.removed);
   const removed = state.conversations.filter((item) => item.removed);
   const removedItems = state.items.filter((item) => item.removed && !item.trashed);
+  const binned = removedTabs.length + removed.length + removedItems.length;
   const setPlace = (place: Place) => post(`projects/${id}/place`, { place }).catch(fail);
   const asking = whole.conversations.filter((item) => !item.removed && item.id !== active && tabs.some((one) => one.id === item.tab) && statusOf(item, whole.exchanges.filter((one) => one.conversationId === item.id)).kind === "asking");
   return (
@@ -533,19 +536,16 @@ export function ProjectView({ id }: { id: string }) {
             <div><span>Text size</span><TextSize look={look} setLook={setLook} /></div>
             <label><input type="checkbox" name="context" autoFocus checked={look.context} onChange={() => setLook({ ...look, context: !look.context })} />Show what the agent knows</label>
             <label><input type="checkbox" name="colours" checked={look.colours} onChange={() => setLook({ ...look, colours: !look.colours })} />Colour branches</label>
-            {models && models.models.length > 0 && <SummaryChoice state={models} pick={(summaries) => void post<ModelsState>("summaries", summaries).then(setModels, fail)} />}
             <label title="Hold Option or Alt to place a box freely"><input type="checkbox" name="snap" checked={look.snap} onChange={() => setLook({ ...look, snap: !look.snap })} />Snap to grid</label>
             <label><input type="checkbox" name="debug" checked={look.debug} onChange={() => setLook({ ...look, debug: !look.debug })} />Debug info, such as tokens</label>
             <label>Theme <select name="theme" value={look.theme} onChange={(event) => setLook({ ...look, theme: event.target.value as Look["theme"] })}><option value="minimal">Minimal</option><option value="technical">Technical</option><option value="technical-dark">Technical dark</option><option value="transit">Transit (trial)</option></select></label>
             <button className="chip" onClick={() => { setMenu(false); setSettings(!settings); }}>Sign-ins…</button>
             <button className="chip" onClick={() => { setMenu(false); setChoosing(true); }}>Plugins…</button>
+            {models && models.models.length > 0 && <button className="chip" onClick={() => { setMenu(false); setSheet("helpers"); }}>Helper models…</button>}
             <PlaceChoice place={state.project.place} git={state.folder.git} pick={setPlace} />
             <p className="path" title={state.folder.path}>{state.folder.path}</p>
             {ON_THIS_MAC && <button className="chip" title={state.project.path} onClick={() => { setMenu(false); post(`projects/${id}/show-folder`).catch(fail); }}><Icon name="folder" />Open project in Finder</button>}
-            {removed.length + removedItems.length + removedTabs.length > 0 && <h2>Removed</h2>}
-            {removedTabs.map((one) => <div key={one.id}><span>Canvas “{one.name}”</span><button className="chip" onClick={() => void tabCall(one.id, "restore").then((done) => done && goTab(one.id))}>Restore</button></div>)}
-            {removed.map((item) => <div key={item.id}><span>{nameOf(item)}</span><button className="chip" onClick={() => act.restore([item.id])}>Restore</button></div>)}
-            {removedItems.map((item) => <div key={item.id}><span>{item.title}</span><button className="chip" onClick={() => post(`projects/${id}/item/${item.id}/restore`).catch(fail)}>Restore</button><button className="ib" onClick={() => act.trashItem(item.id)} aria-label={`Move ${item.title} to the Trash`} title={item.own && item.path ? "Move its file to the Trash" : "Take it out of this list"}><Icon name="trash" /></button></div>)}
+            {binned > 0 && <button className="chip" onClick={() => { setMenu(false); setSheet("bin"); }}><Icon name="trash" />Bin ({binned})…</button>}
           </div>
         )}
         {state.folder.became && !toldGit && (
@@ -576,6 +576,10 @@ export function ProjectView({ id }: { id: string }) {
           </div>
         </main>
         {choosing && <PluginSettings plugins={plugins} set={setPlugins} close={() => setChoosing(false)} />}
+        {sheet === "helpers" && models && <HelperModels state={models} pick={(helpers) => void post<ModelsState>("helpers", helpers).then(setModels, fail)} close={() => setSheet(undefined)} />}
+        {sheet === "bin" && <Bin tabs={removedTabs} conversations={removed} items={removedItems} close={() => setSheet(undefined)}
+          restoreTab={(one) => void tabCall(one, "restore").then((done) => done && goTab(one))} restoreItem={(one) => void post(`projects/${id}/item/${one}/restore`).catch(fail)}
+          empty={async (ids) => { for (const one of ids) await post(`projects/${id}/item/${one}/trash`); }} />}
         {jump && <Jump state={whole} tab={tab} close={() => setJump(false)} go={(to) => { setJump(false); act.select(to); }} />}
         <PassageAsk conversations={visible} current={current?.id} conversationOf={(exchange) => state.exchanges.find((one) => one.id === exchange)?.conversationId} />
         <GoTo select={act.select} />

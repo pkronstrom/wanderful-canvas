@@ -25,10 +25,10 @@ const clean = (address: string) => address.replace(/([?&])utm_source=openai(&|(?
 
 /**
  * Lets OpenAI search the web, with the sign-in for OpenAI. Only pages it already has are looked at: were it to open
- * addresses itself, a question could carry words from the project to anybody's server.
+ * addresses itself, a question could carry words from the project to anybody's server. `chosen`: the model the user picked for it.
  */
-export async function searchWeb(models: Models, question: string, stop: AbortSignal | undefined): Promise<string> {
-  const model = smallOf(models, "openai");
+export async function searchWeb(models: Models, question: string, stop: AbortSignal | undefined, chosen?: string): Promise<string> {
+  const model = (chosen && models.getModel("openai", chosen)) || smallOf(models, "openai");
   if (!model) throw new UserError("There is no model to search the web with.");
   const late = AbortSignal.timeout(90_000);
   const signal = stop ? AbortSignal.any([stop, late]) : late;

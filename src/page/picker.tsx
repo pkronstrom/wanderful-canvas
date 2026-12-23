@@ -1,30 +1,51 @@
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useCommands } from "./commands.ts";
-import type { ConversationInfo, Mode, ModelInfo, ModelRef, ModelsState, Summaries, Thinking } from "../shared.ts";
+import { Icon } from "./parts.tsx";
+import type { ConversationInfo, Mode, ModelInfo, ModelRef, ModelsState, Helpers, Thinking } from "../shared.ts";
 
 const PROVIDERS: Record<string, string> = { openai: "OpenAI", anthropic: "Claude", local: "Local" };
 const LEVELS: Record<Thinking, string> = { off: "No thinking", minimal: "Thinking: minimal", low: "Thinking: low", medium: "Thinking: medium", high: "Thinking: high", xhigh: "Thinking: extra high", max: "Thinking: max" };
 const keyOf = (model: { provider: string; modelId: string }) => `${model.provider}/${model.modelId}`;
 
-/** Whether collapsed conversations get a summary, and which model of each provider writes them. */
-export function SummaryChoice({ state, pick }: { state: ModelsState; pick(summaries: Summaries): void }) {
-  const { on, models } = state.summaries;
+/** Which model does each small job. They are chosen by themselves, and shown so that the user knows. */
+export function HelperModels({ state, pick, close }: { state: ModelsState; pick(helpers: Helpers): void; close(): void }) {
+  const { helpers } = state;
+  const { on, models, check = {}, search } = helpers;
+  const providers = [...new Set(state.models.map((model) => model.provider))];
+  const one = (job: string, provider: string, chosen: string | undefined, set: (id: string | undefined) => void) => {
+    const own = state.models.filter((model) => model.provider === provider);
+    return (
+      <label key={provider}><span>{PROVIDERS[provider] ?? provider}</span>
+        <select aria-label={`${job}, ${PROVIDERS[provider] ?? provider}`} value={own.some((model) => model.modelId === chosen) ? chosen : ""} onChange={(event) => set(event.target.value || undefined)}>
+          <option value="">{state.small[provider] ? `${state.small[provider]} (usual)` : "The conversation’s own"}</option>
+          {own.map((model) => <option key={model.modelId} value={model.modelId}>{model.name}</option>)}
+        </select>
+      </label>
+    );
+  };
+  const by = (job: string, all: Record<string, string>, set: (all: Record<string, string>) => void) => providers.map((provider) =>
+    one(job, provider, all[provider], (id) => { const { [provider]: _, ...others } = all; set(id ? { ...others, [provider]: id } : others); }));
   return (
-    <>
-      <label title="A small model of the same provider writes one or two sentences when you collapse a conversation"><input type="checkbox" name="summaries" checked={on} onChange={() => pick({ on: !on, models })} />Summarise when collapsed</label>
-      {on && [...new Set(state.models.map((model) => model.provider))].map((provider) => {
-        const own = state.models.filter((model) => model.provider === provider);
-        return (
-          <label className="by" key={provider}>{PROVIDERS[provider] ?? provider}
-            <select aria-label={`Model for summaries, ${PROVIDERS[provider] ?? provider}`} value={own.some((model) => model.modelId === models[provider]) ? models[provider] : ""}
-              onChange={(event) => { const { [provider]: _, ...others } = models; pick({ on, models: event.target.value ? { ...others, [provider]: event.target.value } : others }); }}>
-              <option value="">{state.small[provider] ? `${state.small[provider]} (usual)` : "The conversation’s own"}</option>
-              {own.map((model) => <option key={model.modelId} value={model.modelId}>{model.name}</option>)}
-            </select>
-          </label>
-        );
-      })}
-    </>
+    <Sheet title="Helper models" close={close}>
+      <p>Small, fast models do these jobs. Which one depends on the provider that a conversation uses.</p>
+      <section><b>Judging commands in Auto</b>{by("Judging commands", check, (check) => pick({ ...helpers, check }))}</section>
+      <section><b>Searching the web</b>{providers.includes("openai") ? one("Searching the web", "openai", search, (search) => pick({ ...helpers, search })) : <small>Needs the sign-in for OpenAI.</small>}</section>
+      <section><label><input type="checkbox" name="summaries" checked={on} onChange={() => pick({ ...helpers, on: !on })} /><b>Summing up collapsed conversations</b></label>{on && by("Summing up", models, (models) => pick({ ...helpers, models }))}</section>
+    </Sheet>
+  );
+}
+
+/** A window over the canvas. */
+export function Sheet({ title, close, children }: { title: string; close(): void; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => box.current?.focus(), []);
+  return (
+    <div className="cover" onPointerDown={(event) => { if (event.target === event.currentTarget) close(); }}>
+      <div className="sheet ps" ref={box} tabIndex={-1} role="dialog" aria-label={title} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); close(); } }}>
+        <header><h2>{title}</h2><button className="ib" onClick={close} aria-label="Close" title="Close"><Icon name="close" /></button></header>
+        {children}
+      </div>
+    </div>
   );
 }
 

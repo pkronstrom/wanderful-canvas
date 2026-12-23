@@ -23,6 +23,7 @@ import type { Ask, Mode } from "../shared.ts";
 import { AUTO, BOX, change, subject } from "./parts.ts";
 import type { Leftovers } from "../tools/leftovers.ts";
 import { type Hidden, holdsSecrets, isInside, reading, realPath } from "../tools/rules.ts";
+import { debug } from "../debug.ts";
 import { commandRule } from "../tools/commands.ts";
 import { confined, wasLimited } from "../tools/sandbox.ts";
 import { findFiles, grepFiles } from "../tools/search.ts";
@@ -346,6 +347,8 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
   }
 
   /** Commands that Auto mode ran and its limits stopped. The next time, the user is asked. */
+  /** Decisions of Auto that are in the debug log and may still get an answer. */
+  const logged = new Set<unknown>();
   const limited = new Set<string>();
 
   /** Conversations where a command of the answer now running was cut off. */
@@ -449,6 +452,10 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
           }
           checked = known ?? (await api.memo<Checked>("wanderful.check", await host.check(conversationId, command, context.abortSignal), context));
         }
+        if (!logged.has(api.taskId)) {
+          logged.add(api.taskId);
+          debug("auto", { task: String(api.taskId), conversation: conversationId, command, by: rule.say === "check" ? "checker" : "rule", allow: checked.allow, why: checked.why });
+        }
         // The user may have gone back to asking while the checker was thinking.
         if (checked.allow && host.mode(conversationId) === "auto") {
           const wait = await go();
@@ -469,6 +476,7 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
         changed(conversationId);
         return { sleep: { signals: [Decision.key(key), Look.key(String(looks))] } };
       }
+      if (logged.delete(api.taskId)) debug("auto-answer", { task: String(api.taskId), command: args.command, allow: answer.kind === "value" && answer.value.allow });
       if (answer.kind === "value" && answer.value.allow) {
         if (call.name === "web_search") searching.add(conversationId);
         if (searches) opened.set(conversationId, (opened.get(conversationId) ?? new Set()).add(path!));
@@ -479,6 +487,7 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
     },
     afterTool: async (call, result, api, context) => {
       host.waiting.delete(api.taskId);
+      logged.delete(api.taskId);
       const auto = host.autos.get(api.taskId) ?? (call.name === "bash" ? await api.memo<string>(AUTO, context) : undefined);
       host.autos.delete(api.taskId);
       // Right away, not after the round: the next call of the same answer must not go ahead on an earlier yes.
@@ -491,6 +500,7 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
       const said = result.output?.map((item) => (item.type === "text" ? item.text : "")).join("\n") ?? "";
       let { output } = result;
       if (result.isError && confined(root, "") && wasLimited(said)) {
+        debug("auto-limited", { task: String(api.taskId), command: (call.arguments as Record<string, unknown>).command });
         limited.add(`${api.conversationId} ${String((call.arguments as Record<string, unknown>).command)}`);
         output = [...(output ?? []), { type: "text" as const, text: LIMITED }];
       }

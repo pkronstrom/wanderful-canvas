@@ -225,7 +225,11 @@ export type SignIn = {
   failed?: string;
 };
 /** `suggested`: what a conversation without a model gets, the last one used if it is still there. */
-/** Short summaries on collapsed conversations. `models`: the one that writes them, by provider. A provider without one uses its small model, or else the conversation's own. */
-export type Summaries = { on: boolean; models: Record<string, string> };
+/**
+ * The small models that help along. `on` and `models`: short summaries on collapsed conversations, and what writes them. `check`:
+ * what judges commands in Auto. Both by provider: one without a choice uses its small model, or else the conversation's own.
+ * `search`: the model of OpenAI that searches the web.
+ */
+export type Helpers = { on: boolean; models: Record<string, string>; check?: Record<string, string>; search?: string };
 /** `small`: the names of the small models that are known, by provider. */
-export type ModelsState = { summaries: Summaries; small: Record<string, string>; signIn: SignIn; models: ModelInfo[]; suggested?: ModelRef };
+export type ModelsState = { helpers: Helpers; small: Record<string, string>; signIn: SignIn; models: ModelInfo[]; suggested?: ModelRef };

@@ -6,7 +6,7 @@ import { createModels, createProvider, getSupportedThinkingLevels, type Models, 
 import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
 import type { Credential, CredentialStore } from "@earendil-works/pi-ai";
-import type { ModelInfo, ModelRef, ModelsState, Summaries } from "../shared.ts";
+import type { ModelInfo, ModelRef, ModelsState, Helpers } from "../shared.ts";
 
 export type { Models };
 
@@ -152,10 +152,10 @@ export class ModelAccess {
     const last = await this.settings.setting<ModelRef>("model");
     const lastThere = last && models.some((model) => model.provider === last.provider && model.modelId === last.modelId);
     const first = firstChoice(models);
-    const summaries = await this.settings.setting<Summaries>("summaries");
+    const helpers = await this.settings.setting<Helpers>("summaries");
     return {
       models,
-      summaries: { on: summaries?.on === true, models: summaries?.models ?? {} },
+      helpers: { on: helpers?.on === true, models: helpers?.models ?? {}, check: helpers?.check ?? {}, search: helpers?.search },
       small: Object.fromEntries([...new Set(models.map((model) => model.provider))].flatMap((provider) => smallOf(this.models, provider)?.name ? [[provider, smallOf(this.models, provider)!.name]] : [])),
       suggested: lastThere ? last : first && { provider: first.provider, modelId: first.modelId },
       signIn: {
@@ -168,10 +168,10 @@ export class ModelAccess {
     };
   }
 
-  /** Whether collapsed conversations get a summary, and by which model of each provider. */
-  async setSummaries({ on, models }: Summaries): Promise<void> {
-    const known = (provider: string, id: string) => !!this.models.getModel(provider, id);
-    await this.settings.set("summaries", { on, models: Object.fromEntries(Object.entries(models).filter(([provider, id]) => known(provider, id))) });
+  /** Which models help along, and whether collapsed conversations get a summary. Kept where only the summaries were at first. */
+  async setHelpers({ on, models, check = {}, search }: Helpers): Promise<void> {
+    const known = (all: Record<string, string>) => Object.fromEntries(Object.entries(all).filter(([provider, id]) => !!this.models.getModel(provider, id)));
+    await this.settings.set("summaries", { on, models: known(models), check: known(check), search: search && this.models.getModel("openai", search) ? search : undefined });
   }
 
   async setKey(provider: "openai" | "anthropic", key: string): Promise<void> {

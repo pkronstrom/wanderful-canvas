@@ -118,9 +118,9 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
     }
     if (area === "pick-folder" && method === "POST") return { path: await pickFolder() };
     if (area === "models" && method === "GET") return access.state();
-    if (area === "summaries" && method === "POST") {
-      const models = Object.entries((body.models ?? {}) as Record<string, unknown>).filter((one): one is [string, string] => typeof one[1] === "string").slice(0, 20);
-      await access.setSummaries({ on: body.on === true, models: Object.fromEntries(models) });
+    if (area === "helpers" && method === "POST") {
+      const byProvider = (from: unknown) => Object.fromEntries(Object.entries((from ?? {}) as Record<string, unknown>).filter((one): one is [string, string] => typeof one[1] === "string").slice(0, 20));
+      await access.setHelpers({ on: body.on === true, models: byProvider(body.models), check: byProvider(body.check), search: typeof body.search === "string" ? body.search : undefined });
       return access.state();
     }
     if (area === "sign-in" && method === "POST" && id) {

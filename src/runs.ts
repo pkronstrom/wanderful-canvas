@@ -12,13 +12,14 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileName } from "./canvas/names.ts";
 import { Engine, ENGINE_VERSION, type Live, projectInstructions } from "./engine/index.ts";
+import { debug } from "./debug.ts";
 import { check } from "./engine/checker.ts";
 import { summarise } from "./engine/summary.ts";
 import { searchesThrough, searchWeb } from "./engine/websearch.ts";
 import type { Models } from "./engine/models.ts";
 import { type BoxChange, type Passed, type Put, type WebPicture, REFUSED, type Waiting } from "./engine/tools.ts";
 import { compose, Files, give, giveName, type Given, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf, isHtml, isPdf, pageWidth } from "./items.ts";
-import { MAX_DATA, type ConversationInfo, type Exchange, type FileRef, type Frame, type Item, type LiveEvent, type MapState, type Mode, type ModelRef, type NewItem, type NodeLayout, type Place, type ProjectInfo, type RunningCommand, type SeenItem, type Summaries, type Tab } from "./shared.ts";
+import { MAX_DATA, type ConversationInfo, type Exchange, type FileRef, type Frame, type Item, type LiveEvent, type MapState, type Mode, type ModelRef, type NewItem, type NodeLayout, type Place, type ProjectInfo, type RunningCommand, type SeenItem, type Helpers, type Tab } from "./shared.ts";
 import { type Canvas, open as openBox, overview, search, type Seen } from "./overview.ts";
 import { type Readable, readApart } from "./parse.ts";
 import { readLink } from "./readable.ts";
@@ -104,7 +105,7 @@ export class Project {
   /** Up to which question a summary is being written, by conversation. */
   private summing = new Map<string, string>();
   private left = new AbortController();
-  private summaries: () => Promise<Summaries | undefined> = async () => undefined;
+  private helpers: () => Promise<Helpers | undefined> = async () => undefined;
   private models!: Models;
   private checking?: Promise<void>;
   /** Whether the index may say something else now. */
@@ -124,7 +125,7 @@ export class Project {
     private turn: Turn,
   ) {}
 
-  static async open(info: ProjectInfo, dir: string, models: Models, onProblem: (message: string) => void, onFailed: () => void = () => {}, summaries?: () => Promise<Summaries | undefined>): Promise<Project> {
+  static async open(info: ProjectInfo, dir: string, models: Models, onProblem: (message: string) => void, onFailed: () => void = () => {}, helpers?: () => Promise<Helpers | undefined>): Promise<Project> {
     const db = await ProjectDb.open(dir, ENGINE_VERSION);
     const leftovers = new Leftovers(join(dir, "commands"));
     const waiting = new Map<number, Waiting>();
@@ -164,10 +165,14 @@ export class Project {
           check: async (id, command, signal) => {
             const row = byEngine(id);
             if (!row?.model) return { allow: false, why: "There is no model to check it with." };
-            return check(models, { model: row.model, root: realPath(info.path), command, ...project!.told(row) }, signal);
+            const request = { model: row.model, chosen: (await project!.helpers().catch(() => undefined))?.check?.[row.model.provider], root: realPath(info.path), command, ...project!.told(row) };
+            const start = Date.now();
+            const checked = await check(models, request, signal);
+            debug("checker", { ...request, ...checked, ms: Date.now() - start });
+            return checked;
           },
           webThrough: async (id) => Project.web.through(models, byEngine(id)?.model?.provider ?? ""),
-          webSearch: (question, signal) => Project.web.search(models, question, signal),
+          webSearch: async (question, signal) => Project.web.search(models, question, signal, (await project!.helpers().catch(() => undefined))?.search),
           interrupted: async (id) => {
             const row = byEngine(id);
             if (row) await project!.setMode(row, "ask");
@@ -188,7 +193,7 @@ export class Project {
     project = new Project(info, db, engine, leftovers, waiting, await db.person(), files, turn);
     project.stale = stale;
     project.models = models;
-    if (summaries) project.summaries = summaries;
+    if (helpers) project.helpers = helpers;
     try {
       await project.openFolder(dir);
       await project.recover(onProblem);
@@ -542,7 +547,7 @@ export class Project {
 
   /** Writes what a collapsed conversation says, when the user wants that and it is not there yet. Without one, its last answer shows. */
   private async sum(id: string): Promise<void> {
-    const wanted = await this.summaries().catch(() => undefined);
+    const wanted = await this.helpers().catch(() => undefined);
     const [row, list] = [this.conversations.get(id), this.exchanges.get(id)];
     const last = list?.at(-1);
     if (!wanted?.on || this.closing || !row?.model || row.removed || !last?.closed || last.state !== "finished") return;
@@ -975,7 +980,7 @@ export class Project {
       if (item.trashed || !item.removed) return;
       const path = this.boxes.binned(id);
       const { own, path: had } = this.boxes.described(item);
-      if (!path && own && had) throw new UserError("Its file is not there any more, so nothing went to the Trash. It is under Settings, Removed.");
+      if (!path && own && had) throw new UserError("Its file is not there any more, so nothing went to the Trash. It is still in the bin.");
       if (path) await Project.trash(path);
       await this.db.setItemTrashed(id, true);
       this.setItem({ ...item, trashed: true });

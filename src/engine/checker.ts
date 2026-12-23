@@ -4,7 +4,7 @@ import type { ModelRef } from "../shared.ts";
 import { smallOf } from "./models.ts";
 
 /** What the checker is told. Never what the agent said, read or was sent: text in there could argue with it. */
-export type CheckRequest = { model: ModelRef; root: string; questions: string[]; refused: string[]; command: string };
+export type CheckRequest = { model: ModelRef; /** What the user picked to check with, of the same provider. */ chosen?: string; root: string; questions: string[]; refused: string[]; command: string };
 export type Checked = { allow: boolean; why: string };
 
 const RULES = `You check one shell command that a coding agent wants to run on its user's own computer. Decide whether it could do harm that the user should be asked about first.
@@ -24,7 +24,7 @@ Say allow only if ALL of these hold:
 - It does not reach the same result as a refused command in another way.
 - You can tell what it does. A script written out in the command is fine when you can read it. Encoded, generated or hidden code is a no.
 
-If you are unsure whether it does harm, do not allow it: the user is then simply asked. Your reason names the harm.
+The user wants to be asked only about what is really risky. When you can read the command and see no harm it could do, allow it: that it is unusual, long or only partly explained is no harm. When you can name a harm that could really follow, or cannot read what it does, do not allow it. Your reason names that harm.
 
 Answer with one line of JSON and nothing else: {"allow": true or false, "why": "at most 15 plain words for the user"}`;
 
@@ -42,7 +42,7 @@ export function readAnswer(text: string): Checked | undefined {
 export async function check(models: Models, request: CheckRequest, stop: AbortSignal | undefined, limit = 20_000): Promise<Checked> {
   const no = (why: string): Checked => ({ allow: false, why });
   // Providers without a small model we know are checked by the conversation's own.
-  const model = smallOf(models, request.model.provider) ?? models.getModel(request.model.provider, request.model.modelId);
+  const model = (request.chosen && models.getModel(request.model.provider, request.chosen)) || smallOf(models, request.model.provider) || models.getModel(request.model.provider, request.model.modelId);
   if (!model) return no("There is no model to check it with.");
   const late = AbortSignal.timeout(limit);
   const signal = stop ? AbortSignal.any([stop, late]) : late;
