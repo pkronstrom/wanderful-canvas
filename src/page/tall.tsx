@@ -13,6 +13,12 @@ const marked = (node: HTMLElement) => [...node.querySelectorAll<HTMLElement>("[d
 /** The question field comes and goes with the choice, so this much too high is no reason to offer anything. */
 const SPARE = 64;
 
+/**
+ * A box of words has a height that it may take, and is lower when it holds less: the question field comes and goes, and would
+ * leave an empty strip behind. So making it higher than its words does nothing.
+ */
+export const highest = (node: HTMLElement | null | undefined) => (node?.style.maxHeight ? bestHeight(node) : Infinity);
+
 /** How high a box has to be to show all that is in it, and no higher. */
 export function bestHeight(node: HTMLElement): number {
   const parts = marked(node);

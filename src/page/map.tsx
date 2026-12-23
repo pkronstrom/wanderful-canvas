@@ -1,4 +1,5 @@
 import { answerOf, copiesOf, wholeOf } from "./copy.ts";
+import { highest } from "./tall.tsx";
 import { type PointerEvent as ReactPointer, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { pathOf } from "../path.ts";
 import type { ConversationInfo, Exchange, MapState, Mark, NodeLayout, PluginInfo } from "../shared.ts";
@@ -897,7 +898,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
       // Its far edges go to the grid.
       const line = (from: number, size: number) => (snap && !event.altKey ? toGrid(from + size) - from : size);
       const { x, y, w, h } = now.from;
-      setDrag({ ...now, to: { ...now.from, w: Math.max(200, line(x, w + dx / z)), h: tall(now.id) ? Math.max(isOpen(now.id) ? 140 : 100, line(y, h + dy / z)) : h } });
+      setDrag({ ...now, to: { ...now.from, w: Math.max(200, line(x, w + dx / z)), h: tall(now.id) ? Math.min(Math.max(isOpen(now.id) ? 140 : 100, line(y, h + dy / z)), highest(world.current?.querySelector<HTMLElement>(`.node[data-node="${escape(now.id)}"]`))) : h } });
     }
     else {
       setPointer(at(event));

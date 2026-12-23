@@ -103,7 +103,7 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
   return (
     <section ref={root}
       className={`node ${open ? "" : "low"} ${active ? "on" : ""} ${lit ? "lit" : ""} ${layout?.locked ? "locked" : ""}`} data-node={id} data-branch={conversation.from ? "" : undefined} tabIndex={-1} aria-label={`${title}. ${status.label}`} aria-current={active || undefined}
-      style={{ left: x, top: y, zIndex: status.kind === "asking" ? WAITS : zIndexOf(z), width: (open ? layout?.w : layout?.lowW) ?? WIDTH, height: open ? layout?.h : lowH, maxHeight: open && !layout?.h ? USUAL : undefined, visibility: hidden ? "hidden" : undefined, ["--bc" as string]: hue }}
+      style={{ left: x, top: y, zIndex: status.kind === "asking" ? WAITS : zIndexOf(z), width: (open ? layout?.w : layout?.lowW) ?? WIDTH, height: open ? undefined : lowH, maxHeight: open ? (layout?.h ?? USUAL) : undefined, visibility: hidden ? "hidden" : undefined, ["--bc" as string]: hue }}
     >
       <header className="hd" data-drag={id} onDoubleClick={() => !renaming && act.openReader(id)}>
         <Icon name={conversation.from ? "branch" : "agent"} />
