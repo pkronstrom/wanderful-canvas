@@ -7,12 +7,21 @@ function To({ address, children }: { address: string; children: React.ReactNode 
   return <a href={address} target="_blank" rel="noopener noreferrer" title={address}>{children}</a>;
 }
 
+/** The address of a box in one line. The site is always whole, because it says where the link leads. The rest is cut, and shown when it is pointed at. */
+export function Address({ address }: { address: string }) {
+  const host = hostOf(address);
+  const rest = address.slice(address.indexOf("//") + 2).replace(/^[^/?#]*/, "").replace(/^\/$/, "");
+  return <a className="addr" href={address} target="_blank" rel="noopener noreferrer" title={address}><span>{host || address}</span>{host && rest && <span>{rest}</span>}</a>;
+}
+
 /** So much of a title fits in the head of a box. A longer one is cut there, so the card has it too. */
 const FITS = 30;
 
 /** What a plugin found behind a link. All of it is only words, and the address below it comes from the box and not from the card. */
 export function LinkCard({ item, large = false }: { item: Item; large?: boolean }) {
-  const { title, subtitle, facts, summary, links, picture } = item.card!;
+  const { title, subtitle, facts, summary, picture } = item.card!;
+  // The box has its own address already.
+  const links = item.card!.links.filter((one) => one.address !== item.text);
   const { address } = useFile(picture);
   return (
     <div className={`lcard ${large ? "large" : title === item.title && title.length <= FITS ? "same" : ""}`} data-passage={item.id}>
@@ -26,7 +35,7 @@ export function LinkCard({ item, large = false }: { item: Item; large?: boolean 
       </div>
       {summary && <p className="lc2">{summary}</p>}
       {links.length > 0 && <ul>{links.map(({ label, address }, at) => <li key={at}><To address={address}>{label}</To> <small>{hostOf(address)}</small></li>)}</ul>}
-      <p className="lc3"><To address={item.text}>{item.text}</To></p>
+      <p className="lc3">{large ? <To address={item.text}>{item.text}</To> : <Address address={item.text} />}</p>
     </div>
   );
 }

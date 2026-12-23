@@ -9,7 +9,7 @@ import type { Due } from "../path.ts";
 import { hostOf, PluginCard, usePlugin } from "./plugin.tsx";
 import { isTable } from "./table.tsx";
 import { useFile } from "./item-file.ts";
-import { LinkCard } from "./link-card.tsx";
+import { Address, LinkCard } from "./link-card.tsx";
 import { useCommands, useViewing } from "./commands.ts";
 import { zIndexOf } from "./layout.ts";
 import { LockMark, MoreButton, RemoveButton } from "./menu.tsx";
@@ -63,7 +63,7 @@ function LinkBody({ item }: { item: Item }) {
         : address
           ? <button className="play poster" onClick={() => setPlaying(true)} aria-label="Play from YouTube" title="Play from YouTube"><img src={address} alt="" draggable={false} /><span><Icon name="play" /></span></button>
           : <button className="play" onClick={() => setPlaying(true)}><Icon name="play" />Play from YouTube</button>)}
-      <p className="what"><a href={item.text} target="_blank" rel="noopener noreferrer">{item.text}</a></p>
+      <p className="what"><Address address={item.text} /></p>
       <Found item={item} />
     </>
   );
@@ -314,7 +314,7 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, z, hidden, 
     setSending(false);
   };
   /** Words take no more room than they need. What is drawn fills the height that it was given. */
-  const words = item.kind === "note" && !plugin && !isPage(item) && !isSketch(item);
+  const words = (item.kind === "note" && !plugin && !isPage(item) && !isSketch(item)) || (item.kind === "link" && (!!item.card || !videoOf(item.text)));
   return (
     <section className={`node item is-${isSketch(item) ? "sketch" : isPage(item) ? "page" : item.kind} ${open ? "" : "low"} ${active ? "on" : ""} ${lit ? "lit" : ""} ${layout?.locked ? "locked" : ""}`} data-node={id} tabIndex={-1} aria-label={title} aria-current={active || undefined}
       style={{ left: x, top: y, zIndex: zIndexOf(z), width: (open ? layout?.w : layout?.lowW) ?? (open && isPage(item) ? pageWidth(item) : ITEM_WIDTH), [words ? "maxHeight" : "height"]: open ? layout?.h : undefined, visibility: hidden ? "hidden" : undefined }}>
