@@ -1,7 +1,7 @@
 import L from "leaflet";
 import type { Heard, Init } from "../../../src/plugin-api.ts";
 import { answered, ask, dress, el, mapOn, remember, resumed, say, talkThrough } from "./frame.ts";
-import { hitsOf, isPoint, kmText, newId, type Place, placeOf, type Plan, type Proposal, readPlan, readProposal, readSpot, stepsOf, suggest, totalOf, wayOf, withOrder, without, withPlace, wordsFor, writePlan } from "./plan.ts";
+import { creditOf, hitsOf, isPoint, kmText, newId, type Place, placeOf, type Plan, type Proposal, readPlan, readProposal, readSpot, stepsOf, suggest, totalOf, wayOf, withOrder, without, withPlace, wordsFor, writePlan } from "./plan.ts";
 import { startTrack } from "./track.ts";
 
 let begun = false;
@@ -55,11 +55,17 @@ function start(init: Init) {
     if (all.isValid()) map.fitBounds(all, { padding: large ? [50, 50] : [24, 24], maxZoom: 15, animate: false });
     else map.setView([50, 15], large ? 4 : 3, { animate: false });
   };
+  let credit = "";
   const draw = () => {
     drawn.clearLayers();
+    // Leaflet counts them, and names one only once when the map pictures are from there too.
+    if (credit) map.attributionControl?.removeAttribution(credit);
+    credit = "";
     if (!plan) return;
     const colour = (name: string) => style.colours[name] || "#1d4f80";
     const shown = proposal?.plan ?? plan;
+    credit = creditOf(shown);
+    if (credit) map.attributionControl?.addAttribution(credit);
     for (const one of foreign()) one.addTo(drawn);
     for (const { from, to, leg } of stepsOf(shown)) {
       const line = leg?.line?.map(([lng, lat]) => [lat, lng] as [number, number]);
@@ -77,7 +83,7 @@ function start(init: Init) {
   const show = () => {
     draw();
     if (large) panel();
-    else document.getElementById("sum")!.textContent = problem || (plan ? [`${plan.places.length} ${plan.places.length === 1 ? "place" : "places"}`, totalOf(plan)].filter(Boolean).join(" · ") : "");
+    else document.getElementById("sum")!.textContent = problem || (plan ? [`${plan.places.length} ${plan.places.length === 1 ? "place" : "places"}`, totalOf(plan), credit].filter(Boolean).join(" · ") : "");
     const words = plan && wordsFor(plan, chosen);
     if (large) say({ type: "selection", label: words?.label ?? "", text: words?.text ?? "" });
   };
@@ -179,7 +185,7 @@ function start(init: Init) {
       panel();
       const leg = { from: from.id, to: to.id, mode: by, by: may.route! };
       try {
-        const { json } = await ask("route", { mode: by, from: `${from.lng},${from.lat}`, to: `${to.lng},${to.lat}` });
+        const { json } = await ask("route", { mode: by, vehicle: by === "driving" ? "car" : by, from: `${from.lng},${from.lat}`, to: `${to.lng},${to.lat}` });
         const way = wayOf(json);
         if (!way) throw new Error("no way was found");
         got.push({ ...leg, ...way });

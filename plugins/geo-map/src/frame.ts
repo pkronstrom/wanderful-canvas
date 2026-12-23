@@ -1,6 +1,6 @@
 import L from "leaflet";
 import type { Init, Said, WebAnswer } from "../../../src/plugin-api.ts";
-import { isPoint } from "./plan.ts";
+import { isPoint, OSM } from "./plan.ts";
 
 /** Makes an element. Words go in as text, never as HTML: names come from searches, files and agents. */
 export function el<K extends keyof HTMLElementTagNameMap>(name: K, more: Partial<Omit<HTMLElementTagNameMap[K], "style">> & Record<string, unknown> = {}, ...inside: (Node | string | false | undefined)[]): HTMLElementTagNameMap[K] {
@@ -49,7 +49,7 @@ export function mapOn(paper: HTMLElement, { large, may }: Init): L.Map {
         return tile;
       },
     });
-    new (Tiles as unknown as new (options: L.GridLayerOptions) => L.GridLayer)({ attribution: may.tiles === "tile.openstreetmap.org" ? "© OpenStreetMap contributors" : `Map: ${may.tiles}`, noWrap: false }).addTo(map);
+    new (Tiles as unknown as new (options: L.GridLayerOptions) => L.GridLayer)({ attribution: may.tiles === "tile.openstreetmap.org" ? OSM : `Map: ${may.tiles}`, noWrap: false }).addTo(map);
   } else {
     // Without map pictures: a plain grid, so that moving and zooming can be seen.
     const Grid = L.GridLayer.extend({ createTile: () => el("div", { className: "cell" }) });

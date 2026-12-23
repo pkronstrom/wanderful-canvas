@@ -64,7 +64,7 @@ export function startTrack(init: Init) {
     const measured = measure(shown);
     if (!large) return void (sum.textContent = problem || sumOf(measured, gpx));
     say({ type: "selection", ...wordsFor(shown, measured, gpx) });
-    side.replaceChildren(...(problem ? [el("p", { role: "alert" }, problem)] : inside(measured)), el("p", { className: "only" }, el("small", {}, "This file is only shown here. Nothing changes it.")));
+    side.replaceChildren(...(problem ? [el("p", { role: "alert" }, problem)] : inside(measured)), el("p", { className: "only" }, el("small", {}, "This file is only read here, never changed.")));
   };
   const inside = (measured: Measure): Node[] => [
     ...(shown.length ? [figures(measured)] : []),
@@ -159,7 +159,7 @@ function profile({ km, heights, climb }: Measure, point: (at: Height) => void): 
   path("height", line);
 
   const said = (at: Height) => `${kmText(at.km)}, ${metres(at.ele)} high`;
-  const words = el("p", { className: "place" }, "Point at the heights to see the place on the map.");
+  const words = el("p", { className: "place" }, "Point here to see the place");
   const cursor = el("i", { hidden: true });
   const slider = el("div", { className: "profile", tabIndex: 0, role: "slider", ariaLabel: "Place on the way", ariaValueMin: "0", ariaValueMax: km.toFixed(2), ariaValueNow: "0", ariaValueText: said(all[0]!) }, svg, cursor);
   let now = 0;

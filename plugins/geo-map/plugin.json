@@ -37,7 +37,7 @@
       "web": true,
       "why": "Get directions between stops",
       "learns": "where your stops are",
-      "every": 250
+      "every": 1100
     }
   }
 }

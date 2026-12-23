@@ -157,23 +157,29 @@ export type Measure = { km: number; heights: Height[][]; climb?: { up: number; d
 /**
  * How climb is worked out. A device is wrong about the height by some metres, up and down again at every point, and adding all of that up
  * can give many times the real climb. So:
- * 1. Each height becomes the average of the points up to 30 m before and after it on the way. Points that lie farther apart, as in a
- *    planned route, stay as they are.
+ * 1. Each height becomes the average of the points up to 30 m before and after it on the way. A device that writes seldom has too few of
+ *    them there, so the next two on each side are used too, as long as they are within 150 m. Points farther apart stay as they are.
  * 2. Going up counts only once it is 5 m from the last low to the next high, and then all of it. The same for down.
- * It leaves out real bumps of less than 5 m, and rounds off a sharp top by a metre or two. Slow drift of the device over more than 5 m
+ * It leaves out real bumps of less than 5 m, and rounds off a sharp top by some metres. Slow drift of the device over more than 5 m
  * still counts, since nothing in the file tells it from a hill.
  */
 const NEAR = 0.03;
+const FAR = 0.15;
+const BESIDE = 2;
 const SWING = 5;
 /** Recordings that go on this close to where the last one ended, in km, are one stretch: some devices start a new one at each rest. */
 const SAME = 0.1;
 
 export function smooth(heights: readonly Height[]): Height[] {
-  let [from, to, sum] = [0, 0, 0];
-  return heights.map((one) => {
-    while (to < heights.length && heights[to]!.km <= one.km + NEAR) sum += heights[to++]!.ele;
-    while (heights[from]!.km < one.km - NEAR) sum -= heights[from++]!.ele;
-    return { ...one, ele: sum / (to - from) };
+  const sums = [0];
+  for (const { ele } of heights) sums.push(sums.at(-1)! + ele);
+  let [from, to] = [0, 0];
+  const belongs = (one: number, at: number) => { const far = Math.abs(heights[one]!.km - heights[at]!.km); return far <= NEAR || (far <= FAR && Math.abs(one - at) <= BESIDE); };
+  return heights.map((one, at) => {
+    while (!belongs(from, at)) from++;
+    to = Math.max(to, at);
+    while (to + 1 < heights.length && belongs(to + 1, at)) to++;
+    return { ...one, ele: (sums[to + 1]! - sums[from]!) / (to + 1 - from) };
   });
 }
 /** Adds up the ways between lows and highs that are at least `SWING` apart. */
@@ -311,7 +317,7 @@ export const mainLines = ({ lines }: Gpx): Line[] => { const tracks = lines.filt
 export const countText = (count: number, one: string) => `${count.toLocaleString("en")} ${one}${count === 1 ? "" : "s"}`;
 /** In one line, under the small map. */
 export function sumOf({ km, climb }: Measure, gpx: Gpx): string {
-  return [...(gpx.lines.length ? [kmText(km)] : []), ...(climb ? [`${metres(climb.up)} up`, `${metres(climb.down)} down`] : []), ...(gpx.lines.length ? [] : [countText(gpx.marks.length, "place")])].join(" · ");
+  return [...(gpx.lines.length ? [kmText(km)] : []), ...(climb ? [`${metres(climb.up)} up`, `${metres(climb.down)} down`] : []), ...(gpx.lines.length ? [] : [countText(gpx.marks.length, "place")]), ...(gpx.cut ? ["ends in the middle"] : [])].join(" · ");
 }
 
 const spot = ({ lat, lng }: Point) => `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
