@@ -35,7 +35,9 @@ export function useSettings(fail: (error: unknown) => void, needed = true) {
     const timer = setInterval(reload, 1500);
     return () => clearInterval(timer);
   }, [pending, reload]);
-  return { look, setLook, models, setModels, plugins, setPlugins, services, setServices, modelError, pluginError };
+  // A plugin can give models, which come and go with it.
+  const changePlugins = useCallback((all: PluginInfo[]) => { setPlugins(all); reload(); }, [reload]);
+  return { look, setLook, models, setModels, plugins, setPlugins: changePlugins, services, setServices, modelError, pluginError };
 }
 
 export function useSettingsShortcut(open: () => void) {

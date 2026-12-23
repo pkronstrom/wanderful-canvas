@@ -5,6 +5,7 @@ import { Icon } from "./parts.tsx";
 import { get, messageOf, post } from "./api.ts";
 import { HERE } from "./look.ts";
 import { forgetPages } from "./plugin.tsx";
+import { ServedModels } from "./served.tsx";
 
 /** `id`: the plugin that it is about, where a problem is shown. */
 type Call = (path: string, body?: unknown, id?: string) => Promise<boolean>;
@@ -118,6 +119,7 @@ function Installed({ plugin: one, update, call, error }: { plugin: PluginInfo; u
       {one.types.length > 0 && <div role="group" aria-label="Kinds of links">
         {one.types.map(({ id: type, name, shows, on }) => <Tick key={type} on={on} set={(on) => void run("set", { type: { id: type, on } })} says={shows}>{name}</Tick>)}
       </div>}
+      {one.serves && <ServedModels plugin={id} on={`${enabled} ${one.wants.map(({ on }) => on)}`} />}
       {(one.wants.length > 0 || one.agents) && <details><summary>Choose one by one</summary>
         {usedOf(one).map((want) => <Want key={want.name} want={want} on={want.on} set={(on) => void run("set", { want: { name: want.name, on }, stamp })}>{!want.program && !want.sound && <Service want={want} run={run} />}</Want>)}
         {one.agents && <Agents says={one.agents.says} on={one.agents.on} set={(agents) => void run("set", { agents, stamp })} />}

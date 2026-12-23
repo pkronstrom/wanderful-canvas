@@ -7,12 +7,13 @@ This describes what works today (`"api": 2`). The types of everything below are 
 
 ## What a plugin can do
 
-It attaches to one or both of these places, called seams:
+It attaches to one or more of these places, called seams:
 
 | Seam | Does | Runs | Example |
 |---|---|---|---|
 | `file.view` | Shows and changes one kind of file, by the end of its name | in a sealed frame on the page | `geo-map`, `diff` |
 | `link.read` | Gives the text behind links to some sites | in a sealed process on the server | `video-transcript` |
+| `models.serve` | Gives chat models that run on this computer | no script: Wanderful starts a program | none here |
 
 ```text
 ┌ Wanderful ───────────────────────────┐     ┌ your script, sealed ───┐
@@ -72,7 +73,7 @@ script depends on the version of Bun, so build with the one that the project use
 |---|---|
 | `id` | Small letters, digits and `-`, starts with a letter. Never change it |
 | `version` | Raise it with every change: a page that is open keeps the script of a version |
-| `attaches` | Each seam at most once: `to`, the script `run`, and what it is `for` |
+| `attaches` | Each seam at most once: `to`, the script `run`, and what it is `for`. `models.serve` has neither script nor `for`, see below |
 | `for` of `file.view` | Ends of file names. Not those that Wanderful shows itself, such as `.md`, `.html`, `.csv`, `.pdf` and pictures |
 | `readOnly` of `file.view` | Optional: those ends from `for` that the plugin only shows and never changes. See below |
 | `agents` of `file.view` | Optional: one line that tells agents how to make a good file of this kind. See below |
@@ -86,7 +87,7 @@ Each want has `why` and `learns`, which the user sees: what it is for, and what 
 
 - **a web address**, `web`: starts with `https://` and a fixed name. `{gaps}` are filled by the plugin, `{key}` only by Wanderful. `true` means that
   the user gives an address. `every` is the least time between two requests, in milliseconds. The answer is JSON or a picture.
-- **a program**, `program` and `words`, only with `link.read`. See below.
+- **a program**, `program` and `words`, only with `link.read` and `models.serve`. See below.
 - **sound**, `"gives": "sound"`, only with `link.read`: a program that writes one file, or `"web": "any"`. See below.
 
 A manifest that names something unknown is not installed, and Settings says why.
@@ -251,6 +252,38 @@ sound: { want: "sound", values: { address: "https://files.example.com/episode.mp
   The answer is `{ printed, files }`: what it printed, and the text files it left there.
 - Limits: 90 seconds, 20 MB, 20 files, one program at a time.
 - A program that is not there cannot be allowed, and has to be allowed again when it moves. Say in the README what works without it.
+
+## models.serve: only a manifest
+
+The models stand in the usual list, under "On this Mac". The server speaks as OpenAI's does (`/v1/models`, `/v1/chat/completions`).
+
+```json
+"attaches": [{
+  "to": "models.serve", "at": "http://127.0.0.1:9000/v1", "start": "serve",
+  "models": [{ "id": "Small-8B-4bit", "word": "small-8b", "name": "Small 8B", "context": 32768, "thinks": true }]
+}],
+"wants": {
+  "serve": {
+    "program": "my-server", "words": ["serve", "{model}", "--port", "9000"],
+    "why": "Start and stop the model that you ask", "learns": "nothing"
+  }
+}
+```
+
+| Field | What it is |
+|---|---|
+| `at` | Where the server listens: `http`, on this computer, with a port |
+| `start` | The want that is the server. It goes on running until it is told to end, and ends what it started itself |
+| `id` | What the server calls the model in `/v1/models` |
+| `word` | What `{model}` becomes, when the program knows the model by another name. No other gap is filled |
+| `context` | In tokens, as the server is started |
+| `thinks` | Optional: it can think first, switched by `enable_thinking` for its chat template |
+
+- A question starts the model, and the conversation says so. Ten minutes without a question, or the end of Wanderful, stop it.
+- One model at a time for each address. Another one waits until the first has answered, and then takes its place.
+- Summaries and the judge of Auto use a model that is there. They never start or swap one.
+- A server that somebody else started at `at` is used when it lists the model, and never stopped. When it does not, the user is told.
+- Another list of models, address or line switches the plugin off until the user agrees again.
 
 ## Rules
 

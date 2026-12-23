@@ -6,13 +6,14 @@ import { type CheckedCard, readCard } from "./cards.ts";
 import { asksOf, hostOf, quoted } from "./consent.ts";
 import { imageType } from "./items.ts";
 import type { Drawn } from "./drawn.ts";
-import { changesOf, type Checked, checkAddress, detailsOf, doesOf, filesOf, PLUGIN_ID as ID, readManifest, seam, typesOf } from "./manifest.ts";
-import type { Answer, Want, WebAnswer } from "./plugin-api.ts";
+import { changesOf, type Checked, checkAddress, detailsOf, doesOf, filesOf, PLUGIN_ID as ID, readManifest, seam, typesOf, wordOf, wordsFor } from "./manifest.ts";
+import type { Answer, Attach, Want, WebAnswer } from "./plugin-api.ts";
 import { fillWords, findProgram, runForSound, runProgram } from "./programs.ts";
 import type { LinkFound } from "./readable.ts";
 import { runSealed } from "./sealed.ts";
 import { soundFromWeb } from "./services/fetch.ts";
 import type { Place, Source } from "./services/jobs.ts";
+import type { Served } from "./services/model-servers.ts";
 import { type PluginAnswer, type PluginInfo, type PluginOffer, type PluginShelf, type PluginWant, type SoundOffer, viewOf } from "./shared.ts";
 import { appDir, privateDir } from "./store/paths.ts";
 
@@ -72,7 +73,8 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
  */
 const onlyReads = (manifest: Checked) => seam(manifest, "file.view")?.readOnly ?? [];
 const agentsOf = (manifest: Checked) => seam(manifest, "file.view")?.agents;
-const placesOf = ({ attaches }: Checked) => attaches.map((one) => ({ to: one.to, for: one.for.toSorted(), readOnly: "readOnly" in one ? one.readOnly!.toSorted() : [] })).sort((a, b) => (a.to < b.to ? -1 : 1));
+const forOf = (one: Attach) => (one.to === "models.serve" ? [one.at, ...one.models.map(wordOf)] : one.for);
+const placesOf = ({ attaches }: Checked) => attaches.map((one) => ({ to: one.to, for: forOf(one).toSorted(), readOnly: "readOnly" in one ? one.readOnly!.toSorted() : [] })).sort((a, b) => (a.to < b.to ? -1 : 1));
 const isTypeOn = (choice: Choice | undefined, id: string) => choice?.types?.[id] !== false;
 /** Whether something is asked for by a type of link that is on. What no type names belongs to the whole plugin. */
 const isUsed = (manifest: Checked, choice: Choice | undefined, name: string) => {
@@ -144,7 +146,7 @@ export class Plugins {
     const wants = this.wants(manifest, choice);
     return {
       ...(view?.agents && { agents: { says: view.agents, on: choice?.agents === view.agents, ...(choice?.agents === "" && { refused: true as const }) } }),
-      id, stamp: stampOf(manifest, wants), name, version, description, enabled: choice?.enabled === true, opens: view?.for ?? [], readOnly: onlyReads(manifest), create: view?.new, does: doesOf(manifest), details: detailsOf(manifest),
+      id, stamp: stampOf(manifest, wants), name, version, description, enabled: choice?.enabled === true, opens: view?.for ?? [], readOnly: onlyReads(manifest), create: view?.new, serves: !!seam(manifest, "models.serve"), does: doesOf(manifest), details: detailsOf(manifest),
       readme: readme.slice(0, 20_000),
       types: typesOf(manifest).map((one) => ({ ...one, on: isTypeOn(choice, one.id) })),
       wants,
@@ -189,6 +191,18 @@ export class Plugins {
       } catch (error) {
         return whyOf(error), [];
       }
+    });
+  }
+
+  /** The models of plugins that are on, and whose program the user allowed. Asked again before each start, because that can be taken back. */
+  served(): Served[] {
+    return this.list().filter(({ enabled }) => enabled).flatMap(({ id: plugin, wants }) => {
+      const manifest = this.manifest(plugin);
+      const one = seam(manifest, "models.serve");
+      const want = one && manifest.wants[one.start];
+      const found = wants.find(({ name, on }) => on && name === one?.start)?.program?.found;
+      if (!one || !want || !("program" in want) || !found) return [];
+      return one.models.map((model): Served => ({ key: `${plugin}/${wordOf(model)}`, plugin, id: model.id, name: model.name, context: model.context, thinks: model.thinks === true, address: one.at, line: [found, ...wordsFor(want.words, model)] }));
     });
   }
 
@@ -438,6 +452,7 @@ export class Plugins {
     const { wants } = this.manifest(id);
     const want = Object.hasOwn(wants, name) ? wants[name]! : undefined;
     if (want?.gives) throw new UserError("Sound is only offered, and never asked for.");
+    if (name === seam(this.manifest(id), "models.serve")?.start) throw new UserError("This program is only for the models.");
     if (!want || !("program" in want)) return this.ask(id, name, values);
     const words = fillWords(want.words, values, address);
     const wait = Plugins.programs;

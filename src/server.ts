@@ -9,12 +9,13 @@ import { Changed, UserError } from "./errors.ts";
 import { imageType } from "./items.ts";
 import { type AlwaysOffer, type ItemKind, type LiveEvent, type Mode, type ModelRef, type NodeLayout, type Place, type PluginAnswer, THINKING, type Thinking } from "./shared.ts";
 import type { Jobs } from "./services/jobs.ts";
+import type { ModelServers } from "./services/model-servers.ts";
 import type { Services } from "./services/services.ts";
 import type { AppDb } from "./store/app-db.ts";
 import { allowByHand, listAllowed, offersByHand, removeAllowed } from "./tools/allowed.ts";
 
 export type Page = { html: string; js: string; css: string };
-type Options = { port: number; secret: string; page: Page; projects: Projects; access: ModelAccess; db: AppDb; services: Services; jobs: Jobs; also?: string };
+type Options = { port: number; secret: string; page: Page; projects: Projects; access: ModelAccess; db: AppDb; services: Services; jobs: Jobs; served: ModelServers; also?: string };
 type Body = Record<string, unknown>;
 
 const SAFE = {
@@ -87,7 +88,7 @@ const provider = (value: string) => {
  * `also`: one more address that is let in, for a private HTTPS proxy on this computer such as Tailscale Serve.
  * Listens on this computer only. Every call needs the secret of this copy, and other websites are refused.
  */
-export function serve({ port, secret, page, projects, access, db, services, jobs, also }: Options) {
+export function serve({ port, secret, page, projects, access, db, services, jobs, served, also }: Options) {
   const fileOf = (text: string, type: string) => ({ text, type, zipped: Bun.gzipSync(text), version: createHash("sha256").update(text).digest("hex").slice(0, 16) });
   const [js, css] = [fileOf(page.js, "text/javascript; charset=utf-8"), fileOf(page.css, "text/css; charset=utf-8")];
   // The page names the exact version of its two large files, so a phone loads each of them only once.
@@ -191,8 +192,13 @@ export function serve({ port, secret, page, projects, access, db, services, jobs
       else return NOT_FOUND;
       return services.state(true);
     }
+    if (area === "served") {
+      if (method === "POST" && id === "start") served.startNow(text(body, "key"));
+      if (method === "POST" && id === "stop") await served.stopNow(text(body, "key"));
+      return served.state();
+    }
     if (area === "plugins") {
-      const heard = <T>(done: T): T => (projects.instructionsChanged(), done);
+      const heard = <T>(done: T): T => (projects.instructionsChanged(), served.changed(), done);
       if (!id) return plugins.list();
       if (id === "add" && method === "POST") return heard(plugins.add(resolve(text(body, "folder").trim().replace(/^~(?=\/)/, homedir()))));
       if (id === "shelf" && !what && method === "GET") return plugins.shelf();

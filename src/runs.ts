@@ -17,6 +17,7 @@ import { check } from "./engine/checker.ts";
 import { summarise } from "./engine/summary.ts";
 import { searchesThrough, searchWeb } from "./engine/websearch.ts";
 import type { Models } from "./engine/models.ts";
+import { type Answers, isServed } from "./services/model-servers.ts";
 import { type BoxChange, type Passed, type Put, type PutDone, type WebPicture, REFUSED, type Waiting } from "./engine/tools.ts";
 import { markOf, MAX_GONE, MAX_MARKS } from "./marks.ts";
 import { compose, Files, fit, formsOf, give, giveLines, giveName, type Given, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf, isHtml, isPdf, pageWidth } from "./items.ts";
@@ -54,6 +55,7 @@ const toExchange = (row: ExchangeRow): Exchange => ({
   question: row.question,
   state: row.state,
   parts: row.parts,
+  wait: row.state === "running" ? row.wait : undefined,
   error: row.error,
   tokens: row.tokens,
   createdAt: row.createdAt,
@@ -124,6 +126,7 @@ export class Project {
   private left = new AbortController();
   private helpers: () => Promise<Helpers | undefined> = async () => undefined;
   private models!: Models;
+  private answers!: Answers;
   private checking?: Promise<void>;
   /** Whether the index may say something else now. */
   private changed = true;
@@ -143,7 +146,7 @@ export class Project {
     private skills: Skills,
   ) {}
 
-  static async open(info: ProjectInfo, dir: string, models: Models, onProblem: (message: string) => void, onFailed: () => void = () => {}, helpers?: () => Promise<Helpers | undefined>, skills = new Skills(), hears: Hears = hearsWith(() => undefined, info.id)): Promise<Project> {
+  static async open(info: ProjectInfo, dir: string, models: Models, onProblem: (message: string) => void, onFailed: () => void = () => {}, helpers?: () => Promise<Helpers | undefined>, skills = new Skills(), hears: Hears = hearsWith(() => undefined, info.id), answers: Answers = () => () => {}): Promise<Project> {
     const db = await ProjectDb.open(dir, ENGINE_VERSION);
     const leftovers = new Leftovers(join(dir, "commands"));
     const waiting = new Map<number, Waiting>();
@@ -217,6 +220,7 @@ export class Project {
     project = new Project(info, db, engine, leftovers, waiting, await db.person(), files, turn, skills);
     project.stale = stale;
     project.models = models;
+    project.answers = answers;
     project.texts = project.textsWith(hears);
     if (helpers) project.helpers = helpers;
     try {
@@ -1632,11 +1636,22 @@ export class Project {
     this.runExchange.set(runId, exchange.id);
     const conversation = this.conversations.get(exchange.conversationId)!;
     const question = await compose(wording(exchange, conversation.from), exchange.used, this.files, [this.nothingElse(exchange), pinText(exchange.told ?? []), exchange.skill?.sent ?? ""].filter(Boolean).join("\n\n"));
+    const ended = this.answers({
+      model: () => conversation.model,
+      name: () => conversation.name,
+      tell: (says) => {
+        if (exchange.wait === says) return;
+        exchange.wait = says;
+        if (!exchange.closed) this.tell({ type: "exchange", exchange: toExchange(exchange) });
+      },
+    });
     return new Promise((placed, refused) => {
       this.engine
         .run(conversation.engineId, { id: runId, question, again, firstEntry: exchange.firstEntry }, placed)
         .then(async (outcome) => {
           this.runExchange.delete(runId);
+          ended();
+          if (outcome.state === "failed" && conversation.model && this.isGone(conversation.model)) outcome.error = `${conversation.model.modelId} is not there now. Its plugin was switched off or removed, or may not start it any more. See Settings, Plugins, or pick another model.`;
           Object.assign(exchange, outcome, { error: outcome.error, closed: outcome.state !== "failed" });
           await this.db.endRun(runId, exchange, this.person);
           await this.turn.end(conversation.engineId);
@@ -1648,6 +1663,7 @@ export class Project {
           if (this.layout.get(conversation.id)?.open === false) void this.sum(conversation.id);
         })
         .catch((error) => {
+          ended();
           if (this.closing) return placed();
           console.error("run", error);
           // The others must not wait for an answer whose end could not be stored.
@@ -1656,6 +1672,9 @@ export class Project {
         });
     });
   }
+
+  /** A model of a plugin that cannot be used any more. */
+  private isGone = ({ provider, modelId }: ModelRef) => isServed(provider) && !this.models.getModel(provider, modelId);
 
   /** What the user said and refused up to now, also before a branch, without what they took back. Only their own words, never an answer or a passage from one. */
   private told(row: ConversationRow): { questions: string[]; refused: string[] } {
