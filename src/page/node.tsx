@@ -29,7 +29,7 @@ const Glimpse = memo(function Glimpse({ last, title, summary }: { last?: Exchang
 });
 
 /** One conversation on the map: a title, and either its last words or all of it. */
-export const Node = memo(function Node({ conversation, exchanges, branches, layout, x, y, hidden, active, lit, known, hue, covered, focus, onBranch, origin }: {
+export const Node = memo(function Node({ conversation, exchanges, branches, layout, x, y, hidden, hiddenTheme, active, lit, known, hue, covered, focus, onBranch, origin }: {
   conversation: ConversationInfo;
   exchanges: Exchange[];
   branches: Map<string, ConversationInfo[]>;
@@ -37,6 +37,7 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
   x: number;
   y: number;
   hidden: boolean;
+  hiddenTheme: boolean;
   active: boolean;
   /** The current conversation knows some of this. */
   lit: boolean;
@@ -78,7 +79,11 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
   /** The question row shows without a tap only when it holds something: words, what goes along, or Stop. */
   const needed = (active && (waits || !exchanges.length || !!draft || !!localStorage.getItem(`draft:${id}`))) || ((open || active) && busy);
   const asking = !covered && (asked || needed);
-  const composer = (sent?: () => void) => <Composer conversation={conversation} working={busy} focus={focus && !exchanges.length} asked={asked} sent={() => { setAsked(true); sent?.(); }} />;
+  const composer = (sent?: () => void) => {
+    const field = <Composer conversation={conversation} working={busy} focus={focus && !exchanges.length} asked={asked} sent={() => { setAsked(true); sent?.(); }} />;
+    // The attachments and field float together, outside the measured box.
+    return hiddenTheme ? <div className="qa">{field}</div> : field;
+  };
   const expand = () => act.arrange([{ ...layout, id, open: true }]);
   const statusLine = <span className={`ns ${status.kind}`}>{status.kind === "working" && <i className="spin" />}{status.label}</span>;
   return (
@@ -124,7 +129,7 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
         </>
       ) : (
         <>
-          <div className={`med ${layout?.lowH ? "sized" : ""}`} data-drag={id} onDoubleClick={expand}><Glimpse last={exchanges.at(-1)} title={title} summary={conversation.summary} />{(!asking || busy) && statusLine}</div>
+          <div className={`med ${layout?.lowH ? "sized" : ""}`} data-drag={id} onDoubleClick={expand}><Glimpse last={exchanges.at(-1)} title={title} summary={conversation.summary} />{(hiddenTheme || !asking || busy) && statusLine}</div>
           {asking && composer(expand)}
           <div className="rz" data-size={id} />
         </>

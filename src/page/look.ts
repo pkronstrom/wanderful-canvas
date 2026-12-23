@@ -1,5 +1,5 @@
 /** How things look, kept in this browser. */
-export type Look = { theme: "minimal" | "technical" | "technical-dark" | "transit"; context: boolean; colours: boolean; /** Boxes line up when they are moved. */ snap: boolean; debug: boolean; text: number };
+export type Look = { theme: "minimal" | "technical" | "technical-dark" | "transit" | "hidden"; context: boolean; colours: boolean; /** Boxes line up when they are moved. */ snap: boolean; debug: boolean; text: number };
 /** Text sizes to choose from, where 1 is the normal one. */
 export const TEXT_SIZES = [0.8, 0.9, 1, 1.15, 1.3, 1.5];
 /** The next size up or down, or nothing at the end. */

@@ -46,7 +46,7 @@ const stored = <T,>(key: string): T | undefined => {
 };
 const escape = (id: string) => CSS.escape(id);
 
-export function MapView({ tab, first, state, active, setActive, fail, goal, covered: reading, showContext, colours, snap, history }: {
+export function MapView({ tab, first, state, active, setActive, fail, goal, covered: reading, showContext, colours, snap, history, hiddenTheme }: {
   tab: string;
   /** The canvas from before there were tabs. Its view and drafts were kept for the project. */
   first: boolean;
@@ -61,6 +61,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
   covered: boolean;
   showContext: boolean;
   colours: boolean;
+  hiddenTheme: boolean;
   /** Boxes that are moved, sized or added line up with the grid. */
   snap: boolean;
   history: { undo?: () => void; redo?: () => void };
@@ -78,7 +79,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
   const [blanks, setBlanks] = useState<Blank[]>(() => stored<Blank[]>(`blanks:${tab}`) ?? (first ? stored<Blank[]>(`blanks:${project}`) : undefined) ?? []);
   const [drag, setDragState] = useState<Drag>();
   const dragging = useRef<Drag>(undefined);
-  const [port, setPort] = useState<Port>();
+  const [pointedPort, setPort] = useState<Port>();
   /** Boxes chosen together, with Shift. */
   const [group, setGroup] = useState<ReadonlySet<string>>(new Set());
   /** The node the pointer is on. */
@@ -466,6 +467,13 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
 
   // ---- the plus at the edge
   const portTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const portOf = (id: string): Port | undefined => {
+    if (items.some((item) => item.id === id)) return { id };
+    // Earlier answers have their own branch buttons.
+    const exchange = own.get(id)?.findLast((item) => item.closed && item.sent);
+    return exchange && { id, exchange: exchange.id };
+  };
+  const port = pointedPort ?? (hiddenTheme && active && (!drag || drag.type === "link") ? portOf(active) : undefined);
   // Safari on a phone drops a tap when something new shows while the finger is down. There, the plus waits for the tap.
   const hover = (event: ReactPointer) => {
     if (event.pointerType !== "touch" && !dragging.current) pointAt(event.target as Element);
@@ -475,21 +483,10 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     const node = target.closest<HTMLElement>("[data-node]");
     const id = node?.dataset.node;
     setPointed(id);
-    const usable = (id ? own.get(id) : undefined)?.filter((item) => item.closed && item.sent) ?? [];
-    if (node && id && items.some((item) => item.id === id)) {
-      clearTimeout(portTimer.current);
-      if (port?.id !== id) setPort({ id });
-      return;
-    }
-    if (!node || !id || !usable.length) {
-      clearTimeout(portTimer.current);
-      portTimer.current = setTimeout(() => setPort(undefined), 450);
-      return;
-    }
+    const next = id && portOf(id);
     clearTimeout(portTimer.current);
-    // The edge goes on from the newest answer, wherever in the node the pointer is. Earlier ones have a branch button of their own.
-    const exchange = usable.at(-1)!;
-    if (port?.id !== id || port.exchange !== exchange.id) setPort({ id, exchange: exchange.id });
+    if (!next) portTimer.current = setTimeout(() => setPort(undefined), 450);
+    else if (pointedPort?.id !== next.id || pointedPort.exchange !== next.exchange) setPort(next);
   };
 
   // ---- dragging, panning and pinching
@@ -1034,7 +1031,12 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
         // Marked words keep the browser's menu, with Copy in it. Some phones send this after the long press.
         if (press.current.fired || (event.button === 2 || event.ctrlKey ? getSelection()?.isCollapsed !== false && openMenu(event.target as Element, event, true) : (event.target as Element).closest(".hd, .is-image") || !(event.target as Element).closest("[data-node]"))) event.preventDefault();
       }} onKeyDown={keys} onScroll={() => { stage.current!.scrollLeft = 0; stage.current!.scrollTop = 0; }}
-      onFocus={(event) => { const id = (event.target as HTMLElement).closest<HTMLElement>("[data-node]")?.dataset.node; if (id && event.target.matches(":focus-visible") && !event.target.matches("textarea")) show(id); }}>
+      onFocus={(event) => {
+        if (!event.target.matches(":focus-visible")) return;
+        if (hiddenTheme) pointAt(event.target);
+        const id = (event.target as HTMLElement).closest<HTMLElement>("[data-node]")?.dataset.node;
+        if (id && !event.target.matches("textarea")) show(id);
+      }}>
       <div className="world" ref={world} onScrollCapture={() => setScrolled((n) => n + 1)}>
         {frames.map((frame) => shownAreas.has(frame.id) && (
           <FrameArea key={frame.id} frame={frame} at={shownAreas.get(frame.id)!} naming={naming === frame.id} name={() => setNaming(frame.id)}
@@ -1054,7 +1056,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
           return (
             <Node key={item.id} conversation={item} exchanges={own.get(item.id) ?? EMPTY} branches={branches} x={rect.x} y={rect.y}
               layout={sizing ? sized(item.id, rect) : layouts.get(item.id)}
-              hidden={!sizes.has(item.id)} active={item.id === active} lit={litNodes.has(item.id)} known={litNodes.has(item.id) ? known : undefined} hue={hues.get(item.id)}
+              hidden={!sizes.has(item.id)} hiddenTheme={hiddenTheme} active={item.id === active} lit={litNodes.has(item.id)} known={litNodes.has(item.id) ? known : undefined} hue={hues.get(item.id)}
               covered={covered} focus={item.id === active && sizes.has(item.id) && !live.length} onBranch={onBranch} origin={originOf(item)} />
           );
         })}

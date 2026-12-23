@@ -240,7 +240,7 @@ button,.stage{-webkit-tap-highlight-color:transparent}button{touch-action:manipu
 /* The box that the keyboard is on, apart from the one that is chosen */
 .node:has(>.hd>.nt:focus-visible){outline:calc(2px*var(--far,1)) solid var(--focus);outline-offset:calc(4px*var(--far,1));z-index:8}.hd>.nt:focus-visible{outline:0}
 /* Technical, light: one bar for the chosen box, and quiet headers for the others */
-:root:not([data-theme=minimal],[data-dark]) .node:not(.on,.draft)>.hd{background:var(--paper)}:root:not([data-theme=minimal],[data-dark]) .node.on:before{content:"";position:absolute;z-index:2;left:0;top:0;bottom:0;width:4px;background:var(--deep);pointer-events:none}
+:root:not([data-theme=minimal],[data-theme=hidden],[data-dark]) .node:not(.on,.draft)>.hd{background:var(--paper)}:root:not([data-theme=minimal],[data-theme=hidden],[data-dark]) .node.on:before{content:"";position:absolute;z-index:2;left:0;top:0;bottom:0;width:4px;background:var(--deep);pointer-events:none}
 /* Technical, dark: what waits for the user is told apart by its shape and sign too */
 [data-dark]:not([data-theme=minimal]) .ns.asking{padding:0 6px;border:1px solid #a4774d;border-radius:3px;background:#493727;color:#ffd69c}[data-dark]:not([data-theme=minimal]) .ns.asking:before{content:"!";content:"!"/"";font-weight:700}
 /* Tables from CSV and TSV files, and one column of them as a chart */
@@ -274,3 +274,71 @@ button,.stage{-webkit-tap-highlight-color:transparent}button{touch-action:manipu
 .binned{overflow:auto;min-height:0}.binned section>div{display:flex;align-items:center;gap:8px;padding:4px 0}.binned section span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ps.sheet>.acts{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.ps.sheet>.acts span{flex:1 1 220px}.ps.sheet>section>label{display:flex;align-items:center;gap:8px;padding:4px 0}.ps.sheet>section>label>span{flex:1}.ps.sheet>section select{max-width:60%}
 .cm [role=group]+[role=group]{margin-top:4px;padding-top:4px;border-top:1px solid var(--hair)}.more .i{stroke-width:2.4;stroke-linecap:round}.ps.sheet>section>small{display:block}
 .node.on .hd .more{width:22px;opacity:1;margin:0}@media(pointer:coarse){.node.on .hd .more{width:36px}}
+
+/* Hidden. The canvas and the paper behind words are one colour, so a line can pass behind them. */
+[data-theme=hidden]{--sea:#faf9f6;--ink:#262824;--mut:#595f59;--ph:#666b65;--off:#6d726c;--paper:#fff;--field:#fff;--line:#d0d2cb;--hair:#e5e6df;--soft:#eaece6;--soft2:#f2f3ee;--deep:#006b63;--fill:#006b63;--fill2:#00564f;--focus:var(--deep);--lit:#83968e;--out:var(--mut);--link:#006b63;--sel:#bfe5db;--wire:#a5afa8;--button:26px}
+[data-theme=hidden][data-dark]{--sea:#1b1d1c;--ink:#eeefe9;--mut:#b8bdb6;--ph:#a1a69f;--off:#999e98;--paper:#282b29;--field:#222523;--line:#484e49;--hair:#343936;--soft:#373d39;--soft2:#292e2b;--deep:#81d9cc;--lit:#82978d;--link:#81d9cc;--sel:#285951;--wire:#636f69}
+[data-theme=hidden] #bar,[data-theme=hidden] .tabs,[data-theme=hidden] .tools{background:var(--sea);color:var(--ink);border-color:transparent}
+[data-theme=hidden] #bar button:hover,[data-theme=hidden] #bar .cog[aria-expanded=true]{background:var(--soft)}
+[data-theme=hidden] .stage{background-image:none}
+[data-theme=hidden] .node{background:var(--sea);border:0;border-radius:0;overflow:visible;--show:0;--hit:none}
+[data-theme=hidden] .node.lit{box-shadow:calc(-2px*var(--far,1)) 0 var(--bc,var(--lit))}
+[data-theme=hidden] .node.on{box-shadow:0 0 0 1px var(--sea),0 0 0 calc(1px + 2px*var(--far,1)) var(--deep)}
+[data-theme=hidden] .picked{background:none;border-radius:0;box-shadow:none;outline:calc(2px*var(--far,1)) dashed var(--deep);outline-offset:calc(4px*var(--far,1))}
+[data-theme=hidden] .frame{background:none;border-radius:0}[data-theme=hidden] button.fl{background:var(--sea);font-weight:500}
+[data-theme=hidden] .edges path{stroke:color-mix(in srgb,var(--bc,var(--wire)) 50%,var(--wire));stroke-width:1.2}[data-theme=hidden] .edges .lit path{stroke:var(--bc,var(--deep))}
+[data-theme=hidden] .edges circle{display:none}[data-theme=hidden] .edges .lit .turn{display:block;fill:var(--sea);stroke:var(--bc,var(--deep));stroke-width:calc(2px*var(--far,1))}
+[data-theme=hidden] .edges .loose{stroke:var(--deep)}[data-theme=hidden] .port{background:var(--deep);border-color:var(--sea)}
+/* Leave room for the last button and the resize handle even on a one-line box. */
+[data-theme=hidden] .port:after{left:-1px;right:-23px}
+
+/* Keep the buttons in the tab order, but let a first tap reach the content. Drafts have no chosen state. */
+[data-theme=hidden] .node:where(:has(>.qa)){z-index:2}
+[data-theme=hidden] .node.on{--show:1;--hit:auto;z-index:5}
+[data-theme=hidden] .node:focus-within{--show:1;--hit:auto;z-index:6}
+@media(hover:hover){[data-theme=hidden] .node:hover{--show:1;--hit:auto;z-index:6}}@media(hover:none){[data-theme=hidden] .node.draft{--show:1;--hit:auto}}
+@media(pointer:coarse){[data-theme=hidden]{--button:36px}}
+[data-theme=hidden] .node .hd{border:0;background:none;min-height:var(--button);padding:0 12px 0 10px;gap:0;flex-wrap:wrap;cursor:grab}
+[data-theme=hidden] .hd>.i{display:none}
+[data-theme=hidden] .hd .nt{min-width:32px;font-size:calc(13px*var(--text))}
+[data-theme=hidden] .node .hd .ib{width:var(--button);height:var(--button);margin:0;display:grid;visibility:inherit}
+[data-theme=hidden] .node .hd .ib:not(.pn1),[data-theme=hidden] .node>.rz,[data-theme=hidden] .node .bh{opacity:var(--show);pointer-events:var(--hit)}
+[data-theme=hidden] .node .hd .ib:is(:focus-visible,.act){color:var(--deep);background:var(--soft)}
+[data-theme=hidden] .node>.rz{right:-3px;bottom:-3px;color:var(--ink);z-index:2}
+[data-theme=hidden] .node>.rz:after{background:var(--paper);box-shadow:0 0 0 2px var(--paper)}
+[data-theme=hidden] .node>.rz.side{right:5px;bottom:0}
+[data-theme=hidden] .rz.side:after{display:block;height:12px;top:50%;transform:translateY(-50%);border-bottom:0}
+
+/* The title button is still the keyboard target and drag handle. Over a picture it becomes a six-dot grip. */
+[data-theme=hidden] .item:has(>.ibody):is(.is-image,.is-note,.is-page,.is-sketch,:has(.pl)){
+  &>.hd{position:absolute;z-index:2;right:4px;bottom:100%;padding:2px;min-height:0;pointer-events:var(--hit);border-radius:6px}
+  &>.hd:before{content:"";position:absolute;inset:0;z-index:-1;background:var(--paper);box-shadow:0 1px 4px #0003;border-radius:inherit;opacity:var(--show)}
+  &>.hd .nt{display:grid;place-items:center;flex:none;width:var(--button);height:var(--button);min-width:0;font-size:0;opacity:var(--show)}
+  &>.hd .nt:before{content:"";width:10px;height:15px;background:radial-gradient(circle,var(--mut) 1.3px,transparent 1.5px) 0 0/5px 5px}
+  &>.hd :is(.pn1,.pv,.un){order:1;pointer-events:auto;box-shadow:0 0 0 4px var(--paper);border-radius:3px}
+  &>.hd :is(.pn1,.pv){background:var(--paper);color:var(--ink)}
+  &>.hd .pv{margin:0 6px}
+  &:has(>.ibody>:is(img,.web,.pl)):not(:has(>.sug,[role=alert]))>.hd{top:4px;bottom:auto}
+}
+[data-theme=hidden] .node .nb:focus,[data-theme=hidden] .node .cp:focus-within{box-shadow:inset 0 -1px var(--deep)}
+[data-theme=hidden] .node .tb.few{border:0;background:none}
+[data-theme=hidden] .node .what[role=alert],[data-theme=hidden] .ns.failed,[data-theme=hidden] .err{color:light-dark(#a63523,#ffa898)}
+
+/* A conversation reads like a transcript. Leave its state on a line of its own, even on a narrow box. */
+[data-theme=hidden] .hd .ns{order:1;flex-basis:100%;padding-bottom:3px}
+[data-theme=hidden] .ns.asking{color:var(--mag);font-weight:650}
+[data-theme=hidden] .node .ck{background:none;border:0}
+[data-theme=hidden] .node .op>.row:not(:hover){background:none}
+[data-theme=hidden] .node .look:after{background:linear-gradient(transparent,var(--sea))}
+[data-theme=hidden] .node.draft{box-shadow:inset 2px 0 var(--deep)}
+[data-theme=hidden] .draft .nt{color:var(--deep)}
+
+/* Opening a question or choosing the pen must not change what the map measures. */
+[data-theme=hidden] .node>.qa,[data-theme=hidden] .node .skt{position:absolute;top:100%;left:0;width:100%;z-index:1;background:var(--paper);box-shadow:0 1px 4px #0002;border-radius:4px}
+[data-theme=hidden] .is-sketch .ibody:has(>.sk){overflow:visible}
+[data-theme=hidden] .node .skt{height:calc(var(--button) + 8px);overflow-x:auto}
+[data-theme=hidden] .node .skt button{min-width:calc(var(--button) - 6px);width:var(--button);height:var(--button)}
+[data-theme=hidden] .node:has(.skt)>.qa{top:calc(100% + var(--button) + 8px)}
+[data-theme=hidden] .node>.qa .cp{border:0;padding-right:6px}
+[data-theme=hidden] .node>.qa .att{max-height:130px;overflow:auto}
+@media(prefers-reduced-motion:reduce){[data-theme=hidden] .spin{animation:none}[data-theme=hidden] :is(.i,.port){transition:none}}
