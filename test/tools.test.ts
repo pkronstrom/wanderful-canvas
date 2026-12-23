@@ -64,6 +64,24 @@ for (const git of [false, true])
     await expect(findFiles(root, { path: ".." })).rejects.toThrow("outside the project");
   });
 
+test("a search says when a file has more matches than it shows, and when a line was cut", async () => {
+  const place = join(base, "many");
+  mkdirSync(place);
+  const lines = (count: number) => Array.from({ length: count }, (_, at) => `plum ${at}`).join("\n");
+  writeFileSync(join(place, "fifty.txt"), lines(50));
+  expect(await grepFiles(place, { pattern: "plum" })).toEndWith("fifty.txt:50:plum 49");
+  writeFileSync(join(place, "a:1:more.txt"), lines(51));
+  const more = await grepFiles(place, { pattern: "plum" });
+  expect(more).toContain("a:1:more.txt:50:plum 49");
+  expect(more).not.toContain("plum 50");
+  expect(more).toEndWith("they have more: a:1:more.txt. Search in one of them with path, or use a narrower pattern.)");
+  rmSync(join(place, "a:1:more.txt"));
+  writeFileSync(join(place, "fifty.txt"), `${"x".repeat(500)} plum`);
+  const long = await grepFiles(place, { pattern: "plum" });
+  expect(long).toContain("[105 more characters in this line]");
+  expect(long).toContain("Long lines were cut");
+});
+
 test("a pattern that starts with a dash, or is broken, is only a pattern", async () => {
   expect(await grepFiles(root, { pattern: "--include=x" })).toContain("No matches.");
   await expect(grepFiles(root, { pattern: "(" })).rejects.toThrow();

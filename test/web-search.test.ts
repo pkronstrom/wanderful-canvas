@@ -78,3 +78,10 @@ test("only pages that OpenAI has already are looked at, and every page used is n
   await expect(searchWeb(models({}).models, "q", undefined)).rejects.toThrow("nothing");
   expect([await searchesThrough(some, "openai"), await searchesThrough(some, "local"), await searchesThrough(models({}, false).models, "openai")]).toEqual(["own", "other", undefined]);
 });
+
+test("a report that is cut still names every page, also those that only the cut part named", async () => {
+  const text = `Short ([a](https://a.example/x)). ${"word ".repeat(5000)} See [b](https://b.example/?id=1) and [c](https://c.example/deep).`;
+  const found = await searchWeb(models({ content: [{ type: "text", text }] }).models, "q", undefined);
+  expect(found).toContain("[Cut here.");
+  expect(found.split("Also used:")[1]).toBe("\n- T: https://b.example/?id=1\n- https://c.example/deep: https://c.example/deep");
+});

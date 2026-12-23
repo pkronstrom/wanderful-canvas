@@ -21,6 +21,7 @@ export async function searchesThrough(models: Models, provider: string): Promise
 }
 
 type Event = { type?: string; annotation?: { type?: string; title?: string; url?: string } };
+const ADDRESS = /https?:\/\/[^\s<>"\])]+(?<![.,;:!?*_])/g;
 const clean = (address: string) => address.replace(/([?&])utm_source=openai(&|(?=[)\s\]>"']|$))/g, (_, before: string, after: string) => (after ? before : ""));
 
 /**
@@ -46,6 +47,10 @@ export async function searchWeb(models: Models, question: string, stop: AbortSig
   if (answer.stopReason !== "stop") throw new UserError(late.aborted ? "The search took too long." : `The search did not work. ${answer.errorMessage ?? ""}`.trim());
   const text = clean(answer.content.map((block) => (block.type === "text" ? block.text : "")).join("")).trim();
   if (!text) throw new UserError("The search gave nothing.");
-  const missing = [...pages].filter(([address]) => !text.includes(address));
-  return `${text.slice(0, MAX_FOUND)}${missing.length ? `\n\nAlso used:\n${missing.map(([address, title]) => `- ${title || address}: ${address}`).join("\n")}` : ""}`;
+  // What was cut off may have named pages too, so what is missing is worked out from what is left.
+  const shown = text.slice(0, MAX_FOUND).replace(/\S*$/, (last) => (text.length > MAX_FOUND ? "" : last));
+  for (const address of text.slice(shown.length).match(ADDRESS) ?? []) if (!pages.has(address)) pages.set(address, "");
+  const there = new Set(shown.match(ADDRESS));
+  const missing = [...pages].filter(([address]) => !there.has(address) && !shown.includes(`${address})`));
+  return `${shown}${text.length > shown.length ? "\n\n[Cut here. The report was longer. Ask for less at a time.]" : ""}${missing.length ? `\n\nAlso used:\n${missing.map(([address, title]) => `- ${title || address}: ${address}`).join("\n")}` : ""}`;
 }

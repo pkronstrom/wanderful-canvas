@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { MAX_SKILL, MOST_TOLD, PART, Skills } from "../src/skills.ts";
+import { MAX_SKILL, MOST_TOLD, Skills } from "../src/skills.ts";
+import { PAGE } from "../src/sections.ts";
 import { matching, typedName, withName } from "../src/page/slash.ts";
 import { personalHome } from "../src/store/paths.ts";
 import { folders, openProject } from "./helpers.ts";
@@ -192,10 +193,27 @@ test("a long text comes in parts", () => {
   const { sent } = skills.call("/a", at())!;
   expect(sent.length).toBeLessThan(62_000);
   expect(sent).toContain("from 60000");
-  expect(read("a", undefined, 60_000)).toContain(`from ${60_000 + PART}`);
+  expect(read("a", undefined, 60_000)).toContain(`from ${60_000 + PAGE}`);
   expect(read("a", undefined, 90_000)).toContain("END");
   expect(() => read("a", undefined, 1e9)).toThrow();
   for (const from of [-5, NaN, 1.5]) expect(read("a", undefined, from)).toContain("xxx");
+});
+
+test("no word is lost between the parts, also where letters take several bytes or lines are short", () => {
+  for (const [name, line] of [["wide", "\u6f22\u5b57\u00e4\u00f6 "], ["short", "a\n"], ["pairs", "\u{1F600}"]] as const) {
+    const text = `${line.repeat(Math.ceil(80_000 / line.length))}END`;
+    write(join(root, `.agents/skills/${name}/SKILL.md`), skill(name, "d", "Read more.md"));
+    write(join(root, `.agents/skills/${name}/more.md`), text);
+    let all = "";
+    for (let from: number | undefined = 0; from !== undefined; ) {
+      const part = read(name, "more.md", from);
+      expect([Buffer.byteLength(part) < 50_000, part.split("\n").length < 2_000]).toEqual([true, true]); // or the engine cuts it
+      all += part.slice(part.indexOf("]\n") + 2);
+      const next: string | undefined = /goes on from (\d+)/.exec(part)?.[1];
+      from = next === undefined ? undefined : Number(next);
+    }
+    expect(all === text).toBe(true);
+  }
 });
 
 test("a copy with data of its own never looks in the real home folder", () => {

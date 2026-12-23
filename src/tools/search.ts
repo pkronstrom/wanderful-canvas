@@ -134,6 +134,7 @@ export async function findFiles(project: string, args: { glob?: string; path?: s
   return (shown.join("\n") || "No files found.") + more + leftOut(list);
 }
 
+const MAX_SHOWN = 200, MAX_IN_FILE = 50, MAX_LINE = 400;
 export async function grepFiles(
   project: string,
   args: { pattern: string; path?: string; glob?: string; ignoreCase?: boolean },
@@ -145,18 +146,42 @@ export async function grepFiles(
   const list = await listFiles(root, path, signal, hidden);
   const files = matching(list.files, args.glob);
   const lines: string[] = [];
+  /** Files with more places than are shown, and whether a line or the whole search was cut. */
+  const full = new Set<string>();
+  let long = false, stopped = false;
   // grep runs outside our process, so a slow pattern cannot hold up everyone else. Files go in batches that fit a command line.
-  for (let at = 0; at < files.length && lines.length <= 200; ) {
+  for (let at = 0; at < files.length && lines.length <= MAX_SHOWN; ) {
     const batch: string[] = [];
     for (let size = 0; at < files.length && size < 100_000; at++) {
       batch.push(`./${files[at]}`);
       size += Buffer.byteLength(files[at]!) + 3;
     }
     const flags = args.ignoreCase ? "-nHIEi" : "-nHIE";
-    const result = await output(["grep", flags, "-m", "50", "-e", args.pattern, "--", ...batch], root, signal, 2_000_000);
+    // One more than is shown tells whether there are more. A zero after the name: it can have a colon in it.
+    const result = await output(["grep", flags, "--null", "-m", String(MAX_IN_FILE + 1), "-e", args.pattern, "--", ...batch], root, signal, 2_000_000);
     if (result.code > 1 && !result.text && !result.cut) throw new Error(result.error.trim().split("\n")[0] || "grep failed");
-    for (const line of result.text.split("\n")) if (line) lines.push(before + line.slice(2, 402));
+    stopped ||= result.cut;
+    const seen = new Map<string, number>();
+    for (const line of result.text.split("\n")) {
+      const [name, words] = line.split("\0", 2);
+      if (!name || words === undefined) continue;
+      const file = before + name.slice(2);
+      seen.set(name, (seen.get(name) ?? 0) + 1);
+      if (seen.get(name)! > MAX_IN_FILE) {
+        full.add(file);
+        continue;
+      }
+      // It begins with the number of the line.
+      const most = words.indexOf(":") + 1 + MAX_LINE;
+      const cut = words.length > most;
+      if (lines.length < MAX_SHOWN) long ||= cut;
+      lines.push(`${file}:${cut ? `${words.slice(0, most).toWellFormed()}… [${words.length - most} more characters in this line]` : words}`);
+    }
   }
-  const more = lines.length > 200 ? "\n(More matches were left out. Use a narrower pattern.)" : "";
-  return (lines.slice(0, 200).join("\n") || "No matches.") + more + leftOut(list);
+  const notes = [
+    (stopped || lines.length > MAX_SHOWN) && "More matches were left out. Use a narrower pattern.",
+    full.size && `Only the first ${MAX_IN_FILE} matches are shown of each of these, and they have more: ${[...full].slice(0, 5).join(", ")}${full.size > 5 ? ` and ${full.size - 5} more files` : ""}. Search in one of them with path, or use a narrower pattern.`,
+    long && "Long lines were cut, so the match itself may be in the part that is not shown.",
+  ].filter(Boolean).map((note) => `\n(${note})`).join("");
+  return (lines.slice(0, MAX_SHOWN).join("\n") || "No matches.") + notes + leftOut(list);
 }
