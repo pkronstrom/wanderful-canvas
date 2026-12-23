@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { TOUCH } from "./look.ts";
 import { Icon } from "./parts.tsx";
 
-export type Choice = { label: string; icon?: Parameters<typeof Icon>[0]["name"]; run: () => void };
+export type Choice = { label: string; icon?: Parameters<typeof Icon>[0]["name"]; run: () => void; /** It changes nothing, so view mode has it too. */ reads?: true };
 /** What belongs together stands together, with a line between the groups. */
 export type MenuAt = { x: number; y: number; title: string; groups: Choice[][] };
 

@@ -1,7 +1,7 @@
 import { createContext, type FormEvent, memo, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { ConversationInfo, Exchange } from "../shared.ts";
-import { useCommands } from "./commands.ts";
+import { useCommands, useViewing } from "./commands.ts";
 import { Attached, PickFiles, Used, useDue, useItems } from "./item.tsx";
 import { TOUCH } from "./look.ts";
 import { Icon, type Mark, Parts } from "./parts.tsx";
@@ -23,7 +23,9 @@ export const ExchangeView = memo(function ExchangeView({ item, open, toggle, bra
 }) {
   const act = useCommands();
   const id = item.conversationId;
-  const [editing, setEditing] = useState(false);
+  const viewing = useViewing();
+  const [wanted, setEditing] = useState(false);
+  const editing = wanted && !viewing;
   const marks: Mark[] = branches.flatMap((branch) => (branch.from?.quote ? [{ conversation: branch.id, name: branch.name, quote: branch.from.quote }] : []));
   const markKey = JSON.stringify(marks);
   const stable = useRef({ key: "", marks });
@@ -54,7 +56,7 @@ export const ExchangeView = memo(function ExchangeView({ item, open, toggle, bra
               <div className="acts"><button className="chip pri" onClick={() => act.goOn(id, true)}>Continue</button><button className="chip" onClick={() => act.goOn(id, false)}>End here</button></div>
             </section>
           )}
-          {item.state === "failed" && <div className="acts"><p className="err" role="alert">{item.error}</p>{!item.closed && <button className="chip" onClick={() => act.again(id)}>Try again</button>}</div>}
+          {item.state === "failed" && <div className="acts"><p className="err" role="alert">{item.error}</p>{!item.closed && !viewing && <button className="chip" onClick={() => act.again(id)}>Try again</button>}</div>}
           {item.tokens && <p className="tok">{item.tokens.fresh.toLocaleString()} new, {item.tokens.reused.toLocaleString()} reused, {item.tokens.output.toLocaleString()} written tokens</p>}
           {item.closed && item.sent && (
             <div className="acts brs">
@@ -170,9 +172,10 @@ export function addToDraft(key: string, words: string): void {
 /** The question row of a box. It comes when the box is chosen, on a phone only with a tap on the bubble, and goes with the choice. */
 export function useAsking(active: boolean) {
   const [asked, setAsked] = useState(false);
+  const viewing = useViewing();
   useEffect(() => {
-    setAsked(active && !TOUCH);
-  }, [active]);
+    setAsked(active && !TOUCH && !viewing);
+  }, [active, viewing]);
   // At once, inside the tap: a phone opens its keyboard only then.
   const toggle = (on = !asked) => flushSync(() => setAsked(on));
   return { asked, setAsked, toggle };
@@ -221,6 +224,9 @@ export function Composer({ conversation, working, focus, asked, sent }: { conver
     }
     setSending(false);
   };
+  const stop = working && <button type="button" className="go stop" onClick={() => act.stop(conversation.id)} aria-label="Stop" title="Stop"><Icon name="stop" /></button>;
+  // In view mode, an agent at work can still be stopped.
+  if (useViewing()) return stop && <div className="cp only">{stop}</div>;
   return (
     <>
     <Attached ids={due.map((one) => one.id)} named={named} turn={turn} changed={new Set(due.filter((one) => one.changed).map((one) => one.id))} fixed={new Set(due.filter((one) => !attached.includes(one.id)).map((one) => one.id))} detach={(id) => act.attach([id], conversation.id, false)} />
@@ -229,7 +235,7 @@ export function Composer({ conversation, working, focus, asked, sent }: { conver
       <textarea ref={box} rows={1} value={text} name="question" aria-label={`Question in ${conversation.name || "the new conversation"}`} placeholder={canAsk ? (working ? "Ask next" : "Ask") : "Pick a model first"}
         onChange={(event) => setText(event.target.value)}
         onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }} />
-      {working && <button type="button" className="go stop" onClick={() => act.stop(conversation.id)} aria-label="Stop" title="Stop"><Icon name="stop" /></button>}
+      {stop}
       <button className="go" aria-label="Send" title="Send" disabled={!text.trim() || sending || !canAsk}><Icon name="send" /></button>
     </form>
     </>

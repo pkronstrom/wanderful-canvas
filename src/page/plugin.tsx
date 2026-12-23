@@ -1,7 +1,7 @@
 import { createContext, type FormEvent, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type Exchange, type Item, MAX_DATA, type PluginInfo } from "../shared.ts";
 import { bytesOf, get, messageOf, post } from "./api.ts";
-import { useCommands } from "./commands.ts";
+import { useCommands, useViewing } from "./commands.ts";
 import { Keeper, type Told } from "./keeper.ts";
 import { HERE } from "./look.ts";
 import { Icon } from "./parts.tsx";
@@ -77,9 +77,12 @@ export function PluginCard({ item, plugin, large, exchanges = [] }: { item: Item
   }, [plugin.id, plugin.version]);
 
   const proposal = useMemo(() => (large ? proposalOf(plugin.id, item.id, exchanges) : undefined), [large, plugin.id, item.id, exchanges]);
-  const isNew = proposal && localStorage.getItem(`proposal:${item.id}`) !== proposal.id;
+  const viewing = useViewing();
+  const isNew = proposal && !viewing && localStorage.getItem(`proposal:${item.id}`) !== proposal.id;
   const hear = (said: Said) => {
-    if (said.type === "save" && large && typeof said.text === "string") keeper.edited(said.text, said.rev);
+    // In view mode it gets back what there is, so it does not show a change that is not kept.
+    if (viewing && (said.type === "save" || said.type === "done")) { if (said.type === "save") port.current?.postMessage({ type: "data", text: keeper.text, rev: keeper.rev }); }
+    else if (said.type === "save" && large && typeof said.text === "string") keeper.edited(said.text, said.rev);
     else if (said.type === "state" && large && typeof said.text === "string" && said.text.length <= MOST) { try { localStorage.setItem(`view:${item.id}`, said.text); } catch {} }
     else if (said.type === "selection" && typeof said.text === "string" && typeof said.label === "string") setSelection(said.text ? { label: said.label.slice(0, 200), text: tight(said.text.slice(0, MOST)) } : undefined);
     else if (said.type === "done") { try { localStorage.setItem(`proposal:${item.id}`, String(said.proposal).slice(0, 100)); } catch {} }
@@ -104,7 +107,7 @@ export function PluginCard({ item, plugin, large, exchanges = [] }: { item: Item
     return () => removeEventListener("message", ready);
   });
   useEffect(() => () => port.current?.close(), []);
-  useEffect(() => { if (isNew) port.current?.postMessage({ type: "proposal", proposal }); }, [proposal?.id]);
+  useEffect(() => { if (isNew) port.current?.postMessage({ type: "proposal", proposal }); }, [proposal?.id, viewing]);
 
   return (
     <div className={`pl ${large ? "large" : ""}`} onDoubleClick={() => !large && act.openReader(item.id)}>
@@ -113,7 +116,7 @@ export function PluginCard({ item, plugin, large, exchanges = [] }: { item: Item
       {html === undefined || !ready ? !problem && <p className="what">Loading…</p>
         // What is allowed is told at the start, so a change starts it again. So does a newer version.
         : <iframe key={`${html.version} ${JSON.stringify(plugin.wants)}`} ref={frame} src="/frame" title={`${item.title}, ${plugin.name}`} sandbox="allow-scripts" tabIndex={large ? 0 : -1} onLoad={() => frame.current?.contentWindow?.postMessage(html.text, "*")} />}
-      {large && <AskAgent item={item} selection={selection} />}
+      {large && !viewing && <AskAgent item={item} selection={selection} />}
     </div>
   );
 }

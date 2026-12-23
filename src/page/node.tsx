@@ -1,7 +1,7 @@
 import { useFirstModel, NodeSettings } from "./picker.tsx";
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ConversationInfo, Exchange, NodeLayout } from "../shared.ts";
-import { useCommands } from "./commands.ts";
+import { useCommands, useViewing } from "./commands.ts";
 import { AskButton, Composer, ExchangeView, useAsking, useDraft, useFollow, useNamed } from "./exchange.tsx";
 import { Attached, ItemsContext, Private, Pin, useDue } from "./item.tsx";
 import { MoreButton, RemoveButton } from "./menu.tsx";
@@ -53,6 +53,7 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
   origin?: ConversationInfo;
 }) {
   const act = useCommands();
+  const viewing = useViewing();
   const { id } = conversation;
   const open = layout?.open ?? true;
   const [folds, setFolds] = useState<Record<string, boolean>>({});
@@ -78,14 +79,14 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
   const waits = useDue(id).length > 0;
   const [draft] = useDraft(id);
   /** The question row shows without a tap only when it holds something: words, what goes along, or Stop. */
-  const needed = (active && (waits || !exchanges.length || !!draft || !!localStorage.getItem(`draft:${id}`))) || ((open || active) && busy);
+  const needed = (!viewing && active && (waits || !exchanges.length || !!draft || !!localStorage.getItem(`draft:${id}`))) || ((open || active) && busy);
   const asking = !covered && (asked || needed);
   const composer = (sent?: () => void) => {
     const field = <Composer conversation={conversation} working={busy} focus={focus && !exchanges.length} asked={asked} sent={() => { setAsked(true); sent?.(); }} />;
     // The attachments and field float together, outside the measured box.
     return hiddenTheme ? <div className="qa">{field}</div> : field;
   };
-  const expand = () => act.arrange([{ ...layout, id, open: true }]);
+  const expand = () => (viewing ? act.openReader(id) : act.arrange([{ ...layout, id, open: true }]));
   const statusLine = <span className={`ns ${status.kind}`}>{status.kind === "working" && <i className="spin" />}{status.label}</span>;
   return (
     <section ref={root}
@@ -94,7 +95,7 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
     >
       <header className="hd" data-drag={id} onDoubleClick={() => !renaming && act.openReader(id)}>
         <Icon name={conversation.from ? "branch" : "agent"} />
-        {renaming ? (
+        {renaming && !viewing ? (
           <input className="ren" name="name" aria-label="Name" defaultValue={conversation.name} autoFocus onFocus={(event) => event.target.select()}
             onBlur={(event) => rename(event.target.value)}
             onKeyDown={(event) => { if (event.key === "Enter") rename(event.currentTarget.value); if (event.key === "Escape") { event.stopPropagation(); setRenaming(false); } }} />
@@ -104,17 +105,17 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
         {open && conversation.pinned && <Pin id={id} />}
         {conversation.private && <Private />}
         {open && statusLine}
-        {open && conversation.mode !== "ask" && <button className="md" onClick={() => setSetting(true)} title={`${MODE_SAYS[conversation.mode]} Click to change`} aria-label={`${MODE_SAYS[conversation.mode]} Change`}>{conversation.mode}</button>}
+        {open && conversation.mode !== "ask" && <button className="md" disabled={viewing} onClick={() => setSetting(true)} title={`${MODE_SAYS[conversation.mode]} Click to change`} aria-label={`${MODE_SAYS[conversation.mode]} Change`}>{conversation.mode}</button>}
         <span className="hb">
           {!open && conversation.pinned && <Pin id={id} />}
           <RemoveButton title={title} remove={() => act.remove(id)} />
           <MoreButton title={title} />
           {open && <AskButton title={title} on={asking} toggle={() => { toggle(); if (!active) act.select(id); }} />}
-          <button className={`ib ${open ? "op" : ""}`} onClick={() => act.arrange([{ ...layout, id, open: !open }])} aria-expanded={open} aria-label={open ? "Collapse" : "Expand"} title={open ? "Collapse" : "Expand"}><Icon name="chev" /></button>
-          {open && <button className="ib" onClick={() => act.openReader(id)} aria-label={`Open ${title} full screen`} title="Open full screen"><Icon name="full" /></button>}
+          <button className={`ib fold ${open ? "op" : ""}`} onClick={() => act.arrange([{ ...layout, id, open: !open }])} aria-expanded={open} aria-label={open ? "Collapse" : "Expand"} title={open ? "Collapse" : "Expand"}><Icon name="chev" /></button>
+          {(open || viewing) && <button className="ib" onClick={() => act.openReader(id)} aria-label={`Open ${title} full screen`} title="Open full screen"><Icon name="full" /></button>}
         </span>
       </header>
-      {setting && <NodeSettings name={title} conversation={conversation} close={closeSettings} />}
+      {setting && !viewing && <NodeSettings name={title} conversation={conversation} close={closeSettings} />}
       {open ? (
         <>
           <div className="sc" ref={box} onScroll={onScroll}>
@@ -148,6 +149,7 @@ const MODE_SAYS = { edits: "File changes are allowed here.", auto: "Auto: file c
 /** What to know before asking more in a conversation. `known`: the header says already what is allowed. */
 export function Notes({ conversation, known }: { conversation: ConversationInfo; known?: boolean }) {
   const act = useCommands();
+  if (useViewing()) return null;
   return (
     <>
       {conversation.instructionsChanged && <div className="note"><span>The project's instruction file has changed since this conversation started.</span><button className="chip" onClick={() => act.useNewInstructions(conversation.id)}>Use the new one</button></div>}

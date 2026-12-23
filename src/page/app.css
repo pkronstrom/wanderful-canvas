@@ -362,6 +362,9 @@ button,.stage{-webkit-tap-highlight-color:transparent}button{touch-action:manipu
 [data-theme=hidden] .rowb{background:none;border-color:transparent;box-shadow:none}[data-theme=hidden] .rowb:hover{background:var(--soft)}
 /* A field of its own just below the box, so the outline of the box stays whole. */
 [data-theme=hidden] .node>.qa{top:calc(100% + 9px);border:1px solid var(--line);border-radius:8px;box-shadow:0 2px 8px #00000014;overflow:hidden}[data-theme=hidden] .node>.qa:focus-within{border-color:color-mix(in srgb,var(--deep) 45%,var(--line))}[data-theme=hidden] .node>.qa .cp,[data-theme=hidden] .node>.qa textarea{background:none}
+/* View mode: what would change a box is not there. Themes give some of these a place of their own, so this has the last word. */
+.viewing :is(.rz,.tall,.rm,.ask,.fold,.ed,.bh,.tick){display:none!important}.viewing .cp.only{justify-content:flex-end}.viewing .pn1{pointer-events:none}.viewing [data-drag]{cursor:default}
+#bar .mode.act{display:inline-flex;align-items:center;gap:6px;width:auto;padding:0 10px;border-radius:14px;background:var(--fill);color:var(--on)}#bar .mode.act:hover{background:var(--fill2)}
 /* The keyboard still finds the dot when the pointer is not near it. */
 .port.away:not(:focus-visible){opacity:0;pointer-events:none}
 #bar .pname{max-width:calc(100% + 6px);padding:0 6px;margin-left:-6px;font-weight:inherit;overflow:hidden;text-overflow:ellipsis;border-radius:3px}#bar b .ren{width:min(320px,100%);color:var(--ink)}

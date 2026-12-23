@@ -4,7 +4,7 @@ import { pathOf } from "../path.ts";
 import type { ConversationInfo, Exchange, MapState, NodeLayout, PluginInfo } from "../shared.ts";
 import { messageOf, SignedOut } from "./api.ts";
 import { type Choice, Menu, type MenuAt } from "./menu.tsx";
-import { useCommands } from "./commands.ts";
+import { useCommands, useViewing } from "./commands.ts";
 import { FrameArea } from "./frame.tsx";
 import { align, allOnGrid, around, beside, type Box, clear, fits, GRID, holds, inBand, nearest, organize, place, type Rect, route, settle, shift, snapped, spread, toGrid, wire, within } from "./layout.ts";
 import { huesOf, nameOf, parentOf, useByConversation, useStable } from "./model.ts";
@@ -120,7 +120,9 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
   }));
 
   // ---- where it is
-  const live = blanks.filter((blank) => !state.conversations.some((item) => item.id === blank.id) && (!blank.from || conversations.some((item) => item.id === ownerOf(blank.from!))));
+  const viewing = useViewing();
+  // Drafts wait, out of sight, until things can be changed again.
+  const live = viewing ? [] : blanks.filter((blank) => !state.conversations.some((item) => item.id === blank.id) && (!blank.from || conversations.some((item) => item.id === ownerOf(blank.from!))));
   const covered = reading || live.some((blank) => blank.id === large);
   function ownerOf(exchange: string) {
     return state.exchanges.find((item) => item.id === exchange)?.conversationId;
@@ -342,16 +344,18 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
 
   // ---- new branches
   const addBlank = useCallback((from: string | undefined, at?: { x: number; y: number }, items?: string[]) => {
+    if (viewing) return;
     const exchange = from && state.exchanges.find((item) => item.id === from);
     const id = crypto.randomUUID();
     setBlanks((all) => [...all, { id, from, at: at && snap ? { x: toGrid(at.x), y: toGrid(at.y) } : at, items, label: exchange ? exchange.question.slice(0, 80) : "" }]);
     setPort(undefined);
     setTimeout(() => show(id), 60);
-  }, [state.exchanges, show, snap]);
+  }, [state.exchanges, show, snap, viewing]);
   const latestAdd = useRef(addBlank);
   latestAdd.current = addBlank;
   /** Asks an earlier question in other words. What came of it stays, so nothing that branched off loses its place. */
   const again = (id: string, words: string) => {
+    if (viewing) return;
     const old = state.exchanges.find((item) => item.id === id)!;
     const origin = conversations.find((item) => item.id === old.conversationId)!;
     const before = state.exchanges.filter((item) => item.conversationId === origin.id && item.number < old.number && item.closed && item.sent).at(-1);
@@ -376,6 +380,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
   const [focusItem, setFocusItem] = useState<string>();
   const mouse = useRef<{ clientX: number; clientY: number }>(undefined);
   const take = async (pieces: Piece[], to: string | undefined, from?: { clientX: number; clientY: number }) => {
+    if (viewing) return;
     const blank = live.find((one) => one.id === to);
     const conversation = conversations.find((item) => item.id === to);
     const box = stage.current!.getBoundingClientRect();
@@ -474,7 +479,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     const exchange = own.get(id)?.findLast((item) => item.closed && item.sent);
     return exchange && { id, exchange: exchange.id };
   };
-  const port = pointedPort ?? (hiddenTheme && active && (!drag || drag.type === "link") ? portOf(active) : undefined);
+  const port = viewing ? undefined : pointedPort ?? (hiddenTheme && active && (!drag || drag.type === "link") ? portOf(active) : undefined);
   // Safari on a phone drops a tap when something new shows while the finger is down. There, the plus waits for the tap.
   const hover = (event: ReactPointer) => {
     if (event.pointerType !== "touch" && !dragging.current) pointAt(event.target as Element);
@@ -573,7 +578,9 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     if (target.closest("input, textarea, select, a, iframe, .tools, .port, .draft")) return false;
     const id = target.closest<HTMLElement>("[data-node]")?.dataset.node;
     const choose = (title: string, ...groups: (Choice | false | undefined)[][]) => {
-      setMenu({ x: from.clientX, y: from.clientY, title, groups: groups.map((group) => group.filter((choice) => !!choice)).filter((group) => group.length) });
+      const shown = groups.map((group) => group.filter((choice) => !!choice).filter((choice) => !viewing || choice.reads)).filter((group) => group.length);
+      if (!shown.length) return false;
+      setMenu({ x: from.clientX, y: from.clientY, title, groups: shown });
       return true;
     };
     const frame = frames.find((one) => one.id === target.closest<HTMLElement>("[data-frame]")?.dataset.frame);
@@ -626,8 +633,8 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     if (item) {
       const to = conversations.find((one) => one.id === lastConversation.current);
       return choose(item.title, [
-        canOpen(item) && { label: "Open full screen", icon: "full", run: () => act.openReader(id) },
-        item.kind === "link" && { label: "Open link", icon: "full", run: () => void window.open(item.text, "_blank", "noopener,noreferrer") },
+        canOpen(item) && { label: "Open full screen", icon: "full", reads: true, run: () => act.openReader(id) },
+        item.kind === "link" && { label: "Open link", icon: "full", reads: true, run: () => void window.open(item.text, "_blank", "noopener,noreferrer") },
         fold, size,
       ], [
         { label: "Attach to a new agent", icon: "chat", run: () => { const rect = latest.current.get(id)!; addBlank(undefined, { x: rect.x + rect.w + 110, y: rect.y }, [id]); } },
@@ -635,8 +642,8 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
         ...conversations.filter((one) => item.attached.includes(one.id)).slice(0, 5).map((one): Choice => ({ label: `Disconnect from “${nameOf(one)}”`, icon: "close", run: () => act.attach([id], one.id, false) })),
       ], [
         textChoice(item) && { label: textChoice(item)!, icon: "file", run: () => act.readItem(id) },
-        ...copiesOf(item).map((what): Choice => ({ label: what.label, icon: "copy", run: () => act.copy(what) })),
-        !!item.file && { label: "Save a copy", icon: "file", run: () => act.saveFile(item) },
+        ...copiesOf(item).map((what): Choice => ({ label: what.label, icon: "copy", reads: true, run: () => act.copy(what) })),
+        !!item.file && { label: "Save a copy", icon: "file", reads: true, run: () => act.saveFile(item) },
       ], [
         !item.private && pin(id, item.pinned),
         hide(id, item.private),
@@ -653,7 +660,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     const answer = own.get(id)?.findLast((one) => one.closed && one.sent);
     const tell = (what: "rename" | "settings") => void world.current!.querySelector(`[data-node="${escape(id)}"]`)?.dispatchEvent(new CustomEvent("wanderful:change", { detail: what }));
     return choose(nameOf(conversation), [
-      { label: "Open full screen", icon: "full", run: () => act.openReader(id) },
+      { label: "Open full screen", icon: "full", reads: true, run: () => act.openReader(id) },
       fold, size,
     ], [
       answer && { label: "Branch from the latest answer", icon: "branch", run: () => addBlank(answer.id) },
@@ -664,8 +671,8 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
         act.saveAsNote(id, { id: crypto.randomUUID(), x: Math.round(spot.x), y: Math.round(spot.y), open: true });
       } },
     ], [
-      said && { label: said === pointed ? "Copy this answer" : "Copy the latest answer", icon: "copy", run: () => act.copy({ label: "", said: "Copied the answer", type: "text/plain", from: () => answerOf(said) }) },
-      answer && { label: "Copy the conversation", icon: "copy", run: () => act.copy({ label: "", said: "Copied the conversation", type: "text/plain", from: () => wholeOf(nameOf(conversation), own.get(id)!) }) },
+      said && { label: said === pointed ? "Copy this answer" : "Copy the latest answer", icon: "copy", reads: true, run: () => act.copy({ label: "", said: "Copied the answer", type: "text/plain", from: () => answerOf(said) }) },
+      answer && { label: "Copy the conversation", icon: "copy", reads: true, run: () => act.copy({ label: "", said: "Copied the conversation", type: "text/plain", from: () => wholeOf(nameOf(conversation), own.get(id)!) }) },
     ], [
       { label: "Model and permissions…", icon: "cog", run: () => tell("settings") },
       { label: "Rename", icon: "edit", run: () => tell("rename") },
@@ -707,7 +714,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     const target = event.target as Element;
     const finger = event.pointerType !== "mouse";
     // Shift draws a band around boxes, or adds the one that is clicked. In words that can be marked it means what it always does.
-    if (event.shiftKey && event.isPrimary && !target.closest("input, textarea, select, .tools, .port, .draft .cp, .on .ans, .on .nv, .on .sk")) {
+    if (event.shiftKey && event.isPrimary && !viewing && !target.closest("input, textarea, select, .tools, .port, .draft .cp, .on .ans, .on .nv, .on .sk")) {
       moved.current = false;
       const focus = document.activeElement as HTMLElement | null;
       if (stage.current!.contains(focus)) focus!.blur();
@@ -726,6 +733,8 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     }
     moved.current = false;
     const start = { x: event.clientX, y: event.clientY };
+    // Nothing can be moved, so the map moves instead.
+    if (viewing && target.closest("[data-drag], [data-frame]")) return setDrag({ type: "pan", ...start, from: cam.current });
     if (target.closest(".port") && port) {
       const rect = latest.current.get(port.id)!;
       return setDrag({ type: "link", id: port.id, exchange: port.exchange, ...start, from: { x: rect.x + rect.w, y: at(event).y } });
@@ -908,6 +917,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     if (talks.length + others.length) act.removeAll(talks, others);
     setGroup(new Set());
   };
+  useEffect(() => { if (viewing) setGroup(new Set()); }, [viewing]);
   const latestRemove = useRef(removeChosen);
   latestRemove.current = removeChosen;
   useEffect(() => {
@@ -993,7 +1003,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
       const joined = item.attached.includes(one.id);
       // A note that is not connected any more was disconnected. A file is given once, and that stays true.
       const given = joined || item.kind !== "note" && (item.madeBy ? ownerOf(item.madeBy) : undefined) !== one.id && own.get(one.id)?.some((exchange) => exchange.sent && exchange.used?.some((used) => used.id === item.id));
-      return next || given ? [{ from: item.id, to: one.id, lit: next ? one.id === active : litNodes.has(one.id), next, cut: joined ? () => act.attach([item.id], one.id, false) : undefined }] : [];
+      return next || given ? [{ from: item.id, to: one.id, lit: next ? one.id === active : litNodes.has(one.id), next, cut: joined && !viewing ? () => act.attach([item.id], one.id, false) : undefined }] : [];
     }),
     ...live.filter((blank) => blank.items?.includes(item.id)).map((blank) => ({ from: item.id, to: blank.id, lit: true, next: true })),
   ]);
@@ -1017,7 +1027,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
   return (
     <>
     <div className="stage" ref={stage} inert={covered} onPointerDown={down} onMouseDown={(event) => { if (dragging.current?.type === "band") event.preventDefault(); }} onPointerMove={over} onPointerUp={up} onPointerCancel={up} onPointerOver={hover}
-      onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = "copy"; const to = targetAt(event); if (to !== overNode) setOver(to); }}
+      onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = viewing ? "none" : "copy"; if (viewing) return; const to = targetAt(event); if (to !== overNode) setOver(to); }}
       onDragLeave={(event) => { if (!stage.current!.contains(event.relatedTarget as Element)) setOver(undefined); }}
       onDrop={(event) => {
         setOver(undefined);
@@ -1040,7 +1050,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
       }}>
       <div className="world" ref={world} onScrollCapture={() => setScrolled((n) => n + 1)}>
         {frames.map((frame) => shownAreas.has(frame.id) && (
-          <FrameArea key={frame.id} frame={frame} at={shownAreas.get(frame.id)!} naming={naming === frame.id} name={() => setNaming(frame.id)}
+          <FrameArea key={frame.id} frame={frame} at={shownAreas.get(frame.id)!} naming={naming === frame.id && !viewing} name={() => !viewing && setNaming(frame.id)}
             done={(title) => { setNaming(undefined); if (title) act.setFrame({ ...frame, title }); }} />
         ))}
         <Edges rects={shown} world={world} tick={scrolled} zoom={() => cam.current.z}
@@ -1085,7 +1095,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
       {menu && <Menu menu={menu} close={closeMenu} />}
       {folder && <FromFolder project={project} close={() => setFolder(undefined)} add={(paths) => void take(paths.map((path) => ({ path })), undefined, folder.from)} />}
       <input ref={picker} type="file" name="files" multiple hidden onChange={(event) => { const { to, from } = pickFor.current; void take([...event.target.files!].map((file) => ({ file })), to, from); event.target.value = ""; }} />
-      <div className="tools left">
+      {!viewing && <div className="tools left">
         <button onClick={() => addBlank(undefined)} title="New conversation"><Icon name="plus" /><span>New conversation</span></button>
         <button onClick={() => { const box = stage.current!.getBoundingClientRect(); void newNote({ clientX: box.left + box.width / 2 - 125, clientY: box.top + box.height / 3 }); }} title="New note"><Icon name="note" /><span>New note</span></button>
         <button onClick={() => { const box = stage.current!.getBoundingClientRect(); void addSketch({ clientX: box.left + box.width / 2 - 240, clientY: box.top + box.height / 5 }); }} title="New sketch"><Icon name="sketch" /><span>Sketch</span></button>
@@ -1094,7 +1104,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
         <button onClick={tidy} title="Organize" disabled={conversations.length + items.length < 2}><Icon name="tidy" /><span>Organize</span></button>
         <button onClick={history.undo} disabled={!history.undo} aria-label="Undo" title="Undo a change to the map"><Icon name="undo" /></button>
         <button onClick={history.redo} disabled={!history.redo} aria-label="Redo" title="Redo" className="flip"><Icon name="undo" /></button>
-      </div>
+      </div>}
       <div className="tools right">
         {talk && path.length > 0 && <span className="ctx" title={`What “${nameOf(conversations.find((item) => item.id === active))}” knows`}>In context: {path.length} {path.length === 1 ? "question" : "questions"}</span>}
         <button className="wide" onClick={() => zoom(1 / 1.25)} aria-label="Zoom out">−</button>

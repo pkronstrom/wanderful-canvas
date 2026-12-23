@@ -3,7 +3,7 @@ import { isPage } from "./web.tsx";
 import { useEffect, useState } from "react";
 import type { FileRef, Item } from "../shared.ts";
 import { bytesOf } from "./api.ts";
-import { useCommands } from "./commands.ts";
+import { useCommands, useViewing } from "./commands.ts";
 import { Markdown } from "./parts.tsx";
 import { FewRows, useTable, WholeTable } from "./table.tsx";
 
@@ -38,11 +38,12 @@ function useText(ref: FileRef | undefined): { text?: string; failed?: boolean } 
 /** What was found behind a link, in a PDF or in a text file: its beginning, and what can be done when there is nothing. */
 export function Found({ item }: { item: Item }) {
   const act = useCommands();
+  const viewing = useViewing();
   const ref = textRef(item);
   const { text, failed } = useText(ref);
   const table = useTable(item, text);
   if (item.reading && !item.reading.problem) return <p className="what" role="status">Getting the text…</p>;
-  if (item.reading) return <p className="what" role="alert">{item.reading.problem} <button className="lk" onClick={() => act.readItem(item.id)}>Try again</button></p>;
+  if (item.reading) return <p className="what" role="alert">{item.reading.problem} {!viewing && <button className="lk" onClick={() => act.readItem(item.id)}>Try again</button>}</p>;
   // Its text can be got from the menu. What agents get is said where it is attached.
   if (!ref) return null;
   if (text === undefined) return <p className="what">{failed ? "This text could not be loaded." : "Loading…"}</p>;

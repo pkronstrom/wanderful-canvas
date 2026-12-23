@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import type { Item } from "../shared.ts";
 import { Icon } from "./parts.tsx";
+import { useViewing } from "./commands.ts";
 import { numbersIn, readTable, sorted, type Table, textOfRows, ticksOf, timesIn } from "./table.ts";
 
 export const isTable = (item: Item) => item.kind === "file" && item.gives !== "name" && (/\.(csv|tsv|tab)$/i.test(item.title) || /^text\/(csv|tab-separated-values)/i.test(item.file!.mime));
@@ -43,6 +44,7 @@ export function WholeTable({ item, table, plain }: { item: Item; table: Table; p
     last.current = place;
     setChosen(next);
   };
+  const viewing = useViewing();
   const ask = (event: React.MouseEvent) => {
     const detail: AskAbout = { item: item.id, quote, box: event.currentTarget.getBoundingClientRect(), rows: true };
     dispatchEvent(new CustomEvent("ask-about", { detail }));
@@ -53,9 +55,9 @@ export function WholeTable({ item, table, plain }: { item: Item; table: Table; p
         <span>{table.rows.length.toLocaleString()} rows</span>
         {numeric.some(Boolean) && <button className="chip" aria-pressed={chart} onClick={() => setChart(!chart)}>Chart</button>}
         <button className="chip" onClick={plain}>As text</button>
-        {picked.length > 0
+        {!viewing && (picked.length > 0
           ? <><button className="chip go1" disabled={quote.length > MOST} title={quote.length > MOST ? "Too many to ask about at once. Attach the file instead" : undefined} onClick={ask}><Icon name="chat" />Ask about {picked.length === 1 ? "this row" : `these ${picked.length} rows`}</button><button className="lk" onClick={() => setChosen(new Set())}>Clear</button></>
-          : <span className="what">Tick rows to ask about them</span>}
+          : <span className="what">Tick rows to ask about them</span>)}
       </div>
       {chart && <Chart table={table} order={order} numeric={numeric} />}
       <div className="tb">

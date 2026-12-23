@@ -9,7 +9,7 @@ import type { Due } from "../path.ts";
 import { PluginCard, usePlugin } from "./plugin.tsx";
 import { isTable } from "./table.tsx";
 import { bytesOf } from "./api.ts";
-import { useCommands } from "./commands.ts";
+import { useCommands, useViewing } from "./commands.ts";
 import { MoreButton, RemoveButton } from "./menu.tsx";
 import { TallHandle } from "./tall.tsx";
 import { AskButton, useAsking, useDraft } from "./exchange.tsx";
@@ -101,13 +101,17 @@ function NoteBody({ item, focus, large = false }: { item: Item; focus: boolean; 
   const [text, setText] = useState(draft || item.text);
   const [failed, setFailed] = useState(false);
   const [theirs, setTheirs] = useState<{ text: string; stamp: string }>();
+  const viewing = useViewing();
   const [editing, setEditing] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    if (viewing) setEditing(false);
+  }, [viewing]);
   useLayoutEffect(() => {
     if (focus) setEditing(true);
   }, [focus]);
   useLayoutEffect(() => {
-    if (editing) field.current!.focus({ preventScroll: true });
+    if (editing) field.current?.focus({ preventScroll: true });
   }, [editing]);
   const shut = () => {
     setEditing(false);
@@ -213,7 +217,7 @@ function NoteBody({ item, focus, large = false }: { item: Item; focus: boolean; 
   return (
     <>
       {theirs && <p className="what" role="alert">The same lines were changed somewhere else while you were writing. <button className="lk" onClick={() => choose(theirs, "one")}>Keep mine</button> <button className="lk" onClick={() => choose(theirs, "other")}>Use the other</button></p>}
-      {!editing && text.trim() ? (
+      {viewing ? <div className="nv">{text.trim() ? <Markdown text={text} breaks /> : <p className="empty">An empty note.</p>}</div> : !editing && text.trim() ? (
         <div className="nv" data-passage={item.id} tabIndex={0} aria-label="Note. Press Enter to edit" title="Click to edit"
           onClick={(event) => {
             const box = (event.target as Element).closest("[data-check]");
@@ -237,10 +241,11 @@ function NoteBody({ item, focus, large = false }: { item: Item; focus: boolean; 
 /** What a box says when its file cannot be shown. A note keeps its last words below. */
 function Trouble({ item }: { item: Item }) {
   const act = useCommands();
+  const viewing = useViewing();
   return (
     <>
       {item.problem === "missing"
-        ? <p className="what" role="alert">The file is gone. <button className="lk" onClick={() => act.recoverItem(item.id)}>Bring it back</button> <button className="lk" onClick={() => act.removeItem(item.id)}>Remove the box</button></p>
+        ? <p className="what" role="alert">The file is gone. {!viewing && <><button className="lk" onClick={() => act.recoverItem(item.id)}>Bring it back</button> <button className="lk" onClick={() => act.removeItem(item.id)}>Remove the box</button></>}</p>
         : <p className="what" role="alert">Another program changed this file, and it cannot be shown here any more.{item.text && " These are the last words that were read."}</p>}
       {item.kind === "note" && item.text && <div className="nv"><Markdown text={item.text} breaks /></div>}
     </>
@@ -252,6 +257,7 @@ export const Private = () => <span className="pv" title="Agents do not see this 
 /** Shows that something is pinned, and takes the pin off. */
 export function Pin({ id }: { id: string }) {
   const act = useCommands();
+  if (useViewing()) return <span className="ib pn1" role="img" title="Every conversation is told that this is here" aria-label="Pinned"><Icon name="pin" /></span>;
   return <button className="ib pn1" title="Every conversation is told that this is here. Click to unpin" aria-label="Unpin" onClick={() => act.setPinned(id, false)}><Icon name="pin" /></button>;
 }
 
@@ -284,6 +290,7 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, act
   item: Item; layout?: NodeLayout; x: number; y: number; hidden: boolean; active: boolean; lit: boolean; focus: boolean;
 }) {
   const act = useCommands();
+  const viewing = useViewing();
   const { id } = item;
   const title = nameOf(item);
   const plugin = usePlugin(item);
@@ -298,7 +305,7 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, act
   const field = useRef<HTMLTextAreaElement>(null);
   const { asked, toggle } = useAsking(active);
   // What was just added takes a question right away, except on a phone, where that would open the keyboard.
-  const asking = asked || !!text || (focus && !TOUCH);
+  const asking = !viewing && (asked || !!text || (focus && !TOUCH));
   useLayoutEffect(() => {
     if (!asked || !open || !field.current || getSelection()?.isCollapsed === false) return;
     // A click in a note, a drawing or a page is for that.
@@ -339,13 +346,13 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, act
           <RemoveButton title={title} remove={() => act.removeItem(id)} />
           <MoreButton title={title} />
           {open && <AskButton title={title} on={asking} toggle={() => { toggle(); if (!active) act.select(id); }} />}
-          <button className={`ib ${open ? "op" : ""}`} onClick={() => act.arrange([{ ...layout, id, open: !open }])} aria-expanded={open} aria-label={open ? "Collapse" : "Expand"} title={open ? "Collapse" : "Expand"}><Icon name="chev" /></button>
-          {open && canOpen(item) && <button className="ib" onClick={() => act.openReader(id)} aria-label={`Open ${title} full screen`} title="Open full screen"><Icon name="full" /></button>}
+          <button className={`ib fold ${open ? "op" : ""}`} onClick={() => act.arrange([{ ...layout, id, open: !open }])} aria-expanded={open} aria-label={open ? "Collapse" : "Expand"} title={open ? "Collapse" : "Expand"}><Icon name="chev" /></button>
+          {(open || viewing) && canOpen(item) && <button className="ib" onClick={() => act.openReader(id)} aria-label={`Open ${title} full screen`} title="Open full screen"><Icon name="full" /></button>}
         </span>
       </header>
       {open && (
         <>
-          {item.suggested && <p className="what sug">Every conversation should know this? <button className="lk" onClick={() => act.setPinned(id, true)}>Pin</button> <button className="lk" onClick={() => act.setPinned(id, false)}>No</button></p>}
+          {item.suggested && !viewing && <p className="what sug">Every conversation should know this? <button className="lk" onClick={() => act.setPinned(id, true)}>Pin</button> <button className="lk" onClick={() => act.setPinned(id, false)}>No</button></p>}
           <div className="ibody">
             {item.problem ? <Trouble item={item} /> : item.kind === "note" ? (reading ? <div className="nv" data-passage={item.id}><Markdown text={item.text} breaks /></div> : <NoteBody item={item} focus={focus && !hidden && !item.text} />) : isSketch(item) && !reading ? <Sketch item={item} active={active} /> : item.kind === "image" ? <Picture item={item} /> : item.kind === "link" ? <LinkBody item={item} /> : isPage(item) ? <WebPage item={item} /> : plugin ? <PluginCard item={item} plugin={plugin} /> : <FileBody item={item} />}
           </div>

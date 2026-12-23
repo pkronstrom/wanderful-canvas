@@ -66,3 +66,19 @@ export type Commands = {
 
 export const CommandsContext = createContext<Commands | undefined>(undefined);
 export const useCommands = () => useContext(CommandsContext)!;
+
+/** View mode: the canvas can be read and moved around in, and nothing on it can be changed by hand. */
+export const ViewingContext = createContext(false);
+export const useViewing = () => useContext(ViewingContext);
+/** What view mode leaves: reading, answering an agent that waits or stopping it, and saving words that were written before it was turned on. */
+const STAYS = new Set<keyof Commands>(["select", "openReader", "copy", "saveFile", "decide", "goOn", "stop", "editItem", "saveSketch", "saveData", "keepCopy"]);
+/** The controls are not shown in view mode. This refuses what comes another way, such as with a key. */
+export function onlyViewing(act: Commands): Commands {
+  const refuse = Object.fromEntries(Object.entries(act).map(([name, run]) => [name, STAYS.has(name as keyof Commands) ? run : async () => false])) as unknown as Commands;
+  return {
+    ...refuse,
+    // A place that was worked out for a new box is kept, so that it stays there.
+    arrange: (nodes, options) => { if (options?.silent) act.arrange(nodes, options); },
+    addItem: async () => { throw new Error("This is view mode. Switch to edit mode to add something."); },
+  };
+}

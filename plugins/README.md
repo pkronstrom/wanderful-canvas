@@ -104,7 +104,7 @@ parent.postMessage("ready", "*");
 
 | Message | Does |
 |---|---|
-| `save` `{ text, rev }` | Saves the file. `rev` is the one the change was made on. Only when `large` |
+| `save` `{ text, rev }` | Saves the file. `rev` is the one the change was made on. Only when `large`. In view mode it is not saved, and `data` comes back with what there is |
 | `state` `{ text }` | Keeps how things are shown, such as the zoom, in this browser. Not for work. Only when `large` |
 | `selection` `{ label, text }` | Words that go along with the user's next question. Empty takes them away |
 | `ask` `{ id, what, values }` | Asks for one of `wants` |

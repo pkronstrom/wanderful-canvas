@@ -1,7 +1,7 @@
 import { type PointerEvent as ReactPointer, useCallback, useEffect, useRef, useState } from "react";
 import type { Item } from "../shared.ts";
 import { bytesOf } from "./api.ts";
-import { useCommands } from "./commands.ts";
+import { useCommands, useViewing } from "./commands.ts";
 import type { Made } from "./incoming.ts";
 import { Icon } from "./parts.tsx";
 import { COLOURS, hits, join, outline, PAPER, readSvg, SIZES, type Stroke, toSvg } from "./strokes.ts";
@@ -41,6 +41,7 @@ const PEN = "pen-seen";
 /** Paper to draw on. On the map, fingers still move the map. `large`: over the whole page, where a finger draws too when there is no pen. */
 export function Sketch({ item, active, large }: { item: Item; active: boolean; large?: boolean }) {
   const act = useCommands();
+  const viewing = useViewing();
   const [strokes, setStrokes] = useState<Stroke[]>();
   const [failed, setFailed] = useState(false);
   const [colour, setColour] = useState(COLOURS[0]!);
@@ -135,6 +136,7 @@ export function Sketch({ item, active, large }: { item: Item; active: boolean; l
     return [(event.clientX - box.left - (box.width - PAPER.w * scale) / 2) / scale, (event.clientY - box.top - (box.height - PAPER.h * scale) / 2) / scale];
   };
   const draws = (event: ReactPointer) => {
+    if (viewing) return false;
     if (event.pointerType === "pen") return true;
     if (event.pointerType === "mouse") return event.button === 0 && active;
     return !!large && !localStorage.getItem(PEN);
@@ -200,7 +202,7 @@ export function Sketch({ item, active, large }: { item: Item; active: boolean; l
   if (!strokes) return <p className="what">Loading…</p>;
   return (
     <div className={`sk ${large ? "large" : ""}`} onKeyDown={(event) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") { event.preventDefault(); event.stopPropagation(); step(!event.shiftKey); }
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") { event.preventDefault(); event.stopPropagation(); if (!viewing) step(!event.shiftKey); }
     }}>
       <svg ref={paper} className={erasing ? "erasing" : ""} viewBox={`0 0 ${PAPER.w} ${PAPER.h}`} tabIndex={0} role="img" aria-label={`${item.title}, a sketch. Draw on it with a pen or the mouse`}
         onPointerDown={down} onPointerMove={moved} onPointerUp={up} onPointerCancel={up}>
@@ -208,7 +210,7 @@ export function Sketch({ item, active, large }: { item: Item; active: boolean; l
         {strokes.map((one) => <Line key={one.id} stroke={one} />)}
         <path ref={line} />
       </svg>
-      {(active || large) && (
+      {(active || large) && !viewing && (
         <div className="skt" role="toolbar" aria-label="Drawing" onClick={(event) => { if (event.detail) paper.current?.focus({ preventScroll: true }); }}>
           {COLOURS.map((one, i) => <button key={one} className="dot" aria-pressed={!erasing && one === colour} aria-label={["Black", "Red", "Blue", "Green"][i]} title={["Black", "Red", "Blue", "Green"][i]} onClick={() => { setColour(one); setErasing(false); }}><i style={{ background: one }} /></button>)}
           <span className="gap" />

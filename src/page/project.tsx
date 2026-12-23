@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Frame, LiveEvent, MapState, ModelsState, NodeLayout, Place, PluginInfo } from "../shared.ts";
 import { bytesOf, Conflict, follow, get, messageOf, post, postAgain, SignedOut, upload } from "./api.ts";
-import { type Commands, CommandsContext } from "./commands.ts";
+import { type Commands, CommandsContext, onlyViewing, ViewingContext } from "./commands.ts";
 import { copy } from "./copy.ts";
 import { dueOf, newsOf } from "../path.ts";
 import { canOpen } from "./found.tsx";
@@ -94,6 +94,15 @@ export function ProjectView({ id }: { id: string }) {
   const setPast = useCallback((next: Past | ((old: Past) => Past), on = now.current.tab) => setPasts((all) => ({ ...all, [on]: typeof next === "function" ? next(all[on] ?? NO_PAST) : next })), []);
   const [look, setLook] = useState(readLook);
   const [toldGit, setToldGit] = useState(false);
+  /** It stays so in this browser, for this project, until it is switched back. */
+  const [viewing, setViewing] = useState(() => localStorage.getItem(`viewing:${id}`) === "yes");
+  const switchMode = () => {
+    localStorage.setItem(`viewing:${id}`, viewing ? "no" : "yes");
+    setViewing(!viewing);
+    setMenu(false);
+    setSheet(undefined);
+    setToast(undefined); // it may offer Undo
+  };
   useEffect(() => keepLook(look), [look]);
 
   const fail = useCallback((error: unknown) => (error instanceof SignedOut ? setLink("signed-out") : setError(error === undefined ? undefined : messageOf(error))), []);
@@ -385,7 +394,10 @@ export function ProjectView({ id }: { id: string }) {
     };
   }, [id, fail]);
 
+  const allowed = useMemo(() => (viewing ? onlyViewing(act) : act), [act, viewing]);
+
   const step = useCallback((from: "done" | "undone") => {
+    if (viewing) return;
     const { past } = now.current;
     const last = past[from].at(-1);
     if (!last) return;
@@ -393,7 +405,7 @@ export function ProjectView({ id }: { id: string }) {
     setPast({ ...past, [from]: past[from].slice(0, -1), [other]: [...past[other], last] });
     if (from === "done") last.back();
     else last.forth();
-  }, []);
+  }, [viewing]);
   useEffect(() => {
     const keys = (event: KeyboardEvent) => {
       if ((event.target as HTMLElement).closest?.("input, textarea:not([data-fresh]), select")) return;
@@ -517,22 +529,23 @@ export function ProjectView({ id }: { id: string }) {
   const setPlace = (place: Place) => post(`projects/${id}/place`, { place }).catch(fail);
   const asking = whole.conversations.filter((item) => !item.removed && item.id !== active && tabs.some((one) => one.id === item.tab) && statusOf(item, whole.exchanges.filter((one) => one.conversationId === item.id)).kind === "asking");
   return (
-    <CommandsContext value={act}><ModelsContext value={firstModels}>
+    <CommandsContext value={allowed}><ViewingContext value={viewing}><ModelsContext value={firstModels}>
       <ItemsContext value={items}>
       <PluginsContext value={plugins}><DueContext value={due}><ReaderContext value={shownNote?.id}>
-      <div className="page">
+      <div className={`page ${viewing ? "viewing" : ""}`}>
         <header id="bar">
-          <a href="#">Projects</a><Icon name="chev" /><ProjectName name={state.project.name} path={state.project.path} rename={(name) => void post(`projects/${id}/name`, { name }).catch(fail)} />
-          {tabs.length < 2 && <button className="nwt" onClick={() => void addTab()} title="New canvas in this project"><Icon name="plus" /><span className="wide">New canvas</span></button>}
+          <a href="#">Projects</a><Icon name="chev" /><ProjectName name={state.project.name} path={state.project.path} rename={viewing ? undefined : (name) => void post(`projects/${id}/name`, { name }).catch(fail)} />
+          {tabs.length < 2 && !viewing && <button className="nwt" onClick={() => void addTab()} title="New canvas in this project"><Icon name="plus" /><span className="wide">New canvas</span></button>}
           {asking.length > 0 && <button className="asks" onClick={() => act.select(asking[0]!.id)}>{asking.length === 1 ? "1 needs your answer" : `${asking.length} need your answer`}</button>}
+          <button className={`cog mode ${viewing ? "act" : ""}`} onClick={switchMode} aria-pressed={viewing} aria-label="View mode" title={viewing ? "Nothing can be changed now. Click for edit mode" : "Switch to view mode, where nothing can be changed"}><Icon name="view" />{viewing && <span>View mode</span>}</button>
           <button className="cog" onClick={() => { setMenu(false); setJump(true); }} aria-label="Go to a box" title={`Go to a box (${/Mac/.test(navigator.platform) ? "⌘" : "Ctrl+"}K)`}><Icon name="search" /></button>
           <button className="cog" ref={cog} onClick={() => setMenu(!menu)} aria-expanded={menu} aria-label="Settings" title="Settings"><Icon name="cog" /></button>
         </header>
-        {tabs.length > 1 && <Tabs state={whole} tabs={tabs} open={tab} go={goTab} add={() => void addTab()} rename={(one, name) => void tabCall(one, "name", { name })} remove={(one) => void removeTab(one)} order={(ids) => void post(`projects/${id}/tabs`, { ids }).catch(fail)} />}
+        {tabs.length > 1 && <Tabs state={whole} tabs={tabs} open={tab} fixed={viewing} go={goTab} add={() => void addTab()} rename={(one, name) => void tabCall(one, "name", { name })} remove={(one) => void removeTab(one)} order={(ids) => void post(`projects/${id}/tabs`, { ids }).catch(fail)} />}
         {menu && (
           <div className="menu" ref={menuBox} role="dialog" aria-label="Settings">
-            {current && models && models.models.length > 0 && <div className="llm" role="group" aria-label={`Model for “${nameOf(current)}”`}><ModelPicker name={nameOf(current)} model={current.model} models={models.models} pick={(model) => act.setModel(current.id, model)} /></div>}
-            {current && <label>Permissions <ModePicker name={nameOf(current)} mode={current.mode} pick={(mode) => act.setMode(current.id, mode)} /></label>}
+            {!viewing && current && models && models.models.length > 0 && <div className="llm" role="group" aria-label={`Model for “${nameOf(current)}”`}><ModelPicker name={nameOf(current)} model={current.model} models={models.models} pick={(model) => act.setModel(current.id, model)} /></div>}
+            {!viewing && current && <label>Permissions <ModePicker name={nameOf(current)} mode={current.mode} pick={(mode) => act.setMode(current.id, mode)} /></label>}
             <div><span>Text size</span><TextSize look={look} setLook={setLook} /></div>
             <label><input type="checkbox" name="context" autoFocus checked={look.context} onChange={() => setLook({ ...look, context: !look.context })} />Show what the agent knows</label>
             <label><input type="checkbox" name="colours" checked={look.colours} onChange={() => setLook({ ...look, colours: !look.colours })} />Colour branches</label>
@@ -542,13 +555,13 @@ export function ProjectView({ id }: { id: string }) {
             <button className="chip" onClick={() => { setMenu(false); setSettings(!settings); }}>Sign-ins…</button>
             <button className="chip" onClick={() => { setMenu(false); setChoosing(true); }}>Plugins…</button>
             {models && models.models.length > 0 && <button className="chip" onClick={() => { setMenu(false); setSheet("helpers"); }}>Helper models…</button>}
-            <PlaceChoice place={state.project.place} git={state.folder.git} pick={setPlace} />
+            {!viewing && <PlaceChoice place={state.project.place} git={state.folder.git} pick={setPlace} />}
             <p className="path" title={state.folder.path}>{state.folder.path}</p>
             {ON_THIS_MAC && <button className="chip" title={state.project.path} onClick={() => { setMenu(false); post(`projects/${id}/show-folder`).catch(fail); }}><Icon name="folder" />Open project in Finder</button>}
-            {binned > 0 && <button className="chip" onClick={() => { setMenu(false); setSheet("bin"); }}><Icon name="trash" />Bin ({binned})…</button>}
+            {binned > 0 && !viewing && <button className="chip" onClick={() => { setMenu(false); setSheet("bin"); }}><Icon name="trash" />Bin ({binned})…</button>}
           </div>
         )}
-        {state.folder.became && !toldGit && (
+        {state.folder.became && !toldGit && !viewing && (
           <div className="note" role="status">
             <span>This folder is now in a git repository, so notes and dropped files can end up in git.</span>
             <button className="chip" onClick={() => setPlace("contained")}>Keep apart</button>
@@ -581,12 +594,12 @@ export function ProjectView({ id }: { id: string }) {
           restoreTab={(one) => void tabCall(one, "restore").then((done) => done && goTab(one))} restoreItem={(one) => void post(`projects/${id}/item/${one}/restore`).catch(fail)}
           empty={async (ids) => { for (const one of ids) await post(`projects/${id}/item/${one}/trash`); }} />}
         {jump && <Jump state={whole} tab={tab} close={() => setJump(false)} go={(to) => { setJump(false); act.select(to); }} />}
-        <PassageAsk conversations={visible} current={current?.id} conversationOf={(exchange) => state.exchanges.find((one) => one.id === exchange)?.conversationId} />
+        {!viewing && <PassageAsk conversations={visible} current={current?.id} conversationOf={(exchange) => state.exchanges.find((one) => one.id === exchange)?.conversationId} />}
         <GoTo select={act.select} />
       </div>
       </ReaderContext></DueContext></PluginsContext>
       </ItemsContext>
-    </ModelsContext></CommandsContext>
+    </ModelsContext></ViewingContext></CommandsContext>
   );
 }
 
@@ -620,12 +633,13 @@ function TextSize({ look, setLook }: { look: Look; setLook: (look: Look) => void
 }
 
 /** The name of the project, and a click to change it. Only the name here: the folder keeps its own. */
-function ProjectName({ name, path, rename }: { name: string; path: string; rename(name: string): void }) {
+function ProjectName({ name, path, rename }: { name: string; path: string; /** Not there when it cannot be changed. */ rename?(name: string): void }) {
   const [naming, setNaming] = useState(false);
   const done = (wanted: string) => {
     setNaming(false);
-    if (wanted.trim() && wanted.trim() !== name) rename(wanted);
+    if (wanted.trim() && wanted.trim() !== name) rename?.(wanted);
   };
+  if (!rename) return <b title={path}>{name}</b>;
   if (!naming) return <b><button className="pname" title={`${path}\nClick to rename`} aria-label={`Rename ${name}`} onClick={() => setNaming(true)}>{name}</button></b>;
   return (
     <b><input className="ren" name="project" aria-label="Name of the project" defaultValue={name} autoFocus onFocus={(event) => event.target.select()} onBlur={(event) => done(event.target.value)}
