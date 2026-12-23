@@ -11,6 +11,7 @@ import { hearsWith } from "./fetch-text.ts";
 import { Plugins } from "./plugins.ts";
 import { soundFromFile } from "./services/fetch.ts";
 import type { Jobs, Place as Sounds } from "./services/jobs.ts";
+import type { Answers } from "./services/model-servers.ts";
 import { Skills } from "./skills.ts";
 import type { AppDb } from "./store/app-db.ts";
 import { appDir, canvasesDir } from "./store/paths.ts";
@@ -37,8 +38,8 @@ export class Projects {
   private skills: Skills;
   private jobs?: Jobs;
 
-  /** `home`: where the user's own skills are looked for, if anywhere. */
-  constructor(private dir: string, private db: AppDb, private models: Models, home?: string) {
+  /** `home`: where the user's own skills are looked for, if anywhere. `answers`: hears of every answer that is wanted. */
+  constructor(private dir: string, private db: AppDb, private models: Models, home?: string, private answers?: Answers) {
     this.skills = new Skills(home, { read: () => db.setting("skills"), write: (chosen) => db.set("skills", chosen) });
   }
 
@@ -166,7 +167,7 @@ export class Projects {
     const project = await Project.open(info, this.folder(id), this.models, (message) => console.error(`${info.name}: ${message}`), () => {
       this.ready.delete(id);
       this.open.delete(id);
-    }, () => this.db.setting<Helpers>("summaries"), this.skills, hearsWith(() => this.jobs, id));
+    }, () => this.db.setting<Helpers>("summaries"), this.skills, hearsWith(() => this.jobs, id), this.answers);
     project.hearing = (item) => this.jobs?.hearing(id, item);
     for (const item of this.jobs?.itemsOf(id) ?? []) project.heard(item);
     return project;

@@ -18,7 +18,7 @@ export type Manifest = {
   wants?: Record<string, Want>;
 };
 
-export type Attach = FileView | LinkRead;
+export type Attach = FileView | LinkRead | ModelsServe;
 
 /** Shows and changes a kind of file, in a sealed frame on the page. */
 export type FileView = {
@@ -51,6 +51,24 @@ export type LinkRead = {
 /** `shows`: one line for the user. `uses`: names from `wants`. One that only types use that are off is refused, whatever was allowed. */
 export type LinkType = { id: string; name: string; shows: string; uses: string[] };
 
+/**
+ * Chat models that run on this computer. There is no script: Wanderful starts the program when one of them is asked something, and stops
+ * it when nobody needs it. One runs at a time for each address.
+ */
+export type ModelsServe = {
+  to: "models.serve";
+  /** Where the server listens, in the form of OpenAI, such as "http://127.0.0.1:9000/v1". Only on this computer, and with a port. */
+  at: string;
+  /** The one of `wants` that is the server: a program that goes on running until it is told to end. {model} in its words is the model that is needed. */
+  start: string;
+  models: ServedModel[];
+};
+/**
+ * `id`: what the server calls it. `word`: what {model} becomes, when that is another name. `context`: in tokens, as the server is started.
+ * `thinks`: it can think before it answers, switched by `enable_thinking` for its chat template.
+ */
+export type ServedModel = { id: string; name: string; word?: string; context: number; thinks?: boolean };
+
 /** `why` and `learns` are shown to the user. */
 export type Want = WebWant | SoundWant | ProgramWant;
 /**
@@ -64,7 +82,7 @@ export type WebWant = { web: string | true; why: string; learns: string; every?:
  */
 export type SoundWant = { gives: "sound"; web: "any"; why: string; learns: string };
 /**
- * One program that is installed on this computer, with fixed words, and only for `link.read`. A {gap} is filled by the plugin with letters,
+ * One program that is installed on this computer, with fixed words, and only for `link.read` and `models.serve`. A {gap} is filled by the plugin with letters,
  * digits, `_`, `.` and `-`. {address} is the link that is being read, and only Wanderful fills it. With `gives`, it writes one file with sound.
  */
 export type ProgramWant = { program: string; words: string[]; why: string; learns: string; gives?: "sound" };

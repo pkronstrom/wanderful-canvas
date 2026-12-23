@@ -167,7 +167,14 @@ export type PluginInfo = {
   wants: PluginWant[];
   /** Empty for a plugin that is on or off as a whole. */
   types: PluginType[];
+  /** It gives chat models that run on this computer. */
+  serves: boolean;
 };
+/**
+ * One of those, while its plugin is on and its program is allowed. `other`: a server that Wanderful did not start has it. `answering`: it
+ * is writing now. `problem`: why it could not be started the last time.
+ */
+export type ServedModelState = { key: string; plugin: string; name: string; now: "off" | "starting" | "running" | "other"; answering: boolean; problem?: string };
 /** One that can be installed, or that is newer than the installed one. `before`: the version that is installed. `news`: what is different in what it may ask for. */
 /** One line about how a plugin works. `code`: an address or a command, as it is. */
 export type PluginDetail = { name: string; says?: string; code?: string };
@@ -236,6 +243,8 @@ export type Exchange = {
   question: string;
   state: ExchangeState;
   parts: Part[];
+  /** What its model needs before it can go on, while that is running or waiting: being started, or another one that is still in use. */
+  wait?: string;
   error?: string;
   tokens?: Tokens;
   createdAt: number;
@@ -359,8 +368,8 @@ export type LiveEvent =
   | { type: "layout"; nodes: NodeLayout[]; by: string }
   | { type: "ping" };
 
-/** `from`: what the user calls its provider. `main`: in the short list. `levels`: the thinking levels it has. `helps`: the one it helps along with when none is chosen. */
-export type ModelInfo = { provider: string; from: string; modelId: string; name: string; levels: Thinking[]; helps: Thinking; main: boolean };
+/** `from`: what the user calls its provider. `main`: in the short list. `levels`: the thinking levels it has. `helps`: the one it helps along with when none is chosen. `served`: a plugin gives it, and it runs on this computer. */
+export type ModelInfo = { provider: string; from: string; modelId: string; name: string; levels: Thinking[]; helps: Thinking; main: boolean; served?: true };
 /**
  * One provider in Settings. `usual`: shown also when it is not in use. `browser`: the words for its own sign-in, where it has one.
  * `in`: how the user signed in. `unchecked`: the key was saved, but nobody said whether it is right.

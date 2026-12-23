@@ -250,6 +250,8 @@ export type ExchangeRow = {
   question: string;
   state: ExchangeState;
   parts: Part[];
+  /** Only while it runs, and never stored. */
+  wait?: string;
   error?: string;
   tokens?: Tokens;
   firstEntry?: number;

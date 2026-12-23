@@ -1,17 +1,21 @@
 import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { lazyStream } from "@earendil-works/pi-ai/api/lazy";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import { registerBunOAuthFlows } from "@earendil-works/pi-ai/bun-oauth";
 import { clampThinkingLevel, createModels, createProvider, getSupportedThinkingLevels, type Models, type MutableModels } from "@earendil-works/pi-ai/models";
-import type { Credential, CredentialStore } from "@earendil-works/pi-ai";
+import type { Credential, CredentialStore, ProviderStreams } from "@earendil-works/pi-ai";
 import { checkKey, PROVIDERS, providerOf } from "./providers.ts";
 import { SUMMARY_WORDS } from "./summary-words.ts";
+import { isServed, providerFor, type Served, type Turn } from "../services/model-servers.ts";
 import type { Helpers, ModelInfo, ModelRef, ModelsState, Thinking } from "../shared.ts";
 
 export type { Models };
 
 type Settings = { setting<T>(key: string): Promise<T | undefined>; set(key: string, value: unknown): Promise<void> };
 type LocalModel = { id: string; context: number };
+/** Waits until a model of a plugin may be asked, and starts it for that if it has to. */
+type Take = (one: Served, signal?: AbortSignal) => Promise<Turn>;
 type Local = { address: string; models: LocalModel[] };
 
 const versionOf = (text: string) => text.split(/[.-]/).reduce((sum, part, at) => sum + Number(part) / 1000 ** at, 0);
@@ -40,8 +44,12 @@ export function smallOf(models: Pick<Models, "getModels">, provider: string) {
   return known.find((item) => short.has(`${item.provider}/${item.id}`) && small.test(item.id));
 }
 
+const isHere = (provider: string) => provider === "local" || isServed(provider);
+/** The name of the group in the lists of models. */
+const ON_THIS = process.platform === "darwin" ? "On this Mac" : "On this computer";
+
 /** How long a model thinks when it helps along. By itself only a little, and a local one not at all, because the user waits for it. */
-export const helperLevel = (model: NonNullable<ReturnType<Models["getModel"]>>, wanted?: Thinking) => clampThinkingLevel(model, wanted ?? (model.provider === "local" ? "off" : "low"));
+export const helperLevel = (model: NonNullable<ReturnType<Models["getModel"]>>, wanted?: Thinking) => clampThinkingLevel(model, wanted ?? (isHere(model.provider) ? "off" : "low"));
 /** The same for a call to the model, where not thinking is to say nothing. */
 export function helperReasoning(...given: Parameters<typeof helperLevel>) {
   const level = helperLevel(...given);
@@ -151,12 +159,13 @@ export class ModelAccess {
     const short = shortList(available.map((model) => ({ provider: model.provider, modelId: model.id })));
     const models: ModelInfo[] = available.map((model) => ({
       provider: model.provider,
-      from: providerOf(model.provider)?.name ?? (model.provider === "local" ? "Local" : model.provider),
+      from: providerOf(model.provider)?.name ?? (model.provider === "local" ? "Local" : isServed(model.provider) ? ON_THIS : model.provider),
       modelId: model.id,
       name: model.name,
       levels: getSupportedThinkingLevels(model),
       helps: helperLevel(model),
       main: short.has(`${model.provider}/${model.id}`),
+      served: isServed(model.provider) || undefined,
     }));
     // Only while it can be used: after signing out it is as if nothing was chosen.
     const kept = async (key: string) => {
@@ -289,29 +298,54 @@ export class ModelAccess {
 
   private useLocal(local: Local): void {
     this.local = { ...local };
-    this.models.setProvider(
-      createProvider({
-        id: "local",
-        name: "Local",
-        baseUrl: local.address,
-        auth: { apiKey: { name: "Local server", resolve: async () => ({ auth: { apiKey: "local" }, source: "local" }) } },
-        api: openAICompletionsApi(),
-        models: local.models.map((model) => ({
-          id: model.id,
-          name: model.id,
-          api: "openai-completions",
-          provider: "local",
-          baseUrl: local.address,
-          // Only on or off, said through the chat template. A model that cannot think has nothing about it there, and ignores it.
-          reasoning: true,
-          thinkingLevelMap: { minimal: null, low: null, high: null },
-          compat: { thinkingFormat: "qwen-chat-template" },
-          input: ["text"],
-          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-          contextWindow: model.context,
-          maxTokens: Math.min(8192, Math.floor(model.context / 4)),
-        })),
-      }),
-    );
+    // A model that cannot think has nothing about it in its template, and ignores it.
+    this.models.setProvider(localProvider("local", "Local", local.models.map((one) => ({ ...one, name: one.id, address: local.address, thinks: true, most: 8192 }))));
   }
+
+  /** The models of plugins, in place of those from before. They are asked like the ones above, once `take` says that they are there. */
+  useServed(all: Served[], take: Take): void {
+    for (const { id } of this.models.getProviders()) if (isServed(id)) this.models.deleteProvider(id);
+    for (const plugin of new Set(all.map(({ plugin }) => plugin))) {
+      const mine = all.filter((one) => one.plugin === plugin);
+      this.models.setProvider(localProvider(providerFor(plugin), plugin, mine.map((one) => ({ ...one, most: 32_768 })), onceThere(mine, take)));
+    }
+  }
+}
+
+/** `most`: how much one answer can be, thinking included. */
+type Here = LocalModel & { name: string; address: string; thinks: boolean; most: number };
+const localProvider = (provider: string, name: string, models: Here[], api: ProviderStreams = openAICompletionsApi()) => createProvider({
+  id: provider,
+  name,
+  auth: { apiKey: { name: "Local server", resolve: async () => ({ auth: { apiKey: "local" }, source: "local" }) } },
+  api,
+  models: models.map(({ id, name, address, context, thinks, most }) => ({
+    id,
+    name,
+    api: "openai-completions",
+    provider,
+    baseUrl: address,
+    // Only on or off, said through the chat template.
+    reasoning: thinks,
+    thinkingLevelMap: { minimal: null, low: null, high: null },
+    compat: { thinkingFormat: "qwen-chat-template" },
+    input: ["text"],
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    contextWindow: context,
+    maxTokens: Math.min(most, Math.floor(context / 4)),
+  })),
+});
+/** Here, because everything that asks a model comes by: answers, their long history that is made shorter, and what helps along. */
+function onceThere(all: Served[], take: Take): ProviderStreams {
+  const api = openAICompletionsApi();
+  const via = (ask: "stream" | "streamSimple"): ProviderStreams["streamSimple"] => (model, context, options) => lazyStream(model, async () => {
+    const turn = await take(all.find(({ id }) => id === model.id)!, options?.signal);
+    const answer = api[ask](model, context, { ...options, onProviderStreamEvent: (event, of) => {
+      turn.began();
+      return options?.onProviderStreamEvent?.(event, of);
+    } });
+    void answer.result().finally(turn.ended);
+    return answer;
+  }, undefined, options?.signal);
+  return { stream: via("stream"), streamSimple: via("streamSimple") };
 }
