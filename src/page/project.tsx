@@ -18,6 +18,7 @@ import { Bin } from "./bin.tsx";
 import { PluginsContext } from "./plugin.tsx";
 import { ProjectSettings } from "./place.tsx";
 import { Reader } from "./reader.tsx";
+import { ServicesContext } from "./services.tsx";
 import { QuickSettings, Settings, useSettings, useSettingsShortcut } from "./settings.tsx";
 import { Tabs } from "./tabs.tsx";
 import { Gone, SignIns } from "./sign-ins.tsx";
@@ -74,7 +75,7 @@ export function ProjectView({ id }: { id: string }) {
   const now = useRef<{ state?: MapState; tab: string; active: string; past: Past; reader?: { id: string; exchange?: string } }>({ tab, active: "", past: NO_PAST });
   const [link, setLink] = useState<"ok" | "lost" | "signed-out">("ok");
   const [error, setError] = useState<string>();
-  const [settings, setSettings] = useState(false);
+  const [settings, setSettings] = useState<false | "all" | "sound">(false);
   const [menu, setMenu] = useState(false);
   const menuBox = useRef<HTMLDivElement>(null);
   const cog = useRef<HTMLButtonElement>(null);
@@ -119,8 +120,9 @@ export function ProjectView({ id }: { id: string }) {
       cog.current?.focus();
       setMenu(false);
     }
-    setSettings(true);
+    setSettings("all");
   }, [menu]);
+  const sound = useMemo(() => ({ services: preferences.services, choose: () => setSettings("sound") }), [preferences.services]);
   useSettingsShortcut(openSettings);
   useEffect(() => {
     const stop = new AbortController();
@@ -582,7 +584,7 @@ export function ProjectView({ id }: { id: string }) {
   return (
     <CommandsContext value={allowed}><ViewingContext value={viewing}><ModelsContext value={firstModels}>
       <ItemsContext value={items}>
-      <PluginsContext value={plugins ?? []}><DueContext value={due}><ReaderContext value={shownNote?.id}>
+      <PluginsContext value={plugins ?? []}><ServicesContext value={sound}><DueContext value={due}><ReaderContext value={shownNote?.id}>
       <div className={`page ${viewing ? "viewing" : ""}`}>
         <header id="bar">
           <a href="#">Projects</a><Icon name="chev" /><ProjectName name={state.project.name} path={state.project.path} rename={viewing ? undefined : (name) => void post(`projects/${id}/name`, { name }).catch(fail)} />
@@ -633,7 +635,7 @@ export function ProjectView({ id }: { id: string }) {
             {toast && <div className="toast"><span>{toast.text}</span>{toast.run && !(viewing && toast.label === "Undo") && <button onClick={() => { toast.run!(); setToast(undefined); }}>{toast.label}</button>}</div>}
           </div>
         </main>
-        {settings && <Settings preferences={preferences} close={() => setSettings(false)} project={!viewing && <ProjectSettings id={id} place={state.project.place} folder={state.folder} />} />}
+        {settings && <Settings preferences={preferences} sound={settings === "sound"} close={() => setSettings(false)} project={!viewing && <ProjectSettings id={id} place={state.project.place} folder={state.folder} />} />}
         {bin && <Bin tabs={removedTabs} conversations={removed} items={removedItems} close={() => setBin(false)}
           restoreTab={(one) => void tabCall(one, "restore").then((done) => done && goTab(one))} restoreItem={(one) => void post(`projects/${id}/item/${one}/restore`).catch(fail)}
           empty={async (ids) => { for (const one of ids) await post(`projects/${id}/item/${one}/trash`); }} />}
@@ -641,7 +643,7 @@ export function ProjectView({ id }: { id: string }) {
         {!viewing && <PassageAsk conversations={visible} current={current?.id} conversationOf={(exchange) => state.exchanges.find((one) => one.id === exchange)?.conversationId} />}
         <GoTo select={act.select} />
       </div>
-      </ReaderContext></DueContext></PluginsContext>
+      </ReaderContext></DueContext></ServicesContext></PluginsContext>
       </ItemsContext>
     </ModelsContext></ViewingContext></CommandsContext>
   );

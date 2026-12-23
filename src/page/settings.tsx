@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { Helpers, ModelsState, PluginInfo } from "../shared.ts";
+import type { Helpers, ModelsState, PluginInfo, ServicesState } from "../shared.ts";
 import { AllowedList } from "./allowed.tsx";
 import { get, messageOf, post } from "./api.ts";
 import { keepLook, type Look, nextSize, readLook } from "./look.ts";
@@ -7,6 +7,7 @@ import { Icon } from "./parts.tsx";
 import { HelperModels, StartModel } from "./picker.tsx";
 import { SkillSettings } from "./skills.tsx";
 import { PluginSettings } from "./plugin-settings.tsx";
+import { SoundServices } from "./services.tsx";
 import { SignIns } from "./sign-ins.tsx";
 
 /** The canvas uses these too. On the projects page they are only needed when Settings opens. */
@@ -14,6 +15,7 @@ export function useSettings(fail: (error: unknown) => void, needed = true) {
   const [look, setLook] = useState(readLook);
   const [models, setModels] = useState<ModelsState>();
   const [plugins, setPlugins] = useState<PluginInfo[]>();
+  const [services, setServices] = useState<ServicesState>();
   const [modelError, setModelError] = useState<string>();
   const [pluginError, setPluginError] = useState<string>();
   useEffect(() => keepLook(look), [look]);
@@ -24,6 +26,7 @@ export function useSettings(fail: (error: unknown) => void, needed = true) {
     if (!needed) return;
     reload();
     get<PluginInfo[]>("plugins").then((all) => { setPlugins(all); setPluginError(undefined); }, (error) => { setPluginError(messageOf(error)); fail(error); });
+    get<ServicesState>("services").then(setServices, fail);
   }, [needed, reload, fail]);
   // A sign-in can finish after the user switches sections or closes Settings.
   const pending = models?.signIn.pending?.url;
@@ -32,7 +35,7 @@ export function useSettings(fail: (error: unknown) => void, needed = true) {
     const timer = setInterval(reload, 1500);
     return () => clearInterval(timer);
   }, [pending, reload]);
-  return { look, setLook, models, setModels, plugins, setPlugins, modelError, pluginError };
+  return { look, setLook, models, setModels, plugins, setPlugins, services, setServices, modelError, pluginError };
 }
 
 export function useSettingsShortcut(open: () => void) {
@@ -112,24 +115,24 @@ function keys(event: React.KeyboardEvent<HTMLDialogElement>) {
   (event.shiftKey ? fields.at(-1) : fields[0])?.focus();
 }
 
-/** `project`: what is only about the open project. */
-export function Settings({ preferences, close, project }: { preferences: Preferences; close(): void; project?: React.ReactNode }) {
+/** `project`: what is only about the open project. `sound`: opened to choose what turns sound into text. */
+export function Settings({ preferences, close, project, sound = false }: { preferences: Preferences; close(): void; project?: React.ReactNode; sound?: boolean }) {
   const box = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     const dialog = box.current!;
     dialog.showModal();
     return () => dialog.close();
   }, []);
-  const { look, setLook, plugins, setPlugins, pluginError } = preferences;
+  const { look, setLook, plugins, setPlugins, services, setServices, pluginError } = preferences;
   const sections = [
     { name: "Look", content: <LookSettings look={look} setLook={setLook} /> },
     { name: "Models", content: <ModelSettings {...preferences} /> },
     { name: "Commands", content: <AllowedList /> },
-    { name: "Plugins", content: <PluginSettings plugins={plugins} set={setPlugins} loadError={pluginError} /> },
+    { name: "Plugins", content: <PluginSettings plugins={plugins} set={setPlugins} loadError={pluginError}><SoundServices state={services} set={setServices} first={sound} /></PluginSettings> },
     { name: "Skills", content: <SkillSettings /> },
     ...(project ? [{ name: "This project", content: project }] : []),
   ];
-  const [current, setCurrent] = useState("Look");
+  const [current, setCurrent] = useState(sound ? "Plugins" : "Look");
   return (
     <dialog ref={box} className="settings" aria-labelledby="settings-title" onKeyDown={keys} onPaste={(event) => event.stopPropagation()}
       onCancel={close} onClick={(event) => { if (event.target === event.currentTarget) close(); }}>

@@ -12,6 +12,8 @@ export const PROGRAM = { seconds: 90, size: 20_000_000, files: 20, scratch: 500_
 
 /** Where programs are looked for. Not in what a project brings along: `bun run` and the like put that first. */
 const placesIn = (path: string) => path.split(delimiter).filter((dir) => isAbsolute(dir) && !/(^|\/)node_modules(\/|$)/.test(dir));
+/** What a program gets to know of our environment. Not all of it, because there can be keys in it. */
+export const environment = (): Record<string, string> => ({ ...Object.fromEntries(["HOME", "LANG"].flatMap((one) => (process.env[one] ? [[one, process.env[one]!]] : []))), PATH: placesIn(process.env.PATH ?? "").join(delimiter) });
 /** Where a program is on this computer, unless its name only leads to one that runs whatever it is given. */
 export function findProgram(name: string, path = process.env.PATH ?? ""): string | undefined {
   for (const dir of placesIn(path)) {
@@ -49,7 +51,7 @@ export async function runProgram(program: string, words: string[], over?: AbortS
   const [dir, scratch] = [join(around, "work"), join(around, "scratch")];
   try {
     for (const one of [dir, scratch]) mkdirSync(one);
-    const env = { ...Object.fromEntries(["HOME", "LANG"].flatMap((one) => (process.env[one] ? [[one, process.env[one]!]] : []))), PATH: placesIn(process.env.PATH ?? "").join(delimiter), TMPDIR: scratch };
+    const env = { ...environment(), TMPDIR: scratch };
     // A group of its own, so that what it starts is ended with it.
     const child = spawn(program, words, { cwd: dir, env, shell: false, detached: true, stdio: ["ignore", "pipe", "ignore"] });
     const printed = await listen(child, name, () => sizeOf(dir) > PROGRAM.size || sizeOf(scratch) > PROGRAM.scratch, over);

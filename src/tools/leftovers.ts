@@ -33,6 +33,13 @@ export class Leftovers {
     return `{ printf '%s\\n' "$$"; LC_ALL=C ps -o lstart= -p "$$"; echo ${quote(BOOT)}; } > ${quote(`${file}.tmp`)} && mv ${quote(`${file}.tmp`)} ${quote(`${file}.pid`)} || exit 125\n${runs}`;
   }
 
+  /** The same for a program that we started ourselves, as the leader of its group. */
+  note(id: string, command: string, pid: number): void {
+    const { stdout } = Bun.spawnSync(["ps", "-o", "lstart=", "-p", String(pid)], { env: { ...process.env, LC_ALL: "C" } });
+    writeFileSync(join(this.dir, `${id}.cmd`), command, { mode: 0o600 });
+    writeFileSync(join(this.dir, `${id}.pid`), `${pid}\n${stdout.toString().trim()}\n${BOOT}\n`, { mode: 0o600 });
+  }
+
   /** Commands with a program still running. Records of finished ones are removed. */
   running(): Leftover[] {
     const found: Leftover[] = [];

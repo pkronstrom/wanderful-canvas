@@ -141,6 +141,22 @@ export type PluginDetail = { name: string; says?: string; code?: string };
 export type PluginOffer = { id: string; name: string; version: string; description: string; readme: string; does: string[]; details: PluginDetail[]; asks: string[]; installed: boolean; before?: string; news: string[] };
 export type PluginShelf = { folder: string; offers: PluginOffer[]; broken: { id: string; why: string; installed: boolean }[] };
 
+/** Where sound goes to become text: it stays on this Mac, goes to a computer in the house, or leaves it. */
+export type ServiceWhere = "mac" | "home" | "outside";
+/**
+ * One way to turn sound into text. `asks`: what a yes is for, and it is sent back with that. `line`: the program that is started, with all its
+ * words. `missing`: that program, when it is not installed. `answers`: whether a server is there now, and "other" when it does not name the model.
+ * `allowed`: the user said yes, and nothing of that has changed. `price`: dollars for an hour of sound. `hours`: the most in a month, of which `used` are gone.
+ */
+export type ServiceInfo = {
+  id: string; name: string; own: boolean; where: ServiceWhere; host: string; model: string; asks: string;
+  line?: string; missing?: string; answers?: "yes" | "other";
+  needsKey: boolean; hasKey: boolean; keys?: string; price?: number; hours?: number; used?: number;
+  allowed: boolean; chosen: boolean;
+};
+/** `folder`: where own ones are. `ffmpeg`: whether the program that cuts sound is there. */
+export type ServicesState = { services: ServiceInfo[]; broken: { file: string; why: string }[]; folder: string; sample: string; ffmpeg: boolean };
+
 /**
  * A folder with instructions for one kind of work, as the settings and the list behind "/" show it. `from`: this project, or the
  * user's own. `place`: the folder it is in. `on`: agents are told that it is there. `problem`: why it cannot be used.
