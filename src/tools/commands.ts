@@ -93,6 +93,10 @@ export const glued = (word: string): string[] => {
   return Array.from({ length: letters }, (_, at) => word.slice(at + 2)).filter(Boolean);
 };
 
+export const ADDRESS = /^[a-z][a-z+.-]*:\/\//i;
+/** An address is also the path of a file, once there is a folder named "https:". */
+export const isPathToo = (root: string, word: string) => ADDRESS.test(word) && (word.split("/").includes("..") || existsSync(resolve(root, word.slice(0, word.indexOf(":") + 1))));
+
 /** Applies the fixed rules. This reads the text of a command, so it is a floor under the checker and not a wall. */
 export function commandRule(root: string, command: string): Rule {
   const line = command.trim();
@@ -114,7 +118,8 @@ export function commandRule(root: string, command: string): Rule {
     // -f/etc/x and -d@/etc/x hold a path, and \/etc is /etc.
     const raw = word.replace(/^-[A-Za-z]@?(?=[~/])/, "").replace(/^\\+(?=[~/.])/, (slashes) => (existsSync(`/${/^\\+\/([\w.-]+)/.exec(word)?.[1] ?? "nowhere-at-all"}`) || !word.startsWith("\\/") ? "" : slashes));
     if (/^file:/i.test(raw)) return { say: "ask", why: "It opens a file by its address." };
-    if (/^[a-z][a-z+.-]*:\/\//i.test(raw)) continue;
+    if (isPathToo(root, raw)) return { say: "ask", why: `${raw} can also be a path to somewhere else.` };
+    if (ADDRESS.test(raw)) continue;
     for (const piece of raw.includes(":") ? [raw, ...raw.split(":")] : [raw]) {
       if (!piece || SYSTEM.test(piece) || noSuchPlace(line, piece) || isPattern(line, piece)) continue;
       if (/^~|^\$\{?HOME\b/.test(piece)) return { say: "ask", why: `It uses ${piece}, which is outside the project.` };

@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { UserError } from "../errors.ts";
 import { type AllowedCommand, type AllowedCommands, type AlwaysOffer, BY_RULE } from "../shared.ts";
 import { appDir, privateDir } from "../store/paths.ts";
-import { commandRule, glued } from "./commands.ts";
+import { ADDRESS, commandRule, glued, isPathToo } from "./commands.ts";
 import { reading, realPath } from "./rules.ts";
 import { programs } from "./shell.ts";
 
@@ -99,7 +99,7 @@ function onlyReads([program, ...words]: string[]): boolean {
 
 /** Whether a word can name something that agents may not simply read: outside the project, secrets, or Git's own folder. */
 function leadsAway(root: string, word: string): boolean {
-  if (/^https?:\/\//i.test(word)) return false;
+  if (ADDRESS.test(word)) return !/^https?:/i.test(word) || isPathToo(root, word);
   const inOption = word.startsWith("-") ? word.slice(Math.max(0, word.search(/[/~]|\.\./))) : word;
   if (glued(word).some((rest) => reading(root, realPath(resolve(root, rest))) === "secret")) return true;
   return [word, inOption, ...glued(word).slice(0, 1), ...word.split(/[=:,]/)].some((piece) => {

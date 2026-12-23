@@ -4,12 +4,14 @@ import { type App, start } from "../src/app.ts";
 import type { AllowedCommands, LiveEvent, ModelsState, ProjectInfo } from "../src/shared.ts";
 import { fakeModels } from "./fake.ts";
 import { folders } from "./helpers.ts";
+import { ownPorts } from "../src/tools/sandbox.ts";
 
 let base: string, root: string, app: App, origin: string, key: string;
 const page = { html: "<p>page", js: "", css: "" };
 beforeAll(async () => {
   ({ base, root } = folders());
   process.env.WANDERFUL_PORT = "0";
+  process.env.WANDERFUL_ALSO = "mac.example:8447";
   app = await start(page, async (access) => access.models.setProvider(fakeModels().models.getProvider("faux")!));
   const address = new URL(app.address());
   origin = address.origin;
@@ -20,6 +22,7 @@ afterAll(async () => {
   rmSync(base, { recursive: true, force: true });
   delete process.env.WANDERFUL_HOME;
   delete process.env.WANDERFUL_PORT;
+  delete process.env.WANDERFUL_ALSO;
 });
 const call = (path: string, body?: unknown, headers: Record<string, string> = {}) =>
   fetch(`${origin}/api/${path}`, { method: body ? "POST" : "GET", body: body ? JSON.stringify(body) : undefined, headers: { authorization: `Bearer ${key}`, ...headers } });
@@ -125,6 +128,10 @@ test("the list of allowed commands can only be read and shortened from the page"
   // There is no way to send a rule.
   expect(((await (await call("allowed", { project: "/x", command: ["rm"], rules: [{ project: "/x", command: ["rm"] }] })).json()) as AllowedCommands).rules).toEqual(rules);
   expect(await (await call("allowed/remove", { id: rules[0]!.id })).json()).toMatchObject({ rules: [] });
+});
+
+test("limited commands are kept from both ports of the app", () => {
+  expect([...ownPorts]).toEqual([Number(new URL(origin).port), 8447]);
 });
 
 test("starting it twice finds the first one", async () => {

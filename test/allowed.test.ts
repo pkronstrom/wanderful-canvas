@@ -207,6 +207,15 @@ test("a file name that is glued to an option is seen", () => {
   expect(commandRule(root, "x -n5 -Isrc/a").say).toBe("check");
 });
 
+test("what looks like an address can also be a path", () => {
+  addAllowed([rule(["cat"], { more: true })]);
+  expect(commandRule(root, "curl https://a.example/b").say).toBe("check");
+  const climbs = ["cat https://x/../../../far.txt", "cat 'https://../../.env'"];
+  expect(climbs.map((command) => [command, commandRule(root, command).say, runs(command)])).toEqual(climbs.map((command) => [command, "ask", false]));
+  symlinkSync(base, join(root, "https:"));
+  for (const command of ["cat https://far.txt", "cat HTTPS://far.txt"]) expect([command, commandRule(root, command).say, runs(command, true)]).toEqual([command, "ask", false]);
+});
+
 test("a program whose name only looks different is not taken for another one", () => {
   for (const command of ["'\u017fudo' ls", "\u017fudo ls", "env \u017fudo ls", "true && pa\u00df x", "o\ufb01x", "\u212aill 1", "cat .\u017fsh/x", "bün test", "ls; 'bün' x"]) {
     expect([command, commandRule(root, command).say]).toEqual([command, "ask"]);
