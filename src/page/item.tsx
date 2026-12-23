@@ -10,6 +10,7 @@ import { PluginCard, usePlugin } from "./plugin.tsx";
 import { isTable } from "./table.tsx";
 import { bytesOf } from "./api.ts";
 import { useCommands } from "./commands.ts";
+import { MoreButton } from "./menu.tsx";
 import { AskButton, useAsking, useDraft } from "./exchange.tsx";
 import { canOpen, Found, isPdf, textRef, WholeText } from "./found.tsx";
 import { videoOf } from "../video.ts";
@@ -332,7 +333,7 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, act
         {item.pinned && <Pin id={id} />}
         {item.private && <Private />}
         {unsent && <span className="un" role="img" title="Changed. The agent hears of it with your next question" aria-label="Changed, not sent yet" />}
-        <button className="ib pen" onClick={() => act.removeItem(id)} aria-label={`Remove ${title}`} title="Remove from the map"><Icon name="trash" /></button>
+        <MoreButton title={title} />
         <AskButton title={title} on={open && asking} toggle={() => {
           if (!open) act.arrange([{ ...layout, id, open: true }]);
           toggle(open ? undefined : true);

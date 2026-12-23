@@ -78,25 +78,31 @@ test("lines of one box leave from the middle of its edge and share their way, li
   expect(touches(p!, q!)).toBe(false);
 });
 
-test("a box behind a big one is reached the short way, over it or below it", () => {
+test("a box behind a big one is reached the short way, and no line runs through the boxes it joins", () => {
   // As on a real canvas: an answer, a page beside it, and the notes it made behind the page.
   const rects = new Map(Object.entries({ talk: { x: 0, y: 0, w: 400, h: 1190 }, page: { x: 475, y: 0, w: 970, h: 1080 }, high: { x: 1555, y: 0, w: 390, h: 553 }, low: { x: 1555, y: 633, w: 390, h: 553 }, far: { x: 2000, y: 0, w: 390, h: 553 } }));
   const ways = route(["page", "high", "low", "far"].map((to) => ({ from: "talk", to })), rects);
-  for (const way of ways) for (const box of rects.values()) expect(partsOf(way!.path).some((p) => p.X > box.x + 1 && p.x < box.x + box.w - 1 && p.Y > box.y + 1 && p.y < box.y + box.h - 1)).toBe(false);
+  const ends = ["page", "high", "low", "far"].map((to) => [rects.get("talk")!, rects.get(to)!]);
+  for (const [i, way] of ways.entries()) for (const box of ends[i]!) expect(partsOf(way!.path).some((p) => p.X > box.x + 1 && p.x < box.x + box.w - 1 && p.Y > box.y + 1 && p.y < box.y + box.h - 1)).toBe(false);
   expect(ways[0]!.path).toBe("M400 595L475 595");
   expect(ways.every((way) => way!.x === 400 && way!.y === 595)).toBe(true);
-  expect(Math.min(...partsOf(ways[1]!.path).map((part) => part.y))).toBe(-14);
+  // Behind the page, not round it.
+  const long = (path: string) => partsOf(path).reduce((sum, one) => sum + one.X - one.x + one.Y - one.y, 0);
+  expect(long(ways[1]!.path)).toBeLessThan(1400);
+  expect(partsOf(ways[1]!.path).some((one) => one.y < 0 || one.Y > 1190)).toBe(false);
 });
 
-test("a line goes round the box in between, and stays straight when nothing is there", () => {
+test("a line passes straight behind the box in between, and what is put on it stays in sight", () => {
   const [a, wall, b] = [{ x: 0, y: 0, w: 300, h: 300 }, { x: 400, y: -50, w: 300, h: 400 }, { x: 800, y: 0, w: 300, h: 300 }];
   const under = (path: string) => partsOf(path).some((p) => p.X > wall.x && p.x < wall.x + wall.w && p.Y > wall.y && p.y < wall.y + wall.h);
   const line = [{ from: "a", to: "b", y: 100 }];
   expect(route(line, new Map([["a", a], ["b", b]]))[0]!.path).toBe("M300 100L800 100");
-  expect(under(route(line, new Map([["a", a], ["wall", wall], ["b", b]]))[0]!.path)).toBe(false);
+  const behind = route(line, new Map([["a", a], ["wall", wall], ["b", b]]))[0]!;
+  expect(behind.path).toBe("M300 100L800 100");
+  expect(behind.mid.x < wall.x || behind.mid.x > wall.x + wall.w).toBe(true);
   // One above the other, with a box between them.
   const [top, mid, low] = [{ x: 400, y: -500, w: 300, h: 100 }, wall, { x: 400, y: 500, w: 300, h: 100 }];
-  expect(under(route([{ from: "top", to: "low" }], new Map([["top", top], ["mid", mid], ["low", low]]))[0]!.path)).toBe(false);
+  expect(under(route([{ from: "top", to: "low" }], new Map([["top", top], ["mid", mid], ["low", low]]))[0]!.path)).toBe(true);
   expect(route([{ from: "a", to: "gone" }], new Map([["a", a]]))).toEqual([undefined]);
 });
 

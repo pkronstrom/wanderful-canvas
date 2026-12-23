@@ -151,7 +151,7 @@ button,.stage{-webkit-tap-highlight-color:transparent}button{touch-action:manipu
 .stage,.hd,.med,.ibody img{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}.ans{-webkit-user-select:text;user-select:text}
 #bar{min-height:44px}#bar button,#bar select{min-height:38px}.hd{min-height:42px}.ib{width:36px;height:36px}.ib .i{width:16px;height:16px}.node .go,.go,.cp .clip,.reader .cp .clip{width:40px;height:40px}.row{min-height:40px}.chip{min-height:38px}.chip.br{min-height:28px}.node.on .op>.ed,.reader .ed{opacity:1}.cm button{min-height:44px;font-size:calc(16px*var(--text))}.rowb{width:36px;height:36px;border:1px solid var(--line)}.rowb .i{width:16px;height:16px}
 .tools button{height:42px;min-width:42px}.ac{min-height:34px}.gv{min-height:34px}.ac .ib{width:30px;height:30px}.menu label{min-height:42px}.rz{width:32px;height:32px}.port{width:14px;height:14px;margin:-7px 0 0 -7px}.port:after{inset:-15px}.pop button{min-height:40px}.pop input{height:40px}
-.hd .pen{display:none}.node.on .hd .gear,.hd .gear.act{display:grid;width:36px;opacity:1;margin:0}
+.hd .pen{display:none}.node.on .hd .more{display:grid;width:36px;opacity:1;margin:0}
 /* The map moves under a finger on any box but the current one, which scrolls. */
 .node:not(.on) :is(.sc,.ibody,.nv){touch-action:none;overflow:hidden}
 }
@@ -231,7 +231,7 @@ button,.stage{-webkit-tap-highlight-color:transparent}button{touch-action:manipu
 @media(pointer:coarse){.jump .pick button{min-height:44px}}
 /* The settings of one conversation */
 .menu .llm{gap:6px;margin-bottom:4px}.menu .llm select{margin:0;min-width:0;flex:1 1 0}
-.hd .gear.act{width:22px;opacity:1;margin:0;color:var(--mag)}.hd+.fm{padding:4px 9px;border-bottom:1px solid var(--hair);background:var(--soft2)}
+.hd+.fm{padding:4px 9px;border-bottom:1px solid var(--hair);background:var(--soft2)}
 /* What a collapsed conversation says */
 .sum{margin:0;line-height:1.45;overflow-wrap:anywhere}.sized .sum{flex:1 1 0;min-height:0;overflow:hidden}.menu .by{padding-left:25px}.menu .by select{max-width:150px}
 /* A frame, behind the boxes in it. Its title can be read from far away */
@@ -272,3 +272,5 @@ button,.stage{-webkit-tap-highlight-color:transparent}button{touch-action:manipu
 .ps.sheet{width:min(560px,calc(100% - 24px));align-items:stretch;text-align:left}.ps:focus{outline:none}.ps .pick,.ps .addp{width:100%;max-width:none}.ps header{display:flex;align-items:center;justify-content:space-between}.ps section{padding:10px 0;border-top:1px solid var(--hair)}.ps small{display:block;color:var(--mut)}.ps section>small{display:inline}.ps .pick label{align-items:flex-start;padding:4px 0}.ps .pick label input{margin-top:3px;flex:none}.ps .want{margin-left:24px}.ps details{margin:0 0 6px 23px;font-size:calc(12px*var(--text))}.ps details form,.addp{display:flex;flex-wrap:wrap;gap:6px;margin-top:5px}.ps form input{flex:1 1 180px;min-width:0;height:30px;padding:0 8px}
 @media(pointer:coarse){.pa input,.ps form input{height:40px}}
 .binned{overflow:auto;min-height:0}.binned section>div{display:flex;align-items:center;gap:8px;padding:4px 0}.binned section span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ps.sheet>.acts{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.ps.sheet>.acts span{flex:1 1 220px}.ps.sheet>section>label{display:flex;align-items:center;gap:8px;padding:4px 0}.ps.sheet>section>label>span{flex:1}.ps.sheet>section select{max-width:60%}
+.cm [role=group]+[role=group]{margin-top:4px;padding-top:4px;border-top:1px solid var(--hair)}.more .i{stroke-width:2.4;stroke-linecap:round}.ps.sheet>section>small{display:block}
+.node.on .hd .more{width:22px;opacity:1;margin:0}@media(pointer:coarse){.node.on .hd .more{width:36px}}

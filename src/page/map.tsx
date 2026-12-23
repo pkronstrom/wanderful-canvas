@@ -574,8 +574,8 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
   const openMenu = (target: Element, from: { clientX: number; clientY: number }, mouse = false): boolean => {
     if (target.closest("input, textarea, select, a, iframe, .tools, .port, .draft")) return false;
     const id = target.closest<HTMLElement>("[data-node]")?.dataset.node;
-    const choose = (title: string, choices: (Choice | false | undefined)[]) => {
-      setMenu({ x: from.clientX, y: from.clientY, title, choices: choices.filter((choice) => !!choice) });
+    const choose = (title: string, ...groups: (Choice | false | undefined)[][]) => {
+      setMenu({ x: from.clientX, y: from.clientY, title, groups: groups.map((group) => group.filter((choice) => !!choice)).filter((group) => group.length) });
       return true;
     };
     const frame = frames.find((one) => one.id === target.closest<HTMLElement>("[data-frame]")?.dataset.frame);
@@ -585,6 +585,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
         { label: "Rename", icon: "edit", run: () => setNaming(frame.id) },
         inside.length > 0 && { label: "Fit to its boxes", icon: "frame", run: () => act.arrange([{ id: frame.id, ...around(inside.map((one) => latest.current.get(one)!)) }]) },
         inside.length > 1 && { label: "Choose its boxes", icon: "tidy", run: () => setGroup(new Set(inside)) },
+      ], [
         { label: "Remove the frame, keep its boxes", icon: "trash", run: () => act.setFrame({ ...frame, removed: true }) },
       ]);
     }
@@ -594,13 +595,17 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
       { label: "New sketch here", icon: "sketch", run: () => void addSketch(from) },
       ...makers.map((one) => ({ label: `${one.create!.label} here`, icon: "page" as const, run: () => void addOwn(one, from) })),
       { label: "New frame here", icon: "frame", run: () => { const { x, y } = at(from); addFrame({ x: toGrid(x), y: toGrid(y), w: GRID * 30, h: GRID * 20 }); } },
+    ], [
       { label: "Paste", icon: "file", run: () => void pasteAt(from) },
       { label: "Add files…", icon: "clip", run: () => addFiles(undefined, from) },
       { label: "Add from the folder…", icon: "folder", run: () => setFolder({ from }) },
+    ], [
       conversations.some((one) => own.get(one.id)?.length) && { label: "Summarise the canvas", icon: "tidy", run: () => { const id = crypto.randomUUID(); void act.branch({ id, questionId: `${id}-1`, question: SUMMARISE }, at(from)); } },
     ]);
     const open = layouts.get(id)?.open ?? true;
     const fold: Choice = { label: open ? "Collapse" : "Expand", icon: "chev", run: () => act.arrange([{ ...layouts.get(id), id, open: !open }]) };
+    const mine = layouts.get(id);
+    const size = !!(open ? mine?.w || mine?.h : mine?.lowW || mine?.lowH) && { label: "Reset its size", icon: "undo" as const, run: () => act.arrange([{ ...mine, id, ...(open ? { w: undefined, h: undefined } : { lowW: undefined, lowH: undefined }) }]) };
     // A question can go along with boxes, but not with other conversations.
     const asked = itemsOf(chosen);
     if (group.size > 1 && group.has(id)) return choose(`${group.size} boxes`, [
@@ -609,28 +614,35 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
         addBlank(undefined, { x: Math.max(...all.map((one) => one.x + one.w)) + 110, y: Math.min(...all.map((one) => one.y)) }, asked);
         setGroup(new Set());
       } },
+    ], [
       { label: "Fit to the screen", icon: "full", run: () => fit(chosen.map((one) => latest.current.get(one)!)) },
       { label: "Tidy", icon: "tidy", run: () => tidyChosen() },
       { label: "Align left", run: () => together(align(chosenRects(), "x")) },
       { label: "Align top", run: () => together(align(chosenRects(), "y")) },
       chosen.length > 2 && { label: "Space evenly down", run: () => together(spread(chosenRects(), "y")) },
       chosen.length > 2 && { label: "Space evenly across", run: () => together(spread(chosenRects(), "x")) },
-      { label: `Frame around ${group.size} boxes`, icon: "frame", run: () => { addFrame(around(chosen.map((one) => latest.current.get(one)!))); setGroup(new Set()); } }, { label: `Remove ${group.size} boxes`, icon: "trash", run: () => latestRemove.current() }]);
+      { label: `Frame around ${group.size} boxes`, icon: "frame", run: () => { addFrame(around(chosen.map((one) => latest.current.get(one)!))); setGroup(new Set()); } },
+    ], [
+      { label: `Remove ${group.size} boxes`, icon: "trash", run: () => latestRemove.current() }]);
     const item = items.find((one) => one.id === id);
     if (item) {
       const to = conversations.find((one) => one.id === lastConversation.current);
       return choose(item.title, [
-        { label: "Attach to a new agent", icon: "chat", run: () => { const rect = latest.current.get(id)!; addBlank(undefined, { x: rect.x + rect.w + 110, y: rect.y }, [id]); } },
         (item.kind === "note" || isSketch(item) || isPage(item)) && { label: "Open full screen", icon: "full", run: () => act.openReader(id) },
+        item.kind === "link" && { label: "Open link", icon: "full", run: () => void window.open(item.text, "_blank", "noopener,noreferrer") },
+        fold, size,
+      ], [
+        { label: "Attach to a new agent", icon: "chat", run: () => { const rect = latest.current.get(id)!; addBlank(undefined, { x: rect.x + rect.w + 110, y: rect.y }, [id]); } },
         to && !item.attached.includes(to.id) && { label: `${item.kind === "note" ? "Connect" : "Attach"} to “${nameOf(to)}”`, icon: "link", run: () => connect([id], to.id) },
         ...conversations.filter((one) => item.attached.includes(one.id)).slice(0, 5).map((one): Choice => ({ label: `Disconnect from “${nameOf(one)}”`, icon: "close", run: () => act.attach([id], one.id, false) })),
+      ], [
         textChoice(item) && { label: textChoice(item)!, icon: "file", run: () => act.readItem(id) },
-        item.kind === "link" && { label: "Open link", icon: "full", run: () => void window.open(item.text, "_blank", "noopener,noreferrer") },
         ...copiesOf(item).map((what): Choice => ({ label: what.label, icon: "copy", run: () => act.copy(what) })),
         !!item.file && { label: "Save a copy", icon: "file", run: () => act.saveFile(item) },
+      ], [
         !item.private && pin(id, item.pinned),
         hide(id, item.private),
-        fold,
+      ], [
         { label: "Remove", icon: "trash", run: () => act.removeItem(id) },
         !!item.own && !!item.path && { label: "Move its file to the Trash", icon: "trash", run: () => act.trashItem(id) },
       ]);
@@ -641,21 +653,27 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     const pointed = own.get(id)?.find((one) => one.id === target.closest<HTMLElement>("[data-ex]")?.dataset.ex);
     const said = answerOf(pointed) ? pointed : own.get(id)?.findLast((one) => answerOf(one));
     const answer = own.get(id)?.findLast((one) => one.closed && one.sent);
+    const tell = (what: "rename" | "settings") => void world.current!.querySelector(`[data-node="${escape(id)}"]`)?.dispatchEvent(new CustomEvent("wanderful:change", { detail: what }));
     return choose(nameOf(conversation), [
       { label: "Open full screen", icon: "full", run: () => act.openReader(id) },
+      fold, size,
+    ], [
       answer && { label: "Branch from the latest answer", icon: "branch", run: () => addBlank(answer.id) },
       { label: "Add files to the next question…", icon: "clip", run: () => addFiles(id) },
-      said && { label: said === pointed ? "Copy this answer" : "Copy the latest answer", icon: "copy", run: () => act.copy({ label: "", said: "Copied the answer", type: "text/plain", from: () => answerOf(said) }) },
-      answer && { label: "Copy the conversation", icon: "copy", run: () => act.copy({ label: "", said: "Copied the conversation", type: "text/plain", from: () => wholeOf(nameOf(conversation), own.get(id)!) }) },
       answer && { label: "Save as a note", icon: "note", run: () => {
         const rect = latest.current.get(id)!;
         const spot = clear({ x: rect.x, y: rect.y + rect.h + 40, w: ITEM_WIDTH, h: 200 }, [...latest.current.values()]);
         act.saveAsNote(id, { id: crypto.randomUUID(), x: Math.round(spot.x), y: Math.round(spot.y), open: true });
       } },
-      { label: "Rename", icon: "edit", run: () => world.current!.querySelector<HTMLElement>(`[data-node="${escape(id)}"] [title=Rename]`)?.click() },
+    ], [
+      said && { label: said === pointed ? "Copy this answer" : "Copy the latest answer", icon: "copy", run: () => act.copy({ label: "", said: "Copied the answer", type: "text/plain", from: () => answerOf(said) }) },
+      answer && { label: "Copy the conversation", icon: "copy", run: () => act.copy({ label: "", said: "Copied the conversation", type: "text/plain", from: () => wholeOf(nameOf(conversation), own.get(id)!) }) },
+    ], [
+      { label: "Model and permissions…", icon: "cog", run: () => tell("settings") },
+      { label: "Rename", icon: "edit", run: () => tell("rename") },
       !conversation.private && pin(id, conversation.pinned),
       hide(id, conversation.private),
-      fold,
+    ], [
       { label: "Remove", icon: "trash", run: () => act.remove(id) },
     ]);
   };

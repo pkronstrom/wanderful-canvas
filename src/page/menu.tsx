@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "./parts.tsx";
 
 export type Choice = { label: string; icon?: Parameters<typeof Icon>[0]["name"]; run: () => void };
-export type MenuAt = { x: number; y: number; title: string; choices: Choice[] };
+/** What belongs together stands together, with a line between the groups. */
+export type MenuAt = { x: number; y: number; title: string; groups: Choice[][] };
 
 /** The menu of a right click or a long press. Everything in it can also be done another way. */
 export function Menu({ menu, close }: { menu: MenuAt; close: () => void }) {
@@ -37,9 +38,19 @@ export function Menu({ menu, close }: { menu: MenuAt; close: () => void }) {
   };
   return (
     <div className="cm" role="menu" aria-label={menu.title} ref={box} style={place} onKeyDown={keys} onContextMenu={(event) => event.preventDefault()}>
-      {menu.choices.map(({ label, icon, run }) => (
-        <button key={label} role="menuitem" onClick={() => { close(); run(); }}>{icon ? <Icon name={icon} /> : <i />}<span>{label}</span></button>
+      {menu.groups.map((group) => (
+        <div role="group" key={group[0]!.label}>
+          {group.map(({ label, icon, run }) => <button key={label} role="menuitem" onClick={() => { close(); run(); }}>{icon ? <Icon name={icon} /> : <i />}<span>{label}</span></button>)}
+        </div>
       ))}
     </div>
   );
 }
+
+/** Opens the menu that a right click on the same place opens. */
+export const MoreButton = ({ title }: { title: string }) => (
+  <button className="ib pen more" aria-haspopup="menu" aria-label={`More for ${title}`} title="More" onClick={(event) => {
+    const { left, bottom } = event.currentTarget.getBoundingClientRect();
+    event.currentTarget.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: left, clientY: bottom + 4 }));
+  }}><Icon name="more" /></button>
+);

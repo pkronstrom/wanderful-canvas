@@ -1,9 +1,10 @@
 import { useFirstModel, NodeSettings } from "./picker.tsx";
-import { memo, useCallback, useContext, useLayoutEffect, useRef, useState } from "react";
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ConversationInfo, Exchange, NodeLayout } from "../shared.ts";
 import { useCommands } from "./commands.ts";
 import { AskButton, Composer, ExchangeView, useAsking, useDraft, useFollow, useNamed } from "./exchange.tsx";
 import { Attached, ItemsContext, Private, Pin, useDue } from "./item.tsx";
+import { MoreButton } from "./menu.tsx";
 import { nameOf, statusOf } from "./model.ts";
 import { Icon, Markdown } from "./parts.tsx";
 
@@ -56,6 +57,13 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
   const [renaming, setRenaming] = useState(false);
   const [setting, setSetting] = useState(false);
   const closeSettings = useCallback(() => setSetting(false), []);
+  const root = useRef<HTMLElement>(null);
+  // From the menu, which belongs to the map.
+  useEffect(() => {
+    const ask = (event: Event) => ((event as CustomEvent<string>).detail === "rename" ? setRenaming(true) : setSetting((open) => !open));
+    root.current!.addEventListener("wanderful:change", ask);
+    return () => root.current?.removeEventListener("wanderful:change", ask);
+  }, []);
   const { box, onScroll } = useFollow(exchanges);
   const status = statusOf(conversation, exchanges);
   const title = nameOf(conversation);
@@ -74,7 +82,7 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
   const expand = () => act.arrange([{ ...layout, id, open: true }]);
   const statusLine = <span className={`ns ${status.kind}`}>{status.kind === "working" && <i className="spin" />}{status.label}</span>;
   return (
-    <section
+    <section ref={root}
       className={`node ${active ? "on" : ""} ${lit ? "lit" : ""}`} data-node={id} data-branch={conversation.from ? "" : undefined} tabIndex={-1} aria-label={`${title}. ${status.label}`} aria-current={active || undefined}
       style={{ left: x, top: y, width: (open ? layout?.w : layout?.lowW) ?? WIDTH, height: open ? layout?.h : layout?.lowH, maxHeight: open && !layout?.h ? 430 : undefined, visibility: hidden ? "hidden" : undefined, ["--bc" as string]: hue }}
     >
@@ -91,10 +99,7 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
         {conversation.private && <Private />}
         {open && statusLine}
         {conversation.mode !== "ask" && <button className="md" onClick={() => setSetting(true)} title={`${MODE_SAYS[conversation.mode]} Click to change`} aria-label={`${MODE_SAYS[conversation.mode]} Change`}>{conversation.mode}</button>}
-        <button className={`ib pen gear ${setting ? "act" : ""}`} onClick={() => setSetting(!setting)} aria-expanded={setting} aria-label={`Model and permissions of ${title}`} title="Model, thinking and permissions"><Icon name="cog" /></button>
-        <button className="ib pen" onClick={() => setRenaming(true)} aria-label={`Rename ${title}`} title="Rename"><Icon name="edit" /></button>
-        <button className="ib pen" onClick={() => act.remove(id)} aria-label={`Remove ${title}`} title="Remove from the map"><Icon name="trash" /></button>
-        {(open ? layout?.w || layout?.h : layout?.lowW || layout?.lowH) && <button className="ib pen" onClick={() => act.arrange([{ ...layout, id, ...(open ? { w: undefined, h: undefined } : { lowW: undefined, lowH: undefined }) }])} aria-label="Reset size" title="Reset size"><Icon name="undo" /></button>}
+        <MoreButton title={title} />
         <AskButton title={title} on={asking} toggle={() => { toggle(); if (!active) act.select(id); }} />
         <button className={`ib ${open ? "op" : ""}`} onClick={() => act.arrange([{ ...layout, id, open: !open }])} aria-expanded={open} aria-label={open ? "Collapse" : "Expand"} title={open ? "Collapse" : "Expand"}><Icon name="chev" /></button>
         <button className="ib" onClick={() => act.openReader(id)} aria-label={`Open ${title} full screen`} title="Open full screen"><Icon name="full" /></button>

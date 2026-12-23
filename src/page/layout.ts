@@ -201,21 +201,17 @@ export function wire(x1: number, y1: number, x2: number, y2: number): string {
 const APART = 7;
 /** How far a line goes out before it turns along its box. */
 const OUT = 24;
-/** How far from a box a line passes it. */
-const PAST = 14;
 type Part = { x: number; y: number; X: number; Y: number };
 const partsOf = (points: Point[]): Part[] => points.slice(1).map(([x, y], i) => ({ x: Math.min(points[i]![0], x), y: Math.min(points[i]![1], y), X: Math.max(points[i]![0], x), Y: Math.max(points[i]![1], y) }));
 const lengthOf = ({ x, y, X, Y }: Part) => X - x + Y - y;
 const isFlat = (one: Part) => one.y === one.Y;
-/** How many boxes a line runs under, or `most` when it is that many or more. */
-function under(parts: Part[], boxes: Rect[], most: number): number {
-  let n = 0;
-  for (const box of boxes) {
-    for (const one of parts) if (one.X > box.x + 2 && one.x < box.x + box.w - 2 && one.Y > box.y + 2 && one.y < box.y + box.h - 2) { n++; break; }
-    if (n >= most) return n;
-  }
-  return n;
-}
+const isUnder = (one: Part, box: Rect) => one.X > box.x + 2 && one.x < box.x + box.w - 2 && one.Y > box.y + 2 && one.y < box.y + box.h - 2;
+/** What is left to see of a part that runs behind these boxes. */
+const seen = (part: Part, boxes: Rect[]) => boxes.reduce<Part[]>((left, box) => left.flatMap((one) => {
+  if (!isUnder(one, box)) return [one];
+  const ends = isFlat(one) ? [{ ...one, X: box.x }, { ...one, x: box.x + box.w }] : [{ ...one, Y: box.y }, { ...one, y: box.y + box.h }];
+  return ends.filter(({ x, y, X, Y }) => x <= X && y <= Y);
+}), [part]);
 /** Whether two parts lie on each other, or too close beside each other to tell them apart. */
 const together = (a: Part, b: Part) => {
   if (!lengthOf(a) || !lengthOf(b) || isFlat(a) !== isFlat(b)) return false;
@@ -224,23 +220,22 @@ const together = (a: Part, b: Part) => {
 const same = (a: Part, b: Part) => (isFlat(a) ? a.y === b.y : a.x === b.x);
 const cross = (a: Part, b: Part) => isFlat(a) !== isFlat(b) && a.x < b.X && b.x < a.X && a.y < b.Y && b.y < a.Y;
 
-/** The ways from one box to another: the simple ones, or with `others` those that pass between or round these boxes. `aside`: how many steps beside the usual place. `y`: how far down in `a` it starts, when that is not the middle. */
-function* waysOf(a: Rect, b: Rect, y: number | undefined, hub: boolean, others?: Rect[], aside = [0, 1, 2]): Generator<Point[]> {
+/** The simple ways from one box to another. `y`: how far down in `a` it starts, when that is not the middle. */
+function* waysOf(a: Rect, b: Rect, y: number | undefined, hub: boolean): Generator<Point[]> {
   const [left, right] = [Math.max(a.x, b.x) + EDGE, Math.min(a.x + a.w, b.x + b.w) - EDGE];
   const below = b.y >= a.y + a.h;
-  if (!others && y === undefined && left < right && (below || b.y + b.h <= a.y)) {
+  if (y === undefined && left < right && (below || b.y + b.h <= a.y)) {
     const x = Math.max(left, Math.min(right, a.x + a.w / 2));
     yield below ? [[x, a.y + a.h], [x, b.y]] : [[x, a.y], [x, b.y + b.h]];
   }
   const y1 = a.y + (y ?? a.h / 2);
   const middle = b.y + b.h / 2;
   const edge = b.y + b.h / 2 > y1 ? b.y : b.y + b.h;
-  const lanes = (others ?? []).flatMap((box) => [box.y - PAST, box.y + box.h + PAST]).sort((p, q) => Math.abs(p - y1) + Math.abs(p - middle) - Math.abs(q - y1) - Math.abs(q - middle)).slice(0, 12);
   for (const dir of [1, -1]) {
     const x1 = dir > 0 ? a.x + a.w : a.x;
     const x2 = dir > 0 ? b.x : b.x + b.w;
     const gap = (x2 - x1) * dir;
-    if (!others && gap > 0) {
+    if (gap > 0) {
       if (y1 >= b.y + Math.min(EDGE, b.h / 2) && y1 <= b.y + b.h - Math.min(EDGE, b.h / 2)) yield [[x1, y1], [x2, y1]];
       // Near the box that has more lines, so that they part or meet as one.
       const near = Math.min(OUT, gap / 2);
@@ -251,26 +246,18 @@ function* waysOf(a: Rect, b: Rect, y: number | undefined, hub: boolean, others?:
     }
     // Straight into its upper or lower edge.
     const x = Math.max(b.x + EDGE, Math.min(b.x + b.w - EDGE, dir > 0 ? Math.max(x1 + OUT, b.x + b.w / 2) : Math.min(x1 - OUT, b.x + b.w / 2)));
-    if (!others && (x - x1) * dir >= PAST) yield [[x1, y1], [x, y1], [x, edge]];
-    for (const n of aside) {
+    if ((x - x1) * dir >= OUT / 2) yield [[x1, y1], [x, y1], [x, edge]];
+    for (const n of [0, 1, 2]) {
       // Round one side of both.
       const out = dir > 0 ? Math.max(x1, b.x + b.w) + OUT + n * APART : Math.min(x1, b.x) - OUT - n * APART;
-      if (!others) yield [[x1, y1], [out, y1], [out, middle], [dir > 0 ? b.x + b.w : b.x, middle]];
-      const turn = x1 + dir * (Math.min(OUT, gap > 0 ? gap / 2 : OUT) + n * APART);
-      for (const lane of lanes) {
-        yield [[x1, y1], [turn, y1], [turn, lane], [b.x + b.w / 2, lane], [b.x + b.w / 2, lane < b.y ? b.y : b.y + b.h]];
-        for (const side of [1, -1]) {
-          const into = side > 0 ? b.x - OUT : b.x + b.w + OUT;
-          yield [[x1, y1], [turn, y1], [turn, lane], [into, lane], [into, middle], [side > 0 ? b.x : b.x + b.w, middle]];
-        }
-      }
+      yield [[x1, y1], [out, y1], [out, middle], [dir > 0 ? b.x + b.w : b.x, middle]];
     }
   }
 }
 
 /**
  * All lines of the map, planned together. The lines of a box leave from the middle of its edge and part like the branches of a
- * tree, and those to one box meet the same way. Others do not lie on each other, and all go round the boxes in between. `y` is
+ * tree, and those to one box meet the same way. Others do not lie on each other. They may pass behind the boxes in between: a short line is calmer than a long way round. `y` is
  * how far down in its first box a line has to start, when it is about a passage there.
  */
 export function route(lines: { from: string; to: string; y?: number }[], rects: ReadonlyMap<string, Rect>): ({ path: string; x: number; y: number; mid: { x: number; y: number } } | undefined)[] {
@@ -281,42 +268,39 @@ export function route(lines: { from: string; to: string; y?: number }[], rects: 
     const [a, b] = [rects.get(line.from), rects.get(line.to)];
     if (!a || !b) return undefined;
     const from = `${line.from} ${line.y ?? ""}`;
-    const others = boxes.filter((box) => box !== a && box !== b);
-    let best: { points: Point[]; parts: Part[]; cost: number; hidden: number; shared: boolean } | undefined;
+    let best: { points: Point[]; parts: Part[]; cost: number } | undefined;
     const hub = count("from", line.from) >= count("to", line.to);
     const weigh = (points: Point[]) => {
       let cost = points.length * 30;
       for (let i = 1; i < points.length; i++) cost += Math.abs(points[i]![0] - points[i - 1]![0]) + Math.abs(points[i]![1] - points[i - 1]![1]);
       if (best && cost >= best.cost) return;
       const parts = partsOf(points);
-      const hidden = under(parts, boxes, best ? Math.ceil((best.cost - cost) / 5000) : Infinity);
-      cost += hidden * 5000;
+      // Never through its own two boxes, and behind others only when that saves a good deal.
+      for (const box of boxes) if (parts.some((one) => isUnder(one, box))) cost += box === a || box === b ? 5000 : 200;
       if (best && cost >= best.cost) return;
-      let shared = false;
       for (const other of placed) {
         const kin = other.from === from || other.to === line.to;
         for (const one of parts) for (const part of other.parts) {
           if (together(one, part)) {
             if (kin && same(one, part)) cost -= Math.min(20, lengthOf(one) / 10);
-            else [cost, shared] = [cost + 400, true];
+            else cost += 400;
           }
           else if (cross(one, part)) cost += 60;
         }
       }
-      if (!best || cost < best.cost) best = { points, parts, cost, hidden, shared };
+      if (!best || cost < best.cost) best = { points, parts, cost };
     };
     for (const points of waysOf(a, b, line.y, hub)) weigh(points);
-    if (best!.hidden) for (const points of waysOf(a, b, line.y, hub, others, [0])) weigh(points);
-    if (best!.hidden || best!.shared) for (const points of waysOf(a, b, line.y, hub, others, [1, 2])) weigh(points);
     if (!best) return undefined;
     placed.push({ from, to: line.to, parts: best.parts });
     return best;
   });
   return all.map((one) => {
     if (!one) return undefined;
-    // The middle of its longest part that is its own, where something can be put on it.
-    const own = one.parts.filter((part) => !placed.some(({ parts }) => parts !== one.parts && parts.some((other) => together(part, other))));
-    const { x, y, X, Y } = (own.some((part) => lengthOf(part) > 20) ? own : one.parts).reduce((long, part) => (lengthOf(part) > lengthOf(long) ? part : long));
+    // The middle of its longest part that is its own and in sight, where something can be put on it.
+    const open = one.parts.flatMap((part) => seen(part, boxes));
+    const own = open.filter((part) => !placed.some(({ parts }) => parts !== one.parts && parts.some((other) => together(part, other))));
+    const { x, y, X, Y } = (own.some((part) => lengthOf(part) > 20) ? own : open.length ? open : one.parts).reduce((long, part) => (lengthOf(part) > lengthOf(long) ? part : long));
     return { path: through(one.points), x: one.points[0]![0], y: one.points[0]![1], mid: { x: (x + X) / 2, y: (y + Y) / 2 } };
   });
 }
