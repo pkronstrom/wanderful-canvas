@@ -118,7 +118,7 @@ function Installed({ plugin: one, update, call, error }: { plugin: PluginInfo; u
           yes={(answer) => run("install", enabled ? { answer } : {}).then(done)} without={enabled && (stops || asksAny(update)) ? () => run("install").then(done) : undefined} stops={stops} close={close} /> : undefined}>
       {one.types.length > 0 && <div role="group" aria-label="Kinds of links">
         {one.types.map(({ id: type, name, shows, on }) => <Tick key={type} on={on} set={(on) => void run("set", { type: { id: type, on } })} says={shows}>{name}</Tick>)}
-        {previews && <Tick on={previews.page!.agents} set={(agents) => void run("set", { want: { name: previews.name, agents }, stamp })} says="Without this, they wait for your click. An agent can put words of your project into an address, and its site would get them without you seeing it first">Also load links from agents by themselves</Tick>}
+        {previews && <Tick on={previews.page!.agents} set={(agents) => void run("set", { want: { name: previews.name, agents }, stamp })} says="An agent can put words of your project into an address, and its site gets them before you see it">Also load links from agents by themselves</Tick>}
       </div>}
       {(one.wants.length > 0 || one.agents) && <details><summary>Choose one by one</summary>
         {usedOf(one).map((want) => <Want key={want.name} want={want} on={want.on} set={(on) => void run("set", { want: { name: want.name, on }, stamp })}>{!want.program && !want.sound && <Service want={want} run={run} />}</Want>)}

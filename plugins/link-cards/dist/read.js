@@ -117,7 +117,7 @@ function previewOf(raw, want) {
   const first = (...all) => all.map(clean).find(Boolean) ?? "";
   const title = first(meta["og:title"], meta["twitter:title"], about.headline, about.name, name);
   const says = first(meta["og:description"], meta["twitter:description"], meta.description, about.description);
-  const description = says === title ? "" : cut(says);
+  const description = cut(says === title ? "" : title.length >= 20 && says.startsWith(`${title} `) ? says.slice(title.length).trim() : says);
   const picture = [meta["og:image:secure_url"], meta["og:image"], meta["og:image:url"], meta["twitter:image"], meta["twitter:image:src"], pictureIn(about.image)].map(words).find(Boolean);
   if (!title || !description && !picture)
     return;

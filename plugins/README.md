@@ -78,7 +78,7 @@ script depends on the version of Bun, so build with the one that the project use
 | `agents` of `file.view` | Optional: one line that tells agents how to make a good file of this kind. See below |
 | `style`, `new` | Only `file.view`, both optional: a style sheet, and an entry in the menu for a new file |
 | `icon` in `new` | Optional: the `d` of one SVG path in a square of 16, drawn as a thin line. Without it, a plain page |
-| `for` of `link.read` | Sites, such as `youtube.com`, which also means `www.youtube.com` |
+| `for` of `link.read` | Sites, such as `youtube.com`, which also means `www.youtube.com`. `"*"` also means every other page. See "What a page says about itself" |
 | `types` of `link.read` | Optional, at most 12: kinds of links that the user can switch by themselves. See below |
 | `wants` | Optional, at most 10. Everything the plugin asks for. The user is asked once for all of it, and can say no to each |
 
@@ -88,6 +88,8 @@ Each want has `why` and `learns`, which the user sees: what it is for, and what 
   the user gives an address. `every` is the least time between two requests, in milliseconds. The answer is JSON or a picture.
 - **a program**, `program` and `words`, only with `link.read`. See below.
 - **sound**, `"gives": "sound"`, only with `link.read`: a program that writes one file, or `"web": "any"`. See below.
+
+- **what the page of the link says about itself**, `"gives": "page-data"` with `"web": "{address}"`, only with `link.read`. See below.
 
 A manifest that names something unknown is not installed, and Settings says why.
 
@@ -180,7 +182,7 @@ const read: LinkReader = async ({ address, may, types, ask }) => {
 export default read;
 ```
 
-- It is called when the user adds a link, or asks for the text again. A link from an agent waits for the user's click.
+- It is called when the user adds a link, or asks for the text again. A link from an agent waits for the user's click, unless the user chose otherwise.
 - When it throws, the box shows the message, and Wanderful reads the link as it does without the plugin. Give `undefined` for links that are not
   yours, such as the front page of a site. A plugin that asks for something and may do nothing of it is not called at all.
 - When two plugins read the same site, the first one that is on does it, in the order of Settings, which is by id.
@@ -204,6 +206,28 @@ card: {
 - At most 6 facts and 4 links. Links are https only, and the box shows the site of each. Under the card, the box always shows its own address: in one line
   that begins with the site, and whole in full screen. A link of the card to that same address is left out.
 - Title and second line 200 characters, summary 400, label 30, value 80. More is cut, and a part that does not work is left out (`src/cards.ts`).
+
+**What a page says about itself.** Many pages describe themselves for link previews and search engines. Ask for that like for anything else:
+
+```json
+"page": { "gives": "page-data", "web": "{address}", "why": "Show a preview of any other web page", "learns": "that somebody opened this page" }
+```
+```ts
+const { json } = await ask("page"); // { title, meta: { "og:title": "…", description: "…" }, data: [ …JSON-LD ] }
+return { title, text: "", card: { title, subtitle, picture: { want: "page", values: { address: json.meta["og:image"] } } } };
+```
+
+- It is always the page of the link that is being read. You cannot name another, and get no cookies, headers, or the rest of the page. At most 100 names
+  of up to 2,000 characters, and 20 blocks of JSON-LD with 500,000 together. Names that stand for a visit, such as `csrf-token`, are left out.
+- Wanderful visits the page once, also for its text. Leave `text` empty beside a `card`, and agents get the text that Wanderful finds in the page. When there
+  is none, they get the words of the card.
+- `picture` takes an address only when exactly it stands in the data. Wanderful fetches it from the public web over https, up to 3 MB.
+- The box always shows where the link goes, and also the site that it led to when that is another.
+- With `"*"` in `for`, your script also gets links that no plugin names the site of, or for which that plugin gave nothing. Never videos. There it may
+  ask only for "page-data", so that no service hears of links that are not its own. Give `undefined` when a page says too little: the link stays one row.
+  What goes wrong there is not shown in the box.
+- The question says that any site a link leads to is visited. Links from agents still wait for a click on "Preview". The user can let them load by
+  themselves, but only with a choice of its own that Wanderful shows. No answer to your question allows it.
 
 **Sound.** When what is said can only be heard, offer the sound beside `title` and `text`. The box then has a button, “Transcribe”:
 

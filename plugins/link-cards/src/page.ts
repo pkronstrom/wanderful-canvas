@@ -28,7 +28,8 @@ export function previewOf(raw: unknown, want: string): LinkText | undefined {
   const first = (...all: unknown[]) => all.map(clean).find(Boolean) ?? "";
   const title = first(meta["og:title"], meta["twitter:title"], about.headline, about.name, name);
   const says = first(meta["og:description"], meta["twitter:description"], meta.description, about.description);
-  const description = says === title ? "" : cut(says);
+  // Shops often begin with the whole name again. A short name can be the start of a sentence.
+  const description = cut(says === title ? "" : title.length >= 20 && says.startsWith(`${title} `) ? says.slice(title.length).trim() : says);
   const picture = [meta["og:image:secure_url"], meta["og:image"], meta["og:image:url"], meta["twitter:image"], meta["twitter:image:src"], pictureIn(about.image)].map(words).find(Boolean);
   if (!title || (!description && !picture)) return undefined;
   // Without a text of its own: agents get the one that Wanderful finds in the page.

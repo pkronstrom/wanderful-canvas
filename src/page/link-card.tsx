@@ -1,4 +1,4 @@
-import { useContext } from "react";
+import { useContext, useEffect, useRef } from "react";
 import { previewsBy } from "../consent.ts";
 import type { Item } from "../shared.ts";
 import { useCommands, useViewing } from "./commands.ts";
@@ -21,7 +21,7 @@ export function PreviewButton({ item, look }: { item: Item; look: (ids: string[]
     if (showsFirst(links)) look(links.map(({ id }) => id));
     else act.readItem(item.id);
   };
-  return <button className="pvw" onClick={press} title={reading?.problem ?? "Opens this page once, for a small preview and its text"}>{reading ? "Try again" : "Preview"}</button>;
+  return <button className={`pvw ${reading ? "again" : ""}`} onClick={press} title={reading?.problem ?? "Opens this page once, for a small preview and its text"}>{reading ? "Try again" : "Preview"}</button>;
 }
 
 /** The whole addresses, before they are opened. The list stays as it was shown, so that nothing is opened that came later. */
@@ -29,13 +29,16 @@ export function PreviewLook({ ids, close }: { ids: string[]; close: () => void }
   const act = useCommands();
   const items = useItems();
   const links = ids.flatMap((id) => { const item = items.get(id); return item && !item.removed ? [item] : []; });
+  const box = useRef<HTMLDivElement>(null);
+  // Not on a button: a key that is still held would press it before anybody looked.
+  useEffect(() => box.current!.focus({ preventScroll: true }), []);
   const run = (some: Item[]) => { for (const { id } of some) act.readItem(id); close(); };
   return (
-    <div className="pvl" role="group" aria-label="Addresses to open" onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); close(); } }}>
+    <div className="pvl" ref={box} role="group" tabIndex={-1} aria-label="Addresses to open" onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); close(); } }}>
       <ul tabIndex={0} aria-label="The whole addresses">{links.map(({ id, text }) => <li key={id}>{text}</li>)}</ul>
       <div className="acts">
-        <button className="chip pri" autoFocus onClick={() => run(links)}>{links.length > 1 ? `Preview all ${links.length}` : "Preview"}</button>
-        {links.length > 1 && <button className="chip" onClick={() => run(links.slice(0, 1))}>Only the first</button>}
+        <button className="chip pri" onClick={() => run(links)}>{links.length > 1 ? `Preview all ${links.length}` : "Preview"}</button>
+        {links.length > 1 && <button className="chip" onClick={() => run(links.slice(0, 1))}>Only this</button>}
         <button className="chip" onClick={close}>Cancel</button>
       </div>
     </div>
@@ -66,7 +69,7 @@ export function LinkCard({ item, large = false }: { item: Item; large?: boolean 
   const links = item.card!.links.filter((one) => one.address !== item.text);
   const { address } = useFile(picture);
   return (
-    <div className={`lcard ${large ? "large" : title === item.title && title.length <= FITS ? "same" : ""}`} data-passage={item.id}>
+    <div className={`lcard ${page ? "page" : ""} ${large ? "large" : title === item.title && title.length <= FITS ? "same" : ""}`} data-passage={item.id}>
       <div className="lc1">
         {address && <img src={address} alt="" draggable={false} />}
         <div>
