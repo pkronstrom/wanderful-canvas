@@ -19,8 +19,8 @@ const isPlain = (item: Item) => isText(item) && !/\.(md|markdown)$/i.test(item.t
 const Words = ({ item, text }: { item: Item; text: string }) => <div className="nv still" data-passage={item.id}>{isPlain(item) ? <pre className="ft">{text}</pre> : <Markdown text={text} />}</div>;
 /** Boxes that open over the whole page. */
 export const canOpen = (item: Item) => item.kind === "note" || isSketch(item) || isPage(item) || !!textRef(item);
-/** Whether a link has text that can be fetched again. */
-export const textAgain = (item: Item) => item.kind === "link" && !!item.file && !item.reading;
+/** What the menu offers for the text of a link or a PDF: to get it, or a newer one of a link. */
+export const textChoice = (item: Item) => (item.reading ? undefined : item.kind === "link" ? (item.file ? "Get the text again" : "Get the text") : isPdf(item) && !item.small ? "Get the text" : undefined);
 const PREVIEW = 300;
 
 function useText(ref: FileRef | undefined): { text?: string; failed?: boolean } {
@@ -42,12 +42,11 @@ export function Found({ item }: { item: Item }) {
   const { text, failed } = useText(ref);
   const table = useTable(item, text);
   if (item.reading && !item.reading.problem) return <p className="what" role="status">Getting the text…</p>;
-  const get = <button className="lk" onClick={() => act.readItem(item.id)}>{item.reading ? "Try again" : "Get the text"}</button>;
-  const only = item.kind === "link" ? "The agent gets only the address." : "The agent gets only the name.";
-  if (item.reading) return <p className="what" role="alert">{item.reading.problem} {!ref && only} {get}</p>;
-  if (!ref) return <p className="what">{only} {get}</p>;
+  if (item.reading) return <p className="what" role="alert">{item.reading.problem} <button className="lk" onClick={() => act.readItem(item.id)}>Try again</button></p>;
+  // Its text can be got from the menu. What agents get is said where it is attached.
+  if (!ref) return null;
   if (text === undefined) return <p className="what">{failed ? "This text could not be loaded." : "Loading…"}</p>;
-  if (table) return <FewRows table={table} more={<><button className="lk" onClick={() => act.openReader(item.id)}>Open the table</button>{item.gives === "part" && " The agent gets the first 60,000 characters, and can look up the rest."}</>} />;
+  if (table) return <FewRows table={table} more={<button className="lk" onClick={() => act.openReader(item.id)}>Open the table</button>} />;
   // The box shows the name and the address already.
   const parts = text.split("\n\n");
   const body = isText(item) ? text : parts.slice(!parts[0]!.startsWith("# ") ? 0 : /\nhttps:\/\/\S+$/.test(parts[1] ?? "") ? 2 : 1).join("\n\n");
@@ -55,7 +54,7 @@ export function Found({ item }: { item: Item }) {
   return (
     <>
       <Words item={item} text={`${body.slice(0, end)}${end < body.length ? " …" : ""}`} />
-      {(end < body.length || item.gives === "part") && <p className="what">{end < body.length && <button className="lk" onClick={() => act.openReader(item.id)}>Read all</button>}{item.gives === "part" && " The agent gets the first 60,000 characters, and can look up the rest."}</p>}
+      {end < body.length && <p className="what"><button className="lk" onClick={() => act.openReader(item.id)}>Read all</button></p>}
     </>
   );
 }

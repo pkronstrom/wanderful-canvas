@@ -65,8 +65,6 @@ function FileBody({ item }: { item: Item }) {
   return (
     <><p className="what">
       {item.file!.mime} · {sizeOf(item.file!.size)} <button className="lk" onClick={() => act.saveFile(item)}>Save a copy</button>
-      {item.gives === "name" && !isPdf(item) && <><br />The agent gets only the name.</>}
-      {item.gives === "part" && !textRef(item) && !isPdf(item) && <><br />The agent gets the first 60,000 characters.</>}
     </p>
     {(isPdf(item) || textRef(item)) && <Found item={item} />}</>
   );
@@ -230,7 +228,6 @@ function NoteBody({ item, focus, large = false }: { item: Item; focus: boolean; 
         onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); event.currentTarget.blur(); } }}
         onChange={(event) => { change(event.target.value); keepDraft(event.target.value); clearTimeout(timer.current); if (!theirs) timer.current = setTimeout(() => void last.current(), 800); }} />}
       {failed && <p className="what" role="alert">Not saved, so agents get the earlier words. <button className="lk" onClick={() => void save()}>Save</button></p>}
-      {item.gives === "part" && <p className="what">The agent gets the first 60,000 characters.</p>}
     </>
   );
 }

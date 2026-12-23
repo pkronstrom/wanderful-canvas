@@ -16,7 +16,7 @@ import { isSketch, newSketch } from "./sketch.tsx";
 import { PluginsContext } from "./plugin.tsx";
 import { isPage } from "./web.tsx";
 import { FromFolder } from "./place.tsx";
-import { textAgain } from "./found.tsx";
+import { textChoice } from "./found.tsx";
 import { DueContext, ITEM_WIDTH, ItemNode, PickFiles } from "./item.tsx";
 
 type Camera = { x: number; y: number; z: number };
@@ -627,7 +627,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
         (item.kind === "note" || isSketch(item) || isPage(item)) && { label: "Open full screen", icon: "full", run: () => act.openReader(id) },
         to && !item.attached.includes(to.id) && { label: `${item.kind === "note" ? "Connect" : "Attach"} to “${nameOf(to)}”`, icon: "link", run: () => connect([id], to.id) },
         ...conversations.filter((one) => item.attached.includes(one.id)).slice(0, 5).map((one): Choice => ({ label: `Disconnect from “${nameOf(one)}”`, icon: "close", run: () => act.attach([id], one.id, false) })),
-        textAgain(item) && { label: "Get the text again", icon: "file", run: () => act.readItem(id) },
+        textChoice(item) && { label: textChoice(item)!, icon: "file", run: () => act.readItem(id) },
         item.kind === "link" && { label: "Open link", icon: "full", run: () => void window.open(item.text, "_blank", "noopener,noreferrer") },
         ...copiesOf(item).map((what): Choice => ({ label: what.label, icon: "copy", run: () => act.copy(what) })),
         !!item.file && { label: "Save a copy", icon: "file", run: () => act.saveFile(item) },
