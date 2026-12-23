@@ -36,7 +36,7 @@ const add = (code: string, wants: object = {}, more: object = {}) => {
   plugins.choose("reader", { enabled: true });
 };
 const at = "https://www.video.example/1";
-const seal = (code: string, answer: Parameters<typeof runSealed>[1] = async () => ({ json: 1 })) => runSealed({ code, address: at, may: [] }, answer);
+const seal = (code: string, answer: Parameters<typeof runSealed>[1] = async () => ({ json: 1 })) => runSealed({ code, address: at, may: [], types: [] }, answer);
 
 mac("a sealed script reaches no files, no web, no programs and no other process", async () => {
   writeFileSync(join(base, "secret.txt"), "secret");

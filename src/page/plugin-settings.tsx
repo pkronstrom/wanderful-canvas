@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useState } from "react";
-import type { PluginDetail, PluginInfo, PluginOffer, PluginShelf, PluginWant } from "../shared.ts";
+import type { PluginDetail, PluginInfo, PluginOffer, PluginShelf, PluginType, PluginWant } from "../shared.ts";
 import { Icon } from "./parts.tsx";
 import { get, messageOf, post } from "./api.ts";
 import { HERE } from "./look.ts";
@@ -76,9 +76,23 @@ function Installed({ plugin: one, update, call }: { plugin: PluginInfo; update?:
           <button className="chip" onClick={() => void call(`${one.id}/install`)}>Update</button>
         </div>
       )}
-      {one.wants.map((want) => <Want key={want.name} id={one.id} want={want} on={one.enabled} call={call} />)}
+      {one.types.map((type) => <Type key={type.id} plugin={one} type={type} call={call} />)}
+      {one.wants.filter(({ name }) => !one.types.some(({ uses }) => uses.includes(name))).map((want) => <Want key={want.name} id={one.id} want={want} on={one.enabled} call={call} />)}
       <About of={one} />
     </section>
+  );
+}
+
+/** One type of link, with what it asks for below it while it is on. */
+function Type({ plugin: { id, enabled, wants }, type: { id: type, name, shows, uses, on }, call }: { plugin: PluginInfo; type: PluginType; call: Call }) {
+  const mine = wants.filter(({ name }) => uses.includes(name));
+  const nothing = mine.length > 0 && !mine.some(({ on }) => on);
+  return (
+    <div className="type" role="group" aria-label={name}>
+      <label><input type="checkbox" checked={on} disabled={!enabled} onChange={() => void call(`${id}/set`, { type: { id: type, on: !on } })} />
+        <span><b>{name}</b><small>{shows}{enabled && on && nothing && ". Allow something below first. Until then these stay ordinary links"}{!on && ". Off, so these stay ordinary links"}</small></span></label>
+      {on && mine.map((want) => <Want key={want.name} id={id} want={want} on={enabled} call={call} />)}
+    </div>
   );
 }
 

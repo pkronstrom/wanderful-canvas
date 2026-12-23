@@ -843,10 +843,10 @@ export class Project {
   private async fetchWords(item: Item, added: boolean): Promise<void> {
     const bytes = item.kind === "file" ? await this.files.read(item.file!.hash) : undefined;
     if (item.kind === "file" && !bytes) throw new UserError("The file is not there any more.");
-    const { title, text, problem }: LinkFound = bytes ? await readApart({ kind: "pdf", name: item.title }, bytes) : await this.reader(item.text);
+    const { title, text, problem, card }: LinkFound = bytes ? await readApart({ kind: "pdf", name: item.title }, bytes) : await this.reader(item.text);
     if (this.closing) return;
     // What a plugin got before is better than what is found without it.
-    await (text && !(problem && item.file) ? this.keepWords(item, title, text) : this.keepTitle(item, title));
+    await (text && !(problem && item.file) ? this.keepWords(item, title, text, card) : this.keepTitle(item, title));
     if (problem) throw new UserError(problem);
     if (!text && !added && videoOf(item.text)) throw new UserError("What is said in a video needs a plugin that is on and allowed. See Settings, Plugins.");
   }
@@ -860,7 +860,7 @@ export class Project {
       this.setItem(next);
     });
   }
-  private async keepWords(item: Item, title: string, text: string): Promise<void> {
+  private async keepWords(item: Item, title: string, text: string, found?: LinkFound["card"]): Promise<void> {
     const words = new TextEncoder().encode(text);
     await this.inLine(async () => {
       await this.boxes.check(true); // what was written in the file by hand is saved first
@@ -868,7 +868,9 @@ export class Project {
       // Removed or changed in the meantime.
       if (now.removed || (item.kind === "file" && now.file!.hash !== item.file!.hash)) return;
       const ref: FileRef = { hash: this.files.add(words), mime: "text/markdown", size: words.length };
-      const next: Item = { ...now, ...(now.kind === "link" ? { file: ref, title: now.title === titleOf("link", now.text) ? titleOf("link", now.text, title) : now.title } : { small: ref }), gives: text.length > MAX_SENT ? "part" : "all", version: now.version + 1 };
+      // The card goes with this text. An earlier one would say something else.
+      const card = found && { ...found, picture: found.picture && { hash: this.files.add(found.picture), mime: imageType(found.picture)!, size: found.picture.length } };
+      const next: Item = { ...now, ...(now.kind === "link" ? { file: ref, card, title: now.title === titleOf("link", now.text) ? titleOf("link", now.text, title) : now.title } : { small: ref }), gives: text.length > MAX_SENT ? "part" : "all", version: now.version + 1 };
       if (next.kind === "link") return this.boxes.fill(next);
       await this.db.setItem(next);
       this.setItem(next);
@@ -939,7 +941,7 @@ export class Project {
       const next: Item = { ...item, file: { hash, mime: "image/svg+xml", size: bytes.length }, small: { hash: small, mime: "image/png", size: picture.length }, gives: "all", version: item.version + (known ? 1 : 0) };
       await this.boxes.redraw(next, bytes, based);
       // Nobody was given what was there before, and it would be one more copy for every pause of the pen.
-      const used = new Set([...[...this.items.values()].flatMap((one) => [one.file?.hash, one.small?.hash]), ...given.map((one) => one.image?.hash)]);
+      const used = new Set([...[...this.items.values()].flatMap((one) => [one.file?.hash, one.small?.hash, one.card?.picture?.hash]), ...given.map((one) => one.image?.hash)]);
       if (!known) for (const old of [item.file, item.small]) if (old && !used.has(old.hash)) this.files.drop(old.hash);
       return { hash };
     });
@@ -957,7 +959,7 @@ export class Project {
       if (hash === old) return { hash };
       const all = [...this.exchanges.values()].flat();
       const known = all.some((exchange) => [...exchange.used, ...(exchange.seen ?? []), ...(exchange.told ?? [])].some((one) => one.id === id && one.version === item.version));
-      const used = (one: string) => [...this.items.values()].some((item) => item.file?.hash === one || item.small?.hash === one) || all.some((exchange) => exchange.used.some(({ image }) => image?.hash === one));
+      const used = (one: string) => [...this.items.values()].some((item) => item.file?.hash === one || item.small?.hash === one || item.card?.picture?.hash === one) || all.some((exchange) => exchange.used.some(({ image }) => image?.hash === one));
       try {
         await this.boxes.redraw({ ...item, file: { ...item.file!, hash, size: bytes.length }, gives: words.length > MAX_SENT ? "part" : "all", version: item.version + (known ? 1 : 0) }, bytes, based, "file");
       } catch (error) {

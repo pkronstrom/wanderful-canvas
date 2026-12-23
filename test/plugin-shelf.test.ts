@@ -48,6 +48,19 @@ test("an update says what is new, and only what stayed the same stays allowed", 
   expect(plugins.install("demo").enabled).toBe(false);
 });
 
+test("an update names a new type of link, and a plugin that gets its first types keeps what was allowed", () => {
+  const link = (types?: object[]) => ({ attaches: [{ to: "link.read", run: "dist/view.js", for: ["site.example"], ...(types && { types }) }] });
+  const one = { id: "one", name: "One", shows: "The first", uses: ["find"] };
+  put("demo", link());
+  plugins.install("demo");
+  plugins.choose("demo", { enabled: true, want: { name: "find", on: true } });
+  put("demo", { ...link([one]), version: "2" });
+  expect(plugins.shelf().offers[0]!.news).toEqual([]);
+  expect(plugins.install("demo")).toMatchObject({ enabled: true, types: [{ id: "one", on: true }], wants: [{ on: true }] });
+  put("demo", { ...link([one, { ...one, id: "two", name: "Two", shows: "The second" }]), version: "3" });
+  expect(plugins.shelf().offers[0]!.news).toEqual(["New type of link: Two. The second."]);
+});
+
 test("a plugin from another folder gets nothing that another with its name was allowed", () => {
   put("demo");
   plugins.install("demo");

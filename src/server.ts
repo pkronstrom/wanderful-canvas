@@ -180,9 +180,9 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
       if (what === "ask" && item && method === "POST") return plugins.ask(id, item, (body.values ?? {}) as Body);
       if (what === "remove" && method === "POST") return plugins.remove(id), plugins.list();
       if (what === "set" && method === "POST") {
-        const want = body.want as Body | undefined;
+        const [want, type] = [body.want, body.type] as (Body | undefined)[];
         const yes = (value: unknown) => (typeof value === "boolean" ? value : undefined);
-        plugins.choose(id, { enabled: yes(body.enabled), want: want && { name: text(want, "name"), on: yes(want.on), address: optional(want, "address"), key: optional(want, "key") } });
+        plugins.choose(id, { enabled: yes(body.enabled), want: want && { name: text(want, "name"), on: yes(want.on), address: optional(want, "address"), key: optional(want, "key") }, type: type && { id: text(type, "id"), on: type.on === true } });
         return plugins.list();
       }
     }

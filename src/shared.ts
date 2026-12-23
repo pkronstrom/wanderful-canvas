@@ -1,4 +1,5 @@
 /** What the page and the backend say to each other. Neither Pi nor the database shows through here. */
+import type { LinkCard } from "./plugin-api.ts";
 
 /** A question the agent's tool call puts to the user. `key` ties a yes to exactly this action. */
 export type Ask = {
@@ -71,6 +72,8 @@ export type Item = {
   file?: FileRef;
   /** What agents are sent instead: a smaller copy of a picture, or the text of a PDF. For a video: its still, which only the page shows. */
   small?: FileRef;
+  /** What a plugin found behind a link, for the page only. Agents get the text. */
+  card?: LinkCard;
   /** Counts up when it changes after an agent was given it. */
   version: number;
   /** How much of it an agent gets. */
@@ -109,6 +112,8 @@ export type PluginWant = {
   /** `line`: the words it runs with. `found`: where it is, when it is installed. */
   program?: { name: string; line: string; found?: string };
 };
+/** One kind of link inside a plugin. `uses`: names of what it asks for. */
+export type PluginType = { id: string; name: string; shows: string; uses: string[]; on: boolean };
 /** An installed plugin, as the settings show it and the page uses it. */
 export type PluginInfo = {
   id: string; name: string; version: string; description: string; readme: string; enabled: boolean;
@@ -120,6 +125,8 @@ export type PluginInfo = {
   /** For making a new file of its kind. */
   create?: { label: string; name: string; text: string; /** An SVG path. */ icon?: string };
   wants: PluginWant[];
+  /** Empty for a plugin that is on or off as a whole. */
+  types: PluginType[];
 };
 /** One that can be installed, or that is newer than the installed one. `before`: the version that is installed. `news`: what is different in what it may ask for. */
 /** One line about how a plugin works. `code`: an address or a command, as it is. */

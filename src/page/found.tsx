@@ -35,17 +35,29 @@ function useText(ref: FileRef | undefined): { text?: string; failed?: boolean } 
   return got && got.hash === hash ? got : {};
 }
 
+/** Under a card: whether its text is being fetched, what went wrong, and the way to all of it. */
+export function LinkState({ item }: { item: Item }) {
+  const act = useCommands();
+  return <><Reading item={item} />{textRef(item) && <p className="what"><button className="lk" onClick={() => act.openReader(item.id)}>Read the text</button></p>}</>;
+}
+function Reading({ item }: { item: Item }) {
+  const act = useCommands();
+  const viewing = useViewing();
+  if (!item.reading) return null;
+  if (!item.reading.problem) return <p className="what" role="status">Getting the text…</p>;
+  return <p className="what" role="alert">{item.reading.problem} {!viewing && <button className="lk" onClick={() => act.readItem(item.id)}>Try again</button>}</p>;
+}
+
 /** What was found behind a link, in a PDF or in a text file: its beginning, and what can be done when there is nothing. */
 export function Found({ item }: { item: Item }) {
   const act = useCommands();
-  const viewing = useViewing();
   const ref = textRef(item);
   const { text, failed } = useText(ref);
   const table = useTable(item, text);
-  if (item.reading && !item.reading.problem) return <p className="what" role="status">Getting the text…</p>;
-  const problem = item.reading && <p className="what" role="alert">{item.reading.problem} {!viewing && <button className="lk" onClick={() => act.readItem(item.id)}>Try again</button>}</p>;
+  const state = <Reading item={item} />;
+  if (item.reading && !item.reading.problem) return state;
   // Its text can be got from the menu. What agents get is said where it is attached.
-  if (!ref) return problem ?? null;
+  if (!ref) return state;
   if (text === undefined) return <p className="what">{failed ? "This text could not be loaded." : "Loading…"}</p>;
   if (table) return <FewRows table={table} more={<button className="lk" onClick={() => act.openReader(item.id)}>Open the table</button>} />;
   // The box shows the name and the address already.
@@ -54,7 +66,7 @@ export function Found({ item }: { item: Item }) {
   const end = body.length > PREVIEW ? Math.max(body.lastIndexOf("\n\n", PREVIEW), 1) > PREVIEW / 3 ? body.lastIndexOf("\n\n", PREVIEW) : Math.max(body.lastIndexOf(" ", PREVIEW), 1) : body.length;
   return (
     <>
-      {problem}
+      {state}
       <Words item={item} text={`${body.slice(0, end)}${end < body.length ? " …" : ""}`} />
       {end < body.length && <p className="what"><button className="lk" onClick={() => act.openReader(item.id)}>Read all</button></p>}
     </>

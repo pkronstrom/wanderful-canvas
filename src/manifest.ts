@@ -1,6 +1,6 @@
 import { UserError } from "./errors.ts";
 import type { PluginDetail as Detail } from "./shared.ts";
-import type { Attach, FileView, LinkRead, Manifest, ProgramWant, Want } from "./plugin-api.ts";
+import type { Attach, FileView, LinkRead, LinkType, Manifest, ProgramWant, Want } from "./plugin-api.ts";
 
 /** One that was read and checked. */
 export type Checked = Omit<Manifest, "wants"> & { wants: Record<string, Want> };
@@ -62,9 +62,20 @@ function fileView(raw: Raw): FileView {
     ...(fresh && { new: { label: words(fresh.label, "label", 40), name: words(fresh.name, "file name", 80), text: fresh.text as string, ...(fresh.icon !== undefined && { icon: fresh.icon as string }) } }),
   };
 }
+function linkTypes(raw: unknown): LinkType[] {
+  if (!Array.isArray(raw) || !raw.length || raw.length > 12 || !raw.every(isObject)) throw new UserError("The types of links of this plugin could not be read, or are too many.");
+  const all = raw.map(({ id, name, shows, uses }): LinkType => {
+    if (typeof id !== "string" || !PLUGIN_ID.test(id) || taken(id)) throw new UserError("This plugin has a type of link without a proper id.");
+    if (!Array.isArray(uses) || !uses.every((one) => typeof one === "string")) throw new UserError("This plugin does not say what each type of link uses.");
+    return { id, name: words(name, "name of a type", 40), shows: words(shows, "line about a type", 200), uses: [...new Set(uses as string[])] };
+  });
+  if (new Set(all.map(({ id }) => id)).size < all.length) throw new UserError("This plugin has the same type of link twice.");
+  return all;
+}
 const linkRead = (raw: Raw): LinkRead => ({
   to: "link.read", run: pathIn(raw.run, ".js"),
   for: names(raw.for, /^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/, 20, "This plugin does not say which sites it reads, as in youtube.com."),
+  ...(raw.types !== undefined && { types: linkTypes(raw.types) }),
 });
 /** The places where a plugin can attach. A new one is one entry here, its types in plugin-api.ts, and where it is called. */
 const SEAMS: Record<string, (raw: Raw) => Attach> = { "file.view": fileView, "link.read": linkRead };
@@ -128,10 +139,13 @@ export function readManifest(text: string, installed = false): Checked {
   if (typeof from.id !== "string" || !PLUGIN_ID.test(from.id) || taken(from.id)) throw new UserError("This plugin's id does not work.");
   const made: Checked = { api: 2, id: from.id, name: words(from.name, "name", 60), version: words(from.version, "version", 30), description: words(from.description, "description"), attaches: attaches(from.attaches), wants: wants(from.wants) };
   if (Object.values(made.wants).some((want) => "program" in want) && !seam(made, "link.read")) throw new UserError("Only a plugin that reads links can ask for a program.");
+  if (typesOf(made).some(({ uses }) => uses.some((name) => !Object.hasOwn(made.wants, name)))) throw new UserError("A type of link of this plugin uses something that the plugin does not ask for.");
   return made;
 }
 
 export const seam = <To extends Attach["to"]>({ attaches }: Checked, to: To) => attaches.find((one): one is Extract<Attach, { to: To }> => one.to === to);
+/** The kinds of links that can be switched on and off by themselves. */
+export const typesOf = (manifest: Checked): LinkType[] => seam(manifest, "link.read")?.types ?? [];
 /** The files that a plugin is made of, besides plugin.json and its README. */
 export const filesOf = ({ attaches }: Checked): string[] => [...new Set(attaches.flatMap((one) => [one.run, ...("style" in one && one.style ? [one.style] : [])]))];
 /** Where it attaches, in plain words. */
@@ -145,6 +159,7 @@ export function detailsOf({ attaches, wants }: Checked): Detail[] {
     ...attaches.map((one): Detail => one.to === "file.view"
       ? { name: "Hook file.view", says: `Shows and changes files that end in ${one.for.join(", ")}, in a sealed frame${one.new ? `. Adds “${one.new.label}” to the menu` : ""}` }
       : { name: "Hook link.read", says: `Gets the text behind a link to ${one.for.join(", ")}, in a sealed process` }),
+    ...attaches.flatMap((one) => ("types" in one ? (one.types ?? []) : [])).map(({ name, shows, uses }): Detail => ({ name: `Type ${name}`, says: `${shows}. Uses ${uses.join(", ") || "nothing"}` })),
     { name: "Tools for agents", says: `None. ${attaches.map((one) => (one.to === "file.view" ? "Agents work on the file itself, with the tools they have" : "Agents read the text it got, with the tools they have")).join(". ")}` },
     ...Object.entries(wants).map(([name, want]): Detail => ("program" in want
       ? { name: `Program ${name}`, code: `${want.program} ${want.words.join(" ")}` }

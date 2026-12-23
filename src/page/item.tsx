@@ -6,16 +6,17 @@ import { createContext, memo, useContext, useEffect, useLayoutEffect, useRef, us
 import type { Exchange, FileRef, Item, NodeLayout, Told, UsedItem } from "../shared.ts";
 import { follow, merge } from "../merge.ts";
 import type { Due } from "../path.ts";
-import { PluginCard, usePlugin } from "./plugin.tsx";
+import { hostOf, PluginCard, usePlugin } from "./plugin.tsx";
 import { isTable } from "./table.tsx";
-import { bytesOf } from "./api.ts";
+import { useFile } from "./item-file.ts";
+import { LinkCard } from "./link-card.tsx";
 import { useCommands, useViewing } from "./commands.ts";
 import { zIndexOf } from "./layout.ts";
 import { LockMark, MoreButton, RemoveButton } from "./menu.tsx";
 import { useSlash } from "./skills.tsx";
 import { TallHandle, whole } from "./tall.tsx";
 import { AskButton, useAsking, useDraft } from "./exchange.tsx";
-import { canOpen, Found, isPdf, textRef, WholeText } from "./found.tsx";
+import { canOpen, Found, isPdf, LinkState, textRef, WholeText } from "./found.tsx";
 import { videoOf } from "../video.ts";
 import { TOUCH } from "./look.ts";
 import { Icon, Markdown } from "./parts.tsx";
@@ -33,30 +34,6 @@ export const useDue = (conversation: string) => useContext(DueContext).get(conve
 
 const ICON = { note: "md", link: "link", image: "image", file: "clip" } as const;
 const sizeOf = (bytes: number) => (bytes < 1e6 ? `${Math.max(1, Math.round(bytes / 1000))} kB` : `${(bytes / 1e6).toFixed(1)} MB`);
-
-/** An address for a stored file that only this page can use. */
-function useFile(file: FileRef | undefined): { address?: string; failed: boolean } {
-  const [state, setState] = useState<{ address?: string; failed: boolean }>({ failed: false });
-  const { hash, mime } = file ?? {};
-  useEffect(() => {
-    if (!hash) return;
-    let address: string | undefined;
-    let gone = false;
-    bytesOf(hash).then(
-      (bytes) => {
-        if (gone) return;
-        address = URL.createObjectURL(new Blob([bytes], { type: mime }));
-        setState({ address, failed: false });
-      },
-      () => !gone && setState({ failed: true }),
-    );
-    return () => {
-      gone = true;
-      if (address) URL.revokeObjectURL(address);
-    };
-  }, [hash, mime]);
-  return state;
-}
 
 function Picture({ item }: { item: Item }) {
   const { address, failed } = useFile(item.small ?? item.file);
@@ -78,6 +55,7 @@ function LinkBody({ item }: { item: Item }) {
   const [playing, setPlaying] = useState(false);
   const video = videoOf(item.text);
   const { address } = useFile(item.small);
+  if (item.card) return <><LinkCard item={item} /><LinkState item={item} /></>;
   return (
     <>
       {video && (playing
@@ -281,7 +259,7 @@ export function NoteReader({ item, exchanges, conversations, close }: { item: It
         <nav aria-label="Note"><span><button aria-current>{nameOf(item)}</button></span></nav>{item.pinned && <Pin id={item.id} />}{item.private && <Private />}
         <button className="ib" onClick={close} aria-label="Back to the map" title="Back to the map"><Icon name="close" /></button>
       </header>
-      <div className="rs"><div className={`col ${plugin || isSketch(item) || isPage(item) ? "paper" : isTable(item) ? "doc wide" : "doc"}`}>{item.problem ? <Trouble item={item} /> : plugin ? <PluginCard item={item} plugin={plugin} large exchanges={exchanges} /> : isSketch(item) ? <Sketch item={item} active large /> : isPage(item) ? <WebPage item={item} large /> : item.kind !== "note" ? <WholeText item={item} /> : <NoteBody item={item} focus={!item.text && !TOUCH} large />}</div></div>
+      <div className="rs"><div className={`col ${plugin || isSketch(item) || isPage(item) ? "paper" : isTable(item) ? "doc wide" : "doc"}`}>{item.problem ? <Trouble item={item} /> : plugin ? <PluginCard item={item} plugin={plugin} large exchanges={exchanges} /> : isSketch(item) ? <Sketch item={item} active large /> : isPage(item) ? <WebPage item={item} large /> : item.kind !== "note" ? <>{item.card && <LinkCard item={item} large />}<WholeText item={item} /></> : <NoteBody item={item} focus={!item.text && !TOUCH} large />}</div></div>
       {item.kind === "note" && connected.length > 0 && <div className="note calm"><span>Changes go with the next question in {connected.map((one, index) => <span key={one.id}>{index > 0 && ", "}<button className="lk" onClick={() => act.openReader(one.id)}>{one.name || "New conversation"}</button></span>)}</span></div>}
     </section>
   );
@@ -340,7 +318,7 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, z, hidden, 
       style={{ left: x, top: y, zIndex: zIndexOf(z), width: (open ? layout?.w : layout?.lowW) ?? (open && isPage(item) ? pageWidth(item) : ITEM_WIDTH), height: open ? layout?.h : undefined, visibility: hidden ? "hidden" : undefined }}>
       <header className="hd" data-drag={id} onDoubleClick={() => canOpen(item) && act.openReader(id)}>
         <Icon name={videoOf(item.text) && item.kind === "link" ? "play" : isSketch(item) ? "sketch" : isPage(item) ? "page" : ICON[item.kind]} />
-        <button className="nt" data-node-title={id} title={item.path ?? title} onClick={() => act.select(id)}>{title}</button>
+        <button className="nt" data-node-title={id} title={item.path ?? title} onClick={() => act.select(id)}>{title}{!open && item.card && <small> {hostOf(item.text)}</small>}</button>
         {open && item.pinned && <Pin id={id} />}
         {item.private && <Private />}
         {unsent && <span className="un" role="img" title="Changed. The agent hears of it with your next question" aria-label="Changed, not sent yet" />}

@@ -77,6 +77,7 @@ script depends on the version of Bun, so build with the one that the project use
 | `style`, `new` | Only `file.view`, both optional: a style sheet, and an entry in the menu for a new file |
 | `icon` in `new` | Optional: the `d` of one SVG path in a square of 16, drawn as a thin line. Without it, a plain page |
 | `for` of `link.read` | Sites, such as `youtube.com`, which also means `www.youtube.com` |
+| `types` of `link.read` | Optional, at most 12: kinds of links that the user can switch by themselves. See below |
 | `wants` | Optional, at most 10. Everything the plugin asks for. The user allows each by itself |
 
 Each want has `why` and `learns`, which the user sees: what it is for, and what the service gets to know. Say it plainly. It is either
@@ -140,7 +141,7 @@ One module, whose default export gets a link and gives a title and Markdown. Bui
 ```ts
 import type { LinkReader } from "../../../src/plugin-api.ts";
 
-const read: LinkReader = async ({ address, may, ask }) => {
+const read: LinkReader = async ({ address, may, types, ask }) => {
   if (!may.includes("about")) return undefined; // nothing from us: the link is read as without this plugin
   const answer = await ask("about", { id: new URL(address).pathname.slice(1) });
   if (!("json" in answer)) throw new Error("There is nothing to read here.");
@@ -154,6 +155,37 @@ export default read;
   yours, such as the front page of a site. A plugin that asks for something and may do nothing of it is not called at all.
 - When two plugins read the same site, the first one that is on does it, in the order of Settings, which is by id.
 - Limits: 150 seconds with everything it waits for, 500 MB of memory, 20 questions, two links at a time. Only on a Mac for now.
+
+**Cards.** Beside `title` and `text`, the answer can hold a `card`. The box then shows it in place of the start of the text:
+
+```ts
+card: {
+  title: "The Hobbit", subtitle: "J.R.R. Tolkien", summary: "In a hole in the ground…",
+  facts: [{ label: "First published", value: "1937" }],
+  picture: { want: "cover", values: { cover: "14627509" } },
+  links: [{ label: "Open Library", address: "https://openlibrary.org/works/OL27482W" }],
+}
+```
+
+- It is only words, and Wanderful draws it. There is no HTML and no Markdown in it.
+- Agents get the text and never the card. So put every fact in the text too.
+- `picture` names one of `wants` that gives a picture. Wanderful fetches it when the user allowed that, and keeps it with the canvas. An address
+  is not taken, and a picture that cannot be fetched is left out.
+- At most 6 facts and 4 links. Links are https only, and the box shows the site of each. Under the card, the box always shows its own address.
+- Title and second line 200 characters, summary 400, label 30, value 80. More is cut, and a part that does not work is left out (`src/cards.ts`).
+
+**Types.** A plugin that reads several kinds of links can name them, and Settings shows a switch for each:
+
+```json
+{ "to": "link.read", "run": "dist/read.js", "for": ["example.com"],
+  "types": [{ "id": "book", "name": "Books", "shows": "The writer and the cover", "uses": ["find", "cover"] }] }
+```
+
+- `uses` names the `wants` of this type. Wanderful refuses one that only types use that are off, whatever was allowed.
+- `types` in the script holds the ids of those that are on. Give `undefined` for a link of another type: it stays an ordinary link.
+- All types are on after installing. The plugin itself and each of its `wants` are off, so nothing on the web is asked before the user allows it.
+  A new type in an update is named there, and is on.
+- What no type names belongs to the whole plugin.
 
 **Programs.** The user sees the program and its whole line before allowing it. It then runs with the user's own rights, which no seal limits.
 

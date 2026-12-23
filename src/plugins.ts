@@ -1,16 +1,18 @@
 import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { UserError } from "./errors.ts";
+import { type CheckedCard, readCard } from "./cards.ts";
 import { imageType } from "./items.ts";
-import { type Checked, checkAddress, detailsOf, doesOf, filesOf, PLUGIN_ID as ID, readManifest, seam } from "./manifest.ts";
-import type { Answer, LinkText, Want, WebAnswer } from "./plugin-api.ts";
+import { type Checked, checkAddress, detailsOf, doesOf, filesOf, PLUGIN_ID as ID, readManifest, seam, typesOf } from "./manifest.ts";
+import type { Answer, Want, WebAnswer } from "./plugin-api.ts";
 import { fillWords, findProgram, runProgram } from "./programs.ts";
+import type { LinkFound } from "./readable.ts";
 import { runSealed } from "./sealed.ts";
 import type { PluginInfo, PluginOffer, PluginShelf, PluginWant } from "./shared.ts";
 import { appDir, privateDir } from "./store/paths.ts";
 
-/** What the user chose. Kept outside the plugin, which can be replaced. `at`: the program that was allowed. `from`: the folder it came from, unless that is the one that comes with Wanderful. */
-type Choice = { enabled: boolean; from?: string; wants: Record<string, { on: boolean; address?: string; key?: string; at?: string }> };
+/** What the user chose. `types`: only those that were switched, because all others are on. Kept outside the plugin, which can be replaced. `at`: the program that was allowed. `from`: the folder it came from, unless that is the one that comes with Wanderful. */
+type Choice = { enabled: boolean; from?: string; wants: Record<string, { on: boolean; address?: string; key?: string; at?: string }>; types?: Record<string, boolean> };
 
 const MAX_CODE = 3_000_000;
 const MAX_ANSWER = 3_000_000;
@@ -61,6 +63,12 @@ const whyOf = (error: unknown) => {
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 /** What it is for decides where it attaches. The names of its files say nothing to the user. */
 const placesOf = ({ attaches }: Checked) => attaches.map((one) => ({ to: one.to, for: one.for.toSorted() })).sort((a, b) => (a.to < b.to ? -1 : 1));
+const isTypeOn = (choice: Choice | undefined, id: string) => choice?.types?.[id] !== false;
+/** Whether something is asked for by a type of link that is on. What no type names belongs to the whole plugin. */
+const isUsed = (manifest: Checked, choice: Choice | undefined, name: string) => {
+  const using = typesOf(manifest).filter(({ uses }) => uses.includes(name));
+  return !using.length || using.some(({ id }) => isTypeOn(choice, id));
+};
 const siteIs = (host: string, sites: string[]) => sites.some((site) => host === site || host.endsWith(`.${site}`));
 
 /** What a want means, in words for the user. All the words of a program are in its details, and where the user allows it. */
@@ -74,6 +82,7 @@ function newsOf(before: Checked | undefined, next: Checked): string[] {
   const moved = !same(placesOf(before), placesOf(next));
   return [
     ...(moved ? [...doesOf(next).filter((one) => !doesOf(before).includes(one)).map((one) => `New: ${one}.`), "It is switched off until you switch it on again."] : []),
+    ...typesOf(next).filter(({ id }) => typesOf(before).length && !typesOf(before).some((one) => one.id === id)).map(({ name, shows }) => `New type of link: ${name}. ${shows}.`),
     ...Object.entries(next.wants).flatMap(([name, want]) => (!before.wants[name] ? [`New: ${saysOf(want)}. Off until you allow it.`] : same(before.wants[name], want) ? [] : [`Changed: ${saysOf(want)}. Off until you allow it again.`])),
     ...Object.entries(before.wants).flatMap(([name, want]) => (next.wants[name] ? [] : [`No longer asks for: ${want.why}.`])),
   ];
@@ -123,6 +132,7 @@ export class Plugins {
     return {
       id, name, version, description, enabled: choice?.enabled === true, opens: view?.for ?? [], create: view?.new, does: doesOf(manifest), details: detailsOf(manifest),
       readme: (readPart(join(this.dir, id), "README.md") ?? "").slice(0, 20_000),
+      types: typesOf(manifest).map((one) => ({ ...one, on: isTypeOn(choice, one.id) })),
       wants: Object.entries(wants).map(([name, want]): PluginWant => {
         const mine = choice?.wants[name];
         const { why, learns } = want;
@@ -209,6 +219,7 @@ export class Plugins {
       from,
       enabled: old?.enabled === true && same(placesOf(before!), placesOf(manifest)),
       wants: Object.fromEntries(Object.entries(old?.wants ?? {}).filter(([name]) => manifest.wants[name] && same(before!.wants[name], manifest.wants[name]))),
+      types: Object.fromEntries(Object.entries(old?.types ?? {}).filter(([type]) => typesOf(manifest).some(({ id }) => id === type))),
     });
     // What is allowed goes first, so newer code never runs with what was allowed to the older.
     rmSync(to, { recursive: true, force: true });
@@ -224,10 +235,15 @@ export class Plugins {
   }
 
   /** `key`: an empty one takes it away, none leaves it. */
-  choose(id: string, wanted: { enabled?: boolean; want?: { name: string; on?: boolean; address?: string; key?: string } }): void {
+  choose(id: string, wanted: { enabled?: boolean; want?: { name: string; on?: boolean; address?: string; key?: string }; type?: { id: string; on: boolean } }): void {
     const manifest = this.manifest(id);
     const choice = this.choices()[id] ?? { enabled: false, wants: {} };
     if (wanted.enabled !== undefined) choice.enabled = wanted.enabled;
+    if (wanted.type) {
+      const { id: type, on } = wanted.type;
+      if (!typesOf(manifest).some((one) => one.id === type)) throw new UserError("This plugin does not have this type of link.");
+      choice.types = { ...choice.types, [type]: on };
+    }
     if (wanted.want) {
       const { name, on, address, key } = wanted.want;
       const known = Object.hasOwn(manifest.wants, name) ? manifest.wants[name]! : undefined;
@@ -266,20 +282,34 @@ export class Plugins {
 
   /**
    * Who reads this link: the first plugin that is on and attaches to its site. One that asks for something, and may do nothing of it,
-   * is left out, so that the link is read as if it were not there.
+   * is left out, so that the link is read as if it were not there. So is one whose types are all off.
    */
-  reader(address: string): { name: string; read(): Promise<LinkText | undefined> } | undefined {
+  reader(address: string): { name: string; read(): Promise<LinkFound | undefined> } | undefined {
     const url = URL.parse(address);
     // A public page needs no port and no name to sign in with, and a program should not be led to something else with them.
     if (!url || !/^https?:$/.test(url.protocol) || url.port || url.username || url.password) return undefined;
-    const one = this.list().find(({ id, enabled, wants }) => enabled && siteIs(url.hostname, seam(this.manifest(id), "link.read")?.for ?? []) && (!wants.length || wants.some(({ on }) => on)));
+    const choices = this.choices();
+    const allowed = ({ id, wants }: PluginInfo) => wants.filter(({ name, on }) => on && isUsed(this.manifest(id), choices[id], name)).map(({ name }) => name);
+    const one = this.list().find((one) => {
+      const types = one.types.filter(({ on }) => on);
+      if (!one.enabled || !siteIs(url.hostname, seam(this.manifest(one.id), "link.read")?.for ?? []) || (one.types.length && !types.length)) return false;
+      return !one.wants.length || types.some(({ uses }) => !uses.length) || allowed(one).length > 0;
+    });
     if (!one) return undefined;
-    const { id, name, wants } = one;
-    return { name, read: () => {
+    const { id, name, types } = one;
+    return { name, read: async () => {
       const code = readPart(join(this.dir, id), seam(this.manifest(id), "link.read")!.run);
       if (!code) throw new UserError("Its script is not there any more.");
-      return runSealed({ code, address: url.href, may: wants.filter(({ on }) => on).map(({ name }) => name) }, (what, values, over) => this.answer(id, what, values, url.href, over));
+      const said = await runSealed({ code, address: url.href, may: allowed(one), types: types.filter(({ on }) => on).map(({ id }) => id) }, (what, values, over) => this.answer(id, what, values, url.href, over));
+      if (!said) return undefined;
+      const card = readCard(said.card);
+      return { title: said.title, text: said.text, ...(card && { card: await this.withPicture(id, card) }) };
     } };
+  }
+  /** Gets the picture of a card like anything else that the plugin asks for. Without it, the card is only plainer. */
+  private async withPicture(id: string, { picture, ...card }: CheckedCard): Promise<NonNullable<LinkFound["card"]>> {
+    const got = picture && (await this.ask(id, picture.want, picture.values ?? {}).catch((error) => void whyOf(error)));
+    return got && "mime" in got ? { ...card, picture: new Uint8Array(Buffer.from(got.data, "base64")) } : card;
   }
   /** What the script of a link reader asks for: a program that the user allowed, or an address as in `ask`. */
   private async answer(id: string, name: string, values: Record<string, unknown>, address: string, over: AbortSignal): Promise<Answer> {
@@ -295,7 +325,7 @@ export class Plugins {
       if (over.aborted) throw new UserError("Nobody waits for this any more.");
       // Only now, because the user may have forbidden it while it waited.
       const mine = this.list().find((one) => one.id === id && one.enabled)?.wants.find((one) => one.name === name);
-      if (!mine?.on || !mine.program?.found || !same(this.manifest(id).wants[name], want)) throw new UserError("This plugin may not do that. See Settings, Plugins.");
+      if (!mine?.on || !mine.program?.found || !isUsed(this.manifest(id), this.choices()[id], name) || !same(this.manifest(id).wants[name], want)) throw new UserError("This plugin may not do that. See Settings, Plugins.");
       return await runProgram(mine.program.found, words, over);
     } finally {
       done();
@@ -325,6 +355,7 @@ export class Plugins {
     const want = Object.hasOwn(manifest.wants, name) ? manifest.wants[name]! : undefined;
     const mine = choice?.wants[name];
     if (want && "program" in want) throw new UserError("This plugin may not do that here.");
+    if (want && choice?.enabled && !isUsed(manifest, choice, name)) throw new UserError("This type of link is switched off. See Settings, Plugins.");
     const template = mine?.address ?? (want?.web === true ? undefined : want?.web);
     if (!want || !choice?.enabled || !mine?.on || !template) throw new UserError("This plugin may not do that. See Settings, Plugins.");
     const url = template.replace(/\{(\w+)\}/g, (_, gap: string) => {
