@@ -7,6 +7,8 @@ import { fileName, freeName } from "./canvas/names.ts";
 import type { Models } from "./engine/models.ts";
 import { Project, UserError } from "./runs.ts";
 import type { Choice, ModelRef, Place, ProjectInfo, ProjectListItem, Helpers, SkillsState, SwitchSkill } from "./shared.ts";
+import { fetchSound } from "./services/fetch.ts";
+import type { Jobs, Place as Sounds } from "./services/jobs.ts";
 import { Skills } from "./skills.ts";
 import type { AppDb } from "./store/app-db.ts";
 import { appDir, canvasesDir } from "./store/paths.ts";
@@ -31,6 +33,7 @@ export class Projects {
   private ready = new Map<string, Project>();
 
   private skills: Skills;
+  private jobs?: Jobs;
 
   /** `home`: where the user's own skills are looked for, if anywhere. */
   constructor(private dir: string, private db: AppDb, private models: Models, home?: string) {
@@ -154,11 +157,27 @@ export class Projects {
     if (!info) throw new UserError("This project is not in the list.");
     if (!existsSync(info.path)) throw new UserError(`The folder ${info.path} is gone.`);
     await this.skills.load();
-    return Project.open(info, this.folder(id), this.models, (message) => console.error(`${info.name}: ${message}`), () => {
+    const project = await Project.open(info, this.folder(id), this.models, (message) => console.error(`${info.name}: ${message}`), () => {
       this.ready.delete(id);
       this.open.delete(id);
     }, () => this.db.setting<Helpers>("summaries"), this.skills);
+    project.hearing = (item) => this.jobs?.hearing(id, item);
+    for (const item of this.jobs?.itemsOf(id) ?? []) project.heard(item);
+    return project;
   }
+
+  /** What turns sound into text tells the boxes about it, and goes on with what was in the middle. */
+  hearWith(jobs: Jobs): void {
+    this.jobs = jobs;
+    jobs.resume();
+  }
+  readonly sounds: Sounds = {
+    has: async (id, item) => (await this.get(id)).has(item),
+    keep: async (id, item, from, said) => (await this.get(id)).keepSaid(item, from, said),
+    // Only a project that is open has a page to tell.
+    tell: (id, item) => this.ready.get(id)?.heard(item),
+    fetch: async (id, from, dir, over, tell) => fetchSound(from, dir, over, tell, async (hash) => (await this.get(id)).file(hash)),
+  };
 
   /** Opens the projects that were in the middle of something, so their answers go on without the page. */
   async resume(): Promise<void> {

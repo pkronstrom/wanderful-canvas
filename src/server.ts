@@ -8,12 +8,13 @@ import type { Projects } from "./projects.ts";
 import { Changed, UserError } from "./errors.ts";
 import { imageType } from "./items.ts";
 import { type AlwaysOffer, type ItemKind, type LiveEvent, type Mode, type ModelRef, type NodeLayout, type Place, THINKING, type Thinking } from "./shared.ts";
+import type { Jobs } from "./services/jobs.ts";
 import type { Services } from "./services/services.ts";
 import type { AppDb } from "./store/app-db.ts";
 import { allowByHand, listAllowed, offersByHand, removeAllowed } from "./tools/allowed.ts";
 
 export type Page = { html: string; js: string; css: string };
-type Options = { port: number; secret: string; page: Page; projects: Projects; access: ModelAccess; db: AppDb; services: Services; also?: string };
+type Options = { port: number; secret: string; page: Page; projects: Projects; access: ModelAccess; db: AppDb; services: Services; jobs: Jobs; also?: string };
 type Body = Record<string, unknown>;
 
 const SAFE = {
@@ -85,7 +86,7 @@ const provider = (value: string) => {
  * `also`: one more address that is let in, for a private HTTPS proxy on this computer such as Tailscale Serve.
  * Listens on this computer only. Every call needs the secret of this copy, and other websites are refused.
  */
-export function serve({ port, secret, page, projects, access, db, services, also }: Options) {
+export function serve({ port, secret, page, projects, access, db, services, jobs, also }: Options) {
   const fileOf = (text: string, type: string) => ({ text, type, zipped: Bun.gzipSync(text), version: createHash("sha256").update(text).digest("hex").slice(0, 16) });
   const [js, css] = [fileOf(page.js, "text/javascript; charset=utf-8"), fileOf(page.css, "text/css; charset=utf-8")];
   // The page names the exact version of its two large files, so a phone loads each of them only once.
@@ -246,6 +247,13 @@ export function serve({ port, secret, page, projects, access, db, services, also
             return project.rewrite(item, text(body, "text"), text(body, "stamp"));
           case "read":
             return project.readItem(item);
+          case "sound": {
+            const wanted = text(body, "what");
+            if (wanted === "stop") return jobs.stop(id, item);
+            if (wanted === "drop") return jobs.drop(id, item);
+            const { title, from } = project.soundOf(item);
+            return jobs.start(id, item, title, from, text(body, "service"), body.own === true);
+          }
           case "recover":
             return project.recoverItem(item);
           case "attach":

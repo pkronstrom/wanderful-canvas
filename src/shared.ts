@@ -87,6 +87,10 @@ export type Item = {
   gives: "all" | "part" | "name";
   /** Its text is being fetched, or why that did not work. Not stored. */
   reading?: { problem?: string };
+  /** A plugin knows where its sound is. `host`: when it is behind an address. `said`: what is said is in the text already. */
+  sound?: SoundOffer & { said?: true };
+  /** Its sound is on the way to text, or stopped there. Not stored with the box. */
+  hearing?: Hearing;
   /** Its file in the canvas folder, or in the project for one that was there before. Links and empty notes have none. */
   path?: string;
   /** Wrong with its file. The last words that were read are kept. */
@@ -109,6 +113,13 @@ export type Item = {
   /** The agent that made it suggests a pin, and the user has not said yes or no. */
   suggested?: boolean;
 };
+
+/** Sound that a plugin found behind a link: one of its `wants` that gives sound, with the values for it. Nothing is fetched before the user asks. */
+export type SoundOffer = { plugin: string; want: string; values: Record<string, string>; host?: string };
+/** `by`: the name of the service. `from`: the host that gives the sound. `done`: how much of this step, from 0 to 1. When it stopped or failed: how much was heard, and it can go on from there. */
+export type Hearing = { state: "waiting" | "getting" | "preparing" | "listening" | "stopped" | "failed"; by: string; from?: string; done?: number; problem?: string };
+/** A file with sound, such as a recording or a video. */
+export const isSound = ({ kind, file, title }: Pick<Item, "kind" | "file" | "title">) => kind === "file" && (/^(audio|video)\//i.test(file!.mime) || /\.(mp3|m4a|m4b|aac|wav|flac|ogg|oga|opus|aiff?|caf|amr|mp4|m4v|mov|mkv|webm|avi)$/i.test(title));
 
 /** Bytes of a file that a plugin can change. */
 export const MAX_DATA = 1_500_000;

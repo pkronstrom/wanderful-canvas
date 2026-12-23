@@ -44,6 +44,10 @@ export type Commands = {
   recoverItem(id: string): void;
   /** Gets the text of a link or a PDF, again when it is there already. */
   readItem(id: string): void;
+  /** Turns the sound of a box into text, with the service that the button names. Gives what the user has to say yes to first, if anything. */
+  hear(id: string, service: string, own?: boolean): Promise<string | undefined>;
+  /** Stops that. `forget`: also what was written so far. */
+  stopHearing(id: string, forget?: boolean): void;
   /** Makes a note of a conversation. */
   saveAsNote(conversation: string, layout: NodeLayout): void;
   removeItem(id: string): void;

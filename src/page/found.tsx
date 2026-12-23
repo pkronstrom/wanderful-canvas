@@ -1,20 +1,21 @@
 import { isSketch } from "./sketch.tsx";
 import { isPage } from "./web.tsx";
 import { useEffect, useState } from "react";
-import type { FileRef, Item } from "../shared.ts";
+import { type FileRef, isSound, type Item } from "../shared.ts";
 import { bytesOf } from "./api.ts";
 import { useCommands, useViewing } from "./commands.ts";
 import { Markdown } from "./parts.tsx";
 import { beginning, factsInLines, withoutHead } from "./preview.ts";
+import { Sound } from "./sound.tsx";
 import { FewRows, useTable, WholeTable } from "./table.tsx";
 
 export const isPdf = (item: Item) => item.kind === "file" && (/pdf$/i.test(item.file!.mime) || /\.pdf$/i.test(item.title));
 /** Larger ones would make the page slow. */
 const MAX_SHOWN = 2_000_000;
 /** A file that is text itself, as the app saw when it was added. */
-const isText = (item: Item) => item.kind === "file" && !isPdf(item) && item.gives !== "name" && item.file!.size <= MAX_SHOWN;
-/** The text of a link, a PDF or a text file. */
-export const textRef = (item: Item) => (item.kind === "link" || isText(item) ? item.file : isPdf(item) ? item.small : undefined);
+const isText = (item: Item) => item.kind === "file" && !isPdf(item) && !(isSound(item) && item.small) && item.gives !== "name" && item.file!.size <= MAX_SHOWN;
+/** The text of a link, a PDF, a recording or a text file. */
+export const textRef = (item: Item) => (item.kind === "link" || isText(item) ? item.file : isPdf(item) || isSound(item) ? item.small : undefined);
 /** Code, tables of data and the like are shown letter by letter. */
 const isPlain = (item: Item) => isText(item) && !/\.(md|markdown)$/i.test(item.title) && !/markdown/i.test(item.file!.mime);
 const Words = ({ item, text }: { item: Item; text: string }) => <div className="nv still" data-passage={item.id}>{isPlain(item) ? <pre className="ft">{text}</pre> : <Markdown text={item.kind === "link" ? factsInLines(text) : text} />}</div>;
@@ -38,7 +39,7 @@ function useText(ref: FileRef | undefined): { text?: string; failed?: boolean } 
 /** Under a card: whether its text is being fetched, what went wrong, and the way to all of it. */
 export function LinkState({ item }: { item: Item }) {
   const act = useCommands();
-  return <><Reading item={item} />{textRef(item) && <p className="what"><button className="lk" onClick={() => act.openReader(item.id)}>Read the text</button></p>}</>;
+  return <><Reading item={item} /><Sound item={item} />{textRef(item) && <p className="what"><button className="lk" onClick={() => act.openReader(item.id)}>Read the text</button></p>}</>;
 }
 function Reading({ item }: { item: Item }) {
   const act = useCommands();

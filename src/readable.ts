@@ -2,13 +2,14 @@ import type { CheckedCard } from "./cards.ts";
 import { UserError } from "./errors.ts";
 import { textOf } from "./items.ts";
 import { isPdf, limited, oneLine, type Readable, readApart } from "./parse.ts";
+import type { SoundOffer } from "./shared.ts";
 import { videoOf } from "./video.ts";
 import { type Find, fromWeb, type Get } from "./web.ts";
 
 /** `reader`: the plugin for an address, when there is one. */
 export type Tools = { get?: Get; names?: Find; reader?: (address: string) => { name: string; read(): Promise<LinkFound | undefined> } | undefined };
 /** `text`: empty when only the title is known. `problem`: why the plugin for it gave nothing. */
-export type LinkFound = Readable & { problem?: string; /** From a plugin, with the picture itself. */ card?: Omit<CheckedCard, "picture"> & { picture?: Uint8Array } };
+export type LinkFound = Readable & { problem?: string; /** From a plugin, with the picture itself. */ card?: Omit<CheckedCard, "picture"> & { picture?: Uint8Array }; /** Where its sound is, for when the user wants the text of that. */ sound?: SoundOffer };
 
 /** Gets the text behind an address: from a plugin when there is one for it, and otherwise, or when that fails, by itself. */
 export async function readLink(address: string, tools: Tools = {}): Promise<LinkFound> {
@@ -17,7 +18,7 @@ export async function readLink(address: string, tools: Tools = {}): Promise<Link
   let problem: string | undefined;
   try {
     const found = await plugin.read();
-    if (found) return { ...limited(found), ...(found.card && { card: found.card }) };
+    if (found) return { ...limited(found), ...(found.card && { card: found.card }), ...(found.sound && { sound: found.sound }) };
   } catch (error) {
     if (!(error instanceof UserError)) console.error("plugin", error);
     problem = `${plugin.name}: ${error instanceof UserError ? error.message : "It did not work."}`;

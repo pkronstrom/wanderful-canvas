@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { ModelAccess } from "./engine/models.ts";
 import { Projects } from "./projects.ts";
 import { type Page, serve } from "./server.ts";
+import { Jobs } from "./services/jobs.ts";
 import { Services } from "./services/services.ts";
 import { AppDb } from "./store/app-db.ts";
 import { appDir, personalHome, privateDir } from "./store/paths.ts";
@@ -111,9 +112,11 @@ export async function start(page: Page, prepare?: (access: ModelAccess, db: AppD
   await prepare?.(access, db);
   const projects = new Projects(dir, db, access.models, personalHome());
   const services = new Services({ read: (host) => access.serviceKey(host), write: (host, key) => access.setServiceKey(host, key) });
+  const jobs = new Jobs(services, projects.sounds);
+  projects.hearWith(jobs);
   const secret = keyOf(dir);
   const wanted = Number(process.env.WANDERFUL_PORT ?? PORT);
-  const listen = (port: number) => serve({ port, secret, page, projects, access, db, services, also: process.env.WANDERFUL_ALSO });
+  const listen = (port: number) => serve({ port, secret, page, projects, access, db, services, jobs, also: process.env.WANDERFUL_ALSO });
   let server: ReturnType<typeof serve>;
   try {
     server = listen(wanted);
@@ -135,6 +138,7 @@ export async function start(page: Page, prepare?: (access: ModelAccess, db: AppD
     close: async () => {
       rmSync(file, { force: true });
       await server.stop(true);
+      await jobs.close();
       await projects.close();
       await services.close();
       await db.close();

@@ -341,6 +341,15 @@ export function ProjectView({ id }: { id: string }) {
         }
       },
       readItem: (item) => void send(`item/${item}/read`),
+      hear: async (item, service, own = false) => {
+        try {
+          return (await post<{ ask?: string }>(`projects/${id}/item/${item}/sound`, { what: "start", service, own })).ask;
+        } catch (error) {
+          fail(error);
+          return undefined;
+        }
+      },
+      stopHearing: (item, forget) => void send(`item/${item}/sound`, { what: forget ? "drop" : "stop" }),
       recoverItem: (item) => void send(`item/${item}/recover`),
       saveAsNote: async (conversation, layout) => {
         if (!(await to(conversation, "save", { id: layout.id }))) return;

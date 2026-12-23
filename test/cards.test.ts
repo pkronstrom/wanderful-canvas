@@ -137,8 +137,8 @@ test("a card and its picture are kept with the box, agents get the text, and rea
     await p.project.close();
     const db = new Database(join(base, "home/projects/p/project.db"));
     const { value } = db.query("SELECT value FROM meta WHERE key = 'schema'").get() as { value: string };
-    db.exec("ALTER TABLE item_version DROP COLUMN card");
-    db.query("UPDATE meta SET value = ? WHERE key = 'schema'").run(String(Number(value) - 1));
+    db.exec("ALTER TABLE item_version DROP COLUMN sound; ALTER TABLE item_version DROP COLUMN card");
+    db.query("UPDATE meta SET value = ? WHERE key = 'schema'").run(String(Number(value) - 2));
     db.close();
     p = await openProject(base);
     expect(item()).toMatchObject({ title: "Ponds", text: at });

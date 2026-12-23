@@ -213,6 +213,8 @@ const UPGRADES: Upgrade[] = [
   (tx) => tx.exec("ALTER TABLE layout ADD COLUMN z INTEGER; ALTER TABLE layout ADD COLUMN locked INTEGER NOT NULL DEFAULT 0;"),
   // What a plugin found behind a link, for the page.
   (tx) => tx.exec("ALTER TABLE item_version ADD COLUMN card TEXT"),
+  // Where a plugin can get the sound behind a link.
+  (tx) => tx.exec("ALTER TABLE item_version ADD COLUMN sound TEXT"),
 ];
 
 /** As stored in allow_changes, which began as a yes or no. */
@@ -465,7 +467,7 @@ export class ProjectDb {
     );
     const file = (value: unknown): FileRef | undefined => (value ? JSON.parse(value as string) : undefined);
     return rows.map((row) => ({
-      id: row.id as string, tab: row.map_id as string, kind: row.kind as ItemKind, title: row.title as string, text: row.text as string, file: file(row.file), small: file(row.small), ...(row.card ? { card: JSON.parse(row.card as string) as LinkCard } : {}),
+      id: row.id as string, tab: row.map_id as string, kind: row.kind as ItemKind, title: row.title as string, text: row.text as string, file: file(row.file), small: file(row.small), ...(row.card ? { card: JSON.parse(row.card as string) as LinkCard } : {}), ...(row.sound ? { sound: JSON.parse(row.sound as string) as Item["sound"] } : {}),
       version: row.number as number, gives: row.gives as Item["gives"], removed: row.removed_at !== null, private: row.private === 1, pinned: row.pinned === 1,
       madeBy: (row.made_by as string) ?? undefined, suggested: row.suggested === 1, trashed: row.trashed === 1 || undefined,
       attached: attached.filter((one) => one.item_id === row.id).map((one) => one.conversation_id),
@@ -666,9 +668,9 @@ export class ProjectDb {
 async function putVersion(tx: SqliteExecutor, item: Item): Promise<void> {
   const file = (value: FileRef | undefined) => (value ? JSON.stringify(value) : null);
   await tx.run(
-    `INSERT INTO item_version (item_id, number, title, text, file, small, gives, created_at, card) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT DO UPDATE SET title = excluded.title, text = excluded.text, file = excluded.file, small = excluded.small, gives = excluded.gives, created_at = excluded.created_at, card = excluded.card`,
-    item.id, item.version, item.title, item.text, file(item.file), file(item.small), item.gives, Date.now(), item.card ? JSON.stringify(item.card) : null,
+    `INSERT INTO item_version (item_id, number, title, text, file, small, gives, created_at, card, sound) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT DO UPDATE SET title = excluded.title, text = excluded.text, file = excluded.file, small = excluded.small, gives = excluded.gives, created_at = excluded.created_at, card = excluded.card, sound = excluded.sound`,
+    item.id, item.version, item.title, item.text, file(item.file), file(item.small), item.gives, Date.now(), item.card ? JSON.stringify(item.card) : null, item.sound ? JSON.stringify(item.sound) : null,
   );
 }
 

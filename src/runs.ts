@@ -21,12 +21,14 @@ import { type BoxChange, type Passed, type Put, type WebPicture, REFUSED, type W
 import { markOf, MAX_GONE, MAX_MARKS } from "./marks.ts";
 import { compose, Files, give, giveName, type Given, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf, isHtml, isPdf, pageWidth } from "./items.ts";
 import { lockedSays, withLock } from "./lock.ts";
-import { type UserAnswer, MAX_DATA, type ConversationInfo, type Exchange, type FileRef, type Frame, type Item, type LiveEvent, type MapState, type Mark, type Mode, type ModelRef, type NewItem, type NodeLayout, type Place, type ProjectInfo, type RunningCommand, type SeenItem, type Helpers, type Tab, type SkillsState } from "./shared.ts";
+import { type UserAnswer, MAX_DATA, type ConversationInfo, type Exchange, type FileRef, type Frame, type Item, type LiveEvent, type MapState, type Mark, type Mode, type ModelRef, type NewItem, type NodeLayout, type Place, type ProjectInfo, type RunningCommand, type SeenItem, type Helpers, type Tab, type SkillsState, type Hearing, isSound } from "./shared.ts";
 import { type Canvas, open as openBox, overview, search, type Seen } from "./overview.ts";
-import { readApart } from "./parse.ts";
+import { plain, readApart } from "./parse.ts";
 import { Plugins } from "./plugins.ts";
 import { type LinkFound, readLink } from "./readable.ts";
 import { pinsFor, pinText } from "./pins.ts";
+import type { Source } from "./services/jobs.ts";
+import { joined, saidIn } from "./services/text.ts";
 import { dueOf, newsOf, pathOf } from "./path.ts";
 import { Skills } from "./skills.ts";
 import { type ConversationRow, type ExchangeRow, ProjectDb } from "./store/project-db.ts";
@@ -778,7 +780,7 @@ export class Project {
 
   /** The text of a file or of what a link leads to, when there is any. */
   private async wordsOf(item: Item): Promise<string | undefined> {
-    const from = item.kind === "link" ? item.file : item.kind === "file" && item.gives !== "name" ? (isPdf(item) ? item.small : item.file) : undefined;
+    const from = item.kind === "link" ? item.file : item.kind === "file" && item.gives !== "name" ? (isPdf(item) || (isSound(item) && item.small) ? item.small : item.file) : undefined;
     const bytes = from && (await this.files.read(from.hash));
     return bytes && textOf(bytes);
   }
@@ -843,10 +845,10 @@ export class Project {
   private async fetchWords(item: Item, added: boolean): Promise<void> {
     const bytes = item.kind === "file" ? await this.files.read(item.file!.hash) : undefined;
     if (item.kind === "file" && !bytes) throw new UserError("The file is not there any more.");
-    const { title, text, problem, card }: LinkFound = bytes ? await readApart({ kind: "pdf", name: item.title }, bytes) : await this.reader(item.text);
+    const { title, text, problem, card, sound }: LinkFound = bytes ? await readApart({ kind: "pdf", name: item.title }, bytes) : await this.reader(item.text);
     if (this.closing) return;
     // What a plugin got before is better than what is found without it.
-    await (text && !(problem && item.file) ? this.keepWords(item, title, text, card) : this.keepTitle(item, title));
+    await (text && !(problem && item.file) ? this.keepWords(item, title, text, card, sound) : this.keepTitle(item, title));
     if (problem) throw new UserError(problem);
     if (!text && !added && videoOf(item.text)) throw new UserError("What is said in a video needs a plugin that is on and allowed. See Settings, Plugins.");
   }
@@ -860,20 +862,62 @@ export class Project {
       this.setItem(next);
     });
   }
-  private async keepWords(item: Item, title: string, text: string, found?: LinkFound["card"]): Promise<void> {
-    const words = new TextEncoder().encode(text);
+  private async keepWords(item: Item, title: string, facts: string, found?: LinkFound["card"], offer?: LinkFound["sound"]): Promise<void> {
     await this.inLine(async () => {
       await this.boxes.check(true); // what was written in the file by hand is saved first
       const now = this.items.get(item.id)!;
       // Removed or changed in the meantime.
       if (now.removed || (item.kind === "file" && now.file!.hash !== item.file!.hash)) return;
-      const ref: FileRef = { hash: this.files.add(words), mime: "text/markdown", size: words.length };
+      // What was made of its sound stays when only the page is read again. It took time, and maybe money.
+      const said = now.sound?.said && now.file ? saidIn(textOf((await this.files.read(now.file.hash)) ?? new Uint8Array()) ?? "") : undefined;
+      const text = said === undefined ? facts : joined(facts, said);
+      const from = offer ?? (said === undefined ? undefined : now.sound);
+      const sound = from && { ...from, said: said === undefined ? undefined : (true as const) };
+      const ref = this.markdown(text);
       // The card goes with this text. An earlier one would say something else.
       const card = found && { ...found, picture: found.picture && { hash: this.files.add(found.picture), mime: imageType(found.picture)!, size: found.picture.length } };
-      const next: Item = { ...now, ...(now.kind === "link" ? { file: ref, card, title: now.title === titleOf("link", now.text) ? titleOf("link", now.text, title) : now.title } : { small: ref }), gives: text.length > MAX_SENT ? "part" : "all", version: now.version + 1 };
+      const next: Item = { ...now, ...(now.kind === "link" ? { file: ref, card, sound, title: now.title === titleOf("link", now.text) ? titleOf("link", now.text, title) : now.title } : { small: ref }), gives: text.length > MAX_SENT ? "part" : "all", version: now.version + 1 };
       if (next.kind === "link") return this.boxes.fill(next);
       await this.db.setItem(next);
       this.setItem(next);
+    });
+  }
+
+  private markdown(text: string): FileRef {
+    const words = new TextEncoder().encode(text);
+    return { hash: this.files.add(words), mime: "text/markdown", size: words.length };
+  }
+
+  /** How far the sound of a box is on its way to text. The jobs say it. */
+  hearing: (id: string) => Hearing | undefined = () => undefined;
+  /** There is something new about that. */
+  heard(id: string): void {
+    const item = this.items.get(id);
+    if (item && !this.closing) this.setItem(item);
+  }
+  has = (id: string): boolean => this.items.get(id)?.removed === false;
+  /** Where the sound of a box is. */
+  soundOf(id: string): { title: string; from: Source } {
+    const { title, text, kind, file, sound } = this.item(id);
+    if (sound) return { title, from: { kind: "link", address: text, plugin: sound.plugin, want: sound.want, values: sound.values } };
+    if (isSound({ kind, file, title })) return { title, from: { kind: "file", hash: file!.hash } };
+    throw new UserError("There is no sound here that is known.");
+  }
+  /** Puts what is said below the facts of a link, or makes it the text of a recording. */
+  async keepSaid(id: string, from: Source, said: string): Promise<void> {
+    await this.inLine(async () => {
+      await this.boxes.check(true);
+      const now = this.item(id);
+      if (from.kind === "file") {
+        if (now.file?.hash !== from.hash) throw new UserError("The recording was changed in the meantime.");
+        const next: Item = { ...now, small: this.markdown(joined(`# ${plain(now.title)}`, said)), gives: said.length > MAX_SENT ? "part" : "all", version: now.version + 1 };
+        await this.db.setItem(next);
+        return this.setItem(next);
+      }
+      const facts = now.file && textOf((await this.files.read(now.file.hash)) ?? new Uint8Array());
+      const text = joined(facts ?? `# ${plain(now.title)}\n\n${now.text}`, said);
+      const sound = { plugin: from.plugin, want: from.want, values: from.values, ...now.sound, said: true as const };
+      await this.boxes.fill({ ...now, file: this.markdown(text), sound, gives: text.length > MAX_SENT ? "part" : "all", version: now.version + 1 });
     });
   }
 
@@ -1303,7 +1347,7 @@ export class Project {
   }
 
   private setItem(given: Item): void {
-    const item = { ...given, reading: this.readState.get(given.id) };
+    const item = { ...given, reading: this.readState.get(given.id), hearing: this.hearing(given.id) };
     this.items.set(item.id, item);
     this.tell({ type: "item", item });
   }

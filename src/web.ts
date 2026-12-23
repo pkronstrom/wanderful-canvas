@@ -26,13 +26,13 @@ const find: Find = async (host) => (await lookup(host, { all: true })).map(({ ad
 const load: Get = (url, accept) => fetch(url, { redirect: "manual", signal: AbortSignal.timeout(15_000), headers: { accept, "user-agent": "Mozilla/5.0" } });
 
 /**
- * Gets something from the web that the user asked for. Only over https: another machine that a name is quietly
+ * Opens something on the web that the user asked for. Only over https: another machine that a name is quietly
  * pointed to has no certificate for that name, so this cannot be led into the user's own network.
  * `what` is how messages call it, as in "the picture".
  */
-export async function fromWeb(address: string, { what, max, accept }: { what: string; max: number; accept: string }, get = load, names = find): Promise<{ bytes: Uint8Array; type: string; url: URL }> {
+export async function openWeb(address: string, { what, accept, steps = 5 }: { what: string; accept: string; /** How often it may lead elsewhere. */ steps?: number }, get = load, names = find): Promise<{ response: Response; url: URL }> {
   let url = new URL(address);
-  for (let step = 0; step < 5; step++) {
+  for (let step = 0; step < steps; step++) {
     if (url.protocol !== "https:" || url.username || url.password) throw new UserError(`Only ${what}s from https addresses can be shown.`);
     const host = url.hostname.replace(/^\[|\]$/g, "");
     const places = isIP(host) ? [host] : await names(host).catch(() => []);
@@ -47,14 +47,20 @@ export async function fromWeb(address: string, { what, max, accept }: { what: st
       continue;
     }
     if (!response.ok || !response.body) throw new UserError(`${host} did not give the ${what} (${response.status}).`);
-    const parts: Uint8Array[] = [];
-    let size = 0;
-    for await (const part of response.body as unknown as AsyncIterable<Uint8Array>) {
-      size += part.length;
-      if (size > max) throw new UserError(`This ${what} is too large.`);
-      parts.push(part);
-    }
-    return { bytes: new Uint8Array(Buffer.concat(parts)), type: (response.headers.get("content-type") ?? "").toLowerCase(), url };
+    return { response, url };
   }
   throw new UserError("This address leads nowhere.");
+}
+
+/** The same, with all of it. */
+export async function fromWeb(address: string, { max, ...options }: { what: string; max: number; accept: string }, get = load, names = find): Promise<{ bytes: Uint8Array; type: string; url: URL }> {
+  const { response, url } = await openWeb(address, options, get, names);
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for await (const part of response.body as unknown as AsyncIterable<Uint8Array>) {
+    size += part.length;
+    if (size > max) throw new UserError(`This ${options.what} is too large.`);
+    parts.push(part);
+  }
+  return { bytes: new Uint8Array(Buffer.concat(parts)), type: (response.headers.get("content-type") ?? "").toLowerCase(), url };
 }
