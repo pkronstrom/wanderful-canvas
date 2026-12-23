@@ -5,6 +5,7 @@ import type { FileRef, Item } from "../shared.ts";
 import { bytesOf } from "./api.ts";
 import { useCommands } from "./commands.ts";
 import { Markdown } from "./parts.tsx";
+import { FewRows, useTable, WholeTable } from "./table.tsx";
 
 export const isPdf = (item: Item) => item.kind === "file" && (/pdf$/i.test(item.file!.mime) || /\.pdf$/i.test(item.title));
 /** Larger ones would make the page slow. */
@@ -39,12 +40,14 @@ export function Found({ item }: { item: Item }) {
   const act = useCommands();
   const ref = textRef(item);
   const { text, failed } = useText(ref);
+  const table = useTable(item, text);
   if (item.reading && !item.reading.problem) return <p className="what" role="status">Getting the text…</p>;
   const get = <button className="lk" onClick={() => act.readItem(item.id)}>{item.reading ? "Try again" : "Get the text"}</button>;
   const only = item.kind === "link" ? "The agent gets only the address." : "The agent gets only the name.";
   if (item.reading) return <p className="what" role="alert">{item.reading.problem} {!ref && only} {get}</p>;
   if (!ref) return <p className="what">{only} {get}</p>;
   if (text === undefined) return <p className="what">{failed ? "This text could not be loaded." : "Loading…"}</p>;
+  if (table) return <FewRows table={table} more={<><button className="lk" onClick={() => act.openReader(item.id)}>Open the table</button>{item.gives === "part" && " The agent gets the first 60,000 characters, and can look up the rest."}</>} />;
   // The box shows the name and the address already.
   const parts = text.split("\n\n");
   const body = isText(item) ? text : parts.slice(!parts[0]!.startsWith("# ") ? 0 : /\nhttps:\/\/\S+$/.test(parts[1] ?? "") ? 2 : 1).join("\n\n");
@@ -60,5 +63,9 @@ export function Found({ item }: { item: Item }) {
 /** The whole text of a link, a PDF or a text file. */
 export function WholeText({ item }: { item: Item }) {
   const { text, failed } = useText(textRef(item));
+  const table = useTable(item, text);
+  const [plain, setPlain] = useState(false);
+  if (table && !plain) return <WholeTable key={item.file!.hash} item={item} table={table} plain={() => setPlain(true)} />;
+  if (table) return <><div className="tt"><button className="chip" onClick={() => setPlain(false)}>As a table</button></div><Words item={item} text={text!} /></>;
   return text === undefined ? <p className="what">{failed ? "This text could not be loaded." : "Loading…"}</p> : <Words item={item} text={text} />;
 }

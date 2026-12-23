@@ -6,6 +6,7 @@ import { createContext, memo, useContext, useEffect, useLayoutEffect, useRef, us
 import type { FileRef, Item, NodeLayout, Told, UsedItem } from "../shared.ts";
 import { follow, merge } from "../merge.ts";
 import type { Due } from "../path.ts";
+import { isTable } from "./table.tsx";
 import { bytesOf } from "./api.ts";
 import { useCommands } from "./commands.ts";
 import { AskButton, useAsking, useDraft } from "./exchange.tsx";
@@ -271,7 +272,7 @@ export function NoteReader({ item, conversations, close }: { item: Item; convers
         <nav aria-label="Note"><span><button aria-current>{nameOf(item)}</button></span></nav>{item.pinned && <Pin id={item.id} />}{item.private && <Private />}
         <button className="ib" onClick={close} aria-label="Back to the map" title="Back to the map"><Icon name="close" /></button>
       </header>
-      <div className="rs"><div className={`col ${isSketch(item) || isPage(item) ? "paper" : "doc"}`}>{item.problem ? <Trouble item={item} /> : isSketch(item) ? <Sketch item={item} active large /> : isPage(item) ? <WebPage item={item} large /> : item.kind !== "note" ? <WholeText item={item} /> : <NoteBody item={item} focus={!item.text && !TOUCH} large />}</div></div>
+      <div className="rs"><div className={`col ${isSketch(item) || isPage(item) ? "paper" : isTable(item) ? "doc wide" : "doc"}`}>{item.problem ? <Trouble item={item} /> : isSketch(item) ? <Sketch item={item} active large /> : isPage(item) ? <WebPage item={item} large /> : item.kind !== "note" ? <WholeText item={item} /> : <NoteBody item={item} focus={!item.text && !TOUCH} large />}</div></div>
       {item.kind === "note" && connected.length > 0 && <div className="note calm"><span>Changes go with the next question in {connected.map((one, index) => <span key={one.id}>{index > 0 && ", "}<button className="lk" onClick={() => act.openReader(one.id)}>{one.name || "New conversation"}</button></span>)}</span></div>}
     </section>
   );

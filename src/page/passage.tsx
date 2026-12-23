@@ -4,6 +4,7 @@ import { addToDraft, quoted } from "./exchange.tsx";
 import { useItems } from "./item.tsx";
 import { TOUCH } from "./look.ts";
 import { Icon } from "./parts.tsx";
+import type { AskAbout } from "./table.tsx";
 
 /** A row or paragraph the pointer is on, with the place for its button. */
 type Row = { block: Element; left: number; top: number };
@@ -40,7 +41,7 @@ function rowOf(block: Element): Row | undefined {
 }
 
 /** Where a passage is from: an answer, or a note, file or link. */
-type Source = { exchange?: string; item?: string };
+type Source = { exchange?: string; item?: string; /** Rows of a table: they go without the rest of the file. */ rows?: true };
 /** `writing`: it was selected in a note that is being changed, so the cursor stays there. */
 type Pick = Source & { quote: string; left: number; top: number; id: string; writing?: boolean };
 
@@ -64,6 +65,15 @@ export function PassageAsk({ conversations, current, conversationOf }: { convers
       top: box.bottom + 100 < innerHeight ? box.bottom + 8 : Math.max(44, box.top - 92),
     });
   };
+  useEffect(() => {
+    const asked = (event: Event) => {
+      const { item, quote, box, rows } = (event as CustomEvent<AskAbout>).detail;
+      open(undefined, quote, { item, rows }, box);
+      setPick((now) => now && { ...now, writing: false });
+    };
+    addEventListener("ask-about", asked);
+    return () => removeEventListener("ask-about", asked);
+  }, []);
   useEffect(() => {
     const look = (event: Event) => {
       if (pop.current?.contains(event.target as Node)) return;
@@ -190,7 +200,7 @@ export function PassageAsk({ conversations, current, conversationOf }: { convers
         setBusy(true);
         const node = pick.item && document.querySelector<HTMLElement>(`[data-node="${CSS.escape(pick.item)}"]`);
         const done = await act.branch(
-          pick.item ? { id: pick.id, question: `${quoted(pick.quote)}\n\n${question}`, questionId: `${pick.id}-1`, items: [pick.item] } : { id: pick.id, from: pick.exchange, quote: pick.quote, question, questionId: `${pick.id}-1` },
+          pick.item ? { id: pick.id, question: `${quoted(pick.quote)}\n\n${question}`, questionId: `${pick.id}-1`, items: [pick.item], named: pick.rows && [pick.item] } : { id: pick.id, from: pick.exchange, quote: pick.quote, question, questionId: `${pick.id}-1` },
           node ? { x: parseFloat(node.style.left) + node.offsetWidth + 110, y: parseFloat(node.style.top) } : undefined,
         );
         setBusy(false);
