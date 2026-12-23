@@ -383,7 +383,7 @@ function Gives({ item, amount, changed, had, choose }: { item: Item; amount?: Am
   return (
     <span className="gv" title={`${about} Click to choose`}>{now}
       <select aria-label={`How much of ${item.title} goes along`} value={amount === "all" && !all ? "" : (amount ?? "")} onChange={(event) => choose((event.target.value || undefined) as Amount | undefined)}>
-        <option value="">By itself ({say})</option>
+        <option value="">By itself ({had ? "nothing more" : say})</option>
         {all && <option value="all">All of it ({all})</option>}
         {!had && <option value="name">Only the name</option>}
       </select>
