@@ -3,7 +3,8 @@ import { isPage, pageWidth, WebPage } from "./web.tsx";
 import { tick } from "./tick.ts";
 import { useFirstModel } from "./picker.tsx";
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { Exchange, FileRef, Item, NodeLayout, Told, UsedItem } from "../shared.ts";
+import type { Exchange, FileRef, Item, NodeLayout, SeenItem, Told, UsedItem } from "../shared.ts";
+import { type Amount, amountOf, MAX_SENT, SHORT } from "../amount.ts";
 import { follow, merge } from "../merge.ts";
 import type { Due } from "../path.ts";
 import { PluginCard, usePlugin } from "./plugin.tsx";
@@ -373,20 +374,46 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, act
   );
 });
 
-/** What an agent gets of a box, in a word or two and in a sentence. */
-export function givesOf(item: Item, changed = false): { say: string; more: string; /** There is nothing to leave out. */ least?: boolean } {
+/** How long the text is that an agent gets. In boxes from before that was stored, the bytes come close. */
+function charsOf(item: Item): number {
+  const file = item.kind === "note" ? undefined : isPdf(item) ? item.small : item.file;
+  return item.kind === "note" ? item.text.length : (file?.chars ?? file?.size ?? 0);
+}
+/** Letters are not what models count, but four of them come to about one of theirs. */
+const cost = (chars: number) => `about ${Math.max(100, Math.round(Math.min(chars, MAX_SENT) / 400) * 100).toLocaleString("en-US")} tokens`;
+
+/** What an agent gets of a box by itself, in a word or two and in a sentence. `all`: what "All of it" gives, for a text. */
+export function givesOf(item: Item, changed = false): { say: string; more: string; all?: string; /** There is nothing to leave out. */ least?: boolean } {
   if (item.kind === "image") return item.gives === "name" ? { say: "only the name", more: "This picture is too big for agents", least: true } : { say: "picture", more: "The agent sees the picture" };
   if (item.kind === "link" && !item.file) return item.reading && !item.reading.problem ? { say: "reading…", more: "The text of the page goes along once it is here" } : { say: "only the address", more: "The page was not read", least: true };
   if (item.kind === "file" && (item.gives === "name" || (isPdf(item) && !item.small))) return item.reading && !item.reading.problem ? { say: "reading…", more: "Its text goes along once it is here" } : { say: "only the name", more: "Its content cannot be read", least: true };
-  if (changed) return { say: "what changed", more: "The agent has an earlier version. It gets the changed lines, or all of it when much is different" };
-  return item.gives === "part" ? { say: "first part", more: "The agent gets the first 60,000 characters and can open the rest" } : { say: "full text", more: "The agent gets all of it" };
+  const chars = charsOf(item);
+  const all = `${chars > MAX_SENT ? `the first ${MAX_SENT.toLocaleString("en-US")} characters, ` : ""}${cost(chars)}`;
+  if (changed) return { say: "what changed", more: "The agent has an earlier version. It gets the changed lines, or as much as of a new box when much is different", all };
+  return chars > SHORT ? { say: "preview", more: "The agent gets the start and the names of the sections, and opens what it needs", all } : { say: "full text", more: "The agent gets all of it, or a preview when very much goes along", all };
+}
+
+/** Says how much of a box goes along. A click opens the choice. */
+function Gives({ item, amount, changed, choose }: { item: Item; amount?: Amount; changed?: boolean; choose(amount: Amount | undefined): void }) {
+  const { say, more, all } = givesOf(item, changed);
+  const now = amount === "name" ? "only the name" : amount === "all" && all ? "all of it" : say;
+  const about = amount === "name" ? `Only the name goes along.${item.private || item.kind === "image" ? "" : " The agent can still open it."}` : amount === "all" && all ? `All of it goes along: ${all}.${changed ? " Only the changed lines when the agent has the rest." : ""}` : `${more}.`;
+  return (
+    <span className="gv" title={`${about} Click to choose`}>{now}
+      <select aria-label={`How much of ${item.title} goes along`} value={amount === "all" && !all ? "" : (amount ?? "")} onChange={(event) => choose((event.target.value || undefined) as Amount | undefined)}>
+        <option value="">By itself ({say})</option>
+        {all && <option value="all">All of it ({all})</option>}
+        <option value="name">Only the name</option>
+      </select>
+    </span>
+  );
 }
 
 /**
  * What goes with the next question, above the field, and how much of it. `fixed`: these go by themselves, because the
- * agent made them. `named`: only the name goes. `turn` switches that.
+ * agent made them. `named`: what the user chose for each, which `choose` changes.
  */
-export function Attached({ ids, changed, fixed, named, turn, detach }: { ids: string[]; changed?: ReadonlySet<string>; fixed?: ReadonlySet<string>; named: string[]; turn: (id: string) => void; detach: (id: string) => void }) {
+export function Attached({ ids, changed, fixed, named, choose, detach }: { ids: string[]; changed?: ReadonlySet<string>; fixed?: ReadonlySet<string>; named: string[]; choose: (id: string, amount: Amount | undefined) => void; detach: (id: string) => void }) {
   const items = useItems();
   if (!ids.length) return null;
   return (
@@ -395,13 +422,11 @@ export function Attached({ ids, changed, fixed, named, turn, detach }: { ids: st
         const item = items.get(id);
         if (!item) return null;
         const own = !fixed?.has(id);
-        const only = own && named.includes(id);
+        const amount = own ? amountOf(named, id) : undefined;
         const { say, more, least } = givesOf(item, changed?.has(id));
         return (
           <span className="ac" key={id}><Icon name={ICON[item.kind]} /><span title={item.title}>{item.title}</span>
-            {own && (only || !least)
-              ? <button type="button" className="gv" onClick={() => turn(id)} aria-label={`${item.title}: ${only ? "only the name" : say}. ${only ? "Give the content too" : "Give only the name"}`} title={only ? `Only the name goes along.${item.private || item.kind === "image" ? "" : " The agent can still open it."} Click to give the content too` : `${more}. Click to give only the name`}>{only ? "only the name" : say}</button>
-              : <small title={more}>{say}</small>}
+            {own && (amount === "name" || !least) ? <Gives item={item} amount={amount} changed={changed?.has(id)} choose={(next) => choose(id, next)} /> : <small title={more}>{say}</small>}
             {own && <button type="button" className="ib" onClick={() => detach(id)} aria-label={`Disconnect ${item.title}`} title={item.kind === "note" ? "Disconnect this, also from later questions" : "Do not send this"}><Icon name="close" /></button>}</span>
         );
       })}
@@ -409,21 +434,36 @@ export function Attached({ ids, changed, fixed, named, turn, detach }: { ids: st
   );
 }
 
-/** What a question was sent with, and what it said about pinned boxes. */
-export function Used({ used = [], told = [] }: { used?: UsedItem[]; told?: Told[] }) {
+/** What a question was sent with, what it said about pinned boxes, and what its agent read only in part. */
+export function Used({ used = [], told = [], seen = [] }: { used?: UsedItem[]; told?: Told[]; seen?: SeenItem[] }) {
   const act = useCommands();
   const items = useItems();
   const list = (say: string, some: Told[]) => (some.length ? `${say}:\n${some.map((one) => one.title).join("\n")}` : "");
+  const read = (id: string) => readOf(seen.find((one) => one.id === id));
+  /** What it opened by itself. What it read all of shows with its steps, as before. */
+  const opened = seen.filter((one) => one.title !== undefined && readOf(one) && !used.some((it) => it.id === one.id));
+  if (!used.length && !told.length && !opened.length) return null;
   return (
     <div className="att">
-      {used.map(({ id, kind, title, version, named }) => {
+      {used.map(({ id, kind, title, version, named, card }) => {
         const now = items.get(id);
         const note = !now || now.removed ? ", removed from the map" : now.version !== version ? ", changed since" : "";
-        return <button className="ac" key={id} disabled={!now || now.removed} title={`${title}${note}`} onClick={() => act.select(id)}><Icon name={ICON[kind]} /><span>{title}</span>{named && <small>only the name</small>}{note && <small>{note.slice(2)}</small>}</button>;
+        const part = read(id) ?? (card && !seen.some((one) => one.id === id && one.all) ? "only a preview" : undefined);
+        return <button className="ac" key={id} disabled={!now || now.removed} title={`${title}${note}${part ? `. ${part === "only a preview" ? "The agent got only a preview and opened nothing of it" : `The agent ${part}`}` : ""}`} onClick={() => act.select(id)}><Icon name={ICON[kind]} /><span>{title}</span>{part ? <small>{part}</small> : named && <small>only the name</small>}{note && <small>{note.slice(2)}</small>}</button>;
+      })}
+      {opened.map((one) => {
+        const now = items.get(one.id);
+        return <button className="ac" key={`seen ${one.id}`} disabled={now?.removed} title={`${one.title}. The agent ${readOf(one)}`} onClick={() => act.select(one.id)}><Icon name={now ? ICON[now.kind] : "agent"} /><span>{one.title}</span><small>{readOf(one)}</small></button>;
       })}
       {told.length > 0 && <small className="told" title={[list("Told that these are pinned", told.filter((one) => !one.gone && !one.changed)), list("Told that these pinned boxes changed", told.filter((one) => one.changed)), list("Told that these are not pinned any more", told.filter((one) => one.gone))].filter(Boolean).join("\n\n")}><Icon name="pin" />{told.length}</small>}
     </div>
   );
+}
+/** How much of a text an agent read, when it read only a part. */
+export function readOf(seen: SeenItem | undefined): string | undefined {
+  if (!seen?.parts || !seen.read?.length) return undefined;
+  const { read, of } = seen.parts;
+  return read ? `read ${read} of ${of} sections` : "read a part";
 }
 
 /** A button that opens the system's file window. */

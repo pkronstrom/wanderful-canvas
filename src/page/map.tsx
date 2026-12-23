@@ -1,3 +1,4 @@
+import { chosenIn } from "../amount.ts";
 import { answerOf, copiesOf, wholeOf } from "./copy.ts";
 import { type PointerEvent as ReactPointer, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { pathOf } from "../path.ts";
@@ -394,7 +395,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
       quote: before ? undefined : origin.from?.quote, items: old.used?.map((one) => one.id).filter((one) => items.some((item) => item.id === one)),
     };
     localStorage.setItem(`draft:blank:${blank.id}`, words);
-    const named = old.used?.filter((one) => one.named).map((one) => one.id).join(" ");
+    const named = chosenIn(old.used).join(" ");
     if (named) localStorage.setItem(`draft:named:${blank.id}`, named);
     setBlanks((all) => [...all, blank]);
     setPort(undefined);

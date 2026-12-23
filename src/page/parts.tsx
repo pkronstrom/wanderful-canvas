@@ -126,7 +126,7 @@ export function ToolCall({ tool, decide, busy }: { tool: Tool; decide: Decide; b
   const viewing = useViewing();
   const [choosing, setChoosing] = useState(false);
   const { box } = tool;
-  const label = <><b>{VERBS[tool.name] ?? tool.name}</b> {box ? <button className="lk" title="Show it on the canvas" onClick={(event) => { event.preventDefault(); act.select(box.id); }}>{box.title}</button> : <code>{tool.subject.split("\n")[0]}</code>}</>;
+  const label = <><b>{VERBS[tool.name] ?? tool.name}</b> {box ? <><button className="lk" title="Show it on the canvas" onClick={(event) => { event.preventDefault(); act.select(box.id); }}>{box.title}</button>{tool.name === "canvas_open" && tool.subject.includes(" · ") && <span>{tool.subject.slice(tool.subject.indexOf(" · "))}</span>}</> : <code>{tool.subject.split("\n")[0]}</code>}</>;
   if (tool.ask)
     return (
       <section className="askbox" aria-label={tool.ask.reason}>

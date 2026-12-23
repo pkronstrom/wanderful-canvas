@@ -1,6 +1,7 @@
 import { createContext, type FormEvent, memo, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { ConversationInfo, Exchange } from "../shared.ts";
+import { type Amount, boxOf, chosenIn, withAmount } from "../amount.ts";
 import { useCommands, useViewing } from "./commands.ts";
 import { Attached, PickFiles, Used, useDue, useItems } from "./item.tsx";
 import { TOUCH } from "./look.ts";
@@ -45,7 +46,7 @@ export const ExchangeView = memo(function ExchangeView({ item, open, toggle, bra
       {open && (
         <div className="bd" data-answer={item.closed && item.sent ? item.id : undefined}>
           {item.skill && <div className="att"><span className="ac" title={`The skill “${item.skill.name}” went along, ${item.skill.from === "project" ? "from this project" : "one of your own"}`}><Icon name="agent" /><span>{item.skill.name}</span><small>skill</small></span></div>}
-          {(item.used || item.told) && <Used used={item.used} told={item.told} />}
+          {(item.used || item.told || item.seen) && <Used used={item.used} told={item.told} seen={item.seen} />}
           <Parts parts={item.parts} marks={stable.current.marks} busy={false}
             decide={(tool, allow, all, always) => act.decide(id, tool.ask!.action, tool.ask!.key, allow, all, always)} />
           {item.state === "queued" && <p className="st">Waiting for its turn</p>}
@@ -95,7 +96,7 @@ function EditQuestion({ item, close, toBranch }: { item: Exchange; close: () => 
     if (!text.trim() || sending) return;
     setSending(true);
     const used = item.used?.map((one) => one.id).filter((one) => items.get(one)?.removed === false) ?? [];
-    if (await act.rewind(item.id, text, questionId, used, item.used?.flatMap((one) => (one.named ? [one.id] : [])))) close();
+    if (await act.rewind(item.id, text, questionId, used, chosenIn(item.used))) close();
     else setSending(false);
   };
   return (
@@ -151,7 +152,7 @@ export function useDraft(key: string) {
   };
   return [text, set] as const;
 }
-/** Boxes of which the next question gives only the name. Kept like its words, and the same in every view of the conversation. */
+/** How much of its boxes the next question gives, where the user said so (`src/amount.ts`). Kept like its words, and the same in every view of the conversation. */
 export function useNamed(key: string) {
   const [text, setText] = useDraft(`named:${key}`);
   const named = text.split(" ").filter(Boolean);
@@ -159,7 +160,7 @@ export function useNamed(key: string) {
     setText(next.join(" "));
     dispatchEvent(new CustomEvent("draft-added", { detail: `named:${key}` }));
   };
-  return { named, set, turn: (id: string) => set(named.includes(id) ? named.filter((one) => one !== id) : [...named, id]) };
+  return { named, set, choose: (id: string, amount: Amount | undefined) => set(withAmount(named, id, amount)) };
 }
 /** Puts words after what is being written in a conversation, and the cursor behind them. */
 export function addToDraft(key: string, words: string): void {
@@ -203,7 +204,7 @@ export function Composer({ conversation, working, focus, asked, sent }: { conver
   /** Everything connected. The app leaves out what the agent already has, also when a change is still being saved. */
   const items = useItems();
   const attached = [...items.values()].filter((item) => !item.removed && item.attached.includes(conversation.id)).map((item) => item.id);
-  const { named, set: setNamed, turn } = useNamed(conversation.id);
+  const { named, set: setNamed, choose } = useNamed(conversation.id);
   const due = useDue(conversation.id);
   useLayoutEffect(() => {
     if (!box.current) return;
@@ -220,10 +221,10 @@ export function Composer({ conversation, working, focus, asked, sent }: { conver
     if (!text.trim() || sending || !canAsk) return;
     if (pending.current?.text !== text) pending.current = { text, id: crypto.randomUUID() };
     setSending(true);
-    if (await act.ask(conversation.id, text, pending.current.id, attached, named.filter((one) => attached.includes(one)))) {
+    if (await act.ask(conversation.id, text, pending.current.id, attached, named.filter((one) => attached.includes(boxOf(one))))) {
       pending.current = undefined;
       // Notes stay connected, and so does what was chosen for them.
-      if (named.length) setNamed(named.filter((one) => attached.includes(one) && items.get(one)?.kind === "note"));
+      if (named.length) setNamed(named.filter((one) => attached.includes(boxOf(one)) && items.get(boxOf(one))?.kind === "note"));
       // Something may have been typed meanwhile, here or in the other view of this conversation.
       if (localStorage.getItem(`draft:${conversation.id}`) === text) setText("");
       sent?.();
@@ -235,7 +236,7 @@ export function Composer({ conversation, working, focus, asked, sent }: { conver
   if (useViewing()) return stop && <div className="cp only">{stop}</div>;
   return (
     <>
-    <Attached ids={due.map((one) => one.id)} named={named} turn={turn} changed={new Set(due.filter((one) => one.changed).map((one) => one.id))} fixed={new Set(due.filter((one) => !attached.includes(one.id)).map((one) => one.id))} detach={(id) => act.attach([id], conversation.id, false)} />
+    <Attached ids={due.map((one) => one.id)} named={named} choose={choose} changed={new Set(due.filter((one) => one.changed).map((one) => one.id))} fixed={new Set(due.filter((one) => !attached.includes(one.id)).map((one) => one.id))} detach={(id) => act.attach([id], conversation.id, false)} />
     <form className="cp" onSubmit={send} data-composer={conversation.id}>
       <PickFiles className="ib clip" label="Add files to the question" take={(files) => act.addFiles(files, conversation.id)} />
       <textarea ref={box} rows={1} value={text} name="question" aria-label={`Question in ${conversation.name || "the new conversation"}`} placeholder={canAsk ? (working ? "Ask next" : "Ask") : "Pick a model first"}
