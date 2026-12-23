@@ -2,45 +2,69 @@ import { useEffect, useRef, useState } from "react";
 import type { NodeLayout } from "../shared.ts";
 import { useCommands } from "./commands.ts";
 
-/** What scrolls in a box, so how much of it is out of sight. */
-const SCROLLS = ".sc, .ibody, .nv";
-/** A box that is higher than this was made so. */
+/** As high as a conversation gets by itself. */
 export const USUAL = 430;
-/** The heights from before, to go back to. */
-const before = new Map<string, { from?: number; to: number }>();
+/**
+ * What can be shown whole takes this mark, and the handle of its box then fits the box to it. Nothing given: it is as
+ * high as its words or its picture. What has no height of its own says how high it would be.
+ */
+export const whole = (height?: number) => ({ "data-whole": height === undefined ? "" : `${Math.ceil(height)}` });
+const marked = (node: HTMLElement) => [...node.querySelectorAll<HTMLElement>("[data-whole]")];
+/** The question field comes and goes with the choice, so this much too high is no reason to offer anything. */
+const SPARE = 64;
 
-/** How high a box has to be to show all of its words. */
-export const fullHeight = (node: HTMLElement) =>
-  [...node.querySelectorAll(SCROLLS)].reduce((sum, one) => sum + Math.max(0, one.scrollHeight - one.clientHeight), node.offsetHeight);
+/** How high a box has to be to show all that is in it, and no higher. */
+export function bestHeight(node: HTMLElement): number {
+  const parts = marked(node);
+  const scrolled = parts.map((one) => one.scrollTop);
+  const { height, maxHeight } = node.style;
+  // For a moment, before anything is drawn, it takes the height that it would have by itself.
+  node.style.height = "auto";
+  node.style.maxHeight = "none";
+  const best = parts.reduce((sum, one) => sum + (one.dataset.whole ? Number(one.dataset.whole) - one.clientHeight : 0), node.offsetHeight);
+  node.style.height = height;
+  node.style.maxHeight = maxHeight;
+  parts.forEach((one, i) => (one.scrollTop = scrolled[i]!));
+  return Math.ceil(best);
+}
+/** Whether something is out of sight. Asked often, so it does not touch the box. */
+const cut = (one: HTMLElement) => {
+  const full = Number(one.dataset.whole) || (one instanceof HTMLImageElement && one.naturalWidth ? (one.clientWidth * one.naturalHeight) / one.naturalWidth : one.scrollHeight);
+  return full > one.clientHeight + 4;
+};
 
-/** The thicker piece in the middle of the lower edge: it makes a box as high as its words, and back again. */
+/** The thicker piece in the middle of the lower edge: it fits the box to what is in it. Every open box has it, and it shows when that would change something. */
 export function TallHandle({ id, title, layout }: { id: string; title: string; layout?: NodeLayout }) {
   const act = useCommands();
   const handle = useRef<HTMLButtonElement>(null);
   const place = useRef<HTMLSpanElement>(null);
-  const [cut, setCut] = useState(false);
+  const [offer, setOffer] = useState<"more" | "less">();
   const nodeOf = () => place.current!.closest<HTMLElement>(".node")!;
+  const sized = layout?.h !== undefined;
   useEffect(() => {
     const node = nodeOf();
     let frame = 0;
     // Words come in one by one while an agent writes, so look once for each picture on the screen.
-    const look = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(() => setCut(fullHeight(node) > node.offsetHeight + 4)); };
+    const look = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const parts = marked(node);
+        // Only a box that was given a height can be too high for its words.
+        const loose = () => parts.length > 0 && (sized || parts.some((one) => one.dataset.whole)) && node.offsetHeight - bestHeight(node) > SPARE;
+        setOffer(parts.some(cut) ? "more" : loose() ? "less" : undefined);
+      });
+    };
     const [size, words] = [new ResizeObserver(look), new MutationObserver(look)];
     size.observe(node);
-    words.observe(node, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["open"] });
+    words.observe(node, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["open", "data-whole"] });
+    node.addEventListener("load", look, true); // a picture
     look();
-    return () => { cancelAnimationFrame(frame); size.disconnect(); words.disconnect(); };
-  }, []);
-  const grown = !cut && !!layout?.h && (layout.h > USUAL || layout.h === before.get(id)?.to);
-  const change = () => {
-    const to = Math.ceil(fullHeight(nodeOf()));
-    const h = cut ? to : before.get(id)?.from;
-    if (cut) before.set(id, { from: layout?.h, to });
-    act.arrange([{ ...layout, id, h }]);
+    return () => { cancelAnimationFrame(frame); size.disconnect(); words.disconnect(); node.removeEventListener("load", look, true); };
+  }, [sized]);
+  const fit = () => {
+    act.arrange([{ ...layout, id, h: bestHeight(nodeOf()) }]);
     handle.current?.blur();
   };
-  const says = cut ? "Show all of it" : "Back to its usual height";
-  return (
-    <span ref={place}>{(cut || grown) && <button ref={handle} className="tall" title={says} aria-label={`${says}: ${title}`} onClick={change} />}</span>
-  );
+  const says = offer === "more" ? "Show all of it" : "Fit to what is in it";
+  return <span ref={place}>{offer && <button ref={handle} className="tall" title={says} aria-label={`${says}: ${title}`} onClick={fit} />}</span>;
 }

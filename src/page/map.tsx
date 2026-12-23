@@ -1209,7 +1209,6 @@ function Edges({ rects, lines, world, tick, zoom, near, dim, loose }: {
           <g key={keyOf(line)} className={`${line.lit ? "lit" : ""} ${line.next ? "next" : ""} ${line.made ? "made" : ""}`} style={{ ["--bc" as string]: line.hue }}>
             <path d={way.path} />
             {line.cut && <path className="hit" d={way.path} onPointerEnter={() => point(keyOf(line))} onPointerLeave={leave} onClick={() => point(keyOf(line))} />}
-            <circle cx={way.x} cy={way.y} r="4" />
             {line.lit && line.exchange && !line.made && <circle className="turn" cx={way.x} cy={way.y} r="4" />}
           </g>
         );

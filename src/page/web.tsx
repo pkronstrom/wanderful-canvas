@@ -2,10 +2,12 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Item } from "../shared.ts";
 import { bytesOf } from "./api.ts";
 import { useCommands } from "./commands.ts";
+import { whole } from "./tall.tsx";
 
 /** An HTML file: shown as the page it is. Its text says how wide the page wants to be, when it says so. */
 export const isPage = (item: Item) => item.kind === "file" && item.gives !== "name" && /\.html?$/i.test(item.title);
 const DESK = { w: 1280, h: 800 };
+const HIGHEST = 12_000;
 const isPhone = (width: number) => width <= 600;
 const widthOf = (item: Item) => Number(item.text) || DESK.w;
 /** How wide its box is at first: a phone screen needs less. */
@@ -22,6 +24,16 @@ export function WebPage({ item, large }: { item: Item; large?: boolean }) {
   const [failed, setFailed] = useState(false);
   const [html, setHtml] = useState<{ hash: string; text: string }>();
   const [size, setSize] = useState({ w: 0, h: 0 });
+  /** How high the page is by its own account, which may be anything. */
+  const [height, setHeight] = useState(0);
+  useEffect(() => {
+    if (large) return;
+    const hear = ({ source, data }: MessageEvent) => {
+      if (source && source === frame.current?.contentWindow && Number.isFinite(data?.height)) setHeight(Math.max(0, Math.min(HIGHEST, data.height)));
+    };
+    addEventListener("message", hear);
+    return () => removeEventListener("message", hear);
+  }, [large]);
   const hash = item.file!.hash;
   useEffect(() => {
     let gone = false;
@@ -39,7 +51,7 @@ export function WebPage({ item, large }: { item: Item; large?: boolean }) {
   const phone = isPhone(wide);
   const scale = size.w / wide;
   return (
-    <div ref={box} className={`web ${large ? "large" : ""}`} style={large ? undefined : { aspectRatio: phone ? "390/800" : `${DESK.w}/${DESK.h}` }} onDoubleClick={() => !large && act.openReader(item.id)}>
+    <div ref={box} className={`web ${large ? "large" : ""}`} {...(!large && height ? whole(height * scale) : {})} style={large ? undefined : { aspectRatio: phone ? "390/800" : `${DESK.w}/${DESK.h}` }} onDoubleClick={() => !large && act.openReader(item.id)}>
       {html?.hash === hash && (large || size.w > 0) && (
         <iframe key={hash} ref={frame} src="/frame" title={item.title} sandbox="allow-scripts" tabIndex={large ? 0 : -1}
           style={large ? { maxWidth: phone ? wide : undefined } : { width: wide, height: size.h / scale, transform: `scale(${scale})` }}

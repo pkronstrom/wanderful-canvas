@@ -25,9 +25,10 @@ const SAFE = {
 /**
  * Where a page that an agent wrote is shown. It gets its text from our page, and can neither load, send nor open anything,
  * nor reach our page: the sandbox gives it an origin of its own, also when somebody opens this address by itself.
+ * It says how high its page is, so that a box can show all of it, and when Escape was pressed.
  * Browsers do not know the rule against calls (webrtc) yet, so what makes them is taken away. That is a hurdle, not a wall.
  */
-const FRAME = `<!doctype html><meta charset="utf-8"><script>for (const name of ["RTCPeerConnection", "webkitRTCPeerConnection", "mozRTCPeerConnection"]) Object.defineProperty(window, name, { value: undefined, writable: false, configurable: false }); addEventListener("message", (event) => { if (event.source !== parent || parent === window) return; document.open(); document.write(event.data); document.close(); addEventListener("keydown", (key) => { if (key.key === "Escape" && !key.defaultPrevented) parent.postMessage("escape", "*"); }); }, { once: true })</script>`;
+const FRAME = `<!doctype html><meta charset="utf-8"><script>for (const name of ["RTCPeerConnection", "webkitRTCPeerConnection", "mozRTCPeerConnection"]) Object.defineProperty(window, name, { value: undefined, writable: false, configurable: false }); addEventListener("message", (event) => { if (event.source !== parent || parent === window) return; document.open(); document.write(event.data); document.close(); addEventListener("keydown", (key) => { if (key.key === "Escape" && !key.defaultPrevented) parent.postMessage("escape", "*"); }); const high = (one) => (!one ? 0 : one.scrollHeight > one.clientHeight + 1 ? one.scrollHeight : one.offsetHeight); const tell = () => parent.postMessage({ height: Math.max(high(document.documentElement), high(document.body)) }, "*"); const watch = new ResizeObserver(tell); for (const one of [document.documentElement, document.body]) if (one) watch.observe(one); }, { once: true })</script>`;
 const FRAMED = {
   ...SAFE,
   "content-security-policy":
