@@ -124,7 +124,7 @@ export const giveLines = (item: Item, lines: string): Given => ({ ...baseOf(item
 /** What a long text is: its sections and how it begins. `most`: characters for all of it. The sections matter more than the start. */
 export function giveCard(item: Item, text: string, most: number, about: About = {}): Given {
   const mark = markOf();
-  const head = `[${nameOf(item, about)}, ${count(text.length)} characters, up to the line with ${mark}. Only a preview: the names of its sections and its start. Nothing else of it was read. canvas_open reads a section by its number, or finds words in it]${item.kind === "link" ? `\n${item.text.slice(0, 200)}` : ""}\nSections, with their length:\n`;
+  const head = `[${nameOf(item, about)}, ${count(text.length)} characters, up to the line with ${mark}. Only a preview: the names of its sections and its start. Nothing else of it was read. canvas_open reads a section by its number, or finds words in it]${item.kind === "link" ? `\n${item.text.length > 200 ? `${item.text.slice(0, 200)}…` : item.text}` : ""}\nSections, with their length:\n`;
   const [middle, end] = ["\n\nIt begins:\n", `\n[End of the preview of "${item.title}" ${mark}]`];
   const room = Math.max(100, most - head.length - middle.length - end.length);
   const outline = outlineOf(sectionsOf(text), Math.floor(room * 0.75));

@@ -156,7 +156,7 @@ const docOf = (canvas: Canvas, found: Item | Canvas["conversations"][number]) =>
 
 type Hit = { from: number; section: number; what: string; words: string };
 /** Words in any letters, also when a line ends between them. */
-const patternOf = (words: string) => new RegExp(words.trim().split(/\s+/).map((one) => one.replace(/[.*+?^${}()|[\]\\/-]/g, "\\$&")).join("\\s+"), "giu");
+const patternOf = (words: string) => new RegExp(words.trim().split(/\s+/).map((one) => one.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")).join("\\s+"), "giu");
 /** Two places this close are shown as one. */
 const NEAR = 200;
 /** Every place with these words. `from` is just before it, in the same section, so that opening there shows it. */
@@ -252,14 +252,15 @@ export async function open(canvas: Canvas, id: string, { from, section, find }: 
   const mark = crypto.randomUUID().slice(0, 8);
   const head = [`${shortId(doc.id)} "${doc.title}"`, ...doc.about];
   const box = { id: doc.id, title: doc.title };
-  if (find?.trim()) {
-    const hits = doc.readable ? hitsIn(doc, find, [chosen ? Math.max(start, chosen.from) : start, chosen?.to ?? text.length]) : [];
+  // What cannot be read says so below. “Nothing in it” would be wrong.
+  if (find?.trim() && doc.readable) {
+    const hits = hitsIn(doc, find, [chosen ? Math.max(start, chosen.from) : start, chosen?.to ?? text.length]);
     const shown = hits.slice(0, MAX_FOUND);
     const next = hits[MAX_FOUND];
     const where = chosen ? `section ${section}` : "it";
     return { box, doc, text: [...head, hits.length ? `${many(hits.length, "place", "places")} in ${where} with "${find}". This only shows where to look: open a section, or go on from a place.` : `Nothing in ${where} has "${find}"${start ? ` after ${start}` : ""}.`, ...shown.map((hit) => `- ${hitLine(hit, doc.outside)}`), ...(next ? [`[${hits.length - MAX_FOUND} more. Go on with the same find and from: ${next.from}]`] : [])].join("\n") };
   }
-  const at = Math.max(start, chosen?.from ?? 0);
+  const at = between(text, Math.max(start, chosen?.from ?? 0));
   const to = chosen?.to ?? text.length;
   const end = pageEnd(text, at, to);
   // For every page of it.

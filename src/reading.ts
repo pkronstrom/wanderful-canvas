@@ -36,9 +36,8 @@ export function readLine(sections: readonly Section[], length: number, ranges: r
   const read = together(ranges);
   if (holds(read, { from: 0, to: length })) return "You have now read all of it.";
   if (sections.length < 2) return `You have read ${count(read.reduce((sum, [from, to]) => sum + to - from, 0))} of its ${count(length)} characters so far.`;
-  const whole = sections.filter((one) => holds(read, one));
-  const part = sections.filter((one) => !whole.includes(one) && touches(read, one));
-  const none = sections.filter((one) => !whole.includes(one) && !part.includes(one));
+  const [whole, part, none]: [Section[], Section[], Section[]] = [[], [], []];
+  for (const one of sections) (holds(read, one) ? whole : touches(read, one) ? part : none).push(one);
   const list = (some: Section[]) => numbersOf(some.map((one) => one.number));
   return `Read so far: ${[whole.length && list(whole), part.length && `${list(part)} in part`].filter(Boolean).join(", ")}.${none.length ? ` Not read: ${list(none)}.` : ""}`;
 }

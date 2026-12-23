@@ -4,7 +4,7 @@ import { tick } from "./tick.ts";
 import { useFirstModel } from "./picker.tsx";
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Exchange, FileRef, Item, NodeLayout, SeenItem, Told, UsedItem } from "../shared.ts";
-import { type Amount, amountOf, MAX_SENT, SHORT } from "../amount.ts";
+import { type Amount, amountOf, MAX_SENT, partOf, readOf, SHORT } from "../amount.ts";
 import { follow, merge } from "../merge.ts";
 import type { Due } from "../path.ts";
 import { hostOf, PluginCard, usePlugin } from "./plugin.tsx";
@@ -426,7 +426,6 @@ export function Used({ used = [], told = [], seen = [] }: { used?: UsedItem[]; t
   // Both are told, but "not any more" may not look like a pin.
   const [pinned, gone] = [told.filter((one) => !one.gone), told.filter((one) => one.gone)];
   const list = (say: string, some: Told[]) => (some.length ? `${say}:\n${some.map((one) => one.title).join("\n")}` : "");
-  const read = (id: string) => readOf(seen.find((one) => one.id === id));
   /** What it opened by itself. What it read all of shows with its steps, as before. */
   const opened = seen.filter((one) => one.title !== undefined && readOf(one) && !used.some((it) => it.id === one.id));
   if (!used.length && !told.length && !opened.length) return null;
@@ -435,7 +434,7 @@ export function Used({ used = [], told = [], seen = [] }: { used?: UsedItem[]; t
       {used.map(({ id, kind, title, version, named, card }) => {
         const now = items.get(id);
         const note = !now || now.removed ? ", removed from the map" : now.version !== version ? ", changed since" : "";
-        const part = read(id) ?? (card && !seen.some((one) => one.id === id && one.all) ? "only a preview" : undefined);
+        const part = partOf({ id, card }, seen);
         return <button className="ac" key={id} disabled={!now || now.removed} title={`${title}${note}${part ? `. ${part === "only a preview" ? "The agent got only a preview and opened nothing of it" : `The agent ${part}`}` : ""}`} onClick={() => act.select(id)}><Icon name={ICON[kind]} /><span>{title}</span>{part ? <small>{part}</small> : named && <small>only the name</small>}{note && <small>{note.slice(2)}</small>}</button>;
       })}
       {opened.map((one) => {
@@ -447,13 +446,6 @@ export function Used({ used = [], told = [], seen = [] }: { used?: UsedItem[]; t
     </div>
   );
 }
-/** How much of a text an agent read, when it read only a part. */
-export function readOf(seen: SeenItem | undefined): string | undefined {
-  if (!seen?.parts || !seen.read?.length) return undefined;
-  const { read, of } = seen.parts;
-  return read ? `read ${read} of ${of} sections` : "read a part";
-}
-
 /** A button that opens the system's file window. */
 export function PickFiles({ take, className, label, children }: { take: (files: File[]) => void; className?: string; label: string; children?: React.ReactNode }) {
   const input = useRef<HTMLInputElement>(null);

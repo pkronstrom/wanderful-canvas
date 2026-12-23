@@ -1,8 +1,13 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { Database } from "bun:sqlite";
 import { join } from "node:path";
+import { partOf } from "../src/amount.ts";
 import { dueOf } from "../src/path.ts";
+import { pinText } from "../src/pins.ts";
+import { readLine } from "../src/reading.ts";
+import { outlineOf, sectionsOf } from "../src/sections.ts";
 import type { Item } from "../src/shared.ts";
 import { folders, openProject } from "./helpers.ts";
 
@@ -301,3 +306,100 @@ test("after the conversation was shortened nothing from before counts as read, a
   expect(own.output).toContain("Not read: 2-");
   expect(await open({ id: plan, section: 4 })).toContain("Read so far: 4. Not read: 1-3, 5-12.");
 }, 20_000);
+
+test("words with signs in them are found, also a hyphen", async () => {
+  const id = await note("# House\n\nA heat-pump (new) costs 5/8 of [that] $1.50, or a+b?");
+  for (const words of ["heat-pump", "(new)", "5/8", "[that]", "$1.50", "a+b?"]) {
+    expect((await run("canvas", { search: words })).output).toContain(id.slice(0, 8));
+    expect(await open({ id, find: words })).toContain("1 place in it");
+  }
+});
+
+test("a box that cannot be read says so, and not that the words are not in it", async () => {
+  const id = crypto.randomUUID();
+  await p.project.addItem({ id, kind: "file", name: "sound.bin", file: { ...p.project.addFile(new Uint8Array([0, 1, 2, 0, 255])), mime: "" } });
+  const text = await open({ id, find: "anything" });
+  expect(text).toContain("cannot be read here");
+  expect(text).not.toContain("Nothing in it");
+});
+
+test("a text of very many headings does not hold everything up", () => {
+  const text = "# a\n".repeat(100_000);
+  const start = performance.now();
+  const sections = sectionsOf(text);
+  expect(outlineOf(sections, 1500).length).toBeLessThanOrEqual(1500);
+  expect(readLine(sections, text.length, [[0, 4000]])).toStartWith("Read so far: 1-999. Not read: 1000-");
+  expect(performance.now() - start).toBeLessThan(2000);
+});
+
+test("a box that changed between two parts says so", async () => {
+  const plan = await note(LONG);
+  expect(await open({ id: plan, section: 1 })).not.toContain("Changed since");
+  await p.project.editItem(plan, LONG.replace("is 0.", "is zero."), item(plan).stamp);
+  expect(await open({ id: plan, section: 2 })).toStartWith("[Changed since you read parts of it.");
+  expect(await open({ id: plan, section: 3 })).not.toContain("Changed since");
+});
+
+test("a file that is attached again goes again, and its chip does not say otherwise", async () => {
+  const page = await file(LONG, "page.txt");
+  await ask("LONG one", [page]);
+  await p.project.attach(page, p.id, true);
+  expect(dueOf([item(page)], p.id, p.map().conversations, p.map().exchanges, () => true)).toEqual([{ id: page, changed: false }]);
+  expect((await ask("LONG two", [page])).end.used).toMatchObject([{ id: page, card: true }]);
+});
+
+test("the chip tells of the version that was read last", () => {
+  const whole = { id: "a", version: 1, end: 10, all: true }, part = { id: "a", version: 2, end: 0, all: false, read: [[5, 9]] as [number, number][], parts: { read: 1, of: 4 } };
+  expect(partOf({ id: "a" }, [whole, part])).toBe("read 1 of 4 sections");
+  expect(partOf({ id: "a", card: true }, [])).toBe("only a preview");
+  expect(partOf({ id: "a", card: true }, [whole])).toBeUndefined();
+});
+
+test("what the user answered to an agent can be found and read in full by others", async () => {
+  await p.do(["ask_user", { question: "Which door?", options: [{ name: "Oak" }, { name: "Pine" }] }]);
+  const asked = await p.until("a question", () => p.tools().find((part) => part.question?.key));
+  const words = `${prose(700)} and the walnut knob.`;
+  await p.project.answerAgent(p.id, asked.question!.action!, asked.question!.key!, { chosen: [0], words });
+  await p.ended();
+  const other = await conversation(["LONG hello"]);
+  const { engineId } = inside().conversations.get(other)!;
+  const found = await inside().look(engineId, { search: "walnut knob" });
+  expect(found.text).toContain("answer of the user");
+  const opened = await inside().look(engineId, { open: p.id });
+  expect(opened.text).toContain(`Asked the user: “Which door?”. The user answered:\nOak\n${words}`);
+});
+
+test("an attached preview and a pinned box: the pinned one is only named, and the attached one comes first", async () => {
+  const pinned = await note("# Pinned video\n\nabout pumps");
+  await p.project.setPinned(pinned, true);
+  const plan = await note(LONG);
+  const { sent } = await ask("LONG What does it say?", [plan]);
+  expect(sent).toContain("only when this question is about it or cannot be answered without it. What is attached to a question comes before what is pinned");
+  expect(sent).not.toContain("about pumps");
+  expect(sent).toContain(`[Note "Plan", ${plan.slice(0, 8)}`);
+  expect(pinText([])).toBe("");
+});
+
+test("a database made by the app before previews opens, and what it says was read still counts", async () => {
+  // Made by main at f0ddbfe: four notes, one given whole, one long and whole, one only by name, and one of which 60,000 characters went.
+  await p.project.close();
+  const dir = join(base, "home/projects/p"), notes = join(root, ".wanderful");
+  rmSync(dir, { recursive: true });
+  rmSync(notes, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  mkdirSync(notes);
+  writeFileSync(join(dir, "project.db"), Bun.gunzipSync(readFileSync(join(import.meta.dir, "made-by-main.db.gz"))));
+  const db = new Database(join(dir, "project.db"));
+  for (const { path, text } of db.query("SELECT path, text FROM box_file JOIN item_version USING (item_id)").all() as { path: string; text: string }[]) writeFileSync(join(notes, path), text);
+  db.close();
+  p = await openProject(base, 5e7);
+  const [first] = p.map().exchanges;
+  expect(first!.used!.map(({ named, card, whole, listed }) => ({ named, card, whole, listed }))).toEqual([{}, {}, { named: true }, {}] as never);
+  expect(p.map().layout.find((one) => one.id === "aaaaaaaa-short")).toMatchObject({ z: 3, locked: true });
+  const ids = ["aaaaaaaa-short", "bbbbbbbb-long", "dddddddd-part"];
+  // They were given as they are now, so none goes again.
+  expect((await ask("LONG And?", ids)).end.used).toBeUndefined();
+  for (const [id, whole] of [["bbbbbbbb-long", true], ["dddddddd-part", undefined]] as const) expect((await inside().boxChange(p.id, { id, text: "x" })).whole).toBe(whole);
+  await open({ id: "dddddddd-part", from: 60_000 });
+  expect((await inside().boxChange(p.id, { id: "dddddddd-part", text: "x" })).whole).toBe(true);
+});

@@ -356,7 +356,7 @@ export class Project {
   async pickup(tab: string, what: { all: boolean } | { open: string; from?: number }): Promise<string> {
     await this.inLine(() => this.boxes.check(true));
     // Full paths: the one that reads this does not know where the canvas keeps its files.
-    const seen = this.canvas();
+    const seen = { ...this.canvas(), pathOf: undefined };
     const canvas = { ...seen, items: seen.items.map((one) => ({ ...one, path: this.boxes.pathOf(one.id) })) };
     if ("all" in what) return treeOf(canvas, tab, what.all);
     const own = { ...canvas, conversations: canvas.conversations.filter((one) => one.tab === tab), items: canvas.items.filter((one) => one.tab === tab) };
@@ -1186,6 +1186,9 @@ export class Project {
         const { doc, read } = seen;
         // Its own conversation it knows by itself.
         if (!doc?.readable || !read || doc.id === me) return seen;
+        // Otherwise it would take the parts of two versions for one text.
+        const had = this.lineFor(me).flatMap((one) => one.seen ?? []).findLast((one) => one.id === doc.id);
+        if (doc.kind !== "conversation" && had && had.version !== doc.version && (had.all || had.read?.length || had.end)) seen.text = `[Changed since you read ${had.all ? "it" : "parts of it"}. This is how it is now]\n${seen.text}`;
         const ranges = [...this.hasRead(me, doc), read];
         if (doc.kind !== "conversation") await this.sees(me, doc, ranges);
         else if (doc.stable) {

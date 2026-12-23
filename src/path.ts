@@ -27,7 +27,7 @@ export type Due = { id: string; changed: boolean; had?: boolean };
 
 /**
  * Which of these items a conversation has not been given as they are now. A question in the queue counts as given, and so does
- * a preview, which would say the same again. `whole`: those that the user wants all of, for which a preview is not enough.
+ * a preview, which would say the same again. Other boxes are attached to one question at a time, and go each time. `whole`: those that the user wants all of, for which a preview is not enough.
  */
 export function dueOf(items: readonly Item[], conversationId: string, conversations: readonly Pick<ConversationInfo, "id" | "from">[], exchanges: readonly Exchange[], whole?: (id: string) => boolean): Due[] {
   if (!items.length) return [];
@@ -43,7 +43,7 @@ export function dueOf(items: readonly Item[], conversationId: string, conversati
         }
       for (const { id, version, all } of exchange.seen ?? []) if (all) given.set(id, version), previews.delete(id);
     }
-  return items.filter((item) => item.kind !== "note" || given.get(item.id) !== item.version || (previews.has(item.id) && whole?.(item.id))).map(({ id, version }) => ({ id, changed: given.has(id) && given.get(id) !== version, ...(previews.has(id) && given.get(id) === version && { had: true }) }));
+  return items.filter((item) => item.kind !== "note" || given.get(item.id) !== item.version || (previews.has(item.id) && whole?.(item.id))).map(({ id, kind, version }) => ({ id, changed: given.has(id) && given.get(id) !== version, ...(kind === "note" && previews.has(id) && given.get(id) === version && { had: true }) }));
 }
 
 /**

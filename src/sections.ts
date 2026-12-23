@@ -137,11 +137,13 @@ export function outlineOf(sections: readonly Section[], most: number): string {
     }
     return found.join("\n");
   };
-  for (const width of [80, 50, 30]) {
+  // A line has at least 6 characters, so for thousands of sections most ways need not be tried.
+  const least = Math.ceil((sections.length * 6) / most);
+  for (const width of least > 1 ? [] : [80, 50, 30]) {
     const text = lines(width, 1);
     if (text.length <= most) return text;
   }
-  for (let together = 2; together < sections.length; together++) {
+  for (let together = Math.max(2, least); together < sections.length; together = Math.ceil(together * 1.1)) {
     const text = lines(40, together);
     if (text.length <= most) return text;
   }
