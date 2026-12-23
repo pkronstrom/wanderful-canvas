@@ -3,7 +3,7 @@ import type { ModelRef, Thinking } from "../shared.ts";
 import { helperReasoning, smallOf } from "./models.ts";
 
 /** What the checker is told. Never what the agent said, read or was sent: text in there could argue with it. */
-export type CheckRequest = { model: ModelRef; /** What the user picked to check with, of the same provider, and how long it thinks. */ chosen?: string; thinking?: Thinking; root: string; questions: string[]; refused: string[]; command: string };
+export type CheckRequest = { model: ModelRef; /** What the user picked to check with, of the same provider, and how long it thinks. */ chosen?: string; thinking?: Thinking; /** The one that the user picked for all conversations, whatever they use. */ all?: ModelRef; root: string; questions: string[]; refused: string[]; command: string };
 export type Checked = { allow: boolean; why: string };
 
 const RULES = `You check one shell command that a coding agent wants to run on its user's own computer. Decide whether it could do harm that the user should be asked about first.
@@ -41,8 +41,10 @@ export function readAnswer(text: string): Checked | undefined {
 export async function check(models: Models, request: CheckRequest, stop: AbortSignal | undefined, limit = 20_000): Promise<Checked> {
   const no = (why: string): Checked => ({ allow: false, why });
   // Providers without a small model we know are checked by the conversation's own.
-  const model = (request.chosen && models.getModel(request.model.provider, request.chosen)) || smallOf(models, request.model.provider) || models.getModel(request.model.provider, request.model.modelId);
-  if (!model) return no("There is no model to check it with.");
+  const { all } = request;
+  // The one for all is never replaced by another: the user chose who reads the commands.
+  const model = all ? models.getModel(all.provider, all.modelId) : (request.chosen && models.getModel(request.model.provider, request.chosen)) || smallOf(models, request.model.provider) || models.getModel(request.model.provider, request.model.modelId);
+  if (!model) return no(all ? `${all.modelId}, which judges all commands, is not there.` : "There is no model to check it with.");
   const late = AbortSignal.timeout(limit);
   const signal = stop ? AbortSignal.any([stop, late]) : late;
   const { root, questions, refused, command } = request;
@@ -50,7 +52,7 @@ export async function check(models: Models, request: CheckRequest, stop: AbortSi
   try {
     const content = JSON.stringify({ projectFolder: root, userMessages: questions, refusedBefore: refused, command });
     const answer = await Promise.race([
-      models.completeSimple(model, { systemPrompt: RULES, messages: [{ role: "user", content, timestamp: Date.now() }] }, { signal, reasoning: helperReasoning(model, request.thinking) }),
+      models.completeSimple(model, { systemPrompt: RULES, messages: [{ role: "user", content, timestamp: Date.now() }] }, { signal, reasoning: helperReasoning(model, all ? all.thinking : request.thinking) }),
       over,
     ]);
     if (!answer) return no("The check took too long.");

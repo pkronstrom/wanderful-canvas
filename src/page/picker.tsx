@@ -44,28 +44,30 @@ export function Sheet({ title, close, children }: { title: string; close(): void
   );
 }
 
-/** The newest model of each family, the rest on request, and how long it thinks. */
-/** `none`: the words for having no choice, where that is one too. */
-export function ModelPicker({ name, model, models, pick, none }: { name: string; model?: ModelRef; models: ModelInfo[]; none?: undefined; pick(model: ModelRef): void } | { name: string; model?: ModelRef; models: ModelInfo[]; none: string; pick(model?: ModelRef): void }) {
+/** The newest model of each family, the rest on request, and how long it thinks. `none`: the words for having no choice, where that is one too. `helps`: it does a small job, for which it thinks little by itself. */
+export function ModelPicker({ name, model, models: known, pick, none, helps = false }: { helps?: boolean } & ({ name: string; model?: ModelRef; models: ModelInfo[]; none?: undefined; pick(model: ModelRef): void } | { name: string; model?: ModelRef; models: ModelInfo[]; none: string; pick(model?: ModelRef): void })) {
   const [all, setAll] = useState(false);
   const list = useRef<HTMLSelectElement>(null);
+  const models = known.filter((item) => !item.unpicked || (model && keyOf(item) === keyOf(model)));
   const shown = models.filter((item) => all || item.main || (model && keyOf(item) === keyOf(model)));
   const current = model && models.find((item) => keyOf(item) === keyOf(model));
   const more = models.some((item) => !item.main);
   return (
     <>
-      <select ref={list} aria-label={`Model for ${name}`} title={`Model for “${name}”`} value={current ? keyOf(current) : ""}
+      <select ref={list} aria-label={`Model for ${name}`} title={`Model for “${name}”`} value={current ? keyOf(current) : model && none ? "gone" : ""}
         onChange={(event) => {
           if (event.target.value === "more") {
             openWith(list, () => setAll(!all));
             return;
           }
           if (!event.target.value && none) return pick();
+          if (event.target.value === "gone") return;
           const next = models.find((item) => keyOf(item) === event.target.value)!;
           // A model that cannot think says nothing about what is wanted from the next one.
           pick({ provider: next.provider, modelId: next.modelId, thinking: current && current.levels.length > 1 ? model?.thinking : undefined });
         }}>
         <option value="" disabled={!none}>{none ?? (model ? `${model.modelId} is not there` : "Pick a model")}</option>
+        {none && model && !current && <option value="gone">{model.modelId} is not there</option>}
         {[...new Set(shown.map((item) => item.provider))].map((provider) => (
           <optgroup key={provider} label={shown.find((item) => item.provider === provider)!.from}>
             {shown.filter((item) => item.provider === provider).map((item) => <option key={item.modelId} value={keyOf(item)}>{item.name}</option>)}
@@ -74,7 +76,7 @@ export function ModelPicker({ name, model, models, pick, none }: { name: string;
         {more && <option value="more">{all ? "Fewer models" : "More models…"}</option>}
       </select>
       {current && current.levels.length > 1 && (
-        <Level label={`Thinking level for ${name}`} model={current} value={model!.thinking ?? "medium"} pick={(thinking) => pick({ ...model!, thinking })} />
+        <Level label={`Thinking level for ${name}`} model={current} value={model!.thinking ?? (helps ? current.helps : "medium")} pick={(thinking) => pick({ ...model!, thinking })} />
       )}
     </>
   );

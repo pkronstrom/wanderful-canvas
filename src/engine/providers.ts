@@ -1,6 +1,7 @@
 import type { Provider } from "@earendil-works/pi-ai";
 import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
 import { googleProvider } from "@earendil-works/pi-ai/providers/google";
+import { groqProvider } from "@earendil-works/pi-ai/providers/groq";
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
 import { openrouterProvider } from "@earendil-works/pi-ai/providers/openrouter";
 import { xaiProvider } from "@earendil-works/pi-ai/providers/xai";
@@ -20,6 +21,10 @@ export type SignInProvider = {
   note?: string;
   /** A free request that only works with a good key. */
   check: { address: string; headers(key: string): Record<string, string> };
+  /** Its sign-in and the keys of its paid API are two accounts. Elsewhere, one key is for all that it does. */
+  apart?: true;
+  /** It has too many models for a menu. Only those that the user picked are offered, and at first those of `families`. */
+  long?: true;
   /** The models worth choosing between. Of each `family`, only the newest `version` goes in the short list. */
   families: RegExp;
   /** What a first conversation gets: the middle one, not the most expensive. */
@@ -33,7 +38,7 @@ const bearer = (key: string) => ({ authorization: `Bearer ${key}` });
 /** Everyone the user can sign in with, apart from local servers. A new one is one entry here. */
 export const PROVIDERS: SignInProvider[] = [
   {
-    id: "openai", name: "OpenAI", make: openaiProvider, usual: true,
+    id: "openai", name: "OpenAI", make: openaiProvider, usual: true, apart: true,
     browser: { button: "Sign in with ChatGPT", done: "Signed in with ChatGPT" },
     keyPage: "https://platform.openai.com/api-keys",
     check: { address: "https://api.openai.com/v1/models", headers: bearer },
@@ -48,7 +53,7 @@ export const PROVIDERS: SignInProvider[] = [
   },
   {
     // OpenRouter's sign-in is made for any app: it needs no registration, and gives us a key that the user can take back.
-    id: "openrouter", name: "OpenRouter", make: openrouterProvider,
+    id: "openrouter", name: "OpenRouter", make: openrouterProvider, long: true,
     browser: { button: "Sign in with OpenRouter", done: "Signed in with OpenRouter" },
     keyPage: "https://openrouter.ai/settings/keys",
     note: "One account for the models of many companies.",
@@ -56,6 +61,12 @@ export const PROVIDERS: SignInProvider[] = [
     // It has hundreds. These names always stand for the newest of their family, so they do not grow old with this app.
     families: /^~(?<family>anthropic\/claude-(?:opus|sonnet|haiku)|openai\/gpt-(?:astra|sol|luna)|google\/gemini-(?:carbon|neon)|x-ai\/grok|deepseek\/deepseek-pro)-latest$/,
     first: /claude-sonnet/, small: /gpt-luna/,
+  },
+  {
+    id: "groq", name: "Groq", make: groqProvider,
+    keyPage: "https://console.groq.com/keys",
+    check: { address: "https://api.groq.com/openai/v1/models", headers: bearer },
+    families: /^(?<family>openai\/gpt-oss-(?:20|120)b|qwen\/qwen(?<version>\d+(?:\.\d+)?)-\w+)$/, first: /-120b$/, small: /-20b$/,
   },
   {
     id: "google", name: "Google Gemini", make: googleProvider,
@@ -72,6 +83,8 @@ export const PROVIDERS: SignInProvider[] = [
   },
 ];
 export const providerOf = (id: string) => PROVIDERS.find((one) => one.id === id);
+/** Where its key may go. */
+export const hostFor = ({ check }: SignInProvider) => new URL(check.address).host;
 
 /**
  * Asks the provider whether it knows a key. "unknown" when it did not say, for example without a network: that is no reason to

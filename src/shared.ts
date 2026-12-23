@@ -379,7 +379,7 @@ export type LiveEvent =
   | { type: "ping" };
 
 /** `from`: what the user calls its provider. `main`: in the short list. `levels`: the thinking levels it has. `helps`: the one it helps along with when none is chosen. `served`: a plugin gives it, and it runs on this computer. */
-export type ModelInfo = { provider: string; from: string; modelId: string; name: string; levels: Thinking[]; helps: Thinking; main: boolean; served?: true };
+export type ModelInfo = { provider: string; from: string; modelId: string; name: string; levels: Thinking[]; helps: Thinking; main: boolean; served?: true; /** Its provider has a long list, and the user did not pick it. It is offered nowhere, but goes on working where it is in use. */ unpicked?: true; /** What it takes and costs, for picking it from a long list. */ says?: string };
 /**
  * One provider in Settings. `usual`: shown also when it is not in use. `browser`: the words for its own sign-in, where it has one.
  * `in`: how the user signed in. `unchecked`: the key was saved, but nobody said whether it is right.
@@ -401,7 +401,7 @@ export type SignIn = {
  * what judges commands in Auto. Both by provider: one without a choice uses its small model, or else the conversation's own.
  * `search`: the model of OpenAI that searches the web. `levels`: how long each of these thinks. Without one: a little.
  */
-export type Helpers = { on: boolean; models: Record<string, string>; check?: Record<string, string>; search?: string; levels?: HelperLevels; /** The user's own instructions for summaries. */ words?: string; /** One small model on this computer that writes all summaries, whatever the conversation uses. */ all?: ModelRef };
+export type Helpers = { on: boolean; models: Record<string, string>; check?: Record<string, string>; search?: string; levels?: HelperLevels; /** The user's own instructions for summaries. */ words?: string; /** The one model that writes all summaries, whatever the conversation uses. */ all?: ModelRef; /** The same for what judges commands. */ judge?: ModelRef };
 export type HelperLevels = { models?: Record<string, Thinking>; check?: Record<string, Thinking>; search?: Thinking };
 /** `small`: the ids of the small models that are known, by provider. `words`: the instructions for summaries when the user has none. */
-export type ModelsState = { helpers: Helpers; words: string; small: Record<string, string>; /** Those of plugins that only help along. */ here: (ModelRef & { name: string; from: string })[]; signIn: SignIn; models: ModelInfo[]; suggested?: ModelRef; /** What the user chose for all new conversations. Without it, they get the model of the one before. */ start?: ModelRef };
+export type ModelsState = { helpers: Helpers; words: string; small: Record<string, string>; /** Those of plugins that only help along. */ here: ModelInfo[]; /** By provider with a long list: the ids that the user picked, also of those that are gone. */ picked: Record<string, string[]>; signIn: SignIn; models: ModelInfo[]; suggested?: ModelRef; /** What the user chose for all new conversations. Without it, they get the model of the one before. */ start?: ModelRef };

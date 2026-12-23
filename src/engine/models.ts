@@ -5,7 +5,8 @@ import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completio
 import { registerBunOAuthFlows } from "@earendil-works/pi-ai/bun-oauth";
 import { clampThinkingLevel, createModels, createProvider, getSupportedThinkingLevels, type Models, type MutableModels } from "@earendil-works/pi-ai/models";
 import type { Credential, CredentialStore, ProviderStreams } from "@earendil-works/pi-ai";
-import { checkKey, PROVIDERS, providerOf } from "./providers.ts";
+import { UserError } from "../errors.ts";
+import { checkKey, hostFor, PROVIDERS, providerOf } from "./providers.ts";
 import { SUMMARY_WORDS } from "./summary-words.ts";
 import { isServed, providerFor, type Served, smallFor, type Turn } from "../services/model-servers.ts";
 import type { Helpers, ModelInfo, ModelRef, ModelsState, Thinking } from "../shared.ts";
@@ -62,13 +63,22 @@ function firstChoice(models: ModelInfo[]): ModelInfo | undefined {
   return main.find((model) => providerOf(model.provider)?.first.test(model.modelId)) ?? main[0];
 }
 
+/** The name of a key that is only for sound, at one host. */
+const forSound = (host: string) => `service:${host}`;
+/** 200000 as "200k". */
+const inShort = (size: number) => (size >= 1e6 ? `${+(size / 1e6).toFixed(1)}M` : `${Math.round(size / 1000)}k`);
+const saysOf = ({ contextWindow, cost }: { contextWindow: number; cost: { input: number; output: number } }) => `${inShort(contextWindow)} tokens · ${cost.input || cost.output ? `$${cost.input} in, $${cost.output} out a million` : "free"}`;
+
 /** Sign-ins in one file only this user can read. Every write waits for the one before it. */
 export class Credentials implements CredentialStore {
   private line: Promise<unknown> = Promise.resolve();
   constructor(private file: string) {}
 
   private load(): Record<string, Credential> {
-    return existsSync(this.file) ? JSON.parse(readFileSync(this.file, "utf8")) : {};
+    const all: Record<string, Credential> = existsSync(this.file) ? JSON.parse(readFileSync(this.file, "utf8")) : {};
+    // A key that was once given for sound is the key of the whole account.
+    for (const one of PROVIDERS) if (!one.apart && !all[one.id] && all[forSound(hostFor(one))]) all[one.id] = all[forSound(hostFor(one))]!;
+    return all;
   }
   private save(all: Record<string, Credential>) {
     writeFileSync(`${this.file}.tmp`, JSON.stringify(all), { mode: 0o600 });
@@ -98,6 +108,9 @@ export class Credentials implements CredentialStore {
     return this.inLine(async () => {
       const all = this.load();
       delete all[id];
+      // Else the key for sound would bring the account back.
+      const known = providerOf(id);
+      if (known && !known.apart) delete all[forSound(hostFor(known))];
       this.save(all);
     });
   }
@@ -159,16 +172,20 @@ export class ModelAccess {
     const isSmall = ({ provider }: { provider: string }) => isServed(provider) && provider.endsWith(smallFor(""));
     const available = every.filter((model) => !isSmall(model));
     const short = shortList(available.map((model) => ({ provider: model.provider, modelId: model.id })));
-    const models: ModelInfo[] = available.map((model) => ({
+    const chosen = (await this.settings.setting<Record<string, string[]>>("picked")) ?? {};
+    const picked = Object.fromEntries(PROVIDERS.filter(({ id, long }) => long && has[id]).map(({ id }) => [id, chosen[id] ?? available.filter((model) => model.provider === id && short.has(`${id}/${model.id}`)).map((model) => model.id)]));
+    const infoOf = (model: (typeof every)[number]): ModelInfo => ({
       provider: model.provider,
       from: providerOf(model.provider)?.name ?? (model.provider === "local" ? "Local" : isServed(model.provider) ? ON_THIS : model.provider),
       modelId: model.id,
       name: model.name,
       levels: getSupportedThinkingLevels(model),
       helps: helperLevel(model),
-      main: short.has(`${model.provider}/${model.id}`),
+      main: picked[model.provider]?.includes(model.id) ?? (short.has(`${model.provider}/${model.id}`) || isSmall(model)),
       served: isServed(model.provider) || undefined,
-    }));
+      ...(picked[model.provider] && { says: saysOf(model), ...(!picked[model.provider]!.includes(model.id) && { unpicked: true as const }) }),
+    });
+    const models = available.map(infoOf);
     // Only while it can be used: after signing out it is as if nothing was chosen.
     const kept = async (key: string) => {
       const one = await this.settings.setting<ModelRef>(key);
@@ -179,10 +196,11 @@ export class ModelAccess {
     const helpers = await this.settings.setting<Helpers>("summaries");
     return {
       models,
-      helpers: { on: helpers?.on === true, models: helpers?.models ?? {}, check: helpers?.check ?? {}, search: helpers?.search, levels: helpers?.levels ?? {}, words: helpers?.words, all: helpers?.all },
+      helpers: { on: helpers?.on === true, models: helpers?.models ?? {}, check: helpers?.check ?? {}, search: helpers?.search, levels: helpers?.levels ?? {}, words: helpers?.words, all: helpers?.all, judge: helpers?.judge },
       words: SUMMARY_WORDS,
       small: Object.fromEntries([...new Set(models.map((model) => model.provider))].flatMap((provider) => { const small = smallOf(this.models, provider); return small ? [[provider, small.id]] : []; })),
-      here: every.filter(isSmall).map(({ provider, id, name }) => ({ provider, modelId: id, name, from: ON_THIS })),
+      here: every.filter(isSmall).map(infoOf),
+      picked,
       start,
       suggested: start ?? last ?? (first && { provider: first.provider, modelId: first.modelId }),
       signIn: {
@@ -200,9 +218,25 @@ export class ModelAccess {
   setStart = (model?: ModelRef): Promise<unknown> => this.settings.set("start", model);
 
   /** Which models help along, and whether collapsed conversations get a summary. Kept where only the summaries were at first. */
-  async setHelpers({ on, models, check = {}, search, levels = {}, words, all }: Helpers): Promise<void> {
+  async setHelpers({ on, models, check = {}, search, levels = {}, words, all, judge }: Helpers): Promise<void> {
+    const before = await this.settings.setting<Helpers>("summaries");
+    // One that is gone stays, so that no other takes its place without a word. A new one has to be there.
+    const one = (wanted?: ModelRef, old?: ModelRef): ModelRef | undefined => {
+      if (!wanted) return undefined;
+      const { provider, modelId, thinking } = wanted;
+      if (!this.models.getModel(provider, modelId) && !(old?.provider === provider && old.modelId === modelId)) throw new UserError("This model is not available.");
+      return { provider, modelId, ...(thinking && { thinking }) };
+    };
     const known = (all: Record<string, string>) => Object.fromEntries(Object.entries(all).filter(([provider, id]) => !!this.models.getModel(provider, id)));
-    await this.settings.set("summaries", { on, models: known(models), check: known(check), search: search && this.models.getModel("openai", search) ? search : undefined, levels, words: words?.trim() && words.trim() !== SUMMARY_WORDS ? words.trim().slice(0, 6000) : undefined, all: all && isServed(all.provider) ? { provider: all.provider, modelId: all.modelId } : undefined });
+    await this.settings.set("summaries", { on, models: known(models), check: known(check), search: search && this.models.getModel("openai", search) ? search : undefined, levels, words: words?.trim() && words.trim() !== SUMMARY_WORDS ? words.trim().slice(0, 6000) : undefined, all: one(all, before?.all), judge: one(judge, before?.judge) });
+  }
+
+  /** Which models of a long list are offered. */
+  async setPicked(provider: string, ids: string[]): Promise<void> {
+    if (!providerOf(provider)?.long) throw new UserError("This provider has no list to pick from.");
+    const old = (await this.settings.setting<Record<string, string[]>>("picked")) ?? {};
+    const kept = [...new Set(ids)].filter((id) => this.models.getModel(provider, id) || old[provider]?.includes(id));
+    await this.settings.set("picked", { ...old, [provider]: kept.slice(0, 200) });
   }
 
   /** Keeps a key, unless its provider says that it is wrong. */
@@ -215,23 +249,28 @@ export class ModelAccess {
     const answer = await checkKey(provider, key, this.ask);
     if (answer === "wrong") throw new Error(`${provider.name} does not accept this key. Check that you copied all of it.`);
     await this.credentials.modify(id, async () => ({ type: "api_key", key }));
+    if (!provider.apart) await this.credentials.delete(forSound(hostFor(provider)));
     if (answer === "good") this.unchecked.delete(id);
     else this.unchecked.add(id);
     this.failed = undefined;
   }
 
-  /** The key for a service at one host, such as one that turns sound into text. A key for models also counts, but only at the host that it is for. */
+  /** The key for a service at one host, such as one that turns sound into text. The key of an account counts too, but only at the host that it is for. */
   async serviceKey(host: string): Promise<string | undefined> {
-    const known = PROVIDERS.find(({ check }) => new URL(check.address).host === host);
-    const one = (await this.credentials.read(`service:${host}`)) ?? (known && (await this.credentials.read(known.id)));
+    const known = PROVIDERS.find((one) => hostFor(one) === host);
+    // Also one that came by a sign-in in the browser.
+    if (known && !known.apart) return (await this.models.getAuth(known.id))?.auth.apiKey;
+    const one = (await this.credentials.read(forSound(host))) ?? (known && (await this.credentials.read(known.id)));
     return one?.type === "api_key" ? one.key : undefined;
   }
-  /** Without a key, the one that is kept is forgotten. That for models stays. */
+  /** Without a key, the one that is kept only for sound is forgotten. That of an account stays until the user signs out. */
   async setServiceKey(host: string, input: string | undefined): Promise<void> {
     const key = input?.trim();
-    if (!key) return this.credentials.delete(`service:${host}`);
+    const known = PROVIDERS.find((one) => hostFor(one) === host && !one.apart);
+    if (known) return key ? this.setKey(known.id, key) : undefined;
+    if (!key) return this.credentials.delete(forSound(host));
     if (!/^[\x21-\x7e]+$/.test(key)) throw new Error("This does not look like a key. Copy it again.");
-    await this.credentials.modify(`service:${host}`, async () => ({ type: "api_key", key }));
+    await this.credentials.modify(forSound(host), async () => ({ type: "api_key", key }));
   }
 
   async signOut(provider: string): Promise<void> {

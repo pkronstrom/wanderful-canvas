@@ -43,7 +43,7 @@ export async function summarise(models: Models, model: ModelRef, chosen: Chosen 
   const signal = AbortSignal.any([stop, AbortSignal.timeout(90_000)]);
   const over = new Promise<never>((_, no) => signal.addEventListener("abort", () => no(new Error("It took too long.")), { once: true }));
   const content = JSON.stringify({ title, conversation: partOf(said) });
-  const answer = await Promise.race([models.completeSimple(writer, { systemPrompt: `${FORM}\n\n${chosen?.words ?? SUMMARY_WORDS}`, messages: [{ role: "user", content, timestamp: Date.now() }] }, { signal, reasoning: helperReasoning(writer, chosen?.thinking) }), over]);
+  const answer = await Promise.race([models.completeSimple(writer, { systemPrompt: `${FORM}\n\n${chosen?.words ?? SUMMARY_WORDS}`, messages: [{ role: "user", content, timestamp: Date.now() }] }, { signal, reasoning: helperReasoning(writer, chosen?.all ? chosen.all.thinking : chosen?.thinking) }), over]);
   if (answer.stopReason !== "stop") throw new Error(answer.errorMessage ?? "The model did not finish it.");
   // Some local models put their thoughts in the answer.
   const text = answer.content.map((block) => (block.type === "text" ? block.text : "")).join("").replace(/^[\s\S]*<\/think>/, "").trim();

@@ -2,6 +2,7 @@ import { afterAll, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { check } from "../src/engine/checker.ts";
 import { ModelAccess, smallOf } from "../src/engine/models.ts";
 import { PROVIDERS } from "../src/engine/providers.ts";
 
@@ -43,7 +44,7 @@ test("every provider has a short list, a first model, and the small one that it 
 });
 
 test("with one sign-in, the first conversation gets its middle model", async () => {
-  for (const [id, model] of [["openrouter", "~anthropic/claude-sonnet-latest"], ["google", "gemini-4-neon"], ["xai", "grok-4.7"]] as const) {
+  for (const [id, model] of [["openrouter", "~anthropic/claude-sonnet-latest"], ["groq", "openai/gpt-oss-120b"], ["google", "gemini-4-neon"], ["xai", "grok-4.7"]] as const) {
     const access = await open();
     await access.setKey(id, "not-a-real-key");
     expect((await access.state()).suggested).toEqual({ provider: id, modelId: model });
@@ -90,12 +91,12 @@ test("a wrong key is refused, and one that nobody could check is kept and says s
   expect(stored()).toEqual({ openai: { type: "api_key", key: "secret-key" } });
   expect(JSON.stringify(await access.state())).not.toContain("secret-key");
   for (const input of [" ", "two words", "kéy"]) await expect(access.setKey("google", input)).rejects.toThrow();
-  await expect(access.setKey("groq", "secret-key")).rejects.toThrow("Unknown sign-in");
+  await expect(access.setKey("mistral", "secret-key")).rejects.toThrow("Unknown sign-in");
 });
 
 test("a key goes only to its own provider, in a header", async () => {
   const access = await open();
-  const own = { openai: "api.openai.com", anthropic: "api.anthropic.com", openrouter: "openrouter.ai", google: "generativelanguage.googleapis.com", xai: "api.x.ai" };
+  const own = { openai: "api.openai.com", anthropic: "api.anthropic.com", openrouter: "openrouter.ai", groq: "api.groq.com", google: "generativelanguage.googleapis.com", xai: "api.x.ai" };
   for (const [id, host] of Object.entries(own)) {
     await access.setKey(id, `key-of-${id}`);
     const { url, init } = asked.pop()!;
@@ -159,7 +160,7 @@ test("models answer, think and get tools and pictures through each new provider"
       messages: [{ role: "user" as const, timestamp: 0, content: [{ type: "text" as const, text: "hi" }, { type: "image" as const, data: "aGk=", mimeType: "image/png" }] }],
       tools: [{ name: "look", description: "Looks.", parameters: { type: "object", properties: { at: { type: "string" } }, required: ["at"] } }],
     };
-    for (const [id, name] of [["openrouter", "~openai/gpt-sol-latest"], ["google", "gemini-4-neon"], ["xai", "grok-4.7"]] as const) {
+    for (const [id, name] of [["openrouter", "~openai/gpt-sol-latest"], ["groq", "qwen/qwen3.8-27b"], ["google", "gemini-4-neon"], ["xai", "grok-4.7"]] as const) {
       await access.setKey(id, `key-of-${id}`);
       const model = { ...access.models.getModel(id, name)!, baseUrl: `http://127.0.0.1:${server.port}` };
       const answer = await access.models.completeSimple(model, context as never, { reasoning: "high" });
@@ -172,4 +173,58 @@ test("models answer, think and get tools and pictures through each new provider"
   } finally {
     await server.stop(true);
   }
+});
+
+test("a key of Groq that was given for sound is that of the account, and goes with it", async () => {
+  writeFileSync(join(home, "auth.json"), JSON.stringify({ openai: { type: "oauth", access: "a", refresh: "r", expires: Date.now() + 3_600_000 }, "service:api.groq.com": { type: "api_key", key: "for-sound" }, "service:api.openai.com": { type: "api_key", key: "paid" } }));
+  const access = await open();
+  expect((await stateOf(access, "groq")).in).toBe("key");
+  expect((await access.state()).models.some((one) => one.provider === "groq" && one.main)).toBe(true);
+  expect([await access.serviceKey("api.groq.com"), await access.serviceKey("api.openai.com")]).toEqual(["for-sound", "paid"]);
+  // The sign-in with ChatGPT stays what chats use, and nothing is asked again.
+  expect([(await stateOf(access, "openai")).in, asked]).toEqual(["browser", []]);
+  // No more sound is no reason to end the chats.
+  await access.setServiceKey("api.groq.com", undefined);
+  expect((await stateOf(access, "groq")).in).toBe("key");
+  await access.setKey("groq", "newer");
+  expect(await access.serviceKey("api.groq.com")).toBe("newer");
+  await access.signOut("groq");
+  expect([(await stateOf(access, "groq")).in, await access.serviceKey("api.groq.com")]).toEqual([undefined, undefined]);
+  expect(Object.keys(stored())).toEqual(["openai", "service:api.openai.com"]);
+});
+
+test("of a long list only what is picked is offered, and a picked one that is gone stays", async () => {
+  const access = await open();
+  await access.setKey("openrouter", "not-a-real-key");
+  const offered = async () => (await access.state()).models.filter((one) => !one.unpicked).map((one) => one.modelId);
+  const first = await offered();
+  expect(first).toContain("~anthropic/claude-sonnet-latest");
+  expect((await access.state()).picked.openrouter!.toSorted()).toEqual(first.toSorted());
+  const other = (await access.state()).models.find((one) => one.unpicked)!.modelId;
+  await access.setPicked("openrouter", [other, "nobody/knows-it"]);
+  expect([await offered(), (await access.state()).picked]).toEqual([[other], { openrouter: [other] }]);
+  // As after an update of the list.
+  kept.set("picked", { openrouter: [other, "gone/model"] });
+  expect([await offered(), (await access.state()).picked.openrouter]).toEqual([[other], [other, "gone/model"]]);
+  await access.setPicked("openrouter", ["gone/model"]);
+  expect((await access.state()).picked.openrouter).toEqual(["gone/model"]);
+  // One that is in use goes on working.
+  await access.setStart({ provider: "openrouter", modelId: other });
+  expect((await access.state()).start?.modelId).toBe(other);
+  await expect(access.setPicked("openai", [])).rejects.toThrow("no list");
+});
+
+test("one model for all summaries or for judging can be anybody's, and nothing takes the place of one that is gone", async () => {
+  const access = await open();
+  await access.setKey("groq", "not-a-real-key");
+  const all = { provider: "groq", modelId: "openai/gpt-oss-20b", thinking: "low" as const };
+  await access.setHelpers({ on: true, models: {}, all, judge: all });
+  expect((await access.state()).helpers).toMatchObject({ all, judge: all });
+  const gone = { provider: "plugin:mine/small", modelId: "tiny" };
+  await expect(access.setHelpers({ on: true, models: {}, all: gone })).rejects.toThrow("not available");
+  kept.set("summaries", { on: true, models: {}, all: gone, judge: gone });
+  await access.setHelpers({ on: false, models: {}, all: gone, judge: gone });
+  expect((await access.state()).helpers).toMatchObject({ all: gone, judge: gone });
+  const judged = await check(access.models, { model: { provider: "groq", modelId: "openai/gpt-oss-120b" }, all: gone, root: "/", questions: [], refused: [], command: "ls" }, undefined);
+  expect(judged).toEqual({ allow: false, why: "tiny, which judges all commands, is not there." });
 });

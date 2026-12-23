@@ -188,7 +188,7 @@ export class Project {
             const row = byEngine(id);
             if (!row?.model) return { allow: false, why: "There is no model to check it with." };
             const helpers = await project!.helpers().catch(() => undefined);
-            const request = { model: row.model, chosen: helpers?.check?.[row.model.provider], thinking: helpers?.levels?.check?.[row.model.provider], root: realPath(info.path), command, ...project!.told(row) };
+            const request = { model: row.model, chosen: helpers?.check?.[row.model.provider], thinking: helpers?.levels?.check?.[row.model.provider], all: helpers?.judge, root: realPath(info.path), command, ...project!.told(row) };
             const start = Date.now();
             const checked = await check(models, request, signal);
             debug("checker", { ...request, ...checked, ms: Date.now() - start });

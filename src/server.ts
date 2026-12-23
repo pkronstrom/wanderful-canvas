@@ -148,8 +148,12 @@ export function serve({ port, secret, page, projects, access, db, services, jobs
       const levels = (body.levels ?? {}) as Record<string, unknown>;
       const known = (level: unknown): level is Thinking => THINKING.includes(level as Thinking);
       const levelsOf = (from: unknown) => Object.fromEntries(Object.entries(byProvider(from)).filter((one): one is [string, Thinking] => known(one[1])));
-      const all = body.all as Body | undefined;
-      await access.setHelpers({ on: body.on === true, models: byProvider(body.models), check: byProvider(body.check), search: typeof body.search === "string" ? body.search : undefined, levels: { models: levelsOf(levels.models), check: levelsOf(levels.check), search: known(levels.search) ? levels.search : undefined }, words: optional(body, "words"), all: all && { provider: text(all, "provider"), modelId: text(all, "modelId") } });
+      const one = (from: unknown): ModelRef | undefined => (from ? { provider: text(from as Body, "provider"), modelId: text(from as Body, "modelId"), thinking: known((from as Body).thinking) ? ((from as Body).thinking as Thinking) : undefined } : undefined);
+      await access.setHelpers({ on: body.on === true, models: byProvider(body.models), check: byProvider(body.check), search: typeof body.search === "string" ? body.search : undefined, levels: { models: levelsOf(levels.models), check: levelsOf(levels.check), search: known(levels.search) ? levels.search : undefined }, words: optional(body, "words"), all: one(body.all), judge: one(body.judge) });
+      return access.state();
+    }
+    if (area === "picked" && method === "POST") {
+      await access.setPicked(text(body, "provider"), Array.isArray(body.ids) ? body.ids.slice(0, 200).map(String) : []);
       return access.state();
     }
     if (area === "skills") {

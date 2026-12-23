@@ -1,8 +1,8 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import type { Helpers, ModelRef, ModelsState, ServicesState, Thinking } from "../shared.ts";
+import type { Helpers, ModelInfo, ModelRef, ModelsState, ServicesState, Thinking } from "../shared.ts";
 import { messageOf, post } from "./api.ts";
 import { Row } from "./parts.tsx";
-import { keyOf, Level, openWith, StartModel } from "./picker.tsx";
+import { keyOf, Level, ModelPicker, openWith, StartModel } from "./picker.tsx";
 import { SoundServices } from "./services.tsx";
 
 type Choice = { model?: string; level?: Thinking };
@@ -10,9 +10,9 @@ type Choice = { model?: string; level?: Thinking };
 function HelperPicker({ job, provider, state, chosen, set }: { job: string; provider: string; state: ModelsState; chosen: Choice; set(choice: Choice): void }) {
   const [all, setAll] = useState(false);
   const list = useRef<HTMLSelectElement>(null);
-  const own = state.models.filter((model) => model.provider === provider);
+  const own = state.models.filter((model) => model.provider === provider && (!model.unpicked || model.modelId === chosen.model));
   const name = own[0]?.from ?? provider;
-  const itself = own.find((model) => model.modelId === state.small[provider]);
+  const itself = state.models.find((model) => model.provider === provider && model.modelId === state.small[provider]);
   const picked = own.find((model) => model.modelId === chosen.model);
   const model = picked ?? itself;
   const shown = own.filter((one) => all || one.main || one === picked);
@@ -52,18 +52,15 @@ function SummaryWords({ words, usual, save }: { words?: string; usual: string; s
   );
 }
 
-/** One model on this computer for all summaries. Only there when a plugin gives one, or when the one that was picked is gone. */
-function SummingUp({ state: { here, helpers: { all } }, set }: { state: ModelsState; set(all?: ModelRef): void }) {
-  if (!here.length && !all) return null;
-  const gone = all && !here.some((one) => keyOf(one) === keyOf(all));
+const OWN = "Each chat's own provider";
+/** One model for a job in all conversations, and where their words go then. `what`: which words. `by`: without one, a choice for each provider. */
+function ForAll({ job, what, models, chosen, set, by }: { job: string; what: string; models: ModelInfo[]; chosen?: ModelRef; set(one?: ModelRef): void; by: ReactNode }) {
+  const one = chosen && models.find((model) => keyOf(model) === keyOf(chosen));
   return (
-    <div className="job"><span>All conversations</span>
-      <select aria-label="Summing up, all conversations" value={all ? keyOf(all) : ""} onChange={({ target: { value } }) => set(here.find((one) => keyOf(one) === value))}>
-        <option value="">The helper of each provider</option>
-        {here.map((one) => <option key={keyOf(one)} value={keyOf(one)}>{one.name}, {one.from.replace("On", "on")}</option>)}
-        {gone && <option value={keyOf(all)}>{all.modelId} is not there</option>}
-      </select>
-    </div>
+    <>
+      <div className="job"><span>All chats</span><ModelPicker name={job} none={OWN} helps model={chosen} models={models} pick={set} /></div>
+      {!chosen ? by : <small>{!one ? "Nothing takes its place until you choose." : one.served ? `Stays on this computer.${one.provider.endsWith("/small") ? "" : " Only while it is running."}` : `${what} of every chat go to ${one.provider === "local" ? "your own server" : one.from}.`}</small>}
+    </>
   );
 }
 
@@ -90,25 +87,26 @@ export function Jobs({ state, set, services, setServices, sound }: { state?: Mod
 
 function Helping({ state, pick }: { state: ModelsState; pick(helpers: Helpers): void }) {
   const { helpers } = state;
-  const { on, search, all, levels = {} } = helpers;
+  const { on, search, all, judge, levels = {} } = helpers;
+  const writers = [...state.here, ...state.models];
+  const nameOf = (one: ModelRef) => writers.find((model) => keyOf(model) === keyOf(one))?.name ?? `${one.modelId} is not there`;
   // The models of plugins do these jobs themselves in their own conversations: another one would have to take the place of the one that answers.
   const providers = [...new Set(state.models.filter((model) => !model.served).map((model) => model.provider))];
   const by = (job: string, kind: "check" | "models") => providers.map((provider) => (
     <HelperPicker key={provider} job={job} provider={provider} state={state} chosen={{ model: helpers[kind]?.[provider], level: levels[kind]?.[provider] }}
       set={({ model, level }) => pick({ ...helpers, [kind]: without(helpers[kind], provider, model), levels: { ...levels, [kind]: without(levels[kind], provider, level) } })} />));
   const itself = state.models.some((model) => model.served) && <small>A model on this computer does it itself in its own chats, and only while it is running.</small>;
-  const OWN = "Each chat's own provider";
   const openai = providers.includes("openai");
-  const nameOf = (id?: string) => state.models.find((one) => one.provider === "openai" && one.modelId === id)?.name;
   return (
     <>
-      <Row name="Summaries" about="Title and a sentence or two on a collapsed chat" state={!on ? "Off" : all ? (state.here.find((one) => keyOf(one) === keyOf(all))?.name ?? `${all.modelId} is not there`) : OWN}
+      <Row name="Summaries" about="Title and a sentence or two on a collapsed chat" state={!on ? "Off" : all ? nameOf(all) : OWN}
         control={<input type="checkbox" role="switch" name="summaries" aria-label="Summaries" checked={on} onChange={() => pick({ ...helpers, on: !on })} />}>
-        <SummingUp state={state} set={(all) => pick({ ...helpers, all })} />{!all && by("Summaries", "models")}{!all && itself}
+        <ForAll job="Summaries" what="Words" models={writers} chosen={all} set={(all) => pick({ ...helpers, all })} by={<>{by("Summaries", "models")}{itself}</>} />
         <SummaryWords key={helpers.words} words={helpers.words} usual={state.words} save={(words) => pick({ ...helpers, words })} />
       </Row>
-      <Row name="Judging commands" about="In Auto, reads a command before it runs" state={OWN}>{by("Judging commands", "check")}{itself}<small>It has 20 seconds, so much thinking can end in a question to you.</small></Row>
-      <Row name="Web search" about="Searches with OpenAI, for all your chats" state={openai ? nameOf(search ?? state.small.openai) : "Needs OpenAI"}>
+      <Row name="Judging commands" about="In Auto, reads a command before it runs" state={judge ? nameOf(judge) : OWN}>
+        <ForAll job="Judging commands" what="Commands and your questions" models={state.models} chosen={judge} set={(judge) => pick({ ...helpers, judge })} by={<>{by("Judging commands", "check")}{itself}</>} /><small>It has 20 seconds, so much thinking can end in a question to you.</small></Row>
+      <Row name="Web search" about="Searches with OpenAI, for all your chats" state={openai ? nameOf({ provider: "openai", modelId: search ?? state.small.openai ?? "" }) : "Needs OpenAI"}>
         {openai && <HelperPicker job="Web search" provider="openai" state={state} chosen={{ model: search, level: levels.search }} set={({ model, level }) => pick({ ...helpers, search: model, levels: { ...levels, search: level } })} />}
       </Row>
     </>
