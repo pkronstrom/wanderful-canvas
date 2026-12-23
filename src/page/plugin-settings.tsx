@@ -10,7 +10,7 @@ import { forgetPages } from "./plugin.tsx";
 type Call = (path: string, body?: unknown, id?: string) => Promise<boolean>;
 
 /** Which plugins there are, and what each may do. */
-export function PluginSettings({ plugins, set, loadError, children }: { plugins?: readonly PluginInfo[]; set: (all: PluginInfo[]) => void; loadError?: string; /** What stands between those that are installed and those that can be. */ children?: ReactNode }) {
+export function PluginSettings({ plugins, set, loadError, children }: { plugins?: readonly PluginInfo[]; set: (all: PluginInfo[]) => void; loadError?: string; /** What stands below the plugins. */ children?: ReactNode }) {
   const [shelf, setShelf] = useState<PluginShelf>();
   const [error, setError] = useState<{ says: string; id?: string }>();
   const look = () => get<PluginShelf>("plugins/shelf").then(setShelf, (error) => setError({ says: messageOf(error) }));
@@ -43,7 +43,6 @@ export function PluginSettings({ plugins, set, loadError, children }: { plugins?
       <h3>Installed</h3>
       {plugins.map((one) => <Installed key={one.id} plugin={one} update={shelf?.offers.find(({ id, installed }) => installed && id === one.id)} call={call} error={failed(one.id)} />)}
       {!plugins.length && <p>There are none yet.</p>}
-      {children}
       <h3>Available</h3>
       {fresh.map((one) => <Available key={one.id} offer={one} call={call} error={failed(one.id)} />)}
       {shelf && !fresh.length && <p>Nothing more in {shelf.folder}</p>}
@@ -54,6 +53,7 @@ export function PluginSettings({ plugins, set, loadError, children }: { plugins?
           </section>
         ))}</>}
       <OtherFolder call={call} fail={(error) => setError({ says: messageOf(error) })} />
+      {children}
     </div>
   );
 }
