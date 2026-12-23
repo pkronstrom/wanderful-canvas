@@ -109,14 +109,14 @@ test("the map of before works on, is offered as an update, and keeps what was al
   mkdirSync(old, { recursive: true });
   const now = JSON.parse(readFileSync(join(own, "geo-map/plugin.json"), "utf8"));
   const wants = Object.fromEntries(Object.entries(now.wants as Record<string, { web: unknown }>).map(([name, { web, ...more }]) => [name, { ...more, ...(web === true ? {} : { address: web }) }]));
-  writeFileSync(join(old, "plugin.json"), JSON.stringify({ api: 1, id: "geo-map", name: "Map", version: "0.1.0", description: now.description, opens: [".geojson"], create: now.attaches[0].new, wants }));
+  writeFileSync(join(old, "plugin.json"), JSON.stringify({ api: 1, id: "geo-map", name: "Map", version: "0.1.0", description: now.description, opens: now.attaches[0].for, create: now.attaches[0].new, wants }));
   writeFileSync(join(old, "main.js"), "the old map");
   writeFileSync(join(old, "main.css"), "old{}");
   const route = "http://127.0.0.1:5000/{mode}/{from};{to}";
   writeFileSync(join(home, "plugins.json"), JSON.stringify({ "geo-map": { enabled: true, wants: { places: { on: true }, tiles: { on: false }, route: { on: true, address: route, key: "hush" } } } }));
   const allowed = () => plugins.list().map(({ enabled, opens, wants }) => ({ enabled, opens, wants: wants.map(({ name, on, address, hasKey }) => [name, on, address, hasKey]) }));
   const before = allowed();
-  expect(before).toMatchObject([{ enabled: true, opens: [".geojson"] }]);
+  expect(before).toMatchObject([{ enabled: true, opens: now.attaches[0].for }]);
   expect(before[0]!.wants[2]).toEqual(["route", true, route, true]);
   expect(plugins.page("geo-map")).toContain("old{}</style><body><script>the old map");
 
