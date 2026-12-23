@@ -3,7 +3,7 @@ import { whichOf } from "../marks.ts";
 import type { Anchor, Drawn, Mark, NodeLayout, Note } from "../shared.ts";
 import { useCommands, useViewing } from "./commands.ts";
 import { useItems } from "./item.tsx";
-import type { Rect } from "./layout.ts";
+import { type Rect, zIndexOf } from "./layout.ts";
 import { isShape, type Paint, PaintBar, type Tool } from "./paint-bar.tsx";
 import { Icon } from "./parts.tsx";
 import { quoted, sourced } from "./quote.ts";
@@ -124,7 +124,7 @@ const Line = memo(function Line({ look, moved }: { look: Drawn; moved: number })
 });
 
 /** The marks on one box, or on the canvas itself. */
-function Group({ marks, numbers, node, rect, tick, zoom, open }: { marks: Mark[]; numbers: ReadonlyMap<string, number>; /** Without one: the canvas. */ node?: string; rect?: Rect; tick: number; zoom: () => number; open: Open }) {
+function Group({ marks, numbers, node, z, rect, tick, zoom, open }: { marks: Mark[]; numbers: ReadonlyMap<string, number>; /** Without one: the canvas. */ node?: string; /** The layer of the box. */ z?: number; rect?: Rect; tick: number; zoom: () => number; open: Open }) {
   const [at, setAt] = useState<{ left: number; top: number; w: number; h: number; x: number; y: number; unit: number; moved: Record<string, number> }>();
   const [loaded, setLoaded] = useState(0);
   const layer = useRef<HTMLDivElement>(null);
@@ -164,7 +164,7 @@ function Group({ marks, numbers, node, rect, tick, zoom, open }: { marks: Mark[]
     open({ mark, x: box.right, y: box.top });
   };
   return (
-    <div ref={layer} className="drawn" style={{ left: (rect?.x ?? 0) + (place?.left ?? 0), top: (rect?.y ?? 0) + (place?.top ?? 0), width: place?.w ?? 0, height: place?.h ?? 0 }}>
+    <div ref={layer} className="drawn" style={{ left: (rect?.x ?? 0) + (place?.left ?? 0), top: (rect?.y ?? 0) + (place?.top ?? 0), width: place?.w ?? 0, height: place?.h ?? 0, ["--layer" as string]: node && zIndexOf(z) }}>
       {place && <svg className={node ? "" : "all"}><g transform={`translate(${place.x} ${place.y}) scale(${place.unit})`}>
         {marks.map((mark) => {
           const { id, look } = mark;
@@ -193,10 +193,10 @@ function Group({ marks, numbers, node, rect, tick, zoom, open }: { marks: Mark[]
 }
 
 /** Everything that was drawn and written on this canvas. It lies over the boxes, and only comments and words take the pointer. */
-export function Marks({ marks, rects, tick, zoom, open }: { marks: Mark[]; rects: ReadonlyMap<string, Rect>; tick: number; zoom: () => number; open: Open }) {
+export function Marks({ marks, rects, layers, tick, zoom, open }: { marks: Mark[]; rects: ReadonlyMap<string, Rect>; layers: ReadonlyMap<string, number | undefined>; tick: number; zoom: () => number; open: Open }) {
   const numbers = new Map(marks.filter(({ look }) => isNote(look) && look.kind === "pin").map((mark, i) => [mark.id, i + 1]));
   const groups = Map.groupBy(marks, (mark) => mark.on ?? "");
-  return [...groups].map(([node, some]) => (node && !rects.has(node) ? null : <Group key={node} marks={some} numbers={numbers} node={node || undefined} rect={rects.get(node)} tick={tick} zoom={zoom} open={open} />));
+  return [...groups].map(([node, some]) => (node && !rects.has(node) ? null : <Group key={node} marks={some} numbers={numbers} node={node || undefined} z={layers.get(node)} rect={rects.get(node)} tick={tick} zoom={zoom} open={open} />));
 }
 
 type Under = { on?: string; x: number; y: number; unit: number; /** One step of the canvas on the screen. */ z: number; surface?: Surface };

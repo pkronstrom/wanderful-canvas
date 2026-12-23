@@ -10,7 +10,8 @@ import { PluginCard, usePlugin } from "./plugin.tsx";
 import { isTable } from "./table.tsx";
 import { bytesOf } from "./api.ts";
 import { useCommands, useViewing } from "./commands.ts";
-import { MoreButton, RemoveButton } from "./menu.tsx";
+import { zIndexOf } from "./layout.ts";
+import { LockMark, MoreButton, RemoveButton } from "./menu.tsx";
 import { useSlash } from "./skills.tsx";
 import { TallHandle, whole } from "./tall.tsx";
 import { AskButton, useAsking, useDraft } from "./exchange.tsx";
@@ -287,8 +288,8 @@ export function NoteReader({ item, exchanges, conversations, close }: { item: It
 }
 
 /** A note, picture, link or file on the map, with a field to ask about it. */
-export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, active, lit, focus }: {
-  item: Item; layout?: NodeLayout; x: number; y: number; hidden: boolean; active: boolean; lit: boolean; focus: boolean;
+export const ItemNode = memo(function ItemNode({ item, layout, x, y, z, hidden, active, lit, focus }: {
+  item: Item; layout?: NodeLayout; x: number; y: number; /** Its layer, also while it is dragged. */ z?: number; hidden: boolean; active: boolean; lit: boolean; focus: boolean;
 }) {
   const act = useCommands();
   const viewing = useViewing();
@@ -335,8 +336,8 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, act
     setSending(false);
   };
   return (
-    <section className={`node item is-${isSketch(item) ? "sketch" : isPage(item) ? "page" : item.kind} ${open ? "" : "low"} ${active ? "on" : ""} ${lit ? "lit" : ""}`} data-node={id} tabIndex={-1} aria-label={title} aria-current={active || undefined}
-      style={{ left: x, top: y, width: (open ? layout?.w : layout?.lowW) ?? (open && isPage(item) ? pageWidth(item) : ITEM_WIDTH), height: open ? layout?.h : undefined, visibility: hidden ? "hidden" : undefined }}>
+    <section className={`node item is-${isSketch(item) ? "sketch" : isPage(item) ? "page" : item.kind} ${open ? "" : "low"} ${active ? "on" : ""} ${lit ? "lit" : ""} ${layout?.locked ? "locked" : ""}`} data-node={id} tabIndex={-1} aria-label={title} aria-current={active || undefined}
+      style={{ left: x, top: y, zIndex: zIndexOf(z), width: (open ? layout?.w : layout?.lowW) ?? (open && isPage(item) ? pageWidth(item) : ITEM_WIDTH), height: open ? layout?.h : undefined, visibility: hidden ? "hidden" : undefined }}>
       <header className="hd" data-drag={id} onDoubleClick={() => canOpen(item) && act.openReader(id)}>
         <Icon name={videoOf(item.text) && item.kind === "link" ? "play" : isSketch(item) ? "sketch" : isPage(item) ? "page" : ICON[item.kind]} />
         <button className="nt" data-node-title={id} title={item.path ?? title} onClick={() => act.select(id)}>{title}</button>
@@ -345,10 +346,10 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, act
         {unsent && <span className="un" role="img" title="Changed. The agent hears of it with your next question" aria-label="Changed, not sent yet" />}
         <span className="hb">
           {!open && item.pinned && <Pin id={id} />}
-          <RemoveButton title={title} remove={() => act.removeItem(id)} />
+          {layout?.locked ? <LockMark title={title} layout={layout} /> : <RemoveButton title={title} remove={() => act.removeItem(id)} />}
           <MoreButton title={title} />
           {open && <AskButton title={title} on={asking} toggle={() => { toggle(); if (!active) act.select(id); }} />}
-          <button className={`ib fold ${open ? "op" : ""}`} onClick={() => act.arrange([{ ...layout, id, open: !open }])} aria-expanded={open} aria-label={open ? "Collapse" : "Expand"} title={open ? "Collapse" : "Expand"}><Icon name="chev" /></button>
+          {!layout?.locked && <button className={`ib fold ${open ? "op" : ""}`} onClick={() => act.arrange([{ ...layout, id, open: !open }])} aria-expanded={open} aria-label={open ? "Collapse" : "Expand"} title={open ? "Collapse" : "Expand"}><Icon name="chev" /></button>}
           {(open || viewing) && canOpen(item) && <button className="ib" onClick={() => act.openReader(id)} aria-label={`Open ${title} full screen`} title="Open full screen"><Icon name="full" /></button>}
         </span>
       </header>

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Frame, LiveEvent, MapState, Mark, NodeLayout, Place } from "../shared.ts";
+import { lockedSays, withLock } from "../lock.ts";
+import { PEEK_KEY } from "./bare.ts";
 import { bytesOf, Conflict, follow, messageOf, post, postAgain, SignedOut, upload } from "./api.ts";
 import { type Commands, CommandsContext, onlyViewing, ViewingContext } from "./commands.ts";
 import { copy } from "./copy.ts";
@@ -8,7 +10,7 @@ import { canOpen } from "./found.tsx";
 import { DueContext, ItemsContext, NoteReader, ReaderContext } from "./item.tsx";
 import { Jump } from "./jump.tsx";
 import { MapView } from "./map.tsx";
-import { nameOf, statusOf, useStable } from "./model.ts";
+import { keptBy, nameOf, statusOf, useStable } from "./model.ts";
 import { ModelPicker, ModelsContext, ModePicker } from "./picker.tsx";
 import { Icon } from "./parts.tsx";
 import { PassageAsk } from "./passage.tsx";
@@ -93,6 +95,13 @@ export function ProjectView({ id }: { id: string }) {
   const [toldGit, setToldGit] = useState(false);
   /** It stays so in this browser, for this project, until it is switched back. */
   const [viewing, setViewing] = useState(() => localStorage.getItem(`viewing:${id}`) === "yes");
+  /** The same for the bare look, but for each canvas. */
+  const [bares, setBares] = useState<Record<string, boolean>>({});
+  const isBare = bares[tab] ?? localStorage.getItem(`bare:${tab}`) === "yes";
+  const switchBare = () => {
+    localStorage.setItem(`bare:${tab}`, isBare ? "no" : "yes");
+    setBares((old) => ({ ...old, [tab]: !isBare }));
+  };
   const switchMode = () => {
     localStorage.setItem(`viewing:${id}`, viewing ? "no" : "yes");
     setViewing(!viewing);
@@ -203,12 +212,13 @@ export function ProjectView({ id }: { id: string }) {
       setGoal({ id: conversation });
     };
     const lay = (nodes: NodeLayout[]) => {
-      setState((old) => old && { ...old, layout: put(old.layout, nodes) });
+      setState((old) => old && { ...old, layout: put(old.layout, nodes.map((node) => withLock(old.layout.find((one) => one.id === node.id), node))) });
       void send("layout", { by: PAGE, nodes });
     };
     const arrange: Commands["arrange"] = (nodes, { silent } = {}) => {
       const known = new Map(now.current.state?.layout.map((node) => [node.id, node]));
-      const before = nodes.map((node) => known.get(node.id) ?? { id: node.id });
+      // Taking back a lock says so. Taking back anything else leaves a lock that came later.
+      const before = nodes.map((node) => ({ ...(known.get(node.id) ?? { id: node.id }), locked: node.locked === undefined ? undefined : known.get(node.id)?.locked ?? false }));
       lay(nodes);
       if (!silent) remember({ back: () => lay(before), forth: () => lay(nodes) });
     };
@@ -218,7 +228,16 @@ export function ProjectView({ id }: { id: string }) {
       if (before) remember({ back: () => void to(conversation, "name", { name: before }), forth: () => void to(conversation, "name", { name }) });
     };
     const restore = (ids: string[]) => void send("restore", { ids });
+    const isLocked = (box: string) => now.current.state?.layout.find((one) => one.id === box)?.locked === true;
+    /** The conversations that stay, each with the locked one that keeps it. */
+    const kept = () => keptBy(isLocked, now.current.state?.conversations ?? [], now.current.state?.exchanges ?? []);
+    const stays = (box: string): boolean => {
+      const why = kept().get(box) ?? (isLocked(box) ? now.current.state?.items.find((one) => one.id === box) : undefined);
+      if (why) fail(new Error(lockedSays("title" in why ? why.title : nameOf(why))));
+      return !!why;
+    };
     const remove = async (conversation: string) => {
+      if (stays(conversation)) return;
       setError(undefined);
       try {
         const { removed } = await post<{ removed: string[] }>(`projects/${id}/conversation/${conversation}/remove`);
@@ -310,7 +329,7 @@ export function ProjectView({ id }: { id: string }) {
         const old = state?.items.find((one) => one.id === item);
         const copy = crypto.randomUUID();
         try {
-          await act.addItem({ kind: "file", name, file: new File([text], name) }, { ...at, id: copy, x: (at?.x ?? 0) + (at?.w ?? 360) + 40, y: (at?.y ?? 0) + 40, open: true }, undefined, old?.tab ?? tab);
+          await act.addItem({ kind: "file", name, file: new File([text], name) }, { ...at, z: undefined, locked: undefined, id: copy, x: (at?.x ?? 0) + (at?.w ?? 360) + 40, y: (at?.y ?? 0) + 40, open: true }, undefined, old?.tab ?? tab);
           if (old?.private) act.setPrivate(copy, true);
           setToast({ text: `This was changed somewhere else at the same time. What you had is in a box beside it, “${name}”` });
           return true;
@@ -327,7 +346,11 @@ export function ProjectView({ id }: { id: string }) {
         remember({ back: () => void send(`item/${layout.id}/remove`), forth: () => void send(`item/${layout.id}/restore`) });
         select(layout.id);
       },
-      removeAll: async (conversations, items) => {
+      removeAll: async (wantedTalks, wantedItems) => {
+        const keeps = kept();
+        const [conversations, items] = [wantedTalks.filter((one) => !keeps.has(one)), wantedItems.filter((one) => !isLocked(one))];
+        const locked = keeps.get(wantedTalks.find((one) => keeps.has(one)) ?? "");
+        if (!conversations.length && !items.length) return void (locked && fail(new Error(lockedSays(nameOf(locked)))));
         setError(undefined);
         const gone: string[] = [];
         try {
@@ -345,12 +368,13 @@ export function ProjectView({ id }: { id: string }) {
         setToast({ text: `Removed ${gone.length + items.length} boxes`, label: "Undo", run: () => { step.back(); setPast(({ done, undone }) => ({ done: done.filter((one) => one !== step), undone })); } });
       },
       removeItem: (item) => {
+        if (stays(item)) return;
         const step = { back: () => void send(`item/${item}/restore`), forth: () => void send(`item/${item}/remove`) };
         step.forth();
         remember(step);
         setToast({ text: "Removed from the map", label: "Undo", run: () => { step.back(); setPast(({ done, undone }) => ({ done: done.filter((one) => one !== step), undone })); } });
       },
-      trashItem: (item) => void send(`item/${item}/trash`).then((done) => done && setToast({ text: "Moved to the Trash" })),
+      trashItem: (item) => void (stays(item) ? undefined : send(`item/${item}/trash`).then((done) => done && setToast({ text: "Moved to the Trash" }))),
       setPrivate: (item, on) => {
         const set = (on: boolean) => send(`private/${item}`, { on });
         const { state } = now.current;
@@ -564,6 +588,7 @@ export function ProjectView({ id }: { id: string }) {
           {tabs.length < 2 && !viewing && <button className="nwt" onClick={() => void addTab()} title="New canvas in this project"><Icon name="plus" /><span className="wide">New canvas</span></button>}
           {asking.length > 0 && <button className="asks" onClick={() => act.select(asking[0]!.id)}>{asking.length === 1 ? "1 needs your answer" : `${asking.length} need your answer`}</button>}
           <button className={`cog mode ${viewing ? "act" : ""}`} onClick={switchMode} aria-pressed={viewing} aria-label="View mode" title={viewing ? "The canvas is locked. Click for edit mode" : "Switch to view mode to lock the canvas"}><Icon name="view" />{viewing && <span>View mode</span>}</button>
+          <button className={`cog look1 ${isBare ? "act" : ""}`} onClick={switchBare} aria-pressed={isBare} aria-label="Bare look" title={isBare ? `Only what is in the boxes. Hold ${PEEK_KEY} to see all frames and lines. Click to show them again` : `Show only what is in the boxes, without frames and lines. Hold ${PEEK_KEY} there to see them`}><Icon name="bare" /></button>
           <button className="cog" onClick={() => { setMenu(false); setJump(true); }} aria-label="Go to a box" title={`Go to a box (${/Mac/.test(navigator.platform) ? "⌘" : "Ctrl+"}K)`}><Icon name="search" /></button>
           <button className="cog" ref={cog} onClick={() => setMenu(!menu)} aria-expanded={menu} aria-label="Project menu" title="Project menu"><Icon name="cog" /></button>
         </header>
@@ -598,7 +623,7 @@ export function ProjectView({ id }: { id: string }) {
         ))}
         {error && <div className="note" role="alert"><span className="err">{error}</span><button className="ib" onClick={() => setError(undefined)} aria-label="Dismiss"><Icon name="close" /></button></div>}
         <main className="body">
-          <MapView key={tab} tab={tab} first={tab === whole.tabs[0]?.id} state={state} active={active} setActive={(id) => setChosen(id ?? NOTHING)} fail={fail} goal={goal} covered={!!shownReader || !!shownNote} showContext={look.context} colours={look.colours} snap={look.snap} hiddenTheme={look.theme === "hidden"}
+          <MapView key={tab} tab={tab} first={tab === whole.tabs[0]?.id} state={state} active={active} setActive={(id) => setChosen(id ?? NOTHING)} fail={fail} goal={goal} covered={!!shownReader || !!shownNote} showContext={look.context} colours={look.colours} snap={look.snap} hiddenTheme={look.theme === "hidden"} bare={isBare}
             history={{ undo: past.done.length ? () => step("done") : undefined, redo: past.undone.length ? () => step("undone") : undefined }} />
           {shownReader && <Reader key={shownReader.id} state={state} id={shownReader.id} exchange={shownReader.exchange} close={closeReader} />}
           {shownNote && <NoteReader key={shownNote.id} item={shownNote} exchanges={state.exchanges} conversations={visible} close={closeReader} />}

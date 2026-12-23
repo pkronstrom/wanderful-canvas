@@ -1,6 +1,6 @@
 /* Technical theme from the prototype: compact, square, blue. `data-dark` follows the system, or the theme that was chosen. */
 *{box-sizing:border-box}
-:root{color-scheme:light;--text:1;--ui:system-ui,-apple-system,"Segoe UI",sans-serif;--mono:ui-monospace,"SF Mono",Menlo,monospace;
+:root{color-scheme:light;--card:var(--paper);--text:1;--ui:system-ui,-apple-system,"Segoe UI",sans-serif;--mono:ui-monospace,"SF Mono",Menlo,monospace;
 --sea:#dce5ed;--ink:#152433;--deep:#1d4f80;--fill:#1d4f80;--fill2:#2c659c;--on:#fff;--mut:#43586b;--ph:#50657a;--off:#71869a;--paper:#fff;--field:#fff;--line:#9db3c7;--hair:#d9e3ec;--soft:#e3ecf4;--soft2:#eff4f8;--buff:#fde7c2;--mag:#ae3600;--maghair:#e3ab90;--tint:#fdebe1;--sel:#ffd2b3;--barbg:#17334e;--good:#1f6b3a;--old:#fbe9e4;--new:#e4f3e7;--grid:#d3dfe9;--focus:#ae3600;--chat:#e9f0f7;--lit:#55789a;--out:#566c7a;--link:#0b5cad;--h1:#c2255c;--h2:#1864ab;--h3:#2b7a3b;--h4:#a34e00;--h5:#6741d9;--h6:#0b7285}
 :root:where([data-dark]){color-scheme:dark;--sea:#18212b;--ink:#d8e1ea;--deep:#7fb0dc;--fill:#2f4a64;--fill2:#3e5f7f;--on:#eef4f9;--mut:#a3b4c4;--ph:#93a5b6;--off:#71849a;--paper:#222d39;--field:#19222c;--line:#40536a;--hair:#303e4d;--soft:#2c3a49;--soft2:#273340;--buff:#453a28;--mag:#f0a35e;--maghair:#7a5c40;--tint:#3b3229;--sel:#6e4c2c;--barbg:#121a22;--good:#7fca8c;--old:#46302f;--new:#263f37;--grid:#1c2631;--focus:#7fb0dc;--chat:#29394a;--lit:#6787a5;--out:#9dafbf;--link:#8abdf2;--h1:#f27ba0;--h2:#74b3ee;--h3:#7fca8c;--h4:#eba35c;--h5:#ad9bf5;--h6:#5cc8d4}
 html,body,#app{height:100%;margin:0;overscroll-behavior:none}#app{height:var(--page,100%)}
@@ -299,17 +299,19 @@ html:has(.settings[open]){overflow:hidden}.settings{margin:auto;padding:0;width:
 .med .sum .ans{font-size:inherit;line-height:1.45}.med .sum .ans p{margin:0}
 
 /* Hidden. The canvas and the paper behind words are one colour, so a line can pass behind them. */
-[data-theme=hidden]{--card:#fff;--sea:#faf9f6;--ink:#262824;--mut:#595f59;--ph:#666b65;--off:#6d726c;--paper:#fff;--field:#fff;--line:#d0d2cb;--hair:#e5e6df;--soft:#eaece6;--soft2:#f2f3ee;--deep:#006b63;--fill:#006b63;--fill2:#00564f;--focus:var(--deep);--lit:#83968e;--out:var(--mut);--link:#006b63;--sel:#bfe5db;--wire:#a5afa8;--button:26px}
+[data-theme=hidden]{--card:#fff;--sea:#faf9f6;--ink:#262824;--mut:#595f59;--ph:#666b65;--off:#6d726c;--paper:#fff;--field:#fff;--line:#d0d2cb;--hair:#e5e6df;--soft:#eaece6;--soft2:#f2f3ee;--deep:#006b63;--fill:#006b63;--fill2:#00564f;--focus:var(--deep);--lit:#83968e;--out:var(--mut);--link:#006b63;--sel:#bfe5db;--wire:#a5afa8}
 [data-theme=hidden][data-dark]{--card:#282b29;--sea:#1b1d1c;--ink:#eeefe9;--mut:#b8bdb6;--ph:#a1a69f;--off:#999e98;--paper:#282b29;--field:#222523;--line:#484e49;--hair:#343936;--soft:#373d39;--soft2:#292e2b;--deep:#81d9cc;--lit:#82978d;--link:#81d9cc;--sel:#285951;--wire:#636f69}
 [data-theme=hidden] #bar,[data-theme=hidden] .tabs,[data-theme=hidden] .tools{background:var(--sea);color:var(--ink);border-color:transparent}
 [data-theme=hidden] #bar button:hover,[data-theme=hidden] #bar .cog[aria-expanded=true]{background:var(--soft)}
 [data-theme=hidden] .stage{background-image:none}
+/* Calm: only the content, with controls when they are wanted. The theme Hidden has it everywhere, and so has every theme on a canvas in the bare look. */
+.calm{--button:26px}
 /* In a box, paper is the canvas. Only what floats over it is a card. */
-[data-theme=hidden] .node{--paper:var(--sea);background:var(--sea);border:0;border-radius:0;overflow:visible;--show:0;--hit:none}
+.calm .node{--paper:var(--sea);background:var(--sea);border:0;border-radius:0;overflow:visible;--show:0;--hit:none}
 [data-theme=hidden] .node.lit{box-shadow:calc(-2px*var(--far,1)) 0 var(--bc,var(--lit))}
-[data-theme=hidden] .node.on{box-shadow:0 0 0 1px var(--sea),0 0 0 calc(1px + 2px*var(--far,1)) var(--deep)}
+.calm .node.on{box-shadow:0 0 0 1px var(--sea),0 0 0 calc(1px + 2px*var(--far,1)) var(--deep)}
 [data-theme=hidden] .picked{background:none;border-radius:0;box-shadow:none;outline:calc(2px*var(--far,1)) dashed var(--deep);outline-offset:calc(4px*var(--far,1))}
-[data-theme=hidden] .frame{background:none;border-radius:0}[data-theme=hidden] button.fl{background:var(--sea);font-weight:500}
+.calm .frame{background:none;border-radius:0}[data-theme=hidden] button.fl{background:var(--sea);font-weight:500}
 [data-theme=hidden] .edges path{stroke:color-mix(in srgb,var(--bc,var(--wire)) 50%,var(--wire));stroke-width:1.2}[data-theme=hidden] .edges .lit path{stroke:var(--bc,var(--deep))}
 [data-theme=hidden] .edges circle{display:none}[data-theme=hidden] .edges .lit .turn{display:block;fill:var(--sea);stroke:var(--bc,var(--deep));stroke-width:calc(2px*var(--far,1))}
 [data-theme=hidden] .edges .loose{stroke:var(--deep)}[data-theme=hidden] .port{background:var(--deep);border-color:var(--sea)}
@@ -318,26 +320,26 @@ html:has(.settings[open]){overflow:hidden}.settings{margin:auto;padding:0;width:
 .port.right:after{left:-1px;right:-22px}.port.left:after{left:-22px;right:-1px}.port.top:after{top:-22px;bottom:-1px}.port.bottom:after{top:-1px;bottom:-22px}
 
 /* Keep the buttons in the tab order, but let a first tap reach the content. Drafts have no chosen state. */
-[data-theme=hidden] .node:where(:has(>.qa)){z-index:2}
-[data-theme=hidden] .node.on{--show:1;--hit:auto;z-index:5}
-[data-theme=hidden] .node:focus-within{--show:1;--hit:auto;z-index:6}
-@media(hover:hover){[data-theme=hidden] .node:hover{--show:1;--hit:auto;z-index:6}}@media(hover:none){[data-theme=hidden] .node.draft{--show:1;--hit:auto}}
-@media(pointer:coarse){[data-theme=hidden]{--button:36px}}
-[data-theme=hidden] .node .hd{border:0;background:none;min-height:var(--button);padding:0 12px 0 10px;gap:0;flex-wrap:wrap;cursor:grab}
-[data-theme=hidden] .hd>.i{display:none}
-[data-theme=hidden] .hd .nt{min-width:32px;font-size:calc(13px*var(--text))}
-[data-theme=hidden] .node .hd .ib{width:var(--button);height:var(--button);margin:0;display:grid;visibility:inherit}
-[data-theme=hidden] .node .hd .ib,[data-theme=hidden] .node>.rz,[data-theme=hidden] .node .bh{opacity:var(--show);pointer-events:var(--hit)}
-[data-theme=hidden] .node .hd .ib:is(:focus-visible,.act){color:var(--deep);background:var(--soft)}
-[data-theme=hidden] .node>.rz{right:-3px;bottom:-3px;z-index:2}
-[data-theme=hidden] .node>.rz{color:var(--mut)}
+.calm .node:where(:has(>.qa)){z-index:2}
+.calm .node.on{--show:1;--hit:auto;z-index:5}
+.calm .node:focus-within{--show:1;--hit:auto;z-index:6}
+@media(hover:hover){.calm .node:hover{--show:1;--hit:auto;z-index:6}}@media(hover:none){.calm .node.draft{--show:1;--hit:auto}}
+@media(pointer:coarse){.calm{--button:36px}}
+.calm .node .hd{border:0;background:none;min-height:var(--button);padding:0 12px 0 10px;gap:0;flex-wrap:wrap;cursor:grab}
+.calm .hd>.i{display:none}
+.calm .hd .nt{min-width:32px;font-size:calc(13px*var(--text))}
+.calm .node .hd .ib{width:var(--button);height:var(--button);margin:0;display:grid;visibility:inherit}
+.calm .node .hd .ib,.calm .node>.rz,.calm .node .bh{opacity:var(--show);pointer-events:var(--hit)}
+.calm .node .hd .ib:is(:focus-visible,.act){color:var(--deep);background:var(--soft)}
+.calm .node>.rz{right:-3px;bottom:-3px;z-index:2}
+.calm .node>.rz{color:var(--mut)}
 /* Only over a picture or a page does the corner need a ground of its own. */
-[data-theme=hidden] .node:has(>.ibody>:is(img,.web,.pl))>.rz{color:var(--ink)}[data-theme=hidden] .node:has(>.ibody>:is(img,.web,.pl))>.rz:after{background:var(--card);box-shadow:0 0 0 2px var(--card)}
-[data-theme=hidden] .node>.rz.side{right:5px;bottom:0}
-[data-theme=hidden] .rz.side:after{display:block;height:12px;top:50%;transform:translateY(-50%);border-bottom:0}
+.calm .node:has(>.ibody>:is(img,.web,.pl))>.rz{color:var(--ink)}.calm .node:has(>.ibody>:is(img,.web,.pl))>.rz:after{background:var(--card);box-shadow:0 0 0 2px var(--card)}
+.calm .node>.rz.side{right:5px;bottom:0}
+.calm .rz.side:after{display:block;height:12px;top:50%;transform:translateY(-50%);border-bottom:0}
 
 /* The title button is still the keyboard target and drag handle. Over a picture it becomes a six-dot grip. */
-[data-theme=hidden] .item:has(>.ibody):is(.is-image,.is-note,.is-page,.is-sketch,:has(.pl)){
+.calm .item:has(>.ibody):is(.is-image,.is-note,.is-page,.is-sketch,:has(.pl)){
   &>.hd{position:absolute;z-index:2;right:4px;bottom:100%;padding:2px;min-height:0;pointer-events:var(--hit);border-radius:6px}
   &>.hd:before{content:"";position:absolute;inset:0;z-index:-1;background:var(--card);box-shadow:0 1px 4px #0003;border-radius:inherit;opacity:var(--show)}
   &>.hd .nt{display:grid;place-items:center;flex:none;width:var(--button);height:var(--button);min-width:0;font-size:0;opacity:var(--show)}
@@ -347,27 +349,27 @@ html:has(.settings[open]){overflow:hidden}.settings{margin:auto;padding:0;width:
   &>.hd .pv{margin:0 6px}
   &:has(>.ibody>:is(img,.web,.pl)):not(:has(>.sug,[role=alert]))>.hd{top:4px;bottom:auto}
 }
-[data-theme=hidden] .node .nb:focus{box-shadow:inset 0 -1px var(--deep)}
-[data-theme=hidden] .node .tb.few{border:0;background:none}
+.calm .node .nb:focus{box-shadow:inset 0 -1px var(--deep)}
+.calm .node .tb.few{border:0;background:none}
 [data-theme=hidden] .node .what[role=alert],[data-theme=hidden] .ns.failed,[data-theme=hidden] .err{color:light-dark(#a63523,#ffa898)}
 
 /* A conversation reads like a transcript. Leave its state on a line of its own, even on a narrow box. */
-[data-theme=hidden] .hd .ns{order:1;flex-basis:100%;padding-bottom:3px}
+.calm .hd .ns{order:1;flex-basis:100%;padding-bottom:3px}
 [data-theme=hidden] .ns.asking{color:var(--mag);font-weight:650}
-[data-theme=hidden] .node .ck{background:none;border:0}
-[data-theme=hidden] .node .op>.row:not(:hover){background:none}
-[data-theme=hidden] .node .look:after{background:linear-gradient(transparent,var(--sea))}
-[data-theme=hidden] .node.draft{box-shadow:inset 2px 0 var(--deep)}
+.calm .node .ck{background:none;border:0}
+.calm .node .op>.row:not(:hover){background:none}
+.calm .node .look:after{background:linear-gradient(transparent,var(--sea))}
+.calm .node.draft{box-shadow:inset 2px 0 var(--deep)}
 [data-theme=hidden] .draft .nt{color:var(--deep)}
 
 /* Opening a question or choosing the pen must not change what the map measures. */
-[data-theme=hidden] .node>.qa,[data-theme=hidden] .node .skt{position:absolute;top:100%;left:0;width:100%;z-index:1;background:var(--card);box-shadow:0 1px 4px #0002;border-radius:4px}
-[data-theme=hidden] .is-sketch .ibody:has(>.sk){overflow:visible}
-[data-theme=hidden] .node .skt{height:calc(var(--button) + 8px);overflow-x:auto}
-[data-theme=hidden] .node .skt button{min-width:calc(var(--button) - 6px);width:var(--button);height:var(--button)}
-[data-theme=hidden] .node:has(.skt)>.qa{top:calc(100% + var(--button) + 18px)}
-[data-theme=hidden] .node>.qa .cp{border:0;padding-right:6px}
-[data-theme=hidden] .node>.qa .att{max-height:130px;overflow:auto}
+.calm .node>.qa,.calm .node .skt{position:absolute;top:100%;left:0;width:100%;z-index:1;background:var(--card);box-shadow:0 1px 4px #0002;border-radius:4px}
+.calm .is-sketch .ibody:has(>.sk){overflow:visible}
+.calm .node .skt{height:calc(var(--button) + 8px);overflow-x:auto}
+.calm .node .skt button{min-width:calc(var(--button) - 6px);width:var(--button);height:var(--button)}
+.calm .node:has(.skt)>.qa{top:calc(100% + var(--button) + 18px)}
+.calm .node>.qa .cp{border:0;padding-right:6px}
+.calm .node>.qa .att{max-height:130px;overflow:auto}
 @media(prefers-reduced-motion:reduce){[data-theme=hidden] .spin{animation:none}[data-theme=hidden] :is(.i,.port){transition:none}}
 /* A collapsed box is mostly its title. Its buttons lie over the end of it, so that nothing moves when they come. */
 .hb{display:contents}.low>.hd{position:relative}
@@ -379,12 +381,34 @@ html:has(.settings[open]){overflow:hidden}.settings{margin:auto;padding:0;width:
 .tall{position:absolute;z-index:3;left:50%;bottom:0;width:76px;height:12px;margin-left:-38px;padding:0;background:none}
 .tall:after{content:"";position:absolute;left:14px;right:14px;bottom:0;height:4px;border-radius:3px 3px 0 0;background:color-mix(in srgb,var(--mut) 55%,var(--line))}.tall:is(:hover,:focus-visible):after{height:6px;background:var(--deep)}
 @media(pointer:coarse){.tall{height:26px}}
-[data-theme=hidden] .tall{opacity:var(--show);pointer-events:var(--hit)}
+.calm .tall{opacity:var(--show);pointer-events:var(--hit)}
 /* Where a box is, before it is chosen. An outline takes no room. */
-@media(hover:hover){[data-theme=hidden] .node:hover:not(.on,.draft){outline:calc(1px*var(--far,1)) solid var(--line)}}
+@media(hover:hover){.calm .node:hover:not(.on,.draft){outline:calc(1px*var(--far,1)) solid var(--line)}}
 [data-theme=hidden] .rowb{background:none;border-color:transparent;box-shadow:none}[data-theme=hidden] .rowb:hover{background:var(--soft)}
 /* A field of its own just below the box, so the outline of the box stays whole. */
-[data-theme=hidden] .node>.qa{top:calc(100% + 9px);border:1px solid var(--line);border-radius:8px;box-shadow:0 2px 8px #00000014;overflow:hidden}[data-theme=hidden] .node>.qa:focus-within{border-color:color-mix(in srgb,var(--deep) 45%,var(--line))}[data-theme=hidden] .node>.qa .cp,[data-theme=hidden] .node>.qa textarea{background:none}
+.calm .node>.qa{top:calc(100% + 9px);border:1px solid var(--line);border-radius:8px;box-shadow:0 2px 8px #00000014;overflow:hidden}.calm .node>.qa:focus-within{border-color:color-mix(in srgb,var(--deep) 45%,var(--line))}.calm .node>.qa .cp,.calm .node>.qa textarea{background:none}
+/* The bare look. Words lie on a light ground in the colour of the canvas, so they can be read over another box. Pictures need none. */
+.bare .node{background:color-mix(in srgb,var(--sea) 94%,transparent);border-radius:4px}.bare .node:has(>.ibody>:is(img,.web,.pl,.sk)){background:none}
+.bare .node.lit:not(.on){box-shadow:none}
+/* The title goes above the box. Its place is not measured, so nothing shifts. A closed box, a file and a draft are their title. */
+.bare .node:is(:not(.item),.is-link):not(.low,.draft)>.hd{
+  position:absolute;z-index:2;left:0;bottom:100%;width:100%;min-height:var(--button);flex-wrap:nowrap;align-items:center;padding:0 4px 0 8px;background:none!important;pointer-events:var(--hit);
+  &:before{content:"";position:absolute;inset:0;z-index:-1;background:var(--card);box-shadow:0 1px 4px #0003;border-radius:6px 6px 0 0;opacity:var(--show)}
+  & :is(.nt,.pv,.md){opacity:var(--show)}
+  /* What the user has to know of stays, also without the title. */
+  & .ns{order:0;flex:none;padding:0 6px;border-radius:3px;background:var(--card)}
+}
+.bare .med .ns.quiet{opacity:var(--show)}
+/* A big picture can lie under everything, so the lines get an edge and the tools a ground in the colour of the canvas. */
+.bare .edges g{filter:drop-shadow(0 0 .7px var(--sea))}.bare .tools{background:color-mix(in srgb,var(--sea) 94%,transparent)}
+/* Over other boxes, but under what was put in front. */
+.bare .edges{z-index:7}.bare .edges .turn.turn.turn{display:none}.bare:not(.peek) .edges g{opacity:1}.bare:not(.peek) .edges g path{stroke-width:calc(1px*var(--far,1))}
+.bare.peek .node{--show:1;outline:calc(1px*var(--far,1)) solid var(--line)}
+/* A locked box: nothing to take hold of, and a small lock where the bin was. */
+.node.locked{cursor:grab}.node.locked [data-drag]{cursor:grab!important}.node.locked>.rz,.node.locked .tall{display:none}.calm .item.locked>.hd .nt:before{background:none!important}.node:not(:hover,.on,:focus-within) .lok{opacity:0}
+#bar .look1.act{background:color-mix(in srgb,currentColor 16%,transparent)}
+/* What lies over all boxes, also over those that were put in front. A drawing lies on its own box, and a comment can always be found. */
+.edges.inner{z-index:999990}.drawn svg{z-index:var(--layer,6)}.drawn svg.all{z-index:1000000}.drawn .pinned,.picked{z-index:1000001}.band,.target{z-index:1000002}.port,.cut{z-index:1000003}
 /* View mode: what would change a box is not there. Themes give some of these a place of their own, so this has the last word. */
 .viewing :is(.rz,.tall,.rm,.ask,.fold,.ed,.bh,.tick,.eq,.pa,.node.draft){display:none!important}.viewing .cp.only{justify-content:flex-end}.viewing .pn1{pointer-events:none}.viewing [data-drag]{cursor:default}
 #bar .mode.act{display:inline-flex;align-items:center;gap:6px;width:auto;padding:0 10px;border-radius:14px;background:var(--fill);color:var(--on)}#bar .mode.act:hover{background:var(--fill2)}
@@ -394,7 +418,7 @@ html:has(.settings[open]){overflow:hidden}.settings{margin:auto;padding:0;width:
 /* The room of the scrollbar is kept free, so words do not wrap in another way when it comes or goes, and a box can be fitted to them. */
 .node :is(.sc,.nv),.node .ibody[data-whole]:not(:has(>.nv)){scrollbar-gutter:stable}
 /* Drawn and written over the boxes. */
-.drawn{position:absolute;pointer-events:none;z-index:3}.drawn svg{position:absolute;inset:0;width:100%;height:100%;overflow:hidden}.drawn svg.all{overflow:visible}
+.drawn{position:absolute;pointer-events:none}.drawn svg{position:absolute;inset:0;width:100%;height:100%;overflow:hidden}.drawn svg.all{overflow:visible}
 .drawn text:focus-visible{outline:2px solid var(--lit);outline-offset:3px}main:has(.tools.paint) .toasts{bottom:112px}
 .drawn text{pointer-events:auto;cursor:pointer;font-family:inherit;user-select:none;-webkit-user-select:none}
 .drawn .pinned{position:absolute;pointer-events:auto;min-width:20px;height:20px;margin:-10px 0 0 -10px;padding:0 5px;border-radius:10px 10px 10px 2px;color:#fff;font-size:11px;font-weight:600;line-height:20px;text-align:center;box-shadow:0 0 0 1.5px #fff,0 1px 4px #0006;transform:scale(var(--far,1))}

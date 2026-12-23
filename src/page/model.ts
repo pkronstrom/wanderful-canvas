@@ -41,6 +41,18 @@ export const nameOf = (conversation: ConversationInfo | undefined) => conversati
 export const parentOf = (conversation: ConversationInfo, exchanges: Exchange[]) =>
   conversation.from && exchanges.find((item) => item.id === conversation.from!.exchange)?.conversationId;
 
+/** The conversations that cannot be removed: the locked ones, and those they branched from, because branches go along. */
+export function keptBy(locked: (id: string) => boolean, conversations: readonly ConversationInfo[], exchanges: Exchange[]): Map<string, ConversationInfo> {
+  const kept = new Map<string, ConversationInfo>();
+  for (const one of conversations.filter((one) => !one.removed && locked(one.id)))
+    for (let at: ConversationInfo | undefined = one; at && !kept.has(at.id); ) {
+      kept.set(at.id, one);
+      const parent = parentOf(at, exchanges);
+      at = conversations.find((other) => other.id === parent);
+    }
+  return kept;
+}
+
 /** What a conversation was given, in any of its own questions. */
 export const usedBy = (exchanges: Exchange[]) => [...new Set(exchanges.flatMap((item) => item.used?.map((one) => one.id) ?? []))];
 
