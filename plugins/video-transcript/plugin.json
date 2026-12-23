@@ -1,0 +1,28 @@
+{
+  "api": 2,
+  "id": "video-transcript",
+  "name": "Video transcripts",
+  "version": "0.1.0",
+  "description": "Puts what is said in a video from YouTube or Yle Areena in its box, as text that agents can read.",
+  "attaches": [
+    { "to": "link.read", "run": "dist/read.js", "for": ["youtube.com", "youtu.be", "areena.yle.fi", "arenan.yle.fi"] }
+  ],
+  "wants": {
+    "youtube": {
+      "program": "yt-dlp",
+      "words": [
+        "--ignore-config", "--no-playlist", "--no-warnings", "--ignore-errors", "--ignore-no-formats-error", "--skip-download", "--no-simulate",
+        "--dump-single-json", "--write-subs", "--write-auto-subs", "--sub-format", "json3", "--extractor-args", "youtube:skip=translated_subs",
+        "--sub-langs", ".*-orig,{language}", "--output", "video.%(ext)s", "--", "{address}"
+      ],
+      "why": "Get the captions of YouTube videos",
+      "learns": "which video, as if you opened it"
+    },
+    "yle": {
+      "program": "yle-dl",
+      "words": ["--config", "/dev/null", "--latestepisode", "--subtitles-only", "--sublang", "all", "--", "{address}"],
+      "why": "Get the subtitles of programmes in Yle Areena",
+      "learns": "which programme, as if you opened it"
+    }
+  }
+}
