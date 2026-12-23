@@ -3,6 +3,7 @@ import { existsSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Item, ItemKind, UsedItem } from "./shared.ts";
 import { MAX_SENT, SHORT } from "./amount.ts";
+import { nameFor, NOT_READ } from "./names.ts";
 import { between, count, outlineOf, sectionsOf } from "./sections.ts";
 import { privateDir } from "./store/paths.ts";
 
@@ -96,7 +97,7 @@ export const shortId = (id: string) => id.slice(0, 8);
 export type About = { changed?: boolean; path?: string };
 const whatOf = (item: Item) => (item.kind === "note" ? "note" : item.kind === "link" ? "text from the web page" : isPdf(item) ? "PDF" : "file");
 const upper = (text: string) => text[0]!.toUpperCase() + text.slice(1);
-const nameOf = (item: Item, { changed, path }: About) => `${changed ? `Changed since you were given it: ${whatOf(item)}` : upper(whatOf(item))} "${item.title}", ${shortId(item.id)}${path ? `, the file ${path}, changed with edit` : ""}`;
+const nameOf = (item: Item, { changed, path }: About) => `${changed ? `Changed since you were given it: ${whatOf(item)}` : upper(whatOf(item))} "${nameFor(item.title)}", ${shortId(item.id)}${path ? `, the file ${path}, changed with edit` : ""}`;
 const baseOf = ({ id, kind, title, version }: Item) => ({ id, kind, title, version });
 // Nobody who wrote the text can know its mark, so it cannot pretend to end early.
 const markOf = () => crypto.randomUUID().slice(0, 8);
@@ -108,31 +109,31 @@ export function give(item: Item, text = item.kind === "note" ? item.text : undef
     const mark = markOf();
     const end = between(text, Math.min(text.length, MAX_SENT));
     const cut = end < text.length ? `, only the first ${end} of ${text.length} characters, canvas_open goes on with from: ${end}` : "";
-    return { ...base, sent: `[${nameOf(item, about)}, up to the line with ${mark}${cut}]\n${item.kind === "link" ? `${item.text}\n\n` : ""}${text.slice(0, end)}\n[End of "${item.title}" ${mark}]` };
+    return { ...base, sent: `[${nameOf(item, about)}, up to the line with ${mark}${cut}]\n${item.kind === "link" ? `${item.text}\n\n` : ""}${text.slice(0, end)}\n[End of "${nameFor(item.title)}" ${mark}]` };
   }
-  if (item.kind === "link") return { ...base, sent: `[Link] ${item.text}\n(Only the address. Its content was not read.)` };
+  if (item.kind === "link") return { ...base, sent: `[Link "${nameFor(item.title)}", ${shortId(item.id)}]\n${item.text}\n(${NOT_READ})` };
   if (item.kind === "image" && item.gives !== "name") {
     const { hash, mime } = item.small ?? item.file!;
-    return { ...base, sent: `[Picture "${item.title}", below]`, image: { hash, mime } };
+    return { ...base, sent: `[Picture "${nameFor(item.title)}", below]`, image: { hash, mime } };
   }
-  return { ...base, sent: `[File "${item.title}", ${item.file!.mime}, ${size(item.file!.size)}]\n(Only the name. Its content cannot be read yet.)` };
+  return { ...base, sent: `[File "${nameFor(item.title)}", ${item.file!.mime}, ${size(item.file!.size)}]\n(Only the name. Its content cannot be read yet.)` };
 }
 
 /** Only what changed, for an agent that has all of the text before. */
-export const giveLines = (item: Item, lines: string): Given => ({ ...baseOf(item), sent: `[Changed since you last saw it: note "${item.title}", ${shortId(item.id)}. Only the changed lines, - for before and + for now]\n${lines}\n[End of the changes in "${item.title}"]` });
+export const giveLines = (item: Item, lines: string): Given => ({ ...baseOf(item), sent: `[Changed since you last saw it: note "${nameFor(item.title)}", ${shortId(item.id)}. Only the changed lines, - for before and + for now]\n${lines}\n[End of the changes in "${nameFor(item.title)}"]` });
 
 /** What a long text is: its sections and how it begins. `most`: characters for all of it. The sections matter more than the start. */
 export function giveCard(item: Item, text: string, most: number, about: About = {}): Given {
   const mark = markOf();
   const head = `[${nameOf(item, about)}, ${count(text.length)} characters, up to the line with ${mark}. Only a preview: the names of its sections and its start. Nothing else of it was read. canvas_open reads a section by its number, or finds words in it]${item.kind === "link" ? `\n${item.text.length > 200 ? `${item.text.slice(0, 200)}…` : item.text}` : ""}\nSections, with their length:\n`;
-  const [middle, end] = ["\n\nIt begins:\n", `\n[End of the preview of "${item.title}" ${mark}]`];
+  const [middle, end] = ["\n\nIt begins:\n", `\n[End of the preview of "${nameFor(item.title)}" ${mark}]`];
   const room = Math.max(100, most - head.length - middle.length - end.length);
   const outline = outlineOf(sectionsOf(text), Math.floor(room * 0.75));
   const start = text.slice(0, between(text, Math.max(0, room - outline.length)));
   return { ...baseOf(item), card: true, sent: `${head}${outline}${middle}${start}${end}` };
 }
 /** When there is no room for more. */
-export const giveListed = (item: Item, text: string): Given => ({ ...baseOf(item), named: true, listed: true, sent: `[Attached, but not read for lack of room: ${whatOf(item)} "${item.title.slice(0, 80)}", ${shortId(item.id)}, ${count(text.length)} characters. canvas_open reads it]` });
+export const giveListed = (item: Item, text: string): Given => ({ ...baseOf(item), named: true, listed: true, sent: `[Attached, but not read for lack of room: ${whatOf(item)} "${nameFor(item.title).slice(0, 80)}", ${shortId(item.id)}, ${count(text.length)} characters. canvas_open reads it]` });
 
 /** From the preview of a long text down to its name. */
 const CARDS = [2_000, 1_200, 700];
@@ -163,7 +164,7 @@ export function fit(forms: readonly (readonly Given[])[], most = MAX_TOGETHER): 
 /** For an agent that should only know that it is there. `open`: it may read it when it needs to. */
 export const giveName = ({ id, kind, title, version, private: hidden }: Item, changed = false): Given => ({
   id, kind, title, version, named: true,
-  sent: `[${{ note: "Note", link: "Link", image: "Picture", file: "File" }[kind]} "${title}"]\n(Only the name, as the user chose.${changed ? " It has changed since you last read it." : ""}${hidden || kind === "image" ? "" : ` If the question needs its content, canvas_open "${shortId(id)}" gives it.`})`,
+  sent: `[${{ note: "Note", link: "Link", image: "Picture", file: "File" }[kind]} "${nameFor(title)}"]\n(Only the name goes along, and what the question quotes of it.${changed ? " It has changed since you last read it." : ""}${hidden || kind === "image" ? "" : ` If the question needs its content, canvas_open "${shortId(id)}" gives it.`})`,
 });
 
 /** A question with what goes with it. Without items it is only the question. */

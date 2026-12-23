@@ -1,0 +1,14 @@
+/** Signs that turn the text around or cannot be seen could make it say something else than it holds. */
+export const UNSEEN = /[\u00ad\u061c\u180e\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\ufeff\u{e0000}-\u{e007f}]/gu;
+
+/**
+ * The name of a box as agents get it. The title of a page can be anything, and it stands inside quotes and brackets that are
+ * Wanderful's own. So it cannot have those that end them, or it could go on as if Wanderful or the user said the rest.
+ */
+export const nameFor = (title: string): string => title.replace(UNSEEN, "").replace(/[\s\p{Cc}]+/gu, " ").replace(/"/g, "”").replace(/\[/g, "(").replace(/\]/g, ")").trim();
+
+/** Whether a path can stand in those words as it is, because an agent has to use it exactly. `[id].tsx` is an ordinary name. */
+export const isPlainPath = (path: string): boolean => !/["\p{Cc}]|\]\s/u.test(path) && path.replace(UNSEEN, "") === path;
+
+/** For a link of which only the address is known. An agent should neither guess what is there nor think that it was read. */
+export const NOT_READ = "Only the address: nothing behind it was read, so do not say what is there. The user can fetch it with “Get the text” in the menu of this box.";

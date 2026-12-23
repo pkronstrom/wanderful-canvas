@@ -1,4 +1,5 @@
 import { shortId } from "./items.ts";
+import { nameFor } from "./names.ts";
 import { lineOf } from "./path.ts";
 import type { ConversationInfo, Exchange, Item, Told } from "./shared.ts";
 
@@ -7,7 +8,7 @@ export const MAX_PINS = 50;
 
 type Conversations = readonly (Pick<ConversationInfo, "id" | "from"> & Partial<ConversationInfo>)[];
 const wordOf = { note: "note", link: "link", image: "picture", file: "file" } as const;
-const clean = (title: string) => title.replace(/\s+/g, " ").trim().slice(0, 120);
+const clean = (title: string) => nameFor(title).slice(0, 120);
 
 /** What a conversation has to be told about pinned boxes with its next question: only what changed since it was last told. */
 export function pinsFor(conversationId: string, items: readonly Item[], conversations: Conversations, exchanges: readonly Exchange[], given: ReadonlySet<string> = new Set()): Told[] {

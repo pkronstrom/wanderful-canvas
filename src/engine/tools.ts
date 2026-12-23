@@ -24,6 +24,7 @@ import { ANSWER, AUTO, BOX, change, subject } from "./parts.ts";
 import type { Leftovers } from "../tools/leftovers.ts";
 import { type Hidden, holdsSecrets, isInside, reading, realPath } from "../tools/rules.ts";
 import { debug } from "../debug.ts";
+import { nameFor } from "../names.ts";
 import { judge as judgeCommand, type Offer } from "../tools/allowed.ts";
 import { commandRule } from "../tools/commands.ts";
 import { confined, wasLimited } from "../tools/sandbox.ts";
@@ -92,7 +93,8 @@ export type Put = { id?: string; text?: string; pictures?: WebPicture[]; page?: 
 /** What the gate let an agent change. `whole`: it knew all of the text before. */
 export type Passed = { before: string; after: string; asked: boolean; whole: boolean };
 /** `merged`: somebody else changed other lines meanwhile. `unread`: the agent has not read all of the note. `there`: where the box was already, so none was made. `missing`: pictures that could not be loaded, with the reason. */
-export type PutDone = { id: string; title: string; merged?: boolean; unread?: boolean; there?: string; missing?: string[] };
+/** `unfetched`: a link of which only the address is there. */
+export type PutDone = { id: string; title: string; unfetched?: boolean; merged?: boolean; unread?: boolean; there?: string; missing?: string[] };
 export type BoxChange = { refuse: string } | { id: string; title: string; before: string; after: string; ask: boolean; whole: boolean };
 
 export type ToolHost = {
@@ -315,7 +317,7 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
         replace: opt(arr(obj({ old: str({ description: "Exact words that are in the note once" }), new: str() }), { description: "With id: passages to change. Better than text when most of the note stays" })),
         pictures: opt(arr(obj({ address: str({ description: "The https address of the picture itself, one you have seen" }), name: str({ description: "What it shows, in a few words" }), from: opt(str({ description: "The page it is from" })) }), { description: "Makes a gallery of pictures from the web, at most 24. They are saved in the project. text is its # heading, and words above the pictures. The user is asked once for all of them" })),
         page: opt(obj({ name: str({ description: "What sets this one apart, in a few words" }), html: str({ description: `One complete HTML document, with its CSS, scripts and SVG inside. It is drawn in the box and can be used full screen. Nothing loads from the web and nothing can be stored, so no CDNs, web fonts, remote pictures or localStorage. It is laid out 1280 pixels wide; for a phone screen say so with <meta name="viewport" content="width=390">` }) }, { description: "Makes a box that shows a page" })),
-        link: opt(str({ description: "A web address" })),
+        link: opt(str({ description: "A web address. Only the address is kept: its text is read when the user asks for that" })),
         path: opt(str({ description: "A file in the project. The box follows that file" })),
         id: opt(str({ description: "The note to change, as canvas gives it" })),
         suggest_pin: opt(bool({ description: "Suggest to the user that every conversation should know of this box. Only for what the whole project depends on" })),
@@ -324,9 +326,10 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
       execute: async (args, api, context) => {
         const { suggest_pin: pin, ...wanted } = args;
         const box = await host.put(api.conversationId, String(api.taskId), { ...wanted, pin }, await api.memo<Passed>("wanderful.box", context));
-        const name = `${shortId(box.id)} "${box.title}"`;
+        const name = `${shortId(box.id)} "${nameFor(box.title)}"`;
         const said = [
           box.there ? `Nothing new was made: ${name} is ${box.there} already.` : `${args.id ? "Changed" : "Made"} ${name}.`,
+          box.unfetched && "Only the address is in it: nothing was read. The user can fetch the text with “Get the text” in the menu of the box, and canvas_open then gives it.",
           box.missing?.length && `These pictures could not be loaded: ${box.missing.join("; ")}`,
           box.merged && "Somebody else changed other lines in the meantime, and both are kept. Open it to see all of it.",
           box.unread && "You have not read all of this note as it is now.",
@@ -397,7 +400,7 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
     const plain = verdict === "allowed" && !inGit;
     const where = verdict === "outside" ? " outside the project" : verdict === "secret" ? " that may hold secrets" : "";
     const box = host.keptBox(conversationId, path);
-    if (box?.note) return { kind: "refuse" as const, why: `This file is the note "${box.title}" on the canvas. Change it with canvas_put and id ${shortId(box.id)}.` };
+    if (box?.note) return { kind: "refuse" as const, why: `This file is the note "${nameFor(box.title)}" on the canvas. Change it with canvas_put and id ${shortId(box.id)}.` };
     if (box) return { kind: "ask" as const, reason: `Change “${box.title}” on the canvas`, canAllowAll: false };
     const reason = contentOf(path) === null ? `Create a file${where}` : `Change a file${where}`;
     return { kind: "ask" as const, reason, canAllowAll: plain };

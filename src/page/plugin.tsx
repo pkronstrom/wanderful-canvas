@@ -140,7 +140,7 @@ function PluginFrame({ item, plugin, large, exchanges = [], place }: Shown & { p
       {html === undefined || !ready ? !problem && (isBig(item) ? <div className="far"><p className="what">Loading…</p></div> : <p className="what">Loading…</p>)
         // What is allowed is told at the start, so a change starts it again. So does a newer version.
         : <iframe key={`${html.version} ${JSON.stringify(plugin.wants)}`} ref={frame} src="/frame" title={`${item.title}, ${plugin.name}`} sandbox="allow-scripts" tabIndex={large ? 0 : -1} onLoad={() => frame.current?.contentWindow?.postMessage(html.text, "*")} />}
-      {large && <AskAgent item={item} selection={selection} />}
+      {large && <AskAgent item={item} plugin={plugin} selection={selection} />}
     </div>
   );
 }
@@ -149,7 +149,7 @@ const tight = (text: string) => text.split("\n").filter((line, at, all) => line.
 export const hostOf = (address: string) => { try { return new URL(address.replace(/\{\w+\}/g, "x")).host; } catch { return ""; } };
 
 /** Drawn by us, outside the frame: only the user's press here sends something to an agent. */
-function AskAgent({ item, selection }: { item: Item; selection?: { label: string; text: string } }) {
+function AskAgent({ item, plugin, selection }: { item: Item; plugin: PluginInfo; selection?: { label: string; text: string } }) {
   const act = useCommands();
   const [text, setText] = useState("");
   const [look, setLook] = useState(true);
@@ -166,7 +166,7 @@ function AskAgent({ item, selection }: { item: Item; selection?: { label: string
     const early = Date.now() - since.current < 1000;
     setChanged(early);
     if (early) return;
-    const question = selection ? `${quoted(selection.text)}\n${sourced(item.title)}\n\n${text.trim()}` : text.trim();
+    const question = selection ? `${quoted(selection.text)}\n${sourced(item.title, plugin.name)}\n\n${text.trim()}` : text.trim();
     if (pending.current?.words !== question) pending.current = { words: question, id: crypto.randomUUID() };
     setBusy(true);
     const { id } = pending.current;

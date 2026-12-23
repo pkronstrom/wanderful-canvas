@@ -27,6 +27,7 @@ import { type Canvas, type Doc, type How, open as openBox, overview, search, typ
 import { printOf, type Range, rangesOf, seenOf, together } from "./reading.ts";
 import { sectionsOf } from "./sections.ts";
 import { readApart } from "./parse.ts";
+import { isPlainPath } from "./names.ts";
 import { Plugins } from "./plugins.ts";
 import { type LinkFound, readLink } from "./readable.ts";
 import { pinsFor, pinText } from "./pins.ts";
@@ -891,7 +892,7 @@ export class Project {
   /** Puts a file that is already in the project on the map. It stays where it is, and the box follows it. */
   private async addExisting(id: string, path: string, more: More & { tab: string }): Promise<void> {
     const found = !holdsSecrets(path) && this.boxes.isFree(path) ? await this.boxes.inProject(path) : undefined;
-    if (!found) throw new UserError("This file is not in the project any more, or is already on the canvas.");
+    if (!found) throw new UserError("There is no such file in the project that can be shown, or it is on the canvas already. A new file has to be written first.");
     const { bytes, stamp } = found;
     const name = basename(path);
     const words = bytes && /\.(md|markdown)$/i.test(name) ? readNote(bytes) : undefined;
@@ -1221,7 +1222,10 @@ export class Project {
     const found = this.canvas(me).items.filter((item) => id.length >= 4 && item.id.toLowerCase().startsWith(id));
     const item = found[0];
     if (!item || found.length > 1) return { refuse: `There is no single box ${wanted.id} on the canvas. Look at the canvas for the ids.` };
-    if (item.kind !== "note") return { refuse: "Only the text of notes can be changed. Make a new box instead." };
+    if (item.kind !== "note") {
+      const path = this.pathFor(item);
+      return { refuse: path ? `This is a file, not a note. Change it with edit: ${path}` : "Only the text of notes can be changed. Make a new box instead." };
+    }
     if (item.problem) return { refuse: "The file of this note is gone or cannot be read. Tell the user." };
     if (this.boxes.isProjects(item.id)) return { refuse: `This box shows ${item.path}, a file of the project. Change that file with edit or write.` };
     if (wanted.link !== undefined || wanted.path !== undefined || wanted.pictures || wanted.page || (wanted.text === undefined) === (wanted.replace === undefined)) return { refuse: "To change a note, give either text or replace." };
@@ -1310,7 +1314,7 @@ export class Project {
       } else await this.addItem(link === undefined ? { id, kind: "note", text } : { id, kind: "link", text: link }, more);
     }
     const item = this.items.get(id)!;
-    return { id, title: item.title, missing };
+    return { id, title: item.title, missing, unfetched: item.kind === "link" && !item.file };
   }
 
   /** Whether an item goes with the next question of a conversation. */
@@ -1353,11 +1357,12 @@ export class Project {
     return item;
   }
 
-  /** The path of a box for the tools that change files. Notes of the canvas are changed with canvas_put, and links and PDFs not at all. */
+  /** The path of a box for the tools that change files. Notes of the canvas are changed with canvas_put, and links and PDFs not at all. A name made to look like Wanderful's own words is left out. */
   private pathFor(item: Item): string | undefined {
     if (item.problem || item.kind === "link" || item.kind === "image" || isPdf(item) || (item.kind === "note" && !this.boxes.isProjects(item.id))) return undefined;
     const path = this.boxes.pathOf(item.id);
-    return path && relative(this.info.path, path);
+    const from = path && relative(this.info.path, path);
+    return from && isPlainPath(from) ? from : undefined;
   }
 
   /** What a question will be sent with. `chosen`: how much of a box goes along, where the user said so (`src/amount.ts`). */

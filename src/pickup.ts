@@ -1,4 +1,5 @@
 import { shortId } from "./items.ts";
+import { nameFor } from "./names.ts";
 import type { Canvas } from "./overview.ts";
 import type { Exchange, Item } from "./shared.ts";
 
@@ -41,7 +42,7 @@ export function treeOf(canvas: Canvas, tab: string, all: boolean): string {
     const about = [item.madeBy ? "made by an agent" : !brief && "added by the user", item.pinned && !brief && "pinned by the user", item.suggested && "the agent suggests pinning it"].filter(Boolean).join(", ");
     const words = item.kind === "note" ? line(item.text.replace(/^#+\s.*\n/, ""), 200) : item.kind === "link" ? item.text : "";
     return {
-      text: [`${did}${brief ? "brief" : item.kind} ${shortId(item.id)} "${line(item.title, 80)}"${about ? ` [${about}]` : ""}`, ...(words ? [words] : []), ...(item.path && item.kind !== "note" ? [`File: ${item.path}`] : [])],
+      text: [`${did}${brief ? "brief" : item.kind} ${shortId(item.id)} "${line(nameFor(item.title), 80)}"${about ? ` [${about}]` : ""}`, ...(words ? [words] : []), ...(item.path && item.kind !== "note" ? [`File: ${item.path}`] : [])],
       below: [],
     };
   };
@@ -52,7 +53,7 @@ export function treeOf(canvas: Canvas, tab: string, all: boolean): string {
     const answer = own.findLast((it) => said(it).trim());
     return {
       text: [
-        `Conversation ${shortId(id)} "${line(one.name || "New conversation", 80)}" [${[`${own.length} question${own.length === 1 ? "" : "s"}`, state].filter(Boolean).join(", ")}]`,
+        `Conversation ${shortId(id)} "${line(nameFor(one.name) || "New conversation", 80)}" [${[`${own.length} question${own.length === 1 ? "" : "s"}`, state].filter(Boolean).join(", ")}]`,
         ...(one.from?.quote ? [`About: "${line(one.from.quote, 120)}"`] : []),
         ...(answer ? [`Last answer: ${line(said(answer), 240)}`] : []),
       ],

@@ -1,3 +1,4 @@
+import { UNSEEN } from "./names.ts";
 import type { Card, LinkCard } from "./plugin-api.ts";
 
 /** What a card may hold. It is small on purpose: the text has the rest. */
@@ -7,8 +8,6 @@ export type CheckedCard = Omit<LinkCard, "picture"> & { picture?: NonNullable<Ca
 
 type Raw = Record<string, unknown>;
 const isObject = (value: unknown): value is Raw => typeof value === "object" && value !== null && !Array.isArray(value);
-/** Signs that turn the text around or cannot be seen could make it say something else than it holds. */
-const UNSEEN = /[\u00ad\u061c\u180e\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\ufeff\u{e0000}-\u{e007f}]/gu;
 /** One line. Too long is cut and says so. */
 const line = (value: unknown, most: number): string => {
   if (typeof value !== "string") return "";
