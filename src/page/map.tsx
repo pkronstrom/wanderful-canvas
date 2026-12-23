@@ -6,10 +6,10 @@ import { messageOf, SignedOut } from "./api.ts";
 import { type Choice, Menu, type MenuAt } from "./menu.tsx";
 import { useCommands, useViewing } from "./commands.ts";
 import { FrameArea } from "./frame.tsx";
-import { keptNote, Marks, noteAt, NoteWindow, type OpenNote, Painter } from "./marks.tsx";
+import { keptNote, Marks, noteAt, NoteWindow, type OpenNote, Painter, type Pins } from "./marks.tsx";
 import { type Paint, PEN } from "./paint-bar.tsx";
 import { COLOURS } from "./strokes.ts";
-import { align, allOnGrid, around, beside, type Box, clear, covers, fits, GRID, holds, inBand, isBackground, isOn, nearest, organize, piled, place, putDown, type Rect, restack, route, settle, shift, snapped, spread, toGrid, wire, within } from "./layout.ts";
+import { align, allOnGrid, around, beside, besidePin, type Box, clear, covers, fits, GRID, holds, inBand, isBackground, isOn, nearest, organize, piled, place, putDown, type Rect, restack, route, settle, shift, snapped, spread, toGrid, wire, within } from "./layout.ts";
 import { ownLines, usePeek } from "./bare.ts";
 import { huesOf, nameOf, parentOf, useByConversation, useStable } from "./model.ts";
 import { TOUCH } from "./look.ts";
@@ -134,6 +134,8 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     const ended = state.exchanges.filter((one) => one.conversationId === on && one.closed && one.sent);
     return look.exchange ? ended.find((one) => one.id === look.exchange)?.id : ended.at(-1)?.id;
   };
+  const [pins, setPins] = useState<Record<string, Pins>>({});
+  const foundPins = useCallback((node: string, next: Pins) => setPins((old) => (JSON.stringify(old[node] ?? {}) === JSON.stringify(next) ? old : { ...old, [node]: next })), []);
   const stopPainting = useCallback(() => setPainting(false), []);
   const zoomNow = useCallback(() => cam.current.z, []);
   const frames = state.frames.filter((frame) => !frame.removed);
@@ -549,6 +551,19 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     const box = stage.current!.getBoundingClientRect();
     return { x: (event.clientX - box.left - cam.current.x) / cam.current.z, y: (event.clientY - box.top - cam.current.y) / cam.current.z };
   };
+  /** Where a pin is on the canvas, while it shows. */
+  function pinRect({ id, on }: Mark): Rect | undefined {
+    const [pin, box] = [pins[on ?? ""]?.[id], on ? shown.get(on) : { x: 0, y: 0 }];
+    return pin && box && { x: box.x + pin.x - 10, y: box.y + pin.y - 10, w: 20, h: 20 };
+  }
+  /** `from`: where on the screen the comment was opened, for one that has no pin yet. */
+  const answerSpot = (mark: Mark, from: { x: number; y: number }) => {
+    const spot = at({ clientX: from.x - 12, clientY: from.y });
+    const pin = pinRect(mark) ?? { x: spot.x - 10, y: spot.y - 10, w: 20, h: 20 };
+    const on = mark.on && !isBackground(layers.get(mark.on)) ? shown.get(mark.on) : undefined;
+    const { x, y } = besidePin({ x: pin.x + 10, y: pin.y + 10 }, ANSWER, on, [...inTheWay(), pin, ...marks.flatMap((one) => pinRect(one) ?? [])]);
+    return { x: Math.round(x), y: Math.round(y) };
+  };
   // ---- the menu of a right click or a long press
   const [menu, setMenu] = useState<MenuAt>();
   const [folder, setFolder] = useState<{ from: { clientX: number; clientY: number } }>();
@@ -654,7 +669,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
       { label: "New conversation here", icon: "chat", run: () => addBlank(undefined, at(from)) },
       { label: "New note here", icon: "note", run: () => void newNote(from) },
       { label: "New sketch here", icon: "sketch", run: () => void addSketch(from) },
-      ...makers.map((one) => ({ label: `${one.create!.label} here`, icon: "page" as const, run: () => void addOwn(one, from) })),
+      ...makers.map((one) => ({ label: `${one.create!.label} here`, icon: one.create!.icon ? { path: one.create!.icon } : "page" as const, run: () => void addOwn(one, from) })),
       { label: "New frame here", icon: "frame", run: () => { const { x, y } = at(from); addFrame({ x: toGrid(x), y: toGrid(y), w: GRID * 30, h: GRID * 20 }); } },
       comment(from),
     ], [
@@ -1001,6 +1016,24 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     setGroup(new Set());
   };
   useEffect(() => { if (viewing) { setGroup(new Set()); setPainting(false); } }, [viewing]);
+  // ⌘A or Ctrl+A chooses the boxes, and not the words of the whole page. In a field with words in it, it is about those.
+  const chooseAll = useRef(() => {});
+  chooseAll.current = () => { if (!viewing) setGroup(new Set([...shown.keys()].filter((id) => !isLocked(id)))); };
+  useEffect(() => {
+    if (covered) return;
+    const key = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== "a" || document.querySelector("dialog[open]")) return;
+      const field = (event.target as Element).closest?.<HTMLElement>("input, textarea, select, [contenteditable]");
+      if (field && !(field instanceof HTMLTextAreaElement && !field.value && field.closest("[data-node]"))) return;
+      event.preventDefault();
+      // So that the next key, such as Delete, is about the boxes.
+      field?.blur();
+      getSelection()?.removeAllRanges();
+      chooseAll.current();
+    };
+    document.addEventListener("keydown", key);
+    return () => document.removeEventListener("keydown", key);
+  }, [covered]);
   const latestRemove = useRef(removeChosen);
   latestRemove.current = removeChosen;
   useEffect(() => {
@@ -1102,6 +1135,17 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     // One line is enough when it was also connected to the conversation that made it.
     return from && !item.attached.includes(from) && conversations.some((one) => one.id === from) ? [{ from, exchange: item.madeBy, to: item.id, lit: known.has(item.madeBy!), made: true }] : [];
   });
+  // The answer to a comment hangs on its pin, and not on the box that the pin is on. When the pin is out of sight, it is the box after all.
+  const pinned = new Map(marks.flatMap((mark) => {
+    const [asked, rect] = ["kind" in mark.look ? mark.look.asked : undefined, pinRect(mark)];
+    return asked && rect && conversations.some((one) => one.id === asked) ? [[asked, { id: `pin ${mark.id}`, on: mark.on, rect }] as const] : [];
+  }));
+  const ends = new Map([...shown, ...[...pinned.values()].map(({ id, rect }) => [id, rect] as const)]);
+  const pinLines = (lines: Line[]): Line[] => [
+    ...lines,
+    ...[...pinned].filter(([to, { on }]) => !lines.some((line) => line.to === to && line.from === on)).map(([to, { id, on }]) => ({ from: on ?? id, to, lit: litNodes.has(to) })),
+  ];
+  const fromPins = (lines: Line[]): Line[] => lines.map((line) => { const pin = pinned.get(line.to); return pin && pin.on === line.from ? { ...line, from: pin.id } : line; });
   const originOf = (item: ConversationInfo) => {
     const parent = parentOf(item, state.exchanges);
     return conversations.find((one) => one.id === parent);
@@ -1143,13 +1187,13 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
           <FrameArea key={frame.id} frame={frame} at={shownAreas.get(frame.id)!} naming={naming === frame.id && !viewing} name={() => !viewing && setNaming(frame.id)}
             done={(title) => { setNaming(undefined); if (title) act.setFrame({ ...frame, title }); }} />
         ))}
-        <Edges rects={shown} world={world} tick={scrolled} zoom={() => cam.current.z}
-          lines={(bare && !peek ? (all: Line[]) => ownLines(all, active, wayNodes) : (all: Line[]) => all)([
+        <Edges rects={ends} world={world} tick={scrolled} zoom={() => cam.current.z}
+          lines={fromPins((bare && !peek ? (all: Line[]) => ownLines(all, active, wayNodes) : (all: Line[]) => all)(pinLines([
             ...branchList.map((item) => ({ from: parentOf(item, state.exchanges)!, exchange: item.from!.exchange, to: item.id, hue: hues.get(item.id), lit: litNodes.has(item.id) && known.has(item.from!.exchange) })),
             ...live.filter((blank) => blank.from).map((blank) => ({ from: ownerOf(blank.from!)!, exchange: blank.from!, to: blank.id, hue: undefined, lit: true })),
             ...madeLines,
             ...itemLines,
-          ])}
+          ])))}
           near={[pointed, active]} dim={litNodes.size > 0} loose={drag?.type === "link" && pointer ? { from: drag.from, to: pointer } : undefined} />
         {conversations.map((item) => {
           const rect = shown.get(item.id)!;
@@ -1177,7 +1221,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
           // After full screen it starts again, with the words that were written there.
           return <BlankNode key={`${blank.id} ${closings}`} {...partsOf(blank)} x={rect.x} y={rect.y} hidden={!sizes.has(blank.id)} enlarge={() => setLarge(blank.id)} />;
         })}
-        <Marks marks={marks} rects={shown} layers={layers} tick={scrolled} zoom={zoomNow} open={setNote} />
+        <Marks marks={marks} rects={shown} layers={layers} tick={scrolled} zoom={zoomNow} open={setNote} active={active} found={foundPins} />
         {!painting && port && portRect && (
           <EdgeDot key={port.id} id={port.id} rect={portRect} at={at} zoom={() => cam.current.z} pick={(side) => addBeside(port, portRect, side)}
             title={port.exchange ? "Branch from the latest answer. Drag to choose the place" : "Ask about this. Drag to a conversation to attach it"} aria-label={!port.exchange ? "Ask about this" : `Branch from “${state.exchanges.find((item) => item.id === port.exchange)?.question.slice(0, 60)}”`} />
@@ -1190,11 +1234,12 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
       {!viewing && <div className="tools left">
         <button onClick={() => addBlank(undefined)} title="New conversation"><Icon name="plus" /><span>New conversation</span></button>
         <button onClick={() => { const box = stage.current!.getBoundingClientRect(); void newNote({ clientX: box.left + box.width / 2 - 125, clientY: box.top + box.height / 3 }); }} title="New note"><Icon name="note" /><span>New note</span></button>
-        <button onClick={() => { const box = stage.current!.getBoundingClientRect(); void addSketch({ clientX: box.left + box.width / 2 - 240, clientY: box.top + box.height / 5 }); }} title="New sketch"><Icon name="sketch" /><span>Sketch</span></button>
-        <button onClick={() => setPainting(!painting)} aria-pressed={painting} title="Comment and draw on the canvas and its boxes"><Icon name="mark" /><span>Comment and draw</span></button>
-        {makers.map((one) => <button key={one.id} onClick={() => { const box = stage.current!.getBoundingClientRect(); void addOwn(one, { clientX: box.left + box.width / 2 - 180, clientY: box.top + box.height / 4 }); }} title={one.create!.label}><Icon name="page" /><span>{one.create!.label}</span></button>)}
+        <button onClick={() => { const box = stage.current!.getBoundingClientRect(); void addSketch({ clientX: box.left + box.width / 2 - 240, clientY: box.top + box.height / 5 }); }} title="New sketch in a box of its own"><Icon name="sketch" /><span>Sketch</span></button>
+        <button onClick={() => setPainting(!painting)} aria-pressed={painting} title="Draw and comment right on the canvas and its boxes"><Icon name="mark" /><span>Draw and comment</span></button>
+        {makers.map((one) => <button key={one.id} onClick={() => { const box = stage.current!.getBoundingClientRect(); void addOwn(one, { clientX: box.left + box.width / 2 - 180, clientY: box.top + box.height / 4 }); }} title={one.create!.label}><Icon name={one.create!.icon ? { path: one.create!.icon } : "page"} /><span>{one.create!.label}</span></button>)}
         <PickFiles label="Add files" take={(files) => void take(files.map((file) => ({ file })), active)}><span>Add files</span></PickFiles>
-        <button onClick={tidy} title="Organize" disabled={conversations.length + items.length < 2}><Icon name="tidy" /><span>Organize</span></button>
+        {/* On the whiteboard every place is the user's own. */}
+        {!bare && <button onClick={tidy} title="Organize" disabled={conversations.length + items.length < 2}><Icon name="tidy" /><span>Organize</span></button>}
         <button onClick={history.undo} disabled={!history.undo} aria-label="Undo" title="Undo a change to the map"><Icon name="undo" /></button>
         <button onClick={history.redo} disabled={!history.redo} aria-label="Redo" title="Redo" className="flip"><Icon name="undo" /></button>
       </div>}
@@ -1205,7 +1250,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
         <button className="wide" onClick={() => zoom(1.25)} aria-label="Zoom in">+</button>
       </div>
     </div>
-    {note && <NoteWindow key={note.mark.id} note={note} live={marks.find((one) => one.id === note.mark.id)} from={answerAt(note.mark)} close={() => setNote(undefined)} again={(one) => setNote((old) => old ?? one)} beside={(box) => { const rect = box ? shown.get(box) : undefined; return rect && { id: "", x: rect.x + rect.w + 110, y: rect.y }; }} />}
+    {note && <NoteWindow key={note.mark.id} note={note} live={marks.find((one) => one.id === note.mark.id)} from={answerAt(note.mark)} close={() => setNote(undefined)} again={(one) => setNote((old) => old ?? one)} beside={answerSpot} />}
     {wide && <BlankReader key={wide.id} {...partsOf(wide)} x={shown.get(wide.id)!.x} y={shown.get(wide.id)!.y} close={() => { setLarge(undefined); setClosings((n) => n + 1); }} />}
     </>
   );
@@ -1240,6 +1285,9 @@ function underline(node: HTMLElement, mark: HTMLElement, z: number): Start | und
 /** `next`: it goes with the next question and was not sent yet. Without an exchange it starts at an item. */
 type Line = { from: string; exchange?: string; to: string; hue?: string; lit: boolean; next?: boolean; /** The answer at its start made this box. */ made?: boolean; /** Ends the connection it shows. */ cut?: () => void };
 const keyOf = (line: Line) => (line.exchange ? line.to : `${line.from} ${line.to} ${line.next ?? ""}`);
+
+/** About as large as a short answer gets. It has its place before it is written, and should not grow over what is below. */
+const ANSWER = { w: WIDTH, h: 280 };
 
 /** Lines from the question or passage a branch is about to the branch. */
 function Edges({ rects, lines, world, tick, zoom, near, dim, loose }: {

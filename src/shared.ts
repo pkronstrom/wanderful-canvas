@@ -118,7 +118,7 @@ export type PluginInfo = {
   /** Ends of file names. */
   opens: string[];
   /** For making a new file of its kind. */
-  create?: { label: string; name: string; text: string };
+  create?: { label: string; name: string; text: string; /** An SVG path. */ icon?: string };
   wants: PluginWant[];
 };
 /** One that can be installed, or that is newer than the installed one. `before`: the version that is installed. `news`: what is different in what it may ask for. */

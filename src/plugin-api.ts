@@ -29,7 +29,7 @@ export type FileView = {
   /** Ends of file names, such as ".geojson". */
   for: string[];
   /** An entry in the menu for a new file. */
-  new?: { label: string; name: string; text: string };
+  new?: { label: string; name: string; text: string; /** The `d` of one SVG path, drawn as a line of 1.3 in a square of 16. */ icon?: string };
 };
 
 /** Gives the text behind a link, in a sealed process on the server. The script's default export is a `LinkReader`. */

@@ -1,4 +1,5 @@
 import { useFirstModel, NodeSettings } from "./picker.tsx";
+import { apart } from "./quote.ts";
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ConversationInfo, Exchange, NodeLayout } from "../shared.ts";
 import { useCommands, useViewing } from "./commands.ts";
@@ -24,11 +25,12 @@ const Glimpse = memo(function Glimpse({ last, title, summary }: { last?: Exchang
   // Whole lines, so no link or table row is cut in half.
   const start = text.length > 3000 ? text.slice(0, Math.max(text.lastIndexOf("\n", 3000), 0) || 3000) : text;
   // An unnamed conversation is called after its first question.
-  const repeats = last?.question.replace(/\s+/g, " ").trim().startsWith(title.replace(/…$/, "").trim());
+  const said = last && apart(last.question).said;
+  const repeats = said?.replace(/\s+/g, " ").trim().startsWith(title.replace(/…$/, "").trim());
   if (summed(summary, last)) return <div className="sum" inert><Markdown text={summary!.text} /></div>;
   return (
     <div className="look" inert>
-      {last && !repeats && <p className="q">{last.question}</p>}
+      {last && !repeats && <p className="q">{said}</p>}
       {start && <Markdown text={start} />}
     </div>
   );

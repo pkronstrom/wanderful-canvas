@@ -75,6 +75,7 @@ script depends on the version of Bun, so build with the one that the project use
 | `attaches` | Each seam at most once: `to`, the script `run`, and what it is `for` |
 | `for` of `file.view` | Ends of file names. Not those that Wanderful shows itself, such as `.md`, `.html`, `.csv`, `.pdf` and pictures |
 | `style`, `new` | Only `file.view`, both optional: a style sheet, and an entry in the menu for a new file |
+| `icon` in `new` | Optional: the `d` of one SVG path in a square of 16, drawn as a thin line. Without it, a plain page |
 | `for` of `link.read` | Sites, such as `youtube.com`, which also means `www.youtube.com` |
 | `wants` | Optional, at most 10. Everything the plugin asks for. The user allows each by itself |
 

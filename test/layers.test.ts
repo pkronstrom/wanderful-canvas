@@ -2,8 +2,9 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { withLock } from "../src/lock.ts";
 import { isPeek, ownLines } from "../src/page/bare.ts";
-import { align, type Box, isOn, piled, place, putDown, type Rect, restack, settle, zIndexOf } from "../src/page/layout.ts";
+import { align, besidePin, type Box, covers, isOn, piled, place, putDown, type Rect, restack, settle, zIndexOf } from "../src/page/layout.ts";
 import { keptBy } from "../src/page/model.ts";
+import { apart } from "../src/page/quote.ts";
 import { folders, openProject } from "./helpers.ts";
 
 const at = (x: number, y: number, w = 200, h = 100): Rect => ({ x, y, w, h });
@@ -125,4 +126,21 @@ test("a locked branch also keeps the conversation it came from", async () => {
   expect(p.map().conversations.some((one) => one.removed)).toBe(false);
   await p.project.setLayout([{ id: "branch-1", locked: false }], "page");
   expect((await p.project.remove(p.id)).length).toBe(2);
+});
+
+test("the answer to a comment goes right beside its pin, or beside the box that the pin is on, and never over another", () => {
+  const size = { w: 330, h: 120 };
+  // The pin is on a map at the back, or on the canvas: right there.
+  expect(besidePin({ x: 500, y: 400 }, size, undefined, [])).toEqual({ x: 548, y: 376, ...size });
+  // On an ordinary box: past its edge, at the height of the pin.
+  const box = at(0, 0, 800, 900);
+  expect(besidePin({ x: 500, y: 400 }, size, box, [box])).toEqual({ x: 910, y: 376, ...size });
+  const other = at(540, 350, 330, 200);
+  const near = besidePin({ x: 500, y: 400 }, size, undefined, [other]);
+  expect([covers(near, other), Math.hypot(near.x - 548, near.y - 376) < 400]).toEqual([false, true]);
+});
+
+test("a question is shown without what it quotes at its start", () => {
+  expect(apart("> The spot\n> (from “a.png”)\n\nWhat is it?\n> mine")).toEqual({ along: "The spot\n(from “a.png”)", said: "What is it?\n> mine" });
+  for (const whole of ["Just this", "> only a quote", "First\n> then a quote"]) expect(apart(whole)).toEqual({ along: "", said: whole });
 });

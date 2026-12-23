@@ -166,6 +166,14 @@ export function nearest(rect: Rect, others: Rect[]): Rect {
   return spots.find(free) ?? clear(rect, others);
 }
 
+/**
+ * Where the answer to a comment goes: right beside its pin when it may lie on what the pin is on, or else beside that box, at the
+ * height of the pin. `others`: what it keeps clear of.
+ */
+export function besidePin(pin: { x: number; y: number }, size: { w: number; h: number }, on: Rect | undefined, others: Rect[]): Rect {
+  return nearest({ ...size, x: on ? on.x + on.w + BESIDE : pin.x + 48, y: pin.y - 24 }, others);
+}
+
 /** A place for every box that has none: beside its parent, or below everything. Parents come before their branches. */
 export function place(boxes: Box[]): Map<string, Rect> {
   const placed = new Map<string, Rect>();

@@ -46,6 +46,8 @@ export function checkAddress(address: string, open = false): string {
   return address;
 }
 
+/** Only what a path is made of: it starts with a move, and holds no words, addresses or tags. */
+const ICON = /^[Mm][MmLlHhVvCcSsQqTtAaZz0-9\s,.-]{1,600}$/;
 function fileView(raw: Raw): FileView {
   const ends = names(raw.for, /^(\.[a-z0-9-]{1,20}){1,3}$/, 20, "This plugin does not say which files it opens.");
   if (ends.some((one) => OURS.test(one))) throw new UserError("This plugin takes files that Wanderful opens itself.");
@@ -53,10 +55,11 @@ function fileView(raw: Raw): FileView {
   if (fresh !== undefined && !isObject(fresh)) throw new UserError("This plugin's new file could not be read.");
   if (fresh && !ends.some((one) => String(fresh.name).toLowerCase().endsWith(one) && !String(fresh.name).includes("/"))) throw new UserError("This plugin makes files that it does not open.");
   if (fresh && (typeof fresh.text !== "string" || fresh.text.length > 5000)) throw new UserError("This plugin's first text is missing or too long.");
+  if (fresh?.icon !== undefined && (typeof fresh.icon !== "string" || !ICON.test(fresh.icon))) throw new UserError("This plugin's icon could not be read.");
   return {
     to: "file.view", run: pathIn(raw.run, ".js"), for: ends,
     ...(raw.style !== undefined && { style: pathIn(raw.style, ".css") }),
-    ...(fresh && { new: { label: words(fresh.label, "label", 40), name: words(fresh.name, "file name", 80), text: fresh.text as string } }),
+    ...(fresh && { new: { label: words(fresh.label, "label", 40), name: words(fresh.name, "file name", 80), text: fresh.text as string, ...(fresh.icon !== undefined && { icon: fresh.icon as string }) } }),
   };
 }
 const linkRead = (raw: Raw): LinkRead => ({

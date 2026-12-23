@@ -56,8 +56,10 @@ const ICONS = {
   undo: "M3 8a5 5 0 1 0 1.500-3.500L3 6M3 2.500V6h3.500",
 };
 export type IconName = keyof typeof ICONS;
-export const Icon = ({ name }: { name: IconName }) => (
-  <svg className="i" viewBox="0 0 16 16" aria-hidden="true"><path d={ICONS[name]} /></svg>
+/** One of ours, or the path that a plugin brings. */
+export type AnyIcon = IconName | { path: string };
+export const Icon = ({ name }: { name: AnyIcon }) => (
+  <svg className="i" viewBox="0 0 16 16" aria-hidden="true"><path d={typeof name === "string" ? ICONS[name] : name.path} /></svg>
 );
 
 DOMPurify.addHook("afterSanitizeAttributes", (node) => {
