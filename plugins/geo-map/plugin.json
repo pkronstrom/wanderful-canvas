@@ -2,7 +2,7 @@
   "api": 2,
   "id": "geo-map",
   "name": "Map",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Places and routes on a map, kept in a GeoJSON file. Also shows GPX files from watches, bike computers and hiking apps.",
   "attaches": [
     {
@@ -11,6 +11,9 @@
       "style": "dist/view.css",
       "for": [
         ".geojson",
+        ".gpx"
+      ],
+      "readOnly": [
         ".gpx"
       ],
       "new": {

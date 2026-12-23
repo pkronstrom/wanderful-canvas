@@ -135,9 +135,11 @@ test("the map of before works on, is offered as an update, and keeps what was al
   expect(plugins.page("geo-map")).toContain("old{}</style><body><script>the old map");
 
   cpSync(join(own, "geo-map"), join(shelf, "geo-map"), { recursive: true, filter: (path) => !path.includes("node_modules") });
-  expect(plugins.shelf()).toMatchObject({ broken: [], offers: [{ id: "geo-map", installed: true, before: "0.1.0", news: [] }] });
+  expect(plugins.shelf()).toMatchObject({ broken: [], offers: [{ id: "geo-map", installed: true, before: "0.1.0", news: [expect.stringContaining("Only reads .gpx"), expect.stringContaining("switched off")] }] });
   plugins.install("geo-map");
-  expect(allowed()).toEqual(before);
+  // It gets larger files now, so the user switches it on again. The rest that was allowed is still allowed.
+  expect(allowed()).toEqual([{ ...before[0]!, enabled: false }]);
+  plugins.choose("geo-map", { enabled: true });
   expect(plugins.page("geo-map")).not.toContain("the old map");
   expect(existsSync(join(old, "main.js"))).toBe(false);
 });

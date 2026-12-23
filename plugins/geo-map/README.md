@@ -23,8 +23,9 @@ Tracks from watches, bike computers and hiking apps, planned routes and marked p
 lowest point, time and moving time. Point at the heights, or use the arrow keys there, to see the place on the map. When a file has
 several tracks, such as one for each day, each can be looked at alone. Without tracks, the routes are measured.
 
-A GPX file is only read, never changed. Nothing in it is run or fetched. One that ends in the middle shows what is there. Wanderful gives
-plugins files up to 1.5 MB, which is about 15,000 points. A larger one is shown as a plain file.
+A GPX file is only read, never changed: `readOnly` in `plugin.json` says so, and Wanderful refuses any save. Nothing in it is run or fetched.
+One that ends in the middle shows what is there. It can have up to 20 MB, which is about 190,000 points. A larger one is shown as a plain
+file. GeoJSON files, which can be changed here, can have 1.5 MB.
 
 How it is measured:
 
