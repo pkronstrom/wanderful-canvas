@@ -4,7 +4,7 @@ import { get, messageOf, post } from "./api.ts";
 import { keepLook, type Look, nextSize, readLook } from "./look.ts";
 import { Icon } from "./parts.tsx";
 import { HelperModels } from "./picker.tsx";
-import { PluginSettings } from "./plugin.tsx";
+import { PluginSettings } from "./plugin-settings.tsx";
 import { SignIns } from "./sign-ins.tsx";
 
 /** The canvas uses these too. On the projects page they are only needed when Settings opens. */

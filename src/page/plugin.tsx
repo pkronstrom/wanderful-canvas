@@ -1,9 +1,9 @@
 import { createContext, type FormEvent, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { Init, Look, Said } from "../plugin-api.ts";
 import { type Exchange, type Item, MAX_DATA, type PluginInfo } from "../shared.ts";
 import { bytesOf, get, messageOf, post } from "./api.ts";
 import { useCommands, useViewing } from "./commands.ts";
 import { Keeper, type Told } from "./keeper.ts";
-import { HERE } from "./look.ts";
 import { Icon } from "./parts.tsx";
 import { MOST, proposalOf } from "./proposal.ts";
 import { quoted, sourced } from "./quote.ts";
@@ -27,19 +27,10 @@ export const forgetPages = () => pages.clear();
 
 const COLOURS = ["sea", "ink", "mut", "line", "hair", "paper", "soft", "deep", "fill", "on", "mag", "grid"];
 /** The colours are those of the place where it stands: a theme may give boxes others than the page. */
-const lookOf = (at: Element) => {
+const lookOf = (at: Element): Look => {
   const style = getComputedStyle(at);
   return { dark: document.documentElement.hasAttribute("data-dark"), font: getComputedStyle(document.body).fontFamily, text: Number(style.getPropertyValue("--text")) || 1, colours: Object.fromEntries(COLOURS.map((name) => [name, style.getPropertyValue(`--${name}`).trim()])) };
 };
-/** What the plugin says to us. Everything it sends is only data. */
-type Said =
-  /** `rev`: which content it was made on, from `init` or `data`. */
-  | { type: "save"; text: string; rev: number }
-  | { type: "state"; text: string }
-  | { type: "selection"; label: string; text: string }
-  | { type: "done"; proposal: string }
-  | { type: "ask"; id: number; what: string; values: Record<string, unknown> };
-
 /**
  * A file that a plugin shows. The plugin runs in a sealed frame and talks to us through one port: we hold the file, ask
  * the web for it where the user allowed that, and send questions to agents only when the user presses our button.
@@ -79,6 +70,7 @@ export function PluginCard({ item, plugin, large, exchanges = [] }: { item: Item
   const proposal = useMemo(() => (large ? proposalOf(plugin.id, item.id, exchanges) : undefined), [large, plugin.id, item.id, exchanges]);
   const viewing = useViewing();
   const isNew = proposal && !viewing && localStorage.getItem(`proposal:${item.id}`) !== proposal.id;
+  // Everything it sends is only data, and may be anything.
   const hear = (said: Said) => {
     // In view mode it gets back what there is, so it does not show a change that is not kept.
     if (viewing && (said.type === "save" || said.type === "done")) { if (said.type === "save") port.current?.postMessage({ type: "data", text: keeper.text, rev: keeper.rev }); }
@@ -99,7 +91,8 @@ export function PluginCard({ item, plugin, large, exchanges = [] }: { item: Item
     port.current = channel.port1;
     channel.port1.onmessage = ({ data }) => { if (data && typeof data === "object") latest.current(data as Said); };
     const may = Object.fromEntries(plugin.wants.filter((want) => want.on && want.address).map((want) => [want.name, hostOf(want.address!)]));
-    frame.current!.contentWindow!.postMessage({ type: "init", large: !!large, title: item.title, text: keeper.text, rev: keeper.rev, view: localStorage.getItem(`view:${item.id}`) ?? "", may, look: lookOf(frame.current!), proposal: isNew ? proposal : undefined }, "*", [channel.port2]);
+    const init: Init = { type: "init", large: !!large, title: item.title, text: keeper.text, rev: keeper.rev, view: localStorage.getItem(`view:${item.id}`) ?? "", may, look: lookOf(frame.current!), proposal: isNew ? proposal : undefined };
+    frame.current!.contentWindow!.postMessage(init, "*", [channel.port2]);
   };
   useEffect(() => {
     const ready = (event: MessageEvent) => { if (event.source && event.source === frame.current?.contentWindow && event.data === "ready") start(); };
@@ -122,7 +115,7 @@ export function PluginCard({ item, plugin, large, exchanges = [] }: { item: Item
 }
 /** No empty stretches, behind which something could go unseen. */
 const tight = (text: string) => text.split("\n").filter((line, at, all) => line.trim() || (at > 0 && all[at - 1]!.trim())).join("\n");
-const hostOf = (address: string) => { try { return new URL(address.replace(/\{\w+\}/g, "x")).host; } catch { return ""; } };
+export const hostOf = (address: string) => { try { return new URL(address.replace(/\{\w+\}/g, "x")).host; } catch { return ""; } };
 
 /** Drawn by us, outside the frame: only the user's press here sends something to an agent. */
 function AskAgent({ item, selection }: { item: Item; selection?: { label: string; text: string } }) {
@@ -156,58 +149,5 @@ function AskAgent({ item, selection }: { item: Item; selection?: { label: string
       <p>Goes along: {selection ? <><button type="button" className="lk" aria-expanded={look} onClick={() => setLook(!look)}>{selection.label}</button></> : "the whole file"}{selection && `, ${selection.text.length.toLocaleString("en")} characters`}</p>
       {changed && <p role="alert">What goes along has just changed. Look at it, then send again.</p>}
     </form>
-  );
-}
-
-/** Which plugins there are, and what each may do. */
-export function PluginSettings({ plugins, set, loadError }: { plugins?: readonly PluginInfo[]; set: (all: PluginInfo[]) => void; loadError?: string }) {
-  const [folder, setFolder] = useState("");
-  const [error, setError] = useState<string>();
-  if (loadError) return <p className="err" role="alert">{loadError}</p>;
-  if (!plugins) return <p>Loading…</p>;
-  const call = async (path: string, body?: unknown) => {
-    setError(undefined);
-    try {
-      await post(`plugins/${path}`, body);
-      forgetPages();
-      set(await get<PluginInfo[]>("plugins"));
-      return true;
-    } catch (error) {
-      setError(messageOf(error));
-      return false;
-    }
-  };
-  return (
-    <div className="plugins">
-      <h2>Plugins</h2>
-      <p>A plugin runs sealed off: no files, no web and no agents, except what you allow here.</p>
-      {error && <p className="err" role="alert">{error}</p>}
-      <div className="pick">
-        {plugins.map((one) => (
-          <section key={one.id}>
-            <label className="on"><input type="checkbox" checked={one.enabled} onChange={() => void call(`${one.id}/set`, { enabled: !one.enabled })} /><span><b>{one.name}</b> {one.version}<small>{one.description} It opens every box whose name ends in {one.opens.join(", ")}.</small></span></label>
-            {one.wants.map((want) => (
-              <div className="want" key={want.name}>
-                <label><input type="checkbox" checked={want.on} disabled={!one.enabled || !want.address} onChange={() => void call(`${one.id}/set`, { want: { name: want.name, on: !want.on } })} /><span>{want.why}<small>{want.address ? `${hostOf(want.address)} learns ${want.learns}` : `Needs the address of a service. It learns ${want.learns}`}</small></span></label>
-                <details><summary>Service</summary>
-                  <form onSubmit={(event) => { event.preventDefault(); const data = new FormData(event.currentTarget); const key = String(data.get("key") ?? ""); void call(`${one.id}/set`, { want: { name: want.name, address: String(data.get("address")), ...(key ? { key } : {}) } }); }}>
-                    <input name="address" key={want.address} defaultValue={want.address} placeholder="https://…" aria-label={`Address for: ${want.why}`} autoComplete="off" spellCheck={false} />
-                    {want.needsKey && <input name="key" type="password" placeholder={want.hasKey ? "Key is saved" : "Key"} aria-label={`Key for: ${want.why}`} autoComplete="off" />}
-                    <button className="chip">Save</button>
-                  </form>
-                </details>
-              </div>
-            ))}
-            <button className="lk" onClick={() => void call(`${one.id}/remove`)}>Remove the plugin</button><small> What it made stays on your canvases.</small>
-          </section>
-        ))}
-        {!plugins.length && <p>There are none yet.</p>}
-      </div>
-      <form className="addp" onSubmit={(event) => { event.preventDefault(); if (folder.trim()) void call("add", { folder }).then((done) => done && setFolder("")); }}>
-        <input name="folder" value={folder} onChange={(event) => setFolder(event.target.value)} placeholder="Folder of a plugin" aria-label="Folder of a plugin" autoComplete="off" spellCheck={false} />
-        {HERE && <button type="button" className="chip" onClick={() => void post<{ path?: string }>("pick-folder").then(({ path }) => path && setFolder(path), (error) => setError(messageOf(error)))}>Choose…</button>}
-        <button className="chip" disabled={!folder.trim()}>Install</button>
-      </form>
-    </div>
   );
 }

@@ -1,0 +1,129 @@
+import { type FormEvent, useEffect, useState } from "react";
+import type { PluginInfo, PluginOffer, PluginShelf, PluginWant } from "../shared.ts";
+import { get, messageOf, post } from "./api.ts";
+import { HERE } from "./look.ts";
+import { forgetPages, hostOf } from "./plugin.tsx";
+
+type Call = (path: string, body?: unknown) => Promise<boolean>;
+
+/** Which plugins there are, and what each may do. */
+export function PluginSettings({ plugins, set, loadError }: { plugins?: readonly PluginInfo[]; set: (all: PluginInfo[]) => void; loadError?: string }) {
+  const [shelf, setShelf] = useState<PluginShelf>();
+  const [error, setError] = useState<string>();
+  const look = () => get<PluginShelf>("plugins/shelf").then(setShelf, (error) => setError(messageOf(error)));
+  useEffect(() => void look(), []);
+  if (loadError) return <p className="err" role="alert">{loadError}</p>;
+  if (!plugins) return <p>Loading…</p>;
+  const call: Call = async (path, body) => {
+    setError(undefined);
+    try {
+      await post(`plugins/${path}`, body);
+      forgetPages();
+      set(await get<PluginInfo[]>("plugins"));
+      await look();
+      return true;
+    } catch (error) {
+      setError(messageOf(error));
+      return false;
+    }
+  };
+  const fresh = shelf?.offers.filter((one) => !one.installed) ?? [];
+  return (
+    <div className="plugins">
+      <h2>Plugins</h2>
+      <p>A plugin runs sealed off: no files, no web, no programs and no agents, except what you allow here.</p>
+      {error && <p className="err" role="alert">{error}</p>}
+      <h3>Installed</h3>
+      <div className="pick">
+        {plugins.map((one) => <Installed key={one.id} plugin={one} update={shelf?.offers.find(({ id, installed }) => installed && id === one.id)} call={call} />)}
+        {!plugins.length && <p>There are none yet.</p>}
+      </div>
+      <h3>Available</h3>
+      {fresh.map((one) => <Available key={one.id} offer={one} call={call} />)}
+      {shelf && !fresh.length && <p>Nothing more in {shelf.folder}</p>}
+      {!!shelf?.broken.length && <><h3>Not working</h3>
+        {shelf.broken.map(({ id, why, installed }) => (
+          <section key={`${id} ${installed}`}><b>{id}</b><small>{installed ? "Installed" : `In ${shelf.folder}`}. {why}</small>
+            {installed && <div className="acts"><button className="lk" onClick={() => void call(`${id}/remove`)}>Remove the plugin</button>{shelf.offers.some((one) => one.id === id) && <button className="chip" onClick={() => void call(`${id}/install`)}>Install it again</button>}</div>}
+          </section>
+        ))}</>}
+      <OtherFolder call={call} fail={(error) => setError(messageOf(error))} />
+    </div>
+  );
+}
+
+const About = ({ readme }: { readme: string }) => (readme ? <details><summary>Read more</summary><pre>{readme}</pre></details> : null);
+
+function Installed({ plugin: one, update, call }: { plugin: PluginInfo; update?: PluginOffer; call: Call }) {
+  return (
+    <section>
+      <label className="on"><input type="checkbox" checked={one.enabled} onChange={() => void call(`${one.id}/set`, { enabled: !one.enabled })} /><span><b>{one.name}</b> {one.version}<small>{one.description} {one.does.join(". ")}.</small></span></label>
+      {update && (
+        <div className="news" role="group" aria-label={`Update of ${one.name}`}>
+          <b>{update.version === one.version ? "The files of this version have changed" : `Version ${update.version} can be installed`}</b>
+          {update.news.length ? <ul>{update.news.map((news) => <li key={news}>{news}</li>)}</ul> : <p>It asks for nothing new. What you allowed stays.</p>}
+          <button className="chip" onClick={() => void call(`${one.id}/install`)}>Update</button>
+        </div>
+      )}
+      {one.wants.map((want) => <Want key={want.name} id={one.id} want={want} on={one.enabled} call={call} />)}
+      <About readme={one.readme} />
+      <button className="lk" onClick={() => void call(`${one.id}/remove`)}>Remove the plugin</button><small> What it made stays on your canvases.</small>
+    </section>
+  );
+}
+
+function Want({ id, want, on, call }: { id: string; want: PluginWant; on: boolean; call: Call }) {
+  const { name, why, learns, address, program } = want;
+  const says = program ? (program.found ? `Runs ${program.name} on this computer, with your own rights. The web learns ${learns}` : `${program.name} is not installed on this computer. All else works without it`)
+    : address ? `${hostOf(address)} learns ${learns}` : `Needs the address of a service. It learns ${learns}`;
+  return (
+    <div className="want">
+      <label><input type="checkbox" checked={want.on} disabled={!on || !(program ? program.found : address)} onChange={() => void call(`${id}/set`, { want: { name, on: !want.on } })} />
+        <span>{why}<small>{says}</small>{program && <code>{program.found ?? program.name} {program.line}</code>}</span></label>
+      {!program && <Service id={id} want={want} call={call} />}
+    </div>
+  );
+}
+
+function Service({ id, want: { name, why, address, needsKey, hasKey }, call }: { id: string; want: PluginWant; call: Call }) {
+  const save = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const key = String(data.get("key") ?? "");
+    void call(`${id}/set`, { want: { name, address: String(data.get("address")), ...(key ? { key } : {}) } });
+  };
+  return (
+    <details><summary>Service</summary>
+      <form onSubmit={save}>
+        <input name="address" key={address} defaultValue={address} placeholder="https://…" aria-label={`Address for: ${why}`} autoComplete="off" spellCheck={false} />
+        {needsKey && <input name="key" type="password" placeholder={hasKey ? "Key is saved" : "Key"} aria-label={`Key for: ${why}`} autoComplete="off" />}
+        <button className="chip">Save</button>
+      </form>
+    </details>
+  );
+}
+
+function Available({ offer: one, call }: { offer: PluginOffer; call: Call }) {
+  return (
+    <section>
+      <span><b>{one.name}</b> {one.version}</span><small>{one.description} {one.does.join(". ")}.</small>
+      {one.asks.length > 0 && <><p>It will ask for:</p><ul>{one.asks.map((ask) => <li key={ask}>{ask}</li>)}</ul></>}
+      <About readme={one.readme} />
+      <div className="acts"><button className="chip" aria-label={`Install ${one.name}`} onClick={() => void call(`${one.id}/install`)}>Install</button><small>It stays off until you switch it on.</small></div>
+    </section>
+  );
+}
+
+function OtherFolder({ call, fail }: { call: Call; fail: (error: unknown) => void }) {
+  const [folder, setFolder] = useState("");
+  return (
+    <details><summary>Install from another folder</summary>
+      <p>Only from somebody you trust as much as yourself: a program that you allow runs with your own rights.</p>
+      <form onSubmit={(event) => { event.preventDefault(); if (folder.trim()) void call("add", { folder }).then((done) => done && setFolder("")); }}>
+        <input name="folder" value={folder} onChange={(event) => setFolder(event.target.value)} placeholder="Folder of a plugin" aria-label="Folder of a plugin" autoComplete="off" spellCheck={false} />
+        {HERE && <button type="button" className="chip" onClick={() => void post<{ path?: string }>("pick-folder").then(({ path }) => path && setFolder(path), fail)}>Choose…</button>}
+        <button className="chip" disabled={!folder.trim()}>Install</button>
+      </form>
+    </details>
+  );
+}
