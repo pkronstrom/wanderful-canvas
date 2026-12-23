@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useState } from "react";
-import type { PluginInfo, PluginOffer, PluginShelf, PluginWant } from "../shared.ts";
+import type { PluginDetail, PluginInfo, PluginOffer, PluginShelf, PluginWant } from "../shared.ts";
 import { get, messageOf, post } from "./api.ts";
 import { HERE } from "./look.ts";
 import { forgetPages, hostOf } from "./plugin.tsx";
@@ -52,7 +52,12 @@ export function PluginSettings({ plugins, set, loadError }: { plugins?: readonly
   );
 }
 
-const About = ({ readme }: { readme: string }) => (readme ? <details><summary>Read more</summary><pre>{readme}</pre></details> : null);
+const About = ({ of: { readme, details } }: { of: { readme: string; details: PluginDetail[] } }) => (
+  <details><summary>Details</summary>
+    <dl>{details.map(({ name, says, code }) => <div key={name}><dt>{name}</dt><dd>{says ?? <code>{code}</code>}</dd></div>)}</dl>
+    {readme && <pre>{readme}</pre>}
+  </details>
+);
 
 function Installed({ plugin: one, update, call }: { plugin: PluginInfo; update?: PluginOffer; call: Call }) {
   return (
@@ -66,7 +71,7 @@ function Installed({ plugin: one, update, call }: { plugin: PluginInfo; update?:
         </div>
       )}
       {one.wants.map((want) => <Want key={want.name} id={one.id} want={want} on={one.enabled} call={call} />)}
-      <About readme={one.readme} />
+      <About of={one} />
       <button className="lk" onClick={() => void call(`${one.id}/remove`)}>Remove the plugin</button><small> What it made stays on your canvases.</small>
     </section>
   );
@@ -79,7 +84,8 @@ function Want({ id, want, on, call }: { id: string; want: PluginWant; on: boolea
   return (
     <div className="want">
       <label><input type="checkbox" checked={want.on} disabled={!on || !(program ? program.found : address)} onChange={() => void call(`${id}/set`, { want: { name, on: !want.on } })} />
-        <span>{why}<small>{says}</small>{program && <code>{program.found ?? program.name} {program.line}</code>}</span></label>
+        <span>{why}<small>{says}</small></span></label>
+      {program && <details className="line"><summary title="The whole command"><code>{program.found ?? program.name} {program.line}</code></summary></details>}
       {!program && <Service id={id} want={want} call={call} />}
     </div>
   );
@@ -108,7 +114,7 @@ function Available({ offer: one, call }: { offer: PluginOffer; call: Call }) {
     <section>
       <span><b>{one.name}</b> {one.version}</span><small>{one.description} {one.does.join(". ")}.</small>
       {one.asks.length > 0 && <><p>It will ask for:</p><ul>{one.asks.map((ask) => <li key={ask}>{ask}</li>)}</ul></>}
-      <About readme={one.readme} />
+      <About of={one} />
       <div className="acts"><button className="chip" aria-label={`Install ${one.name}`} onClick={() => void call(`${one.id}/install`)}>Install</button><small>It stays off until you switch it on.</small></div>
     </section>
   );

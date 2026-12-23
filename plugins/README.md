@@ -186,7 +186,7 @@ cd plugins/geo-map && bun install --frozen-lockfile && bun build.ts && bun test
 
 `bun run check` in the project runs the tests of the plugins too, and says which it left out because their packages are not installed.
 
-Settings, Plugins shows what is in this folder. Install it there. A plugin starts switched off, and so does each thing it wants. When the
+Settings, Plugins shows what is in this folder. Install it there. "Details" there is made from `plugin.json`: its hooks, what agents get, and each address and program as it is. A plugin starts switched off, and so does each thing it wants. When the
 files here are different from the installed ones, Settings offers an update and says what is new. What a plugin asks for in a new way
 is off again, and one that attaches to something new is off as a whole.
 

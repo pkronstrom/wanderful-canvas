@@ -81,7 +81,7 @@ const provider = (value: string) => {
 
 /**
  * `also`: one more address that is let in, for a private HTTPS proxy on this computer such as Tailscale Serve.
- * Listens on this computer only. Every call needs the secret made at startup, and other websites are refused.
+ * Listens on this computer only. Every call needs the secret of this copy, and other websites are refused.
  */
 export function serve({ port, secret, page, projects, access, db, also }: Options) {
   const fileOf = (text: string, type: string) => ({ text, type, zipped: Bun.gzipSync(text), version: createHash("sha256").update(text).digest("hex").slice(0, 16) });

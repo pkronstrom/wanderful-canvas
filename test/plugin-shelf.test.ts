@@ -27,7 +27,7 @@ const put = (id: string, more: object = {}, script = "1") => {
 test("what is in the folder can be installed, and is not offered again before it is different", () => {
   put("demo");
   writeFileSync(join(shelf, "demo/README.md"), "# Demo");
-  expect(plugins.shelf()).toMatchObject({ folder: shelf, broken: [], offers: [{ id: "demo", installed: false, readme: "# Demo", does: ["Opens every box whose name ends in .demo"], asks: ["Find things. find.example learns the words"], news: [] }] });
+  expect(plugins.shelf()).toMatchObject({ folder: shelf, broken: [], offers: [{ id: "demo", installed: false, readme: "# Demo", does: ["Opens every box whose name ends in .demo"], details: [{ name: "Hook file.view" }, { name: "Tools for agents" }, { code: expect.stringContaining("find.example") }], asks: ["Find things. find.example learns the words"], news: [] }] });
   expect(plugins.install("demo")).toMatchObject({ enabled: false, readme: "# Demo" });
   expect(plugins.shelf().offers).toEqual([]);
   put("demo", { version: "2" }, "2");

@@ -2,7 +2,7 @@ import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, open
 import { dirname, join } from "node:path";
 import { UserError } from "./errors.ts";
 import { imageType } from "./items.ts";
-import { type Checked, checkAddress, doesOf, filesOf, PLUGIN_ID as ID, readManifest, seam } from "./manifest.ts";
+import { type Checked, checkAddress, detailsOf, doesOf, filesOf, PLUGIN_ID as ID, readManifest, seam } from "./manifest.ts";
 import type { Answer, LinkText, Want, WebAnswer } from "./plugin-api.ts";
 import { fillWords, findProgram, runProgram } from "./programs.ts";
 import { runSealed } from "./sealed.ts";
@@ -63,9 +63,9 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const placesOf = ({ attaches }: Checked) => attaches.map((one) => ({ to: one.to, for: one.for.toSorted() })).sort((a, b) => (a.to < b.to ? -1 : 1));
 const siteIs = (host: string, sites: string[]) => sites.some((site) => host === site || host.endsWith(`.${site}`));
 
-/** What a want means, in words for the user. */
+/** What a want means, in words for the user. All the words of a program are in its details, and where the user allows it. */
 function saysOf({ why, learns, ...want }: Want): string {
-  if ("program" in want) return `${why}. Runs a program on this computer with your own rights: ${[want.program, ...want.words].join(" ")}. The web learns ${learns}`;
+  if ("program" in want) return `${why}. Runs ${want.program} on this computer, with your own rights. The web learns ${learns}`;
   return want.web === true ? `${why}. Needs the address of a service, which learns ${learns}` : `${why}. ${hostOf(want.web)} learns ${learns}`;
 }
 /** What a newer version asks for that the installed one does not. */
@@ -121,7 +121,7 @@ export class Plugins {
     const { name, version, description, wants } = manifest;
     const view = seam(manifest, "file.view");
     return {
-      id, name, version, description, enabled: choice?.enabled === true, opens: view?.for ?? [], create: view?.new, does: doesOf(manifest),
+      id, name, version, description, enabled: choice?.enabled === true, opens: view?.for ?? [], create: view?.new, does: doesOf(manifest), details: detailsOf(manifest),
       readme: (readPart(join(this.dir, id), "README.md") ?? "").slice(0, 20_000),
       wants: Object.entries(wants).map(([name, want]): PluginWant => {
         const mine = choice?.wants[name];
@@ -167,7 +167,7 @@ export class Plugins {
         if (next.manifest.id !== id) throw new UserError("Its folder has another name than its id.");
         const now = here.get(id);
         if (now && same(now.files, next.files)) return [];
-        return [{ id, name, version, description, does: doesOf(next.manifest), asks: Object.values(wants).map(saysOf), readme: (next.files["README.md"] ?? "").slice(0, 20_000), installed: here.has(id), before: now?.manifest.version, news: newsOf(now?.manifest, next.manifest) }];
+        return [{ id, name, version, description, does: doesOf(next.manifest), details: detailsOf(next.manifest), asks: Object.values(wants).map(saysOf), readme: (next.files["README.md"] ?? "").slice(0, 20_000), installed: here.has(id), before: now?.manifest.version, news: newsOf(now?.manifest, next.manifest) }];
       } catch (error) {
         broken.push({ id, why: whyOf(error), installed: false });
         return [];

@@ -22,7 +22,7 @@ export class Conflict extends Error {
 export const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 async function check(response: Response): Promise<Response> {
-  if (response.status === 401) throw new SignedOut("Wanderful was restarted.");
+  if (response.status === 401) throw new SignedOut("This page has an old key.");
   if (!response.ok) {
     const { error = "Something went wrong", ...rest } = (await response.json().catch(() => ({}))) as { error?: string; text?: string; stamp?: string };
     throw response.status === 409 ? new Conflict(error, rest as Conflict["theirs"]) : new Error(error);

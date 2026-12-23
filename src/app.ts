@@ -30,6 +30,23 @@ function lock(dir: string): Database | undefined {
   }
 }
 
+const KEY_LASTS = 30 * 24 * 60 * 60_000;
+/**
+ * The key that a page needs. It outlives a restart, so pages that are open go on working, and it is made anew after a month. Deleting
+ * the file and starting again shuts out every page that knows the old one.
+ */
+export function keyOf(dir: string, now = Date.now()): string {
+  const file = join(dir, "key.json");
+  try {
+    const { secret, made } = JSON.parse(readFileSync(file, "utf8"));
+    if (typeof secret === "string" && /^[\w-]{43}$/.test(secret) && made <= now && now - made < KEY_LASTS) return secret;
+  } catch {}
+  const secret = randomBytes(32).toString("base64url");
+  rmSync(file, { force: true });
+  writeFileSync(file, JSON.stringify({ secret, made: now }), { mode: 0o600 });
+  return secret;
+}
+
 const address = ({ port, secret }: Running, project?: string) =>
   `http://127.0.0.1:${port}/#key=${secret}${project ? `&project=${project}` : ""}`;
 
@@ -92,7 +109,7 @@ export async function start(page: Page, prepare?: (access: ModelAccess, db: AppD
   const access = await ModelAccess.open(dir, db);
   await prepare?.(access, db);
   const projects = new Projects(dir, db, access.models, personalHome());
-  const secret = randomBytes(32).toString("base64url");
+  const secret = keyOf(dir);
   const wanted = Number(process.env.WANDERFUL_PORT ?? PORT);
   const listen = (port: number) => serve({ port, secret, page, projects, access, db, also: process.env.WANDERFUL_ALSO });
   let server: ReturnType<typeof serve>;

@@ -114,6 +114,7 @@ export type PluginInfo = {
   id: string; name: string; version: string; description: string; readme: string; enabled: boolean;
   /** Where it attaches, in words. */
   does: string[];
+  details: PluginDetail[];
   /** Ends of file names. */
   opens: string[];
   /** For making a new file of its kind. */
@@ -121,7 +122,9 @@ export type PluginInfo = {
   wants: PluginWant[];
 };
 /** One that can be installed, or that is newer than the installed one. `before`: the version that is installed. `news`: what is different in what it may ask for. */
-export type PluginOffer = { id: string; name: string; version: string; description: string; readme: string; does: string[]; asks: string[]; installed: boolean; before?: string; news: string[] };
+/** One line about how a plugin works. `code`: an address or a command, as it is. */
+export type PluginDetail = { name: string; says?: string; code?: string };
+export type PluginOffer = { id: string; name: string; version: string; description: string; readme: string; does: string[]; details: PluginDetail[]; asks: string[]; installed: boolean; before?: string; news: string[] };
 export type PluginShelf = { folder: string; offers: PluginOffer[]; broken: { id: string; why: string; installed: boolean }[] };
 
 /**

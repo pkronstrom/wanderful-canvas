@@ -2,7 +2,7 @@ import { type Dispatch, type SetStateAction, useState } from "react";
 import type { ModelsState } from "../shared.ts";
 import { messageOf, post } from "./api.ts";
 
-export const Gone = () => <main className="hin"><h1>Wanderful was restarted</h1><p>Run <code>wanderful</code> again to open this page.</p></main>;
+export const Gone = () => <main className="hin"><h1>This page has an old key</h1><p>Run <code>wanderful</code> again to open this page.</p></main>;
 
 export function SignIns({ state, setState }: { state: ModelsState; setState: Dispatch<SetStateAction<ModelsState | undefined>> }) {
   const [error, setError] = useState<string>();

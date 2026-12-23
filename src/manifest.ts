@@ -1,4 +1,5 @@
 import { UserError } from "./errors.ts";
+import type { PluginDetail as Detail } from "./shared.ts";
 import type { Attach, FileView, LinkRead, Manifest, ProgramWant, Want } from "./plugin-api.ts";
 
 /** One that was read and checked. */
@@ -132,3 +133,18 @@ export const seam = <To extends Attach["to"]>({ attaches }: Checked, to: To) => 
 export const filesOf = ({ attaches }: Checked): string[] => [...new Set(attaches.flatMap((one) => [one.run, ...("style" in one && one.style ? [one.style] : [])]))];
 /** Where it attaches, in plain words. */
 export const doesOf = ({ attaches }: Checked): string[] => attaches.map((one) => (one.to === "file.view" ? `Opens every box whose name ends in ${one.for.join(", ")}` : `Reads links to ${one.for.join(", ")}`));
+/**
+ * What it is tied to, by the names that plugin.json uses: the hooks it is called at, what agents get by it, and what it can reach once
+ * that is allowed. It is made from what was checked, so a plugin cannot say less than it does.
+ */
+export function detailsOf({ attaches, wants }: Checked): Detail[] {
+  return [
+    ...attaches.map((one): Detail => one.to === "file.view"
+      ? { name: "Hook file.view", says: `Shows and changes files that end in ${one.for.join(", ")}, in a sealed frame${one.new ? `. Adds “${one.new.label}” to the menu` : ""}` }
+      : { name: "Hook link.read", says: `Gets the text behind a link to ${one.for.join(", ")}, in a sealed process` }),
+    { name: "Tools for agents", says: `None. ${attaches.map((one) => (one.to === "file.view" ? "Agents work on the file itself, with the tools they have" : "Agents read the text it got, with the tools they have")).join(". ")}` },
+    ...Object.entries(wants).map(([name, want]): Detail => ("program" in want
+      ? { name: `Program ${name}`, code: `${want.program} ${want.words.join(" ")}` }
+      : want.web === true ? { name: `Web ${name}`, says: "An address that you give" } : { name: `Web ${name}`, code: want.web })),
+  ];
+}
