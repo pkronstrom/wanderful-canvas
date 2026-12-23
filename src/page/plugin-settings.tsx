@@ -4,6 +4,7 @@ import { Icon } from "./parts.tsx";
 import { get, messageOf, post } from "./api.ts";
 import { HERE } from "./look.ts";
 import { forgetPages, hostOf } from "./plugin.tsx";
+import { ServedModels } from "./served.tsx";
 
 type Call = (path: string, body?: unknown) => Promise<boolean>;
 
@@ -85,6 +86,7 @@ function Installed({ plugin: one, update, call }: { plugin: PluginInfo; update?:
       )}
       {one.types.map((type) => <Type key={type.id} plugin={one} type={type} call={call} />)}
       {one.wants.filter(({ name }) => !one.types.some(({ uses }) => uses.includes(name))).map((want) => <Want key={want.name} id={one.id} want={want} on={one.enabled} call={call} />)}
+      {one.serves && <ServedModels plugin={one.id} on={`${one.enabled} ${one.wants.map(({ on }) => on)}`} />}
       <About of={one} />
     </section>
   );

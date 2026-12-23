@@ -69,7 +69,8 @@ function SummaryWords({ words, usual, save }: { words?: string; usual: string; s
 export function HelperModels({ state, pick }: { state: ModelsState; pick(helpers: Helpers): void }) {
   const { helpers } = state;
   const { on, search, levels = {} } = helpers;
-  const providers = [...new Set(state.models.map((model) => model.provider))];
+  // The models of plugins do these jobs themselves in their own conversations: another one would have to take the place of the one that answers.
+  const providers = [...new Set(state.models.filter((model) => !model.served).map((model) => model.provider))];
   const by = (job: string, kind: "check" | "models") => providers.map((provider) => (
     <HelperPicker key={provider} job={job} provider={provider} state={state} chosen={{ model: helpers[kind]?.[provider], level: levels[kind]?.[provider] }}
       set={({ model, level }) => pick({ ...helpers, [kind]: without(helpers[kind], provider, model), levels: { ...levels, [kind]: without(levels[kind], provider, level) } })} />));
@@ -77,6 +78,7 @@ export function HelperModels({ state, pick }: { state: ModelsState; pick(helpers
     <section className="helpers">
       <h2>Helper models</h2>
       <p>Small, fast models do these jobs beside your conversations. A conversation uses the helper of its own provider.</p>
+      {state.models.some((model) => model.served) && <p>A model that a plugin runs on this computer does them itself, and only while it is running. It is never started for them.</p>}
       <section><b>Judging commands in Auto</b><small>Reads a command before it runs and asks you when it could do harm. It has 20 seconds, so much thinking can end in a question to you.</small>{by("Judging commands", "check")}</section>
       <section><b>Searching the web</b><small>Wanderful has no search engine of its own. This model searches with OpenAI and gives your agent a short answer with its sources.</small>
         {providers.includes("openai") ? <HelperPicker job="Searching the web" provider="openai" state={state} chosen={{ model: search, level: levels.search }} set={({ model, level }) => pick({ ...helpers, search: model, levels: { ...levels, search: level } })} /> : <small>Needs the sign-in for OpenAI.</small>}</section>
@@ -132,7 +134,7 @@ export function ModelPicker({ name, model, models, pick, none }: { name: string;
           // A model that cannot think says nothing about what is wanted from the next one.
           pick({ provider: next.provider, modelId: next.modelId, thinking: current && current.levels.length > 1 ? model?.thinking : undefined });
         }}>
-        <option value="" disabled={!none}>{none ?? "Pick a model"}</option>
+        <option value="" disabled={!none}>{none ?? (model ? `${model.modelId} is not there` : "Pick a model")}</option>
         {[...new Set(shown.map((item) => item.provider))].map((provider) => (
           <optgroup key={provider} label={shown.find((item) => item.provider === provider)!.from}>
             {shown.filter((item) => item.provider === provider).map((item) => <option key={item.modelId} value={keyOf(item)}>{item.name}</option>)}
