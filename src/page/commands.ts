@@ -27,7 +27,7 @@ export type Commands = {
   /** Adds a frame at a place, or changes its title or whether it is there. Can be undone. */
   setFrame(frame: Frame, place?: NodeLayout): void;
   /** Puts something on the map, or throws. The place comes from the map. */
-  addItem(made: Made, layout: NodeLayout, attach?: string): Promise<void>;
+  addItem(made: Made, layout: NodeLayout, attach: string | undefined, tab: string): Promise<void>;
   /** `based`: which content of its file was changed. Gives the new one, what somebody else wrote in between, or nothing when it failed. */
   editItem(id: string, text: string, based?: string): Promise<{ stamp?: string; theirs?: { text: string; stamp: string } } | undefined>;
   /** Gives the new content's hash, or nothing when it was not saved. */

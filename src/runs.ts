@@ -935,15 +935,17 @@ export class Project {
     const child = Bun.spawn(["/usr/bin/trash", path], { stdout: "ignore", stderr: "ignore" });
     if ((await child.exited) !== 0) throw new UserError("The file could not be moved to the Trash.");
   };
-  /** Takes a box off the canvas for good. Its file goes to the Trash when Wanderful made it. What agents were given stays in their conversations. */
+  /** Takes a box off the canvas for good. Its file goes to the Trash when Wanderful made it. Others are only not listed any more. What agents were given stays in their conversations. */
   async trashItem(id: string): Promise<void> {
     if (!this.items.get(id)?.removed) await this.removeItem(id, true);
     await this.inLine(async () => {
       const item = this.items.get(id)!;
       if (item.trashed || !item.removed) return;
       const path = this.boxes.binned(id);
+      const { own, path: had } = this.boxes.described(item);
+      if (!path && own && had) throw new UserError("Its file is not there any more, so nothing went to the Trash. It is under Settings, Removed.");
       if (path) await Project.trash(path);
-      await this.db.setItemTrashed(id);
+      await this.db.setItemTrashed(id, true);
       this.setItem({ ...item, trashed: true });
     });
   }
@@ -953,7 +955,12 @@ export class Project {
       const item = this.items.get(id);
       if (!item) throw new UserError("This is not here.");
       if (item.removed === removed) return;
-      if (item.trashed) throw new UserError("Its file is in the Trash of this computer. Put it back from there, and add it to the canvas.");
+      if (item.trashed) {
+        const { own, path } = this.boxes.described(item);
+        if (own && path) throw new UserError("Its file is in the Trash of this computer. Put it back from there, and add it to the canvas.");
+        await this.db.setItemTrashed(id, false);
+        item.trashed = undefined;
+      }
       if (removed) {
         await this.boxes.check(true); // what is in the file now is saved first
         await this.db.setItemRemoved(id, true);

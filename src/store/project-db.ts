@@ -447,8 +447,8 @@ export class ProjectDb {
   async setItem(item: Item): Promise<void> {
     await this.db.transaction((tx) => putVersion(tx, item));
   }
-  setItemTrashed(id: string) {
-    return this.db.run("UPDATE item SET trashed = 1 WHERE id = ?", id);
+  setItemTrashed(id: string, trashed: boolean) {
+    return this.db.run("UPDATE item SET trashed = ? WHERE id = ?", trashed ? 1 : 0, id);
   }
   setItemRemoved(id: string, removed: boolean) {
     return this.db.run("UPDATE item SET removed_at = ? WHERE id = ?", removed ? Date.now() : null, id);

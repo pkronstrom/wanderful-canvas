@@ -85,6 +85,12 @@ export function Sketch({ item, active, large }: { item: Item; active: boolean; l
       base.current = { hash, strokes: theirs };
       const next = open ? join(open.before, open.mine, theirs) : theirs;
       show(next);
+      // Undo takes back only what was drawn here.
+      if (open) {
+        const joined = (one: Stroke[]) => join(open.before, one, theirs);
+        setPast(({ done, undone }) => ({ done: done.map(joined), undone: undone.map(joined) }));
+        if (drawing.current) drawing.current.before = joined(drawing.current.before);
+      }
       if (!same(next, theirs)) timer.current = setTimeout(() => void save(), REST);
     }, () => !gone && !base.current && setFailed(true));
     return () => void (gone = true);
@@ -190,18 +196,17 @@ export function Sketch({ item, active, large }: { item: Item; active: boolean; l
   if (failed) return <p className="what">This sketch could not be loaded.</p>;
   if (!strokes) return <p className="what">Loading…</p>;
   return (
-    <div className={`sk ${large ? "large" : ""}`}>
+    <div className={`sk ${large ? "large" : ""}`} onKeyDown={(event) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") { event.preventDefault(); event.stopPropagation(); step(!event.shiftKey); }
+    }}>
       <svg ref={paper} className={erasing ? "erasing" : ""} viewBox={`0 0 ${PAPER.w} ${PAPER.h}`} tabIndex={0} role="img" aria-label={`${item.title}, a sketch. Draw on it with a pen or the mouse`}
-        onPointerDown={down} onPointerMove={moved} onPointerUp={up} onPointerCancel={up}
-        onKeyDown={(event) => {
-          if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") { event.preventDefault(); event.stopPropagation(); step(!event.shiftKey); }
-        }}>
+        onPointerDown={down} onPointerMove={moved} onPointerUp={up} onPointerCancel={up}>
         <rect width={PAPER.w} height={PAPER.h} fill="#fff" />
         {strokes.map((one) => <Line key={one.id} stroke={one} />)}
         <path ref={line} />
       </svg>
       {(active || large) && (
-        <div className="skt" role="toolbar" aria-label="Drawing">
+        <div className="skt" role="toolbar" aria-label="Drawing" onClick={(event) => { if (event.detail) paper.current?.focus({ preventScroll: true }); }}>
           {COLOURS.map((one, i) => <button key={one} className="dot" aria-pressed={!erasing && one === colour} aria-label={["Black", "Red", "Blue", "Green"][i]} title={["Black", "Red", "Blue", "Green"][i]} onClick={() => { setColour(one); setErasing(false); }}><i style={{ background: one }} /></button>)}
           <span className="gap" />
           {SIZES.map((one, i) => <button key={one} className="dot" aria-pressed={one === size} aria-label={["Thin", "Thick"][i]} title={["Thin", "Thick"][i]} onClick={() => { setSize(one); setErasing(false); }}><i className="nib" style={{ width: 5 + i * 6, height: 5 + i * 6 }} /></button>)}

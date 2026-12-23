@@ -68,3 +68,26 @@ test("a file that was in the project before never goes to the Trash", async () =
   await p.project.trashItem("m");
   expect([readFileSync(join(root, "mine.md"), "utf8"), p.map().items[0]!.trashed]).toEqual(["mine", true]);
 });
+
+test("what was put back from the Trash stays where it is, and nothing is called trashed that never went", async () => {
+  Project.trash = async (path) => renameSync(path, join(base, "trash.md"));
+  await note("a", "# Scrap");
+  await p.project.trashItem("a");
+  renameSync(join(base, "trash.md"), join(root, ".wanderful/Scrap.md"));
+  await p.project.close();
+  p = await openProject(base);
+  expect(existsSync(join(root, ".wanderful/Scrap.md"))).toBe(true);
+  // Its file was deleted in Finder first.
+  await note("b", "# Other");
+  rmSync(join(root, ".wanderful/Other.md"));
+  await expect(p.project.trashItem("b")).rejects.toThrow("nothing went to the Trash");
+  const b = () => p.map().items.find((one) => one.id === "b")!;
+  expect([b().removed, b().trashed ?? false]).toEqual([true, false]);
+  await p.project.removeItem("b", false);
+  expect(b().removed).toBe(false);
+  // A link has no file, so undo brings it back.
+  await p.project.addItem({ id: "l", kind: "link", text: "https://example.com/x" });
+  await p.project.trashItem("l");
+  await p.project.removeItem("l", false);
+  expect(p.map().items.find((one) => one.id === "l")!.trashed ?? false).toBe(false);
+});

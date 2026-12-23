@@ -453,7 +453,8 @@ export class Boxes {
     for (const row of this.rows.values()) {
       const item = this.host.items.get(row.itemId);
       // Removed just before a crash. One that is in the bin has nothing of ours left here.
-      if (item?.removed && row.mine && row.stamp && !this.folder.inBin(row.itemId, row.path) && !this.known(this.folder).some((one) => sameName(one) === sameName(row.path)) && (await this.folder.stamp(row.path).catch(() => undefined))?.hash === row.stamp.hash)
+      // One that went to the Trash and is here again was put back by the user.
+      if (item?.removed && !item.trashed && row.mine && row.stamp && !this.folder.inBin(row.itemId, row.path) && !this.known(this.folder).some((one) => sameName(one) === sameName(row.path)) && (await this.folder.stamp(row.path).catch(() => undefined))?.hash === row.stamp.hash)
         this.folder.toBin(row.itemId, row.path);
     }
     await this.settleAll();

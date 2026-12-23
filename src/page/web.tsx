@@ -20,12 +20,12 @@ export function WebPage({ item, large }: { item: Item; large?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const [failed, setFailed] = useState(false);
-  const [html, setHtml] = useState<string>();
+  const [html, setHtml] = useState<{ hash: string; text: string }>();
   const [size, setSize] = useState({ w: 0, h: 0 });
   const hash = item.file!.hash;
   useEffect(() => {
     let gone = false;
-    bytesOf(hash).then((bytes) => !gone && (setHtml(new TextDecoder().decode(bytes)), setFailed(false)), () => !gone && setFailed(true));
+    bytesOf(hash).then((bytes) => !gone && (setHtml({ hash, text: new TextDecoder().decode(bytes) }), setFailed(false)), () => !gone && setFailed(true));
     return () => void (gone = true);
   }, [hash]);
   useLayoutEffect(() => {
@@ -40,11 +40,11 @@ export function WebPage({ item, large }: { item: Item; large?: boolean }) {
   const scale = size.w / wide;
   return (
     <div ref={box} className={`web ${large ? "large" : ""}`} style={large ? undefined : { aspectRatio: phone ? "390/800" : `${DESK.w}/${DESK.h}` }} onDoubleClick={() => !large && act.openReader(item.id)}>
-      {html !== undefined && (large || size.w > 0) && (
+      {html?.hash === hash && (large || size.w > 0) && (
         <iframe key={hash} ref={frame} src="/frame" title={item.title} sandbox="allow-scripts" tabIndex={large ? 0 : -1}
           style={large ? { maxWidth: phone ? wide : undefined } : { width: wide, height: size.h / scale, transform: `scale(${scale})` }}
           // The frame has no address of its own that could be named here. Only this page can have put it there.
-          onLoad={() => frame.current?.contentWindow?.postMessage(html, "*")} />
+          onLoad={() => frame.current?.contentWindow?.postMessage(html.text, "*")} />
       )}
     </div>
   );

@@ -6,7 +6,7 @@ import { messageOf, SignedOut } from "./api.ts";
 import { type Choice, Menu, type MenuAt } from "./menu.tsx";
 import { useCommands } from "./commands.ts";
 import { FrameArea } from "./frame.tsx";
-import { align, allOnGrid, around, beside, type Box, clear, GRID, holds, inBand, nearest, organize, place, type Rect, route, settle, shift, snapped, spread, toGrid, wire, within } from "./layout.ts";
+import { align, allOnGrid, around, beside, type Box, clear, fits, GRID, holds, inBand, nearest, organize, place, type Rect, route, settle, shift, snapped, spread, toGrid, wire, within } from "./layout.ts";
 import { huesOf, nameOf, parentOf, useByConversation, useStable } from "./model.ts";
 import { TOUCH } from "./look.ts";
 import { type Blank, BlankNode, BlankReader, Node, WIDTH } from "./node.tsx";
@@ -140,9 +140,11 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
   const settled = settle(wanted);
   const rects = useStable(settled, JSON.stringify([...settled]));
   if (!drag) still.current = rects;
-  const shown = drag?.type === "node" ? carried([drag.id, ...drag.along], drag) : drag?.type === "area" && !drag.size ? carried(drag.along, drag) : drag?.type === "size" ? new Map(still.current).set(drag.id, drag.to) : rects;
+  /** Nothing gives way to what is dragged, but what arrives meanwhile has its place too. */
+  const held = drag ? new Map([...rects, ...still.current]) : rects;
+  const shown = drag?.type === "node" ? carried([drag.id, ...drag.along], drag) : drag?.type === "area" && !drag.size ? carried(drag.along, drag) : drag?.type === "size" ? new Map(held).set(drag.id, drag.to) : rects;
   /** Everything in its place, but `ids` as far away as something was dragged. */
-  function carried(ids: string[], { from, to }: { from: Rect; to: Rect }, all: ReadonlyMap<string, Rect> = still.current) {
+  function carried(ids: string[], { from, to }: { from: Rect; to: Rect }, all: ReadonlyMap<string, Rect> = held) {
     const next = new Map(all);
     for (const id of ids) next.set(id, { ...next.get(id)!, x: next.get(id)!.x + to.x - from.x, y: next.get(id)!.y + to.y - from.y });
     return next;
@@ -296,7 +298,10 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
       const box = el.getBoundingClientRect();
       return { x: (a!.clientX + b!.clientX) / 2 - box.left, y: (a!.clientY + b!.clientY) / 2 - box.top, distance: Math.max(1, Math.hypot(a!.clientX - b!.clientX, a!.clientY - b!.clientY)) };
     };
+    // A hand that rests beside a pen does not zoom.
+    const pen = (event: TouchEvent) => [...event.touches].some((one) => (one as Touch & { touchType?: string }).touchType === "stylus");
     const start = (event: TouchEvent) => {
+      if (pen(event)) return void (last = undefined);
       if (event.touches.length < 2) return;
       // Otherwise the browser zooms the whole page.
       if (event.cancelable) event.preventDefault();
@@ -388,7 +393,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
         const others = [...new Map([...latest.current, ...placed]).values()];
         const rect = snap ? snapped(clear(wanted, others), others) : clear(wanted, others);
         placed.set(id, rect);
-        await act.addItem({ ...what, pin: !to }, { id, x: Math.round(rect.x), y: Math.round(rect.y), open: true }, conversation?.id);
+        await act.addItem({ ...what, pin: !to }, { id, x: Math.round(rect.x), y: Math.round(rect.y), open: true }, conversation?.id, tab);
         made.push(id);
       } catch (error) {
         errors.push(error);
@@ -523,7 +528,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     const rect = clear({ ...at(from), w, h: 440 }, [...latest.current.values()]);
     try {
       const number = Math.max(0, ...state.items.map((item) => Number(/^Sketch (\d+)\.svg$/.exec(item.title)?.[1] ?? 0))) + 1;
-      await act.addItem(await newSketch(number), { id, x: Math.round(rect.x), y: Math.round(rect.y), w, open: true });
+      await act.addItem(await newSketch(number), { id, x: Math.round(rect.x), y: Math.round(rect.y), w, open: true }, undefined, tab);
       setActive(id);
       setTimeout(() => show(id), 80);
     } catch (error) {
@@ -534,7 +539,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     const id = crypto.randomUUID();
     const rect = clear({ ...at(from), w: ITEM_WIDTH, h: 120 }, [...latest.current.values()]);
     try {
-      await act.addItem({ kind: "note", text: "", pin: true }, { id, x: Math.round(rect.x), y: Math.round(rect.y), open: true });
+      await act.addItem({ kind: "note", text: "", pin: true }, { id, x: Math.round(rect.x), y: Math.round(rect.y), open: true }, undefined, tab);
       setActive(id);
       setFocusItem(id);
     } catch (error) {
@@ -703,7 +708,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
       return setDrag({ type: "node", id, ...start, from, to: from, along: group.has(id) ? [...group].filter((one) => one !== id && latest.current.has(one)) : [] });
     }
     // With a finger, a box that is not the current one does not hold the map still.
-    if (!target.closest(finger ? "input, textarea, .tools" : "[data-node], .tools")) setDrag({ type: "pan", ...start, from: cam.current });
+    if (!target.closest(finger ? "input, textarea, .tools" : "[data-node], input, textarea, .tools")) setDrag({ type: "pan", ...start, from: cam.current });
   };
   const over = (event: ReactPointer) => {
     mouse.current = { clientX: event.clientX, clientY: event.clientY };
@@ -777,7 +782,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
   };
   /** Puts boxes where they are wanted, as one, or as near to it as there is room. Nothing else moves. */
   const together = (mine: ReadonlyMap<string, Rect>, areasTo: ReadonlyMap<string, Rect> = new Map()) => {
-    const by = mine.size ? shift([...mine.values()], [...still.current].flatMap(([id, rect]) => (mine.has(id) ? [] : [rect]))) : { x: 0, y: 0 };
+    const by = mine.size ? shift([...mine.values()], [...held].flatMap(([id, rect]) => (mine.has(id) ? [] : [rect]))) : { x: 0, y: 0 };
     const further = ([id, rect]: [string, Rect]) => ({ id, ...spotFor({ ...rect, x: rect.x + by.x, y: rect.y + by.y }) });
     const places = new Map([...mine].map(further).map((node) => [node.id, node]));
     setBlanks((all) => all.map((blank) => { const to = places.get(blank.id); return to ? { ...blank, at: { x: to.x, y: to.y } } : blank; }));
@@ -851,7 +856,8 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
   const chosenRects = () => new Map(chosen.map((id) => [id, still.current.get(id)!]));
   const removeChosen = () => {
     const [talks, others] = [conversations, items].map((all) => all.filter((one) => group.has(one.id)).map((one) => one.id)) as [string[], string[]];
-    setBlanks((all) => all.filter((blank) => !group.has(blank.id)));
+    // A draft with words in it stays: taking it away could not be undone.
+    setBlanks((all) => all.filter((blank) => !group.has(blank.id) || localStorage.getItem(`draft:blank:${blank.id}`)?.trim()));
     if (talks.length + others.length) act.removeAll(talks, others);
     setGroup(new Set());
   };
@@ -883,7 +889,10 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     } else if (frame) {
       if (step) {
         const { along, inner } = inside(frame.id);
-        carry(along, { from: rect, to: { ...rect, x: rect.x + step[0]!, y: rect.y + step[1]! } }, [frame.id, ...inner]);
+        const [mine, others] = [along.map((one) => held.get(one)!), [...held].flatMap(([one, box]) => (along.includes(one) ? [] : [box]))];
+        let far = 1;
+        while (far < 500 && !fits(mine, others, step[0]! * far, step[1]! * far)) far++;
+        carry(along, { from: rect, to: { ...rect, x: rect.x + step[0]! * far, y: rect.y + step[1]! * far } }, [frame.id, ...inner]);
       } else if (event.key === "Delete" || event.key === "Backspace") act.setFrame({ ...frame, removed: true });
       else return;
       event.preventDefault();

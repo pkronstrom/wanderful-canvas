@@ -34,8 +34,10 @@ export function snapped(rect: Rect, others: Rect[]): Rect {
   return spots.sort((a, b) => away(a) - away(b)).find((at) => !others.some((item) => touches(at, item))) ?? rect;
 }
 /** How far boxes that move as one have to go on so that none is in the way of another. In steps of the grid, the nearest first. */
+/** Whether there is room for these when they go this far. */
+export const fits = (moving: Rect[], others: Rect[], x: number, y: number) => !moving.some((box) => others.some((item) => touches({ ...box, x: box.x + x, y: box.y + y }, item)));
 export function shift(moving: Rect[], others: Rect[]): { x: number; y: number } {
-  const free = (x: number, y: number) => !moving.some((box) => others.some((item) => touches({ ...box, x: box.x + x, y: box.y + y }, item)));
+  const free = (x: number, y: number) => fits(moving, others, x, y);
   if (free(0, 0)) return { x: 0, y: 0 };
   for (let far = 1; far <= 40; far++) {
     const spots: { x: number; y: number }[] = [];

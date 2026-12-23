@@ -178,9 +178,9 @@ export function ProjectView({ id }: { id: string }) {
         return setGoal({ id: conversation });
       }
       const isItem = now.current.state?.items.some((item) => item.id === conversation);
-      if (isItem) setReader(undefined);
-      if (now.current.reader && !isItem) setReader({ id: conversation });
-      else setGoal({ id: conversation });
+      if (now.current.reader && !isItem) return setReader({ id: conversation });
+      setReader(undefined);
+      setGoal({ id: conversation });
     };
     const lay = (nodes: NodeLayout[]) => {
       setState((old) => old && { ...old, layout: put(old.layout, nodes) });
@@ -227,12 +227,12 @@ export function ProjectView({ id }: { id: string }) {
         void set(frame, place);
         remember({ back: () => void set(before), forth: () => void set(frame) });
       },
-      addItem: async (made, layout, attach) => {
+      addItem: async (made, layout, attach, on) => {
         const { id: item } = layout;
         const [file, small] = await Promise.all([made.file && upload(id, made.file), made.small && upload(id, made.small)]);
         // The place comes first, so the box appears where it was dropped.
         setState((old) => old && { ...old, layout: put(old.layout, [layout]) });
-        await post(`projects/${id}/item`, { id: item, tab: now.current.tab, kind: made.kind, text: made.text, name: made.name, file, mime: made.file?.type, small, attach, from: made.from, pin: made.pin });
+        await post(`projects/${id}/item`, { id: item, tab: on, kind: made.kind, text: made.text, name: made.name, file, mime: made.file?.type, small, attach, from: made.from, pin: made.pin });
         void send("layout", { by: PAGE, nodes: [layout] });
         remember({ back: () => void send(`item/${item}/remove`), forth: () => void send(`item/${item}/restore`) });
       },
