@@ -31,7 +31,7 @@ export const ExchangeView = memo(function ExchangeView({ item, open, toggle, bra
   const markKey = JSON.stringify(marks);
   const stable = useRef({ key: "", marks });
   if (stable.current.key !== markKey) stable.current = { key: markKey, marks };
-  const tags = branches.map((branch) => <button key={branch.id} className="chip br" title={`Go to “${branch.name}”`} onClick={() => act.select(branch.id)}><Icon name="branch" />{branch.name}</button>);
+  const tags = branches.map((branch) => <button key={branch.id} className="chip br" title={`Go to “${branch.name}”`} onClick={() => act.select(branch.id)}><Icon name="branch" /><span>{branch.name}</span></button>);
   return (
     <article className={`ck ${open ? "op" : ""} ${known ? "" : "out"}`} data-ex={item.id} title={known ? undefined : "The current conversation does not know this"}>
       {wanted && <EditQuestion item={item} close={() => setEditing(false)} toBranch={onBranch && ((words) => { setEditing(false); onBranch(item.id, words); })} />}

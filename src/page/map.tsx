@@ -770,6 +770,14 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     const area = areas.get(id)!;
     return { along: within(area, still.current).filter((one) => !isLocked(one)), inner: [...areas].flatMap(([one, rect]) => (one !== id && holds(area, rect) ? [one] : [])) };
   };
+  /**
+   * In the bare look there is no title to take hold of. So a box that is not the chosen one is moved by any part of it, and the
+   * first click only chooses it. What needs an answer and what belongs to the frame work at once.
+   */
+  const isShut = (target: Element) => {
+    const id = target.closest<HTMLElement>("[data-node]")?.dataset.node;
+    return bare && !viewing && !!id && id !== active && latest.current.has(id) && !target.closest("input, textarea, select, .askbox, .hd button:not(.nt), .rz, .tall, .port, .draft");
+  };
   const down = (event: ReactPointer) => {
     endPress();
     press.current.fired = false;
@@ -814,7 +822,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     if (under && isLocked(under) && !target.closest("input, textarea, select, .fm, .on .ans, .on .nv, .on .sk")) return setDrag({ type: "pan", ...start, from: cam.current });
     const size = target.closest<HTMLElement>("[data-size]");
     const handle = target.closest<HTMLElement>("[data-drag]");
-    const id = size?.dataset.size ?? handle?.dataset.drag;
+    const id = size?.dataset.size ?? handle?.dataset.drag ?? (!finger && isShut(target) ? under : undefined);
     if (id && !target.closest("input, .ib")) {
       const from = latest.current.get(id)!;
       if (size) return setDrag({ type: "size", id, ...start, from, to: from });
@@ -879,7 +887,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
   const tall = (id: string) => isOpen(id) || conversations.some((one) => one.id === id);
   const sized = (id: string, { w, h }: Rect): NodeLayout => ({ ...layouts.get(id), id, ...(isOpen(id) ? { w, h } : { lowW: w, lowH: tall(id) ? h : undefined }) });
   /** What boxes have to go past when they are put down at `rects`: all others but the background and what they lie right on. */
-  const past = (ids: string[], rects: Rect[], on = isOn) => [...held].flatMap(([one, other]) => (ids.includes(one) || isBackground(layers.get(one)) || rects.some((rect) => on(rect, other)) ? [] : [other]));
+  const past = (ids: string[], rects: Rect[], on: typeof isOn = bare ? isOn : () => false) => [...held].flatMap(([one, other]) => (ids.includes(one) || isBackground(layers.get(one)) || rects.some((rect) => on(rect, other)) ? [] : [other]));
   const spotFor = ({ x, y }: Rect) => ({ x: Math.round(x), y: Math.round(y) });
   /** Stores one box, and the others where they are shown now, so nothing else moves when it is gone from its old place. */
   const keep = (rects: Map<string, Rect>, ...moved: NodeLayout[]) => {
@@ -975,7 +983,10 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     if (group.size && !target.closest(".tools")) setGroup(new Set());
     const id = target.closest<HTMLElement>("[data-node]")?.dataset.node;
     if (!target.closest("[data-node], .frame, .tools, .port, .cut, .hit") && active) return setActive(undefined);
-    if (id && id !== active && (conversations.some((item) => item.id === id) || items.some((item) => item.id === id)) && !target.closest("button, a, mark")) {
+    // Without a press of the mouse it comes from the keyboard, where the focus says already what is meant.
+    const shut = event.detail > 0 && isShut(target);
+    if (shut) { event.preventDefault(); event.stopPropagation(); }
+    if (id && id !== active && (conversations.some((item) => item.id === id) || items.some((item) => item.id === id)) && (shut || !target.closest("button, a, mark"))) {
       setFocusItem(undefined);
       setActive(id);
     }
@@ -1105,7 +1116,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
   });
   return (
     <>
-    <div className={`stage ${calm ? "calm" : ""} ${bare ? "bare" : ""} ${peek ? "peek" : ""}`} ref={stage} inert={covered} onPointerDown={down} onMouseDown={(event) => { const { type } = dragging.current ?? {}; if (type === "band" || (type === "pan" && (event.target as Element).closest(".locked"))) event.preventDefault(); }} onPointerMove={over} onPointerUp={up} onPointerCancel={up} onPointerOver={hover}
+    <div className={`stage ${calm ? "calm" : ""} ${bare ? "bare" : ""} ${bare && !viewing ? "lift" : ""} ${peek ? "peek" : ""}`} ref={stage} inert={covered} onPointerDown={down} onMouseDown={(event) => { const { type } = dragging.current ?? {}; if (type === "band" || (type === "pan" && (event.target as Element).closest(".locked"))) event.preventDefault(); }} onPointerMove={over} onPointerUp={up} onPointerCancel={up} onPointerOver={hover}
       onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = viewing ? "none" : "copy"; if (viewing) return; const to = targetAt(event); if (to !== overNode) setOver(to); }}
       onDragLeave={(event) => { if (!stage.current!.contains(event.relatedTarget as Element)) setOver(undefined); }}
       onDrop={(event) => {
@@ -1116,7 +1127,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
         event.preventDefault();
         void take(pieces, targetAt(event), event);
       }}
-      onClickCapture={click}
+      onClickCapture={click} onDragStart={(event) => { if (dragging.current) event.preventDefault(); }}
       onContextMenu={(event) => {
         // Marked words keep the browser's menu, with Copy in it. Some phones send this after the long press.
         if (press.current.fired || (event.button === 2 || event.ctrlKey ? getSelection()?.isCollapsed !== false && openMenu(event.target as Element, event, true) : (event.target as Element).closest(".hd, .is-image") || !(event.target as Element).closest("[data-node]"))) event.preventDefault();
