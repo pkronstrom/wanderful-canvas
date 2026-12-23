@@ -57,8 +57,8 @@ const SYSTEM = /^(?:\/dev\/(?:null|stdout|stderr)|(?:\/usr)?\/bin\/[\w+-][\w.+-]
 const around = (line: string, text: string) => line.split(text).slice(0, -1).map((_, i, all) => [all.slice(0, i + 1).join(text), line.slice(all.slice(0, i + 1).join(text).length + text.length)] as const);
 /** Where the single-quoted patterns of grep, rg and sed stand in a command, and scripts that only read. The shell changes nothing in them. */
 function patterns(line: string): [number, number][] {
-  // What is found can be put together to a path by the rest of the line.
-  if (/<<|#|\\'|\b(?:xargs|for|while|until|printf|parallel)\b|\bread\s|\$\(|`/.test(line.replace(/\|\s*python\d?\s+-c\s+'[^']*'/g, "")) || !onlyReads(line)) return [];
+  // What is found can be put together to a path by the rest of the line. A for loop gets nothing of it without $( or `.
+  if (/<<|#|\\'|\b(?:xargs|while|until|printf|parallel)\b|\bread\s|\$\(|`/.test(line.replace(/\|\s*python\d?\s+-c\s+'[^']*'/g, "")) || !onlyReads(line)) return [];
   const found: [number, number][] = [];
   let double = false;
   for (let at = 0; at < line.length; at++) {
@@ -78,7 +78,8 @@ const noSuchPlace = (line: string, piece: string) => {
   const top = /^\/([\w-][\w.-]*)(?:\/|$)/.exec(piece)?.[1];
   if (top === undefined || existsSync(`/${top}`) || /(?:^|\/)\.\.?(?:\/|$)|(?:^|\/)\.git(?:\/|$)/.test(piece) || reading("/", piece) === "secret") return false;
   const quoted = patterns(line);
-  return quoted.length > 0 && around(line, piece).every(([before]) => quoted.some(([from, to]) => before.length > from && before.length < to));
+  // Where a longer word only begins with it, that word is looked at by itself.
+  return quoted.length > 0 && around(line, piece).filter(([, after]) => !/^[\w-]/.test(after)).every(([before]) => quoted.some(([from, to]) => before.length > from && before.length < to));
 };
 /** The "anything" of a pattern, as in "<b>(.*?)</b>", which is not a list of hidden files. */
 const isPattern = (line: string, piece: string) => /^\.[*+]\??$/.test(piece) && around(line, piece).every(([before]) => /[^=\s$]\($/.test(before));
