@@ -1,3 +1,4 @@
+import { isBareLink } from "./link-card.tsx";
 import { chosenIn } from "../amount.ts";
 import { answerOf, copiesOf, wholeOf } from "./copy.ts";
 import { highest } from "./tall.tsx";
@@ -669,7 +670,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
   const comment = (from: { clientX: number; clientY: number }): Choice => ({ label: "Comment here", icon: "mark", run: () => setNote(noteAt({ tab, marks, paint, world: world.current!, zoom: zoomNow() }, from, "pin")) });
   /** False where the browser's own menu is the better one: words, links and fields. */
   const openMenu = (target: Element, from: { clientX: number; clientY: number }, mouse = false): boolean => {
-    if (target.closest("input, textarea, select, a, iframe, .tools, .port, .draft")) return false;
+    if (target.closest("input, textarea, select, a:not(.nt a), iframe, .tools, .port, .draft")) return false;
     const id = target.closest<HTMLElement>("[data-node]")?.dataset.node;
     const choose = (title: string, ...groups: (Choice | false | undefined)[][]) => {
       const shown = groups.map((group) => group.filter((choice) => !!choice).filter((choice) => !viewing || choice.reads)).filter((group) => group.length);
@@ -734,7 +735,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
       return choose(item.title, [
         canOpen(item, plugins) && { label: "Open full screen", icon: "full", reads: true, run: () => act.openReader(id) },
         item.kind === "link" && { label: "Open link", icon: "full", reads: true, run: () => void window.open(item.text, "_blank", "noopener,noreferrer") },
-        fold, size,
+        !isBareLink(item) && fold, size,
       ], [
         { label: "Attach to a new agent", icon: "chat", run: () => { const rect = latest.current.get(id)!; addBlank(undefined, { x: rect.x + rect.w + 110, y: rect.y }, [id]); } },
         comment(from),
@@ -922,9 +923,9 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     })?.id;
   };
   const isOpen = (id: string) => layouts.get(id)?.open ?? true;
-  /** Collapsed notes, files and pictures are only their title, so just their width can change. */
-  const tall = (id: string) => isOpen(id) || conversations.some((one) => one.id === id);
-  const sized = (id: string, { w, h }: Rect): NodeLayout => ({ ...layouts.get(id), id, ...(isOpen(id) ? { w, h } : { lowW: w, lowH: tall(id) ? h : undefined }) });
+  /** Collapsed notes, files and pictures are only their title, and some links are never more, so just their width can change. */
+  const tall = (id: string) => (isOpen(id) && !items.some((one) => one.id === id && isBareLink(one))) || conversations.some((one) => one.id === id);
+  const sized = (id: string, { w, h }: Rect): NodeLayout => ({ ...layouts.get(id), id, ...(isOpen(id) ? { w, ...(tall(id) && { h }) } : { lowW: w, lowH: tall(id) ? h : undefined }) });
   /** What boxes have to go past when they are put down at `rects`: all others but the background and what they lie right on. */
   const past = (ids: string[], rects: Rect[], on: typeof isOn = bare ? isOn : () => false) => [...held].flatMap(([one, other]) => (ids.includes(one) || isBackground(layers.get(one)) || rects.some((rect) => on(rect, other)) ? [] : [other]));
   const spotFor = ({ x, y }: Rect) => ({ x: Math.round(x), y: Math.round(y) });

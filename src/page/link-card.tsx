@@ -1,6 +1,12 @@
 import type { Item } from "../shared.ts";
 import { hostOf } from "./plugin.tsx";
 import { useFile } from "./item-file.ts";
+import { videoOf } from "../video.ts";
+
+/** A link of which only the address is there. That is its head then, and is not said again below. */
+export const isOnlyAddress = (item: Item) => item.kind === "link" && !item.file && !item.card && !item.sound && !item.problem && !videoOf(item.text);
+/** One with nothing to say about it either. It is one row, without a body. */
+export const isBareLink = (item: Item) => isOnlyAddress(item) && !item.hearing && !item.reading && !item.suggested;
 
 /** Where a link leads, whatever its words say. */
 function To({ address, children }: { address: string; children: React.ReactNode }) {

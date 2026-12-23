@@ -10,7 +10,7 @@ import type { Due } from "../path.ts";
 import { hostOf, PluginCard, PluginsContext, usePlugin } from "./plugin.tsx";
 import { isTable } from "./table.tsx";
 import { useFile } from "./item-file.ts";
-import { Address, LinkCard } from "./link-card.tsx";
+import { Address, isBareLink, isOnlyAddress, LinkCard } from "./link-card.tsx";
 import { useCommands, useViewing } from "./commands.ts";
 import { zIndexOf } from "./layout.ts";
 import { LockMark, MoreButton, RemoveButton } from "./menu.tsx";
@@ -66,7 +66,7 @@ function LinkBody({ item }: { item: Item }) {
         : address
           ? <button className="play poster" onClick={() => setPlaying(true)} aria-label="Play from YouTube" title="Play from YouTube"><img src={address} alt="" draggable={false} /><span><Icon name="play" /></span></button>
           : <button className="play" onClick={() => setPlaying(true)}><Icon name="play" />Play from YouTube</button>)}
-      <p className="what"><Address address={item.text} /></p>
+      {!isOnlyAddress(item) && <p className="what"><Address address={item.text} /></p>}
       <Sound item={item} />
       <Found item={item} />
     </>
@@ -280,6 +280,8 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, z, hidden, 
   const plugin = usePlugin(item);
   const opens = canOpen(item, useContext(PluginsContext));
   const open = layout?.open ?? true;
+  /** Always one row, whatever was chosen. It only opens for a question. */
+  const slim = isBareLink(item);
   const reading = useContext(ReaderContext) === id;
   const unsent = [...useContext(DueContext).values()].some((due) => due.some((one) => one.id === id && one.changed));
   const [text, setText] = useDraft(`item:${id}`);
@@ -293,7 +295,7 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, z, hidden, 
   // What was just added takes a question right away, except on a phone, where that would open the keyboard.
   const asking = !viewing && (asked || !!text || (focus && !TOUCH));
   useLayoutEffect(() => {
-    if (!asked || !open || !field.current || getSelection()?.isCollapsed === false) return;
+    if (!asked || !(open || slim) || !field.current || getSelection()?.isCollapsed === false) return;
     // A click in a note, a drawing or a page is for that.
     const now = document.activeElement;
     if (now !== field.current && now?.closest("[data-node]")?.getAttribute("data-node") === id && now.matches("input, textarea, iframe, svg")) return;
@@ -321,11 +323,11 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, z, hidden, 
   /** Words take no more room than they need. What is drawn fills the height that it was given. */
   const words = (item.kind === "note" && !plugin && !isPage(item) && !isSketch(item)) || (item.kind === "link" && (!!item.card || !videoOf(item.text)));
   return (
-    <section className={`node item is-${isSketch(item) ? "sketch" : isPage(item) ? "page" : item.kind} ${open ? "" : "low"} ${active ? "on" : ""} ${lit ? "lit" : ""} ${layout?.locked ? "locked" : ""}`} data-node={id} tabIndex={-1} aria-label={title} aria-current={active || undefined}
-      style={{ left: x, top: y, zIndex: zIndexOf(z), width: (open ? layout?.w : layout?.lowW) ?? (open && isPage(item) ? pageWidth(item) : ITEM_WIDTH), [words ? "maxHeight" : "height"]: open ? layout?.h : undefined, visibility: hidden ? "hidden" : undefined }}>
+    <section className={`node item is-${isSketch(item) ? "sketch" : isPage(item) ? "page" : item.kind} ${open && !slim ? "" : "low"} ${active ? "on" : ""} ${lit ? "lit" : ""} ${layout?.locked ? "locked" : ""}`} data-node={id} tabIndex={-1} aria-label={title} aria-current={active || undefined}
+      style={{ left: x, top: y, zIndex: zIndexOf(z), width: (open ? layout?.w : layout?.lowW) ?? (open && isPage(item) ? pageWidth(item) : ITEM_WIDTH), [words ? "maxHeight" : "height"]: open && !slim ? layout?.h : undefined, visibility: hidden ? "hidden" : undefined }}>
       <header className="hd" data-drag={id} onDoubleClick={() => opens && act.openReader(id)}>
         <Icon name={videoOf(item.text) && item.kind === "link" ? "play" : isSketch(item) ? "sketch" : isPage(item) ? "page" : ICON[item.kind]} />
-        <button className="nt" data-node-title={id} title={item.path ?? title} onClick={() => act.select(id)}>{!open && item.card ? <><span>{title}</span><small>{hostOf(item.text)}</small></> : title}</button>
+        {isOnlyAddress(item) ? <span className="nt"><a data-node-title={id} href={item.text} target="_blank" rel="noopener noreferrer" title={item.text} draggable={false}>{title}</a></span> : <button className="nt" data-node-title={id} title={item.path ?? title} onClick={() => act.select(id)}>{!open && item.card ? <><span>{title}</span><small>{hostOf(item.text)}</small></> : title}</button>}
         {open && item.pinned && <Pin id={id} />}
         {item.private && <Private />}
         {unsent && <span className="un" role="img" title="Changed. The agent hears of it with your next question" aria-label="Changed, not sent yet" />}
@@ -333,17 +335,17 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, z, hidden, 
           {!open && item.pinned && <Pin id={id} />}
           {layout?.locked ? <LockMark title={title} layout={layout} /> : <RemoveButton title={title} remove={() => act.removeItem(id)} />}
           <MoreButton title={title} />
-          {open && <AskButton title={title} on={asking} toggle={() => { toggle(); if (!active) act.select(id); }} />}
-          {!layout?.locked && <button className={`ib fold ${open ? "op" : ""}`} onClick={() => act.arrange([{ ...layout, id, open: !open }])} aria-expanded={open} aria-label={open ? "Collapse" : "Expand"} title={open ? "Collapse" : "Expand"}><Icon name="chev" /></button>}
+          {(open || slim) && <AskButton title={title} on={asking} toggle={() => { toggle(); if (!active) act.select(id); }} />}
+          {!layout?.locked && !slim && <button className={`ib fold ${open ? "op" : ""}`} onClick={() => act.arrange([{ ...layout, id, open: !open }])} aria-expanded={open} aria-label={open ? "Collapse" : "Expand"} title={open ? "Collapse" : "Expand"}><Icon name="chev" /></button>}
           {(open || viewing) && opens && <button className="ib" onClick={() => act.openReader(id)} aria-label={`Open ${title} full screen`} title="Open full screen"><Icon name="full" /></button>}
         </span>
       </header>
-      {open && (
+      {(open || slim) && (
         <>
           {item.suggested && !viewing && <p className="what sug">Every conversation should know this? <button className="lk" onClick={() => act.setPinned(id, true)}>Pin</button> <button className="lk" onClick={() => act.setPinned(id, false)}>No</button></p>}
-          <div className="ibody" {...(plugin || isSketch(item) || isPage(item) || item.kind === "image" ? {} : whole())}>
+          {!slim && <div className="ibody" {...(plugin || isSketch(item) || isPage(item) || item.kind === "image" ? {} : whole())}>
             {item.problem ? <Trouble item={item} /> : item.kind === "note" ? (reading ? <div className="nv" {...whole()} data-passage={item.id}><Markdown text={item.text} breaks /></div> : <NoteBody item={item} focus={focus && !hidden && !item.text} />) : isSketch(item) && !reading ? <Sketch item={item} active={active} /> : item.kind === "image" ? <Picture item={item} /> : item.kind === "link" ? <LinkBody item={item} /> : isPage(item) ? <WebPage item={item} /> : plugin ? <PluginCard item={item} plugin={plugin} covered={reading} /> : <FileBody item={item} />}
-          </div>
+          </div>}
           {asking && <div className={`qa ${text || picked ? "has" : ""}`}><form className="cp" onSubmit={(event) => { event.preventDefault(); void send(); }}>
             <textarea ref={field} rows={1} name="question" value={text} aria-label={`Ask about ${title}`} placeholder="Ask about this" onChange={(event) => { delete event.target.dataset.fresh; setText(event.target.value); }}
               {...slash.field} onPointerDown={(event) => delete event.currentTarget.dataset.fresh} onBlur={(event) => { delete event.target.dataset.fresh; slash.field.onBlur(); }}
@@ -353,8 +355,8 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, z, hidden, 
           </form>{modelRow}</div>}
         </>
       )}
-      {open && <TallHandle id={id} title={title} layout={layout} />}
-      <div className={`rz ${open ? "" : "side"}`} data-size={id} />
+      {open && !slim && <TallHandle id={id} title={title} layout={layout} />}
+      <div className={`rz ${open && !slim ? "" : "side"}`} data-size={id} />
     </section>
   );
 });
