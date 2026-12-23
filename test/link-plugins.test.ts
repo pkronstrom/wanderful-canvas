@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { UserError } from "../src/errors.ts";
 import { Plugins } from "../src/plugins.ts";
@@ -139,16 +139,32 @@ test("a program gets its words as they are, in an empty folder that is gone afte
   await expect(runProgram(join(bin, "gone"), [])).rejects.toThrow("could not be started");
 });
 
+test("a program that spoils its own folders harms nothing but itself", async () => {
+  const run = (name: string, script: string) => runProgram(make(name, script), []).then(({ printed }) => printed.trim(), (error) => (error instanceof UserError ? error.message : `raw: ${error}`));
+  expect(await run("gone", 'cd /; rm -rf "$OLDPWD" "$TMPDIR"; sleep 0.6; echo fine')).toBe("fine");
+  expect(await run("shut", 'mkdir "$TMPDIR/d"; chmod 000 "$TMPDIR/d"; sleep 1; echo fine')).toContain("too much");
+  expect(await run("stuck", "mkdir d; touch d/x; chmod 000 d; echo fine")).toContain("too much");
+  // What it left is old now, and still cannot be deleted.
+  const all = join(process.env.WANDERFUL_HOME!, "running");
+  const left = readdirSync(all);
+  expect(left.length).toBeGreaterThan(0);
+  for (const one of left) utimesSync(join(all, one), 1, 1);
+  expect(await run("next", "echo fine")).toBe("fine");
+  for (const one of left) for (const dir of ["work/d", "scratch/d"]) if (existsSync(join(all, one, dir))) chmodSync(join(all, one, dir), 0o700);
+}, 20_000);
+
 test("a program without end is stopped, with all that it started", async () => {
   const before = { ...PROGRAM };
   Object.assign(PROGRAM, { seconds: 1, size: 300_000 });
   await expect(runProgram(make("slow", `(sleep 3; echo x > ${join(base, "late.txt")}) & sleep 30`), [])).rejects.toThrow("too long");
+  // Here time should not be what stops them, also on a busy computer.
+  Object.assign(PROGRAM, { seconds: 20 });
   await expect(runProgram(make("loud", "yes"), [])).rejects.toThrow("too much");
   await expect(runProgram(make("wide", "mkdir a; yes > a/b"), [])).rejects.toThrow("too much");
   Object.assign(PROGRAM, before);
   await Bun.sleep(2500);
   expect(existsSync(join(base, "late.txt"))).toBe(false);
-}, 15_000);
+}, 45_000);
 
 mac("a plugin gets a program only when the user allowed it, and the one that was allowed", async () => {
   make("get-it", 'echo "$@"');

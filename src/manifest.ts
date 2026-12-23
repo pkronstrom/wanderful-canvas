@@ -80,6 +80,8 @@ function program(raw: Raw, about: { why: string; learns: string }): ProgramWant 
   if (!/^[A-Za-z0-9][\w.+-]*$/.test(name) || runsAnything(name)) throw new UserError("This plugin asks for a program that cannot be allowed.");
   if (!Array.isArray(raw.words) || raw.words.length > 40) throw new UserError("This plugin does not say with which words its program runs.");
   const line = raw.words.map((one) => words(one, "words for a program"));
+  // Its folder stands in Wanderful's own, so a few steps up are the files that say what is allowed.
+  if (line.some((one) => /(^|[^.])\.\.($|[^.])/.test(one))) throw new UserError("This plugin's program would leave its folder.");
   // What is left after the gaps are taken out has no brackets, so none is overlooked.
   if (line.some((one) => /[{}]/.test(one.replace(/\{\w+\}/g, "")))) throw new UserError("This plugin has a broken gap in the words for a program.");
   return { program: name, words: line, ...about };

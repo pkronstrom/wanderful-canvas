@@ -39,7 +39,7 @@ test("each want is one address or one program, with nothing hidden in it", () =>
 test("a program is a plain name with fixed words, and never one that runs anything it is given", () => {
   expect(tried(() => program())).toBe("fine");
   for (const name of ["/bin/ls", "../get", "./get", "get it", "get;it", "$(get)", "-get", "sh", "bash", "zsh", "Bash", "env", "sudo", "python3", "python3.12", "node", "bun", "osascript", "awk", "git", "make", "node22", "bash3", "ruby3.3", "lua-5.4", "nohup", "", 3]) expect([name, tried(() => program({ program: name }))]).toEqual([name, "refused"]);
-  for (const words of [undefined, "-J", [1], ["{"], ["{a b}"], ["{{address}"], ["a\nb"], [""], Array(41).fill("x")]) expect([words, tried(() => program({ words }))]).toEqual([words, "refused"]);
+  for (const words of [undefined, "-J", [1], ["{"], ["{a b}"], ["{{address}"], ["a\nb"], [""], ["-o", "../../../allowed.toml"], [".."], ["--out=../x"], ["x:..\\y"], Array(41).fill("x")]) expect([words, tried(() => program({ words }))]).toEqual([words, "refused"]);
   // A frame on the page never gets one.
   expect(() => read({ attaches: [view], wants: { it: { ...asks, program: "get-it", words: [] } } })).toThrow("reads links");
 });

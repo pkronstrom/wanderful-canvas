@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { accessSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
+import { accessSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { basename, delimiter, isAbsolute, join } from "node:path";
 import { UserError } from "./errors.ts";
 import { textOf } from "./items.ts";
@@ -44,7 +44,7 @@ export async function runProgram(program: string, words: string[], over?: AbortS
   // In Wanderful's own folder, where the commands of agents cannot reach. Among temporary files, one could put a link in the way of what the program writes.
   const all = privateDir(join(appDir(), "running"));
   // From when the app was stopped in the middle.
-  for (const one of readdirSync(all)) if (Date.now() - statSync(join(all, one)).mtimeMs > 3600_000) rmSync(join(all, one), { recursive: true, force: true });
+  for (const one of readdirSync(all)) if (Date.now() - lstatSync(join(all, one)).mtimeMs > 3600_000) away(join(all, one));
   const around = mkdtempSync(join(all, "p-"));
   const [dir, scratch] = [join(around, "work"), join(around, "scratch")];
   try {
@@ -57,7 +57,7 @@ export async function runProgram(program: string, words: string[], over?: AbortS
     if (!printed.trim() && !files.length) throw new UserError(`${name} found nothing, or did not work.`);
     return { printed, files };
   } finally {
-    rmSync(around, { recursive: true, force: true });
+    away(around);
   }
 }
 
@@ -95,9 +95,23 @@ function listen(child: ReturnType<typeof spawn>, name: string, tooMuch: () => bo
   });
 }
 
+/** What cannot be deleted stays, and stands in nobody's way. */
+function away(dir: string): void {
+  try {
+    rmSync(dir, { recursive: true, force: true });
+  } catch {}
+}
+
+/** The program can do anything to its folders at any moment, and an error here would end Wanderful. One that hides something has too much. */
 const sizeOf = (dir: string) => {
   let size = 0;
-  for (const one of readdirSync(dir, { recursive: true }) as string[]) {
+  let all: string[];
+  try {
+    all = readdirSync(dir, { recursive: true }) as string[];
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT" ? 0 : Infinity;
+  }
+  for (const one of all) {
     try {
       size += lstatSync(join(dir, one)).size;
     } catch {}
@@ -108,6 +122,7 @@ const sizeOf = (dir: string) => {
 /** Ordinary text files, not by way of a link to somewhere else. */
 function filesIn(dir: string, name: string): ProgramAnswer["files"] {
   if (sizeOf(dir) > PROGRAM.size) throw new UserError(`${name} wrote too much.`);
+  if (!existsSync(dir)) return [];
   return readdirSync(dir).sort().slice(0, PROGRAM.files).flatMap((one) => {
     let file: number;
     try {
