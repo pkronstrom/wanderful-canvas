@@ -66,7 +66,7 @@ export type Tokens = { fresh: number; reused: number; output: number };
 
 export type ItemKind = "note" | "link" | "image" | "file";
 /** `chars`: the length of a text. Missing for other files, and in those from before it was stored. */
-export type FileRef = { hash: string; mime: string; size: number; chars?: number };
+export type FileRef = { hash: string; mime: string; size: number; chars?: number; /** The text of a page that said nothing about itself for a preview. Its box starts closed. */ plain?: true };
 
 /** One canvas of a project. They share its folder. */
 export type Tab = { id: string; name: string; removed: boolean };
@@ -91,7 +91,7 @@ export type Item = {
   /** How much of it an agent gets. */
   gives: "all" | "part" | "name";
   /** Its text is being fetched, or why that did not work. Not stored. */
-  reading?: { problem?: string };
+  reading?: { problem?: string; /** It is for a preview, so the box stays one row meanwhile, and also when it fails. */ quiet?: true };
   /** A plugin knows where its sound is. `host`: when it is behind an address. `said`: what is said is in the text already. */
   sound?: SoundOffer & { said?: true };
   /** Its sound is on the way to text, or stopped there. Not stored with the box. */
@@ -149,6 +149,8 @@ export type PluginWant = {
   program?: { name: string; line: string; found?: string };
   /** It is asked only when the user wants the text of the sound. Without a program, from any public address. */
   sound?: true;
+  /** What the page of a link says about itself. `sites`: only of these, otherwise of any. `agents`: also links that agents add, without a click. */
+  page?: { sites?: string[]; agents: boolean };
 };
 /** One kind of link inside a plugin. `uses`: names of what it asks for. */
 export type PluginType = { id: string; name: string; shows: string; uses: string[]; on: boolean };

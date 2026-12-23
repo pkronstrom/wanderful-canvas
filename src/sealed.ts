@@ -82,7 +82,7 @@ async function run(start: Start, answer: Answers): Promise<Said | undefined> {
     if ("problem" in line) throw new UserError(String(line.problem).replace(/\s+/g, " ").slice(0, 300) || "It did not work.");
     if (!("done" in line)) return { done: undefined };
     const { title, text, card, sound } = (line.done ?? {}) as Partial<Said>;
-    if (typeof title !== "string" || typeof text !== "string" || !text.trim()) throw new UserError("It gave no text.");
+    if (typeof title !== "string" || typeof text !== "string" || (!text.trim() && card === undefined)) throw new UserError("It gave no text.");
     return { done: { title, text, ...(card !== undefined && { card }), ...(sound !== undefined && { sound }) } };
   };
   try {

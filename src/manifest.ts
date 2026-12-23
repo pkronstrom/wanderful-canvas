@@ -89,7 +89,7 @@ function linkTypes(raw: unknown): LinkType[] {
 }
 const linkRead = (raw: Raw): LinkRead => ({
   to: "link.read", run: pathIn(raw.run, ".js"),
-  for: names(raw.for, /^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/, 20, "This plugin does not say which sites it reads, as in youtube.com."),
+  for: names(raw.for, /^\*$|^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/, 20, "This plugin does not say which sites it reads, as in youtube.com."),
   ...(raw.types !== undefined && { types: linkTypes(raw.types) }),
 });
 /** The places where a plugin can attach. A new one is one entry here, its types in plugin-api.ts, and where it is called. */
@@ -124,6 +124,11 @@ function wants(raw: unknown): Record<string, Want> {
     if (!/^[a-z]{1,20}$/.test(name) || taken(name) || !isObject(want)) throw new UserError("This plugin asks for something without a proper name.");
     if ((want.web === undefined) === (want.program === undefined)) throw new UserError("Each thing that a plugin asks for is one web address or one program.");
     const about = { why: words(want.why, "reason"), learns: words(want.learns, "privacy note") };
+    if (want.gives === "page-data") {
+      // Only Wanderful fills it, with the link that is being read.
+      if (want.web !== "{address}") throw new UserError("What a page says about itself comes only from the link that is read: {address}.");
+      return [name, { web: "{address}" as const, ...about, gives: "page-data" as const }];
+    }
     if (want.gives !== undefined && want.gives !== "sound") throw new UserError(NEWER);
     const sound = want.gives && { gives: "sound" as const };
     if (want.program !== undefined) return [name, program(want, { ...about, ...sound })];
@@ -159,6 +164,7 @@ export function readManifest(text: string, installed = false): Checked {
   if (typeof from.id !== "string" || !PLUGIN_ID.test(from.id) || taken(from.id)) throw new UserError("This plugin's id does not work.");
   const made: Checked = { api: 2, id: from.id, name: words(from.name, "name", 60), version: words(from.version, "version", 30), description: words(from.description, "description"), attaches: attaches(from.attaches), wants: wants(from.wants) };
   if (Object.values(made.wants).some((want) => "program" in want || want.gives) && !seam(made, "link.read")) throw new UserError("Only a plugin that reads links can ask for a program or for sound.");
+  if (readsAny(made) && !Object.values(made.wants).some(({ gives }) => gives === "page-data")) throw new UserError("Only a plugin that asks for what a page says about itself can read links to any site.");
   if (typesOf(made).some(({ uses }) => uses.some((name) => !Object.hasOwn(made.wants, name)))) throw new UserError("A type of link of this plugin uses something that the plugin does not ask for.");
   return made;
 }
@@ -166,12 +172,15 @@ export function readManifest(text: string, installed = false): Checked {
 export const seam = <To extends Attach["to"]>({ attaches }: Checked, to: To) => attaches.find((one): one is Extract<Attach, { to: To }> => one.to === to);
 /** The kinds of links that can be switched on and off by themselves. */
 export const typesOf = (manifest: Checked): LinkType[] => seam(manifest, "link.read")?.types ?? [];
+/** Whether it also reads links that no plugin names the site of. */
+export const readsAny = (manifest: Checked): boolean => seam(manifest, "link.read")?.for.includes("*") === true;
+const sitesOf = (sites: string[]) => { const named = sites.filter((one) => one !== "*").join(", "); return !sites.includes("*") ? named : named ? `${named}, and any other web page` : "any web page"; };
 /** The files that a plugin is made of, besides plugin.json and its README. */
 export const filesOf = ({ attaches }: Checked): string[] => [...new Set(attaches.flatMap((one) => [one.run, ...("style" in one && one.style ? [one.style] : [])]))];
 /** Where it attaches, in plain words. */
 export const doesOf = ({ attaches }: Checked): string[] => attaches.flatMap((one) => (one.to === "file.view"
   ? [`Opens every box whose name ends in ${one.for.join(", ")}`, ...(one.readOnly ? [`Only reads ${one.readOnly.join(", ")}, and never changes these files. Gets them up to ${MAX_READ_ONLY / 1e6} MB`] : [])]
-  : [`Reads links to ${one.for.join(", ")}`]));
+  : [`Reads links to ${sitesOf(one.for)}`]));
 /** What agents get by it. */
 function agentsGet(one: Attach): string {
   if (one.to === "link.read") return "Agents read the text it got, with the tools they have";
@@ -193,11 +202,12 @@ export function detailsOf({ attaches, wants }: Checked): Detail[] {
   return [
     ...attaches.map((one): Detail => one.to === "file.view"
       ? { name: "Hook file.view", says: `${showsOf(one)}${one.new ? `. Adds “${one.new.label}” to the menu` : ""}` }
-      : { name: "Hook link.read", says: `Gets the text behind a link to ${one.for.join(", ")}, in a sealed process` }),
+      : { name: "Hook link.read", says: `Gets the text behind a link to ${sitesOf(one.for)}, in a sealed process` }),
     ...attaches.flatMap((one) => ("types" in one ? (one.types ?? []) : [])).map(({ name, shows, uses }): Detail => ({ name: `Type ${name}`, says: `${shows}. Uses ${uses.join(", ") || "nothing"}` })),
     { name: "Tools for agents", says: `None. ${attaches.map(agentsGet).join(". ")}` },
     ...Object.entries(wants).map(([name, want]): Detail => ("program" in want
       ? { name: `Program ${name}`, code: `${want.program} ${want.words.join(" ")}` }
+      : want.gives === "page-data" ? { name: `Web ${name}`, says: "Only the page of the link that is read: what it says about itself for machines, and a picture that it names" }
       : want.web === "any" ? { name: `Web ${name}`, says: "Any public https address, only for sound, and only when you press Transcribe or say yes to an agent" }
       : want.web === true ? { name: `Web ${name}`, says: "An address that you give" } : { name: `Web ${name}`, code: want.web })),
   ];

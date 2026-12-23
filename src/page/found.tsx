@@ -37,10 +37,10 @@ function useText(ref: FileRef | undefined): { text?: string; failed?: boolean } 
   return got && got.hash === hash ? got : {};
 }
 
-/** Under a card: whether its text is being fetched, what went wrong, and the way to all of it. */
+/** Under a card: whether its text is being fetched, what went wrong, and the way to all of it. The preview of a page is smaller: it opens like any box. */
 export function LinkState({ item }: { item: Item }) {
   const act = useCommands();
-  return <><Reading item={item} /><Sound item={item} />{textRef(item) && <p className="what"><button className="lk" onClick={() => act.openReader(item.id)}>{item.sound?.said ? "Read what is said" : "Read the text"}</button></p>}</>;
+  return <><Reading item={item} /><Sound item={item} />{textRef(item) && (!item.card?.page || item.sound?.said) && <p className="what"><button className="lk" onClick={() => act.openReader(item.id)}>{item.sound?.said ? "Read what is said" : "Read the text"}</button></p>}</>;
 }
 function Reading({ item }: { item: Item }) {
   const act = useCommands();

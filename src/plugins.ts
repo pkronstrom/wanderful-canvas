@@ -3,21 +3,22 @@ import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, open
 import { dirname, join } from "node:path";
 import { UserError } from "./errors.ts";
 import { type CheckedCard, readCard } from "./cards.ts";
-import { asksOf, hostOf, quoted } from "./consent.ts";
+import { asksOf, hostOf, previewsBy, quoted, usedOf } from "./consent.ts";
 import { imageType } from "./items.ts";
 import type { Drawn } from "./drawn.ts";
-import { changesOf, type Checked, checkAddress, detailsOf, doesOf, filesOf, PLUGIN_ID as ID, readManifest, seam, typesOf } from "./manifest.ts";
+import { changesOf, type Checked, checkAddress, detailsOf, doesOf, filesOf, PLUGIN_ID as ID, readManifest, readsAny, seam, typesOf } from "./manifest.ts";
 import type { Answer, Want, WebAnswer } from "./plugin-api.ts";
 import { fillWords, findProgram, runForSound, runProgram } from "./programs.ts";
-import type { LinkFound } from "./readable.ts";
+import type { LinkFound, PageOf, Reader } from "./readable.ts";
 import { runSealed } from "./sealed.ts";
 import { soundFromWeb } from "./services/fetch.ts";
 import type { Place, Source } from "./services/jobs.ts";
 import { type PluginAnswer, type PluginInfo, type PluginOffer, type PluginShelf, type PluginWant, type SoundOffer, viewOf } from "./shared.ts";
+import { videoOf } from "./video.ts";
 import { appDir, privateDir } from "./store/paths.ts";
 
-/** What the user chose. `types`: only those that were switched, because all others are on. Kept outside the plugin, which can be replaced. `at`: the program that was allowed. `from`: the folder it came from, unless that is the one that comes with Wanderful. `agents`: the line for agents that the user agreed to, word for word, or "" after a no. `on`: missing until the user decided. */
-type Choice = { agents?: string; enabled: boolean; from?: string; wants: Record<string, { on?: boolean; address?: string; key?: string; at?: string }>; types?: Record<string, boolean> };
+/** What the user chose. `types`: only those that were switched, because all others are on. Kept outside the plugin, which can be replaced. `at`: the program that was allowed. `agents`: pages of links from agents load by themselves, which the user chose apart from `on`. `from`: the folder it came from, unless that is the one that comes with Wanderful. `agents`: the line for agents that the user agreed to, word for word, or "" after a no. `on`: missing until the user decided. */
+type Choice = { agents?: string; enabled: boolean; from?: string; wants: Record<string, { on?: boolean; address?: string; key?: string; at?: string; agents?: boolean }>; types?: Record<string, boolean> };
 
 const MAX_CODE = 3_000_000;
 const MAX_ANSWER = 3_000_000;
@@ -78,6 +79,11 @@ const isTypeOn = (choice: Choice | undefined, id: string) => choice?.types?.[id]
 const isUsed = (manifest: Checked, choice: Choice | undefined, name: string) => {
   const using = typesOf(manifest).filter(({ uses }) => uses.includes(name));
   return !using.length || using.some(({ id }) => isTypeOn(choice, id));
+};
+/** The address of a page that a plugin may read. A public page needs no port and no name to sign in with, and a program should not be led to something else with them. */
+const pageAt = (address: string): URL | undefined => {
+  const url = URL.parse(address);
+  return url && /^https?:$/.test(url.protocol) && !url.port && !url.username && !url.password ? url : undefined;
 };
 const siteIs = (host: string, sites: string[]) => sites.some((site) => host === site || host.endsWith(`.${site}`));
 
@@ -150,14 +156,16 @@ export class Plugins {
       wants,
     };
   }
-  private wants({ wants }: Checked, choice: Choice | undefined): PluginWant[] {
+  private wants(manifest: Checked, choice: Choice | undefined): PluginWant[] {
+    const { wants } = manifest;
     return Object.entries(wants).map(([name, want]) => {
       const mine = choice?.wants[name];
-      const about = { name, why: want.why, learns: want.learns, needsKey: false, hasKey: false, ...(mine?.on === false && { refused: true as const }), ...(want.gives && { sound: true as const }) };
+      const about = { name, why: want.why, learns: want.learns, needsKey: false, hasKey: false, ...(mine?.on === false && { refused: true as const }), ...(want.gives === "sound" && { sound: true as const }) };
       if ("program" in want) {
         const found = findProgram(want.program);
         return { ...about, on: !!found && mine?.on === true && mine.at === found, program: { name: want.program, line: want.words.join(" "), found } };
       }
+      if (want.gives === "page-data") return { ...about, on: mine?.on === true, page: { ...(!readsAny(manifest) && { sites: seam(manifest, "link.read")!.for }), agents: mine?.on === true && mine.agents === true } };
       if (want.web === "any") return { ...about, on: mine?.on === true };
       const at = mine?.address ?? (want.web === true ? undefined : want.web);
       return { ...about, address: at, needsKey: !!at?.includes("{key}"), hasKey: !!mine?.key, on: mine?.on === true };
@@ -295,8 +303,9 @@ export class Plugins {
     const asked = (name: string) => asks.wants.find((want) => want.name === name);
     if (stamp !== now.stamp || ![...yes, ...no].every(asked) || (agents !== undefined && !asks.agents)) throw new UserError(CHANGED);
     const wants = { ...choice.wants };
-    for (const name of yes) wants[name] = { ...wants[name], on: true, at: asked(name)!.program?.found };
-    for (const name of no) wants[name] = { ...wants[name], on: false, at: undefined };
+    // Links from agents are never a part of this answer: the user chooses that by itself.
+    for (const name of yes) wants[name] = { ...wants[name], on: true, at: asked(name)!.program?.found, agents: undefined };
+    for (const name of no) wants[name] = { ...wants[name], on: false, at: undefined, agents: undefined };
     return { ...choice, enabled: true, wants, ...(agents !== undefined && { agents: agents ? now.agents!.says : "" }) };
   }
   /** Refuses to allow something that the page showed otherwise. */
@@ -305,7 +314,7 @@ export class Plugins {
   }
 
   /** One choice by itself. Switching on allows nothing. `key`: an empty one takes it away, none leaves it. */
-  choose(id: string, wanted: { enabled?: boolean; agents?: boolean; want?: { name: string; on?: boolean; address?: string; key?: string }; type?: { id: string; on: boolean } }): void {
+  choose(id: string, wanted: { enabled?: boolean; agents?: boolean; want?: { name: string; on?: boolean; address?: string; key?: string; agents?: boolean }; type?: { id: string; on: boolean } }): void {
     const manifest = this.manifest(id);
     const choice = this.choices()[id] ?? { enabled: false, wants: {} };
     const line = agentsOf(manifest);
@@ -320,7 +329,7 @@ export class Plugins {
       choice.types = { ...choice.types, [type]: on };
     }
     if (wanted.want) {
-      const { name, on, address, key } = wanted.want;
+      const { name, on, address, key, agents } = wanted.want;
       const known = Object.hasOwn(manifest.wants, name) ? manifest.wants[name]! : undefined;
       if (!known) throw new UserError("This plugin does not ask for that.");
       const mine = choice.wants[name] ?? {};
@@ -328,6 +337,11 @@ export class Plugins {
         const at = findProgram(known.program);
         if (on && !at) throw new UserError(`${known.program} is not installed on this computer.`);
         if (on !== undefined) Object.assign(mine, { on, at: on ? at : undefined });
+      } else if (known.gives === "page-data") {
+        // Forbidding takes this along, so that a later yes to the plugin does not bring it back.
+        if (on !== undefined) Object.assign(mine, { on, agents: undefined });
+        if (agents && (!mine.on || !readsAny(manifest))) throw new UserError("Allow previews first.");
+        if (agents !== undefined) mine.agents = agents;
       } else if (known.web === "any") {
         if (on !== undefined) mine.on = on;
       } else {
@@ -370,26 +384,44 @@ export class Plugins {
    * Who reads this link: the first plugin that is on and attaches to its site. One that asks for something, and may do nothing of it,
    * is left out, so that the link is read as if it were not there. So is one whose types are all off.
    */
-  reader(address: string): { name: string; read(): Promise<LinkFound | undefined> } | undefined {
-    const url = URL.parse(address);
-    // A public page needs no port and no name to sign in with, and a program should not be led to something else with them.
-    if (!url || !/^https?:$/.test(url.protocol) || url.port || url.username || url.password) return undefined;
-    const choices = this.choices();
-    const allowed = ({ id, wants }: PluginInfo) => wants.filter(({ name, on }) => on && isUsed(this.manifest(id), choices[id], name)).map(({ name }) => name);
+  reader(address: string): (Reader & { id: string }) | undefined {
+    const url = pageAt(address);
+    if (!url) return undefined;
     const one = this.list().find((one) => {
       const types = one.types.filter(({ on }) => on);
       if (!one.enabled || !siteIs(url.hostname, seam(this.manifest(one.id), "link.read")?.for ?? []) || (one.types.length && !types.length)) return false;
-      return !one.wants.length || types.some(({ uses }) => !uses.length) || allowed(one).length > 0;
+      return !one.wants.length || types.some(({ uses }) => !uses.length)  || usedOf(one).some(({ on }) => on);
     });
-    if (!one) return undefined;
+    return one && this.readerOf(one, url);
+  }
+  /** Who makes a preview of any other page, when nobody who knows its site gave something. A video is shown as one. */
+  previewer(address: string): Reader | undefined {
+    const [url, one] = [pageAt(address), this.list().find(previewsBy)];
+    return url && one && !videoOf(address) && this.reader(address)?.id !== one.id ? this.readerOf(one, url, true) : undefined;
+  }
+  /** What is known before a link is read. `quiet`: only for a preview. `agents`: also when an agent added it, because the user chose that for the one plugin that reads it. */
+  previewed(address: string): { quiet: boolean; agents: boolean } | undefined {
+    const one = this.list().find(previewsBy);
+    if (!one || !pageAt(address) || videoOf(address)) return undefined;
+    const named = this.reader(address);
+    // A program would get this address too, and that is more than what the user chose.
+    const own = named?.id === one.id && !one.wants.some(({ on, program }) => on && program);
+    return { quiet: !named, agents: previewsBy(one)!.page!.agents && (!named || own) };
+  }
+  /** `any`: the plugin does not name this site. Then it may only look at the page, and cannot tell its services about the link. */
+  private readerOf(one: PluginInfo, url: URL, any = false): Reader & { id: string } {
     const { id, name, types } = one;
-    return { name, read: async () => {
+    const may = usedOf(one).filter(({ on, page }) => on && (!any || page)).map(({ name }) => name);
+    return { id, name, read: async (page) => {
       const code = readPart(join(this.dir, id), seam(this.manifest(id), "link.read")!.run);
       if (!code) throw new UserError("Its script is not there any more.");
-      const said = await runSealed({ code, address: url.href, may: allowed(one), types: types.filter(({ on }) => on).map(({ id }) => id) }, (what, values, over) => this.answer(id, what, values, url.href, over));
+      const said = await runSealed({ code, address: url.href, may, types: types.filter(({ on }) => on).map(({ id }) => id) }, async (what, values, over) => {
+        if (any && !may.includes(what)) throw new UserError("Here the plugin may only ask for what the page says about itself.");
+        return this.answer(id, what, values, url.href, over, page);
+      });
       if (!said) return undefined;
       const [card, sound] = [readCard(said.card), this.offered(id, said.sound)];
-      return { title: said.title, text: said.text, ...(card && { card: await this.withPicture(id, card) }), ...(sound && { sound }) };
+      return { title: said.title, text: said.text, ...(card && { card: await this.withPicture(id, card, any ? may : undefined, page) }), ...(sound && { sound }) };
     } };
   }
   /** The sound that a script offers, if it is something that the plugin may ask the user for. */
@@ -398,7 +430,7 @@ export class Plugins {
     const { want: name, values = {}, length } = raw as Record<string, unknown>;
     const { wants } = this.manifest(id);
     const want = typeof name === "string" && Object.hasOwn(wants, name) ? wants[name]! : undefined;
-    if (!want?.gives || typeof values !== "object" || values === null) return undefined;
+    if (want?.gives !== "sound" || typeof values !== "object" || values === null) return undefined;
     const all = Object.entries(values);
     if (all.length > 10 || !all.every(([gap, value]) => /^\w{1,40}$/.test(gap) && typeof value === "string" && value.length <= 2000)) return undefined;
     const known = typeof length === "number" && length > 0 && length < 1e6;
@@ -414,7 +446,7 @@ export class Plugins {
     const { wants } = this.manifest(id);
     const want = Object.hasOwn(wants, name) ? wants[name]! : undefined;
     const url = URL.parse(address);
-    if (!want?.gives || !url || url.port || url.username || url.password || !siteIs(url.hostname, seam(this.manifest(id), "link.read")?.for ?? [])) throw new UserError(`${one.name} cannot get this sound. Read the link again.`);
+    if (want?.gives !== "sound" || !url || url.port || url.username || url.password || !siteIs(url.hostname, seam(this.manifest(id), "link.read")?.for ?? [])) throw new UserError(`${one.name} cannot get this sound. Read the link again.`);
     const mine = one.wants.find((one) => one.name === name)!;
     if (mine.program && !mine.program.found) throw new UserError(`${mine.program.name} is not installed on this computer. ${one.name} needs it to get the sound.`);
     if (!mine.on || !isUsed(this.manifest(id), this.choices()[id], name)) throw new UserError(`${one.name} may not get the sound yet. Allow “${want.why}” in Settings, Plugins.`);
@@ -429,15 +461,25 @@ export class Plugins {
     return runForSound(program.at, words, dir, over);
   }
   /** Gets the picture of a card like anything else that the plugin asks for. Without it, the card is only plainer. */
-  private async withPicture(id: string, { picture, ...card }: CheckedCard): Promise<NonNullable<LinkFound["card"]>> {
+  private async withPicture(id: string, { picture, ...card }: CheckedCard, only?: string[], page?: PageOf): Promise<NonNullable<LinkFound["card"]>> {
+    if (picture && only && !only.includes(picture.want)) return card;
+    if (picture && page && this.isPage(id, picture.want)) {
+      this.checkPage(id, picture.want);
+      const bytes = await page.picture(picture.values?.address ?? "").catch((error) => void whyOf(error));
+      return bytes ? { ...card, picture: bytes } : card;
+    }
     const got = picture && (await this.ask(id, picture.want, picture.values ?? {}).catch((error) => void whyOf(error)));
     return got && "mime" in got ? { ...card, picture: new Uint8Array(Buffer.from(got.data, "base64")) } : card;
   }
   /** What the script of a link reader asks for: a program that the user allowed, or an address as in `ask`. */
-  private async answer(id: string, name: string, values: Record<string, unknown>, address: string, over: AbortSignal): Promise<Answer> {
+  private async answer(id: string, name: string, values: Record<string, unknown>, address: string, over: AbortSignal, page?: PageOf): Promise<Answer> {
     const { wants } = this.manifest(id);
     const want = Object.hasOwn(wants, name) ? wants[name]! : undefined;
-    if (want?.gives) throw new UserError("Sound is only offered, and never asked for.");
+    if (page && this.isPage(id, name)) {
+      this.checkPage(id, name);
+      return { json: await page.data() };
+    }
+    if (want?.gives === "sound") throw new UserError("Sound is only offered, and never asked for.");
     if (!want || !("program" in want)) return this.ask(id, name, values);
     const words = fillWords(want.words, values, address);
     const wait = Plugins.programs;
@@ -453,6 +495,15 @@ export class Plugins {
     } finally {
       done();
     }
+  }
+  private isPage(id: string, name: string): boolean {
+    const { wants } = this.manifest(id);
+    return Object.hasOwn(wants, name) && wants[name]!.gives === "page-data";
+  }
+  /** Looked at again each time, because the user may have forbidden it meanwhile. */
+  private checkPage(id: string, name: string): void {
+    const one = this.list().find((one) => one.id === id && one.enabled);
+    if (!one || !usedOf(one).some((want) => want.on && want.name === name)) throw new UserError("This plugin may not do that. See Settings, Plugins.");
   }
   private static programs: Promise<void> = Promise.resolve();
 
@@ -477,7 +528,7 @@ export class Plugins {
     const choice = this.choices()[id];
     const want = Object.hasOwn(manifest.wants, name) ? manifest.wants[name]! : undefined;
     const mine = choice?.wants[name];
-    if (want && ("program" in want || want.web === "any")) throw new UserError("This plugin may not do that here.");
+    if (want && ("program" in want || want.gives)) throw new UserError("This plugin may not do that here.");
     if (want && choice?.enabled && !isUsed(manifest, choice, name)) throw new UserError("This type of link is switched off. See Settings, Plugins.");
     const template = mine?.address ?? (want?.web === true ? undefined : want?.web);
     if (!want || !choice?.enabled || !mine?.on || !template) throw new UserError("This plugin may not do that. See Settings, Plugins.");

@@ -27,7 +27,7 @@ test("many wishes for the same program or site become one line, and nothing is l
 test("every program, site and note of the plugins that come along stands in the lines", () => {
   for (const id of ["github", "link-cards", "podcast", "video-transcript", "geo-map"]) {
     const raw = Object.entries(JSON.parse(readFileSync(join(import.meta.dir, "../plugins", id, "plugin.json"), "utf8")).wants as Record<string, { web?: string | true; program?: string; words?: string[]; learns: string; gives?: string }>);
-    const wants = raw.map(([name, { web: at, program: tool, words, learns, gives }]) => (tool ? { ...program(name, tool, learns), program: { name: tool, line: words!.join(" "), found: `/bin/${tool}` } } : { ...web(name, typeof at === "string" && !gives ? at : undefined, learns), ...(gives && { sound: true as const }) }));
+    const wants = raw.map(([name, { web: at, program: tool, words, learns, gives }]) => (tool ? { ...program(name, tool, learns), program: { name: tool, line: words!.join(" "), found: `/bin/${tool}` } } : { ...web(name, typeof at === "string" && !gives ? at : undefined, learns), ...(gives === "sound" && { sound: true as const }), ...(gives === "page-data" && { page: { agents: false } }) }));
     const { wants: asked } = asksOf({ ...all, wants });
     const lines = linesOf(asked);
     const text = said(asked).join("\n");
