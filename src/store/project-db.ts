@@ -213,6 +213,10 @@ const UPGRADES: Upgrade[] = [
 /** As stored in allow_changes, which began as a yes or no. */
 const MODES: readonly Mode[] = ["ask", "edits", "auto"];
 
+/** How much of a box went along, as stored in `named`, which began as a yes or no. */
+const HOW: readonly Pick<Given, "named" | "listed" | "card" | "whole">[] = [{}, { named: true }, { whole: true }, { card: true }, { named: true, listed: true }];
+const howOf = ({ listed, named, whole, card }: Given) => (listed ? 4 : named ? 1 : card ? 3 : whole ? 2 : 0);
+
 /** The only layout so far. Others keep their own places. */
 const LAYOUT = "fragments";
 
@@ -516,7 +520,7 @@ export class ProjectDb {
     );
     return rows.map((row) => ({
       used: used.filter((one) => one.exchange_id === row.id).map((one) => ({
-        id: one.item_id as string, kind: one.kind as ItemKind, title: one.title as string, version: one.version as number, sent: one.sent as string, named: one.named === 1 || undefined,
+        id: one.item_id as string, kind: one.kind as ItemKind, title: one.title as string, version: one.version as number, sent: one.sent as string, ...HOW[one.named as number],
         image: one.image ? JSON.parse(one.image as string) : undefined,
       })),
       id: row.id as string,
@@ -559,7 +563,7 @@ export class ProjectDb {
       for (const [position, item] of row.used.entries()) {
         await tx.run(
           "INSERT INTO used (exchange_id, position, item_id, version, kind, title, sent, image, named) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-          row.id, position, item.id, item.version, item.kind, item.title, item.sent, item.image ? JSON.stringify(item.image) : null, item.named ? 1 : 0,
+          row.id, position, item.id, item.version, item.kind, item.title, item.sent, item.image ? JSON.stringify(item.image) : null, howOf(item),
         );
         if (item.kind === "note" && !connected.has(item.id)) continue;
         if (item.kind === "note") await tx.run("INSERT OR IGNORE INTO connection VALUES (?, ?, ?)", item.id, row.conversationId, person);

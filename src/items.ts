@@ -2,13 +2,17 @@ import { createHash } from "node:crypto";
 import { existsSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Item, ItemKind, UsedItem } from "./shared.ts";
+import { MAX_SENT, SHORT } from "./amount.ts";
+import { between, count, outlineOf, sectionsOf } from "./sections.ts";
 import { privateDir } from "./store/paths.ts";
 
 /** What an agent is given of one item. `image` is the picture's content hash. */
 export type Given = UsedItem & { sent: string; image?: { hash: string; mime: string } };
 export type Content = string | ({ type: "text"; text: string } | { type: "image"; data: string; mimeType: string })[];
 
-export const MAX_SENT = 60_000;
+export { MAX_SENT };
+/** What all boxes of one question may take together, apart from those that the user wants all of. */
+export const MAX_TOGETHER = 40_000;
 export const MAX_NOTE = 400_000;
 /** Providers refuse larger pictures. The page makes a smaller copy. */
 export const MAX_IMAGE = 3_500_000;
@@ -88,29 +92,72 @@ export const isPdf = ({ kind, file, title }: Pick<Item, "kind" | "file" | "title
 /** How agents name something on the canvas. */
 export const shortId = (id: string) => id.slice(0, 8);
 
-/**
- * The exact words an agent gets about an item. Stored with the question, so it stays the same whatever happens to the item.
- * `lines`: only what changed, for an agent that has all of the text before.
- */
-export function give(item: Item, text: string | undefined, changed = false, lines?: string): Given {
-  const { id, kind, title, version } = item;
-  const quoted = (what: string, words: string) => {
-    const cut = words.length > MAX_SENT;
-    // Nobody who wrote the text can know its mark, so it cannot pretend to end early.
-    const mark = crypto.randomUUID().slice(0, 8);
-    return `[${what} "${title}", up to the line with ${mark}${cut ? `, only the first ${MAX_SENT} of ${words.length} characters, canvas_open "${shortId(id)}" gives the rest` : ""}]\n${words.slice(0, MAX_SENT)}\n[End of "${title}" ${mark}]`;
-  };
-  const base = { id, kind, title, version };
-  if (lines !== undefined) return { ...base, sent: `[Changed since you last saw it: note "${title}", ${shortId(id)}. Only the changed lines, - for before and + for now]\n${lines}\n[End of the changes in "${title}"]` };
-  if (kind === "note") return { ...base, sent: quoted(changed ? "Changed since you were given it: note" : "Note", item.text) };
-  if (kind === "link" && text !== undefined) return { ...base, sent: quoted("Text from the web page", text).replace("\n", () => `\n${item.text}\n\n`) };
-  if (kind === "link") return { ...base, sent: `[Link] ${item.text}\n(Only the address. Its content was not read.)` };
-  if (kind === "image" && item.gives !== "name") {
-    const { hash, mime } = item.small ?? item.file!;
-    return { ...base, sent: `[Picture "${title}", below]`, image: { hash, mime } };
+/** What else is known of a box that goes along. `changed`: the agent had an earlier version. `path`: of a file that it can change with edit. */
+export type About = { changed?: boolean; path?: string };
+const whatOf = (item: Item) => (item.kind === "note" ? "note" : item.kind === "link" ? "text from the web page" : isPdf(item) ? "PDF" : "file");
+const upper = (text: string) => text[0]!.toUpperCase() + text.slice(1);
+const nameOf = (item: Item, { changed, path }: About) => `${changed ? `Changed since you were given it: ${whatOf(item)}` : upper(whatOf(item))} "${item.title}", ${shortId(item.id)}${path ? `, the file ${path}, changed with edit` : ""}`;
+const baseOf = ({ id, kind, title, version }: Item) => ({ id, kind, title, version });
+// Nobody who wrote the text can know its mark, so it cannot pretend to end early.
+const markOf = () => crypto.randomUUID().slice(0, 8);
+
+/** The exact words an agent gets about an item. Stored with the question, so it stays the same whatever happens to the item. */
+export function give(item: Item, text = item.kind === "note" ? item.text : undefined, about: About = {}): Given {
+  const base = baseOf(item);
+  if (text !== undefined) {
+    const mark = markOf();
+    const end = between(text, Math.min(text.length, MAX_SENT));
+    const cut = end < text.length ? `, only the first ${end} of ${text.length} characters, canvas_open goes on with from: ${end}` : "";
+    return { ...base, sent: `[${nameOf(item, about)}, up to the line with ${mark}${cut}]\n${item.kind === "link" ? `${item.text}\n\n` : ""}${text.slice(0, end)}\n[End of "${item.title}" ${mark}]` };
   }
-  if (text !== undefined) return { ...base, sent: quoted("File", text) };
-  return { ...base, sent: `[File "${title}", ${item.file!.mime}, ${size(item.file!.size)}]\n(Only the name. Its content cannot be read yet.)` };
+  if (item.kind === "link") return { ...base, sent: `[Link] ${item.text}\n(Only the address. Its content was not read.)` };
+  if (item.kind === "image" && item.gives !== "name") {
+    const { hash, mime } = item.small ?? item.file!;
+    return { ...base, sent: `[Picture "${item.title}", below]`, image: { hash, mime } };
+  }
+  return { ...base, sent: `[File "${item.title}", ${item.file!.mime}, ${size(item.file!.size)}]\n(Only the name. Its content cannot be read yet.)` };
+}
+
+/** Only what changed, for an agent that has all of the text before. */
+export const giveLines = (item: Item, lines: string): Given => ({ ...baseOf(item), sent: `[Changed since you last saw it: note "${item.title}", ${shortId(item.id)}. Only the changed lines, - for before and + for now]\n${lines}\n[End of the changes in "${item.title}"]` });
+
+/** What a long text is: its sections and how it begins. `most`: characters for all of it. The sections matter more than the start. */
+export function giveCard(item: Item, text: string, most: number, about: About = {}): Given {
+  const mark = markOf();
+  const head = `[${nameOf(item, about)}, ${count(text.length)} characters, up to the line with ${mark}. Only a preview: the names of its sections and its start. Nothing else of it was read. canvas_open reads a section by its number, or finds words in it]${item.kind === "link" ? `\n${item.text.slice(0, 200)}` : ""}\nSections, with their length:\n`;
+  const [middle, end] = ["\n\nIt begins:\n", `\n[End of the preview of "${item.title}" ${mark}]`];
+  const room = Math.max(100, most - head.length - middle.length - end.length);
+  const outline = outlineOf(sectionsOf(text), Math.floor(room * 0.75));
+  const start = text.slice(0, between(text, Math.max(0, room - outline.length)));
+  return { ...baseOf(item), card: true, sent: `${head}${outline}${middle}${start}${end}` };
+}
+/** When there is no room for more. */
+export const giveListed = (item: Item, text: string): Given => ({ ...baseOf(item), named: true, listed: true, sent: `[Attached, but not read for lack of room: ${whatOf(item)} "${item.title.slice(0, 80)}", ${shortId(item.id)}, ${count(text.length)} characters. canvas_open reads it]` });
+
+/** From the preview of a long text down to its name. */
+const CARDS = [2_000, 1_200, 700];
+/** The forms that a text can go along in by itself, longest first. */
+export function formsOf(item: Item, text: string, about: About = {}): Given[] {
+  const forms = [...(text.length <= SHORT ? [give(item, text, about)] : []), ...CARDS.map((most) => giveCard(item, text, most, about)), giveListed(item, text)];
+  return forms.filter((one, at) => forms.slice(0, at).every((before) => one.sent.length < before.sent.length));
+}
+
+/**
+ * Picks a form for each text, so that they take no more than `most` together. The longest gives way first. When even their
+ * names are too many they all go along as names: nothing is left out in silence.
+ */
+export function fit(forms: readonly (readonly Given[])[], most = MAX_TOGETHER): Given[] {
+  const at = forms.map(() => 0);
+  const now = (one: number) => forms[one]![at[one]!]!.sent.length;
+  for (let all = forms.reduce((sum, _, one) => sum + now(one), 0); all > most; ) {
+    let longest = -1;
+    for (const [one, some] of forms.entries()) if (at[one]! < some.length - 1 && (longest < 0 || now(one) > now(longest))) longest = one;
+    if (longest < 0) break;
+    all -= now(longest);
+    at[longest]!++;
+    all += now(longest);
+  }
+  return forms.map((some, one) => some[at[one]!]!);
 }
 
 /** For an agent that should only know that it is there. `open`: it may read it when it needs to. */

@@ -324,7 +324,7 @@ export class Boxes {
     const words = (item.kind === "file" || item.kind === "link") && bytes && !isPdf(item) ? textOf(bytes) : undefined;
     const gives = item.kind === "image" ? (bytes && imageType(bytes) && stamp.size <= MAX_IMAGE ? "all" : "name") : words === undefined ? "name" : words.length > MAX_SENT ? "part" : "all";
     if (bytes && stamp.size <= MAX_KEPT) this.files.add(bytes);
-    await this.show({ ...item, file: { hash: stamp.hash, mime, size: stamp.size }, small: item.kind === "link" ? item.small : undefined, gives, version: item.version + 1 }, true);
+    await this.show({ ...item, file: { hash: stamp.hash, mime, size: stamp.size, chars: words?.length }, small: item.kind === "link" ? item.small : undefined, gives, version: item.version + 1 }, true);
     await this.set({ ...row, stamp });
     await this.show(this.item(row));
   }

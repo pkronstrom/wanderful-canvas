@@ -70,7 +70,7 @@ test("pins and the note about an empty canvas are for one canvas", async () => {
   await p.project.ask(there, "q", "first");
   await done(there);
   const sent = p.fake.sent.at(-1)!;
-  expect([sent.includes("Pinned on main"), sent.includes("nothing else on the canvas")]).toEqual([false, true]);
+  expect([sent.includes("Pinned on main"), sent.includes("nothing else on this canvas"), sent.includes("nothing else on the canvas")]).toEqual([false, true, false]);
 });
 
 test("a canvas is removed with everything on it and comes back, but never the only one or one where an agent works", async () => {

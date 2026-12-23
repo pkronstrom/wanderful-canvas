@@ -53,7 +53,8 @@ export type Part =
 export type Tokens = { fresh: number; reused: number; output: number };
 
 export type ItemKind = "note" | "link" | "image" | "file";
-export type FileRef = { hash: string; mime: string; size: number };
+/** `chars`: the length of a text. Missing for other files, and in those from before it was stored. */
+export type FileRef = { hash: string; mime: string; size: number; chars?: number };
 
 /** One canvas of a project. They share its folder. */
 export type Tab = { id: string; name: string; removed: boolean };
@@ -137,11 +138,24 @@ export type UsedSkill = Pick<SkillInfo, "name" | "from">;
 /** What a question said about a pinned box. `gone`: it is not pinned any more. `changed`: the agent knew it before, and it is different now. */
 export type Told = { id: string; what: string; title: string; gone?: boolean; version?: number; changed?: boolean };
 
-/** Up to where an agent has read a version of a note. `all`: to its end. `after`: the last time its conversation had been shortened by then. */
-export type SeenItem = { id: string; version: number; end: number; all: boolean; after?: number };
+/**
+ * What an agent has read of a version of a box, or of a conversation. `end`: from the start up to where. `all`: to its end. `after`: the
+ * last time its own conversation had been shortened by then. Only when it is not all: `read`, every part that it was given, and
+ * `parts`, how many of its sections that is. `length`: how much of a conversation the version stands for, because its text grows.
+ */
+export type SeenItem = { id: string; version: number; end: number; all: boolean; after?: number; read?: [number, number][]; parts?: { read: number; of: number }; title?: string; length?: number };
 
 /** An item as a question was given it. */
-export type UsedItem = Pick<Item, "id" | "kind" | "title" | "version"> & { /** Only its name was given, so the agent has not read it. */ named?: boolean };
+export type UsedItem = Pick<Item, "id" | "kind" | "title" | "version"> & {
+  /** Only its name was given, so the agent has not read it. */
+  named?: boolean;
+  /** Not because the user chose that, but for lack of room. */
+  listed?: boolean;
+  /** Only a preview was given. */
+  card?: boolean;
+  /** The user wanted all of it to go along. */
+  whole?: boolean;
+};
 
 export type NewItem = { id: string; /** Without one: the first canvas. */ tab?: string; kind: ItemKind; text?: string; name?: string; file?: { hash: string; mime: string }; small?: string; attach?: string; pin?: boolean; /** A file that is already in the project, from the list of those. Its kind follows from what it is. */ from?: string };
 

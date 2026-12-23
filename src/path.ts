@@ -25,16 +25,25 @@ export const pathOf = (conversationId: string, conversations: readonly Pick<Conv
 /** What goes with the next question. `changed`: the agent has an earlier version. */
 export type Due = { id: string; changed: boolean };
 
-/** Which of these items a conversation has not been given as they are now. A question in the queue counts as given. */
-export function dueOf(items: readonly Item[], conversationId: string, conversations: readonly Pick<ConversationInfo, "id" | "from">[], exchanges: readonly Exchange[]): Due[] {
+/**
+ * Which of these items a conversation has not been given as they are now. A question in the queue counts as given, and so does
+ * a preview, which would say the same again. `whole`: those that the user wants all of, for which a preview is not enough.
+ */
+export function dueOf(items: readonly Item[], conversationId: string, conversations: readonly Pick<ConversationInfo, "id" | "from">[], exchanges: readonly Exchange[], whole?: (id: string) => boolean): Due[] {
   if (!items.length) return [];
   const given = new Map<string, number>();
+  const previews = new Set<string>();
   for (const exchange of lineOf(conversationId, conversations, exchanges))
     if (exchange.sent || (!exchange.closed && exchange.state !== "failed")) {
-      for (const { id, version, named } of exchange.used ?? []) if (!named) given.set(id, version);
-      for (const { id, version, all } of exchange.seen ?? []) if (all) given.set(id, version);
+      for (const { id, version, named, card } of exchange.used ?? [])
+        if (!named) {
+          if (card && given.get(id) !== version) previews.add(id);
+          else if (!card) previews.delete(id);
+          given.set(id, version);
+        }
+      for (const { id, version, all } of exchange.seen ?? []) if (all) given.set(id, version), previews.delete(id);
     }
-  return items.filter((item) => item.kind !== "note" || given.get(item.id) !== item.version).map(({ id }) => ({ id, changed: given.has(id) }));
+  return items.filter((item) => item.kind !== "note" || given.get(item.id) !== item.version || (previews.has(item.id) && whole?.(item.id))).map(({ id, version }) => ({ id, changed: given.has(id) && given.get(id) !== version }));
 }
 
 /**

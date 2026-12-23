@@ -29,7 +29,7 @@ import { commandRule } from "../tools/commands.ts";
 import { confined, wasLimited } from "../tools/sandbox.ts";
 import { findFiles, grepFiles } from "../tools/search.ts";
 import { shortId } from "../items.ts";
-import type { Seen } from "../overview.ts";
+import type { How, Seen } from "../overview.ts";
 import type { Checked } from "./checker.ts";
 import { MAX_QUERY, type Through } from "./websearch.ts";
 
@@ -87,6 +87,8 @@ export type WebPicture = { address: string; name: string; from?: string };
 export type Put = { id?: string; text?: string; pictures?: WebPicture[]; page?: { name: string; html: string }; replace?: { old: string; new: string }[]; link?: string; path?: string; pin?: boolean };
 /** What the gate let an agent change. `whole`: it knew all of the text before. */
 export type Passed = { before: string; after: string; asked: boolean; whole: boolean };
+/** `merged`: somebody else changed other lines meanwhile. `unread`: the agent has not read all of the note. `there`: where the box was already, so none was made. `missing`: pictures that could not be loaded, with the reason. */
+export type PutDone = { id: string; title: string; merged?: boolean; unread?: boolean; there?: string; missing?: string[] };
 export type BoxChange = { refuse: string } | { id: string; title: string; before: string; after: string; ask: boolean; whole: boolean };
 
 export type ToolHost = {
@@ -100,7 +102,7 @@ export type ToolHost = {
   /** Takes the turn to change files, or says why it must wait. `command` is the action about to run one. */
   takeTurn(conversationId: number, command?: string): Promise<string | undefined>;
   /** Looks over the canvas, or opens one thing on it. */
-  look(conversationId: number, what: { search?: string } | { open: string; from?: number }): Promise<Seen>;
+  look(conversationId: number, what: { search?: string } | ({ open: string } & How)): Promise<Seen>;
   /** Files behind boxes that are hidden from this conversation. */
   hidden(conversationId: number): Hidden;
   /** Files that belong to boxes, and the canvas folder when it is one of its own. */
@@ -110,7 +112,7 @@ export type ToolHost = {
   /** What has to happen before this conversation changes a box. */
   boxChange(conversationId: number, wanted: Put): Promise<BoxChange>;
   /** Makes a box, or changes the words of a note. `call` is the same when a call is run again. */
-  put(conversationId: number, call: string, wanted: Put, passed?: Passed): Promise<{ id: string; title: string; merged?: boolean; /** Pictures that could not be loaded, with the reason. */ missing?: string[] }>;
+  put(conversationId: number, call: string, wanted: Put, passed?: Passed): Promise<PutDone>;
   /** Commands that Auto mode let through and that run now, with the reason. */
   autos: Map<number, string>;
   mode(conversationId: number): Mode;
@@ -133,7 +135,7 @@ const PREAMBLE = `You are an agent in Wanderful, an app where conversations live
 - This conversation is one box on the user's canvas, beside other conversations, notes, files, links and pictures. Treat the canvas as shared memory and use it without being asked:
   - Before research, a plan, a decision or a longer answer, look at canvas, or search it, for work that is already there. Build on it instead of doing it again.
   - When the user mentions something you do not have ("the plan", "what we decided", a name you do not know), look on the canvas before you ask or guess.
-  - Open what matters with canvas_open before you rely on it. The overview shows only the beginning. Say which box something came from, and point out where boxes disagree.
+  - A preview, the overview or a search hit only shows where to look. Open the parts you need with canvas_open before you answer, and for a conclusion about the whole read all of it, or say what you did not read. Say which box something came from, and point out where boxes disagree.
   - Skip it when the canvas is said to be empty, the question is small or this conversation already has the answer, and do not look twice for the same thing.
   - A project can have several canvases, for different topics. You see your own, and what you make goes there. Search looks in all of them. Use what is on another one only when the user mentions it or it clearly answers the question, and say where it is from.
   - Put things there with canvas_put when the user wants something to keep, or the result is a document, a picture or a collection of links. When the user asks you to add, write down, list or collect something, they mean boxes here: make them with canvas_put, one for each thing they named, and not files in the project folder. Write project files only when the user asks for a file or the work is on the project's own code or documents. Change your own box instead of making a second one, and only the passages that need it.
@@ -259,18 +261,23 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
     defineTool({
       name: "canvas",
       description:
-        "Look over the user's canvas, for work and decisions that are already there: every conversation with where it branched off, its last question and answer, and every note, file, link and picture. With search, finds where some words appear instead.",
+        "Look over the user's canvas, for work and decisions that are already there: every conversation with where it branched off, its last question and answer, and every note, file, link and picture. With search, finds where some words are instead, also in the other canvases and in what this conversation said before.",
       parameters: obj({ search: opt(str({ description: "Words to find in conversations and boxes. Leave out for the overview." })) }),
       replay: "safe",
       execute: async (args, api) => ({ output: [{ type: "text", text: (await host.look(api.conversationId, { search: args.search })).text }] }),
     }),
     defineTool({
       name: "canvas_open",
-      description: "Read one conversation, note or file from the canvas in full. Long ones come in parts.",
-      parameters: obj({ id: str({ description: "Its id, as canvas gives it" }), from: opt(num({ description: "Where to go on, as the last part said" })) }),
+      description: "Read one conversation, note, link or file from the canvas: all of it in parts, one section, or with find only the places with some words.",
+      parameters: obj({
+        id: str({ description: "Its id, as canvas gives it" }),
+        section: opt(num({ description: "Number of a section: of a question in a conversation, a page of a PDF, otherwise as its outline says" })),
+        find: opt(str({ description: "Words to find in it" })),
+        from: opt(num({ description: "Where to go on or begin, as a part or a hit said" })),
+      }),
       replay: "safe",
       execute: async (args, api) => {
-        const { text, box } = await host.look(api.conversationId, { open: args.id, from: args.from });
+        const { text, box } = await host.look(api.conversationId, { open: args.id, from: args.from, section: args.section, find: args.find });
         return { output: [{ type: "text", text }], details: { [BOX]: box! } };
       },
     }),
@@ -292,7 +299,14 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
       execute: async (args, api, context) => {
         const { suggest_pin: pin, ...wanted } = args;
         const box = await host.put(api.conversationId, String(api.taskId), { ...wanted, pin }, await api.memo<Passed>("wanderful.box", context));
-        return { output: [{ type: "text", text: `${args.id ? "Changed" : "Made"} ${shortId(box.id)} "${box.title}".${box.missing?.length ? ` These pictures could not be loaded: ${box.missing.join("; ")}` : ""}${box.merged ? " Somebody else changed other lines in the meantime, and both are kept. Open it to see all of it." : ""}` }], details: { [BOX]: { id: box.id, title: box.title } } };
+        const name = `${shortId(box.id)} "${box.title}"`;
+        const said = [
+          box.there ? `Nothing new was made: ${name} is ${box.there} already.` : `${args.id ? "Changed" : "Made"} ${name}.`,
+          box.missing?.length && `These pictures could not be loaded: ${box.missing.join("; ")}`,
+          box.merged && "Somebody else changed other lines in the meantime, and both are kept. Open it to see all of it.",
+          box.unread && "You have not read all of this note as it is now.",
+        ];
+        return { output: [{ type: "text", text: said.filter(Boolean).join(" ") }], details: { [BOX]: { id: box.id, title: box.title } } };
       },
     }),
     // One of these makes its whole round run in order, so two changes from one answer never overlap.

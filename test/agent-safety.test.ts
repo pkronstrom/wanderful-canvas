@@ -70,7 +70,9 @@ test("words that the agent has not seen are not replaced: with write, in a long 
 
   await p.project.editItem(own, `# Own\n\n${"x".repeat(40_000)} the user's`, item(own).stamp);
   await run("canvas_open", { id: own });
-  expect((await put({ id: own, text: "short" })).state).toBe("done"); // it was given all of it with the question
+  expect((await put({ id: own, text: "short" })).state).toBe("refused"); // only a preview went with the question
+  await run("canvas_open", { id: own, from: 30_000 });
+  expect((await put({ id: own, text: "short" })).state).toBe("done");
 
   const theirs = await note(`# Theirs\n\n${"x".repeat(40_000)} the user's`);
   await run("canvas_open", { id: theirs });
