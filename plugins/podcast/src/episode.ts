@@ -64,7 +64,8 @@ export function readEpisode(raw: unknown, id: string): Episode | undefined {
 export const readChapters = (raw: unknown): Chapter[] => list(object(raw).chapters).map((one) => ({ title: line(one.title), at: seconds(one.startTime) })).filter(({ title }) => title).sort((a, b) => a.at - b.at);
 
 const alike = (a: string, b: string) => simple(a) === simple(b) && !!simple(a);
-const simple = (text: string) => text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+// Not "NFKC": it needs a file of the system that a sealed script cannot read, and ends the script.
+const simple = (text: string) => text.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 /** The same episode among those that Apple found. The name alone is not enough: many shows have a "Trailer". */
 export function findSame(raw: unknown, wanted: Episode): Episode | undefined {
   const found = list(object(raw).results).map((one): Episode => ({

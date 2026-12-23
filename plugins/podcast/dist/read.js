@@ -51,7 +51,7 @@ function readEpisode(raw, id) {
 }
 var readChapters = (raw) => list(object(raw).chapters).map((one) => ({ title: line(one.title), at: seconds(one.startTime) })).filter(({ title }) => title).sort((a, b) => a.at - b.at);
 var alike = (a, b) => simple(a) === simple(b) && !!simple(a);
-var simple = (text) => text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+var simple = (text) => text.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 function findSame(raw, wanted) {
   const found = list(object(raw).results).map((one) => ({
     ...none,
