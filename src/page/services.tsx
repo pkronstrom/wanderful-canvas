@@ -1,8 +1,8 @@
-import { createContext, type FormEvent, useContext, useEffect, useRef, useState } from "react";
+import { createContext, type FormEvent, useContext, useEffect, useState } from "react";
 import { goesTo, money } from "../says.ts";
 import type { ServiceInfo, ServicesState } from "../shared.ts";
 import { get, messageOf, post } from "./api.ts";
-import { Fold, Icon } from "./parts.tsx";
+import { Icon } from "./parts.tsx";
 
 /** What turns sound into text, for the boxes, and the way to where it is chosen. */
 export const ServicesContext = createContext<{ services?: ServicesState; choose(): void }>({ choose: () => {} });
@@ -17,12 +17,10 @@ type Call = (path: string, body: unknown) => Promise<boolean>;
 type Tried = { id: string; state: "trying" } | { id: string; state: "works"; says: string; times: boolean } | { id: string; state: "failed" | "other"; says: string };
 
 /** The menu for what turns sound into text. */
-export function SoundServices({ state, set, first }: { state?: ServicesState; set: (state: ServicesState) => void; /** It was opened for this. */ first: boolean }) {
+export function SoundServices({ state, set }: { state?: ServicesState; set: (state: ServicesState) => void }) {
   const [error, setError] = useState<string>();
   const [tried, setTried] = useState<Tried>();
-  const top = useRef<HTMLDivElement>(null);
   useEffect(() => void get<ServicesState>("services/look").then(set, (error) => setError(messageOf(error))), []);
-  useEffect(() => { if (first && state) top.current?.scrollIntoView({ block: "start" }); }, [first, !state]);
   const call: Call = async (path, body) => {
     setError(undefined);
     try {
@@ -44,14 +42,13 @@ export function SoundServices({ state, set, first }: { state?: ServicesState; se
     }
   };
   return (
-    <div className="sounds" ref={top}><Fold title="Sound to text" says={state && (state.services.find((one) => one.chosen && one.allowed)?.name ?? "Nothing chosen")} needs={first}>
-      <p>Choose what writes down what is said in podcasts, videos and your recordings. It works only when you press Transcribe in a box, or say yes to an agent that asks.</p>
+    <>
       {error && <p className="err" role="alert">{error}</p>}
       {state && !state.ffmpeg && <p className="err" role="status">The program ffmpeg is not installed on this computer. It is needed to cut sound into parts. Get it with “brew install ffmpeg”, or from ffmpeg.org.</p>}
       {state?.services.map((one) => <Service key={one.id} one={one} tried={tried?.id === one.id ? tried : undefined} call={call} tryIt={() => void tryIt(one.id)} />)}
       {state?.broken.map(({ file, why }) => <section key={file}><b>{file}</b><small>Not working. {why}</small></section>)}
       {state && <Own state={state} call={call} />}
-    </Fold></div>
+    </>
   );
 }
 

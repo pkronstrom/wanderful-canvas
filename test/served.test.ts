@@ -237,7 +237,7 @@ test("a conversation whose model is gone says so, and its server is stopped", as
   p.fake.models.deleteProvider("plugin:mine");
   expect(await has(() => ran().includes("-big"))).toBe(true);
   await p.ask("two");
-  expect((await p.ended()).error).toStartWith("big is not there now. Its plugin was switched off");
+  expect((await p.ended()).error).toStartWith("big is not there now. Its provider was switched off");
   await p.project.close();
 }, 20_000);
 

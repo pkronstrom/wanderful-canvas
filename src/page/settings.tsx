@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { Helpers, ModelsState, PluginInfo, ServicesState } from "../shared.ts";
+import type { ModelsState, PluginInfo, ServicesState } from "../shared.ts";
 import { AllowedList } from "./allowed.tsx";
-import { get, messageOf, post } from "./api.ts";
+import { get, messageOf } from "./api.ts";
 import { keepLook, type Look, nextSize, readLook } from "./look.ts";
 import { Icon } from "./parts.tsx";
-import { HelperModels, StartModel } from "./picker.tsx";
+import { StartModel } from "./picker.tsx";
 import { SkillSettings } from "./skills.tsx";
-import { PluginSettings } from "./plugin-settings.tsx";
-import { SoundServices } from "./services.tsx";
-import { SignIns } from "./sign-ins.tsx";
+import { PluginSettings, usePlugins } from "./plugin-settings.tsx";
+import { Providers } from "./providers.tsx";
 
 /** The canvas uses these too. On the projects page they are only needed when Settings opens. */
 export function useSettings(fail: (error: unknown) => void, needed = true) {
@@ -89,23 +88,6 @@ function LookSettings({ look, setLook }: Appearance) {
   );
 }
 
-function ModelSettings({ models, setModels, modelError }: Pick<Preferences, "models" | "setModels" | "modelError">) {
-  const [error, setError] = useState<string>();
-  const pick = (helpers: Helpers) => {
-    setError(undefined);
-    post<ModelsState>("helpers", helpers).then(setModels, (error) => setError(messageOf(error)));
-  };
-  return (
-    <>
-      {modelError && <p className="err" role="alert">{modelError}</p>}
-      {models ? <SignIns state={models} setState={setModels} /> : !modelError && <p>Loading…</p>}
-      {!!models?.models.length && <section className="helpers"><h2>New conversations</h2><section><small>The model a new conversation starts with. A branch keeps the model it comes from, and you can change any of them later.</small><div className="llm"><StartModel state={models} set={setModels} /></div></section></section>}
-      {!!models?.models.length && <HelperModels state={models} pick={pick} />}
-      {error && <p className="err" role="alert">{error}</p>}
-    </>
-  );
-}
-
 // A modal dialog keeps the page out of reach, but Tab can still go to the browser's address bar.
 function keys(event: React.KeyboardEvent<HTMLDialogElement>) {
   event.stopPropagation();
@@ -125,16 +107,17 @@ export function Settings({ preferences, close, project, sound = false }: { prefe
     dialog.showModal();
     return () => dialog.close();
   }, []);
-  const { look, setLook, plugins, setPlugins, services, setServices, pluginError } = preferences;
+  const { look, setLook, plugins, setPlugins, pluginError } = preferences;
+  const manager = usePlugins(plugins, setPlugins, pluginError);
   const sections = [
     { name: "Look", content: <LookSettings look={look} setLook={setLook} /> },
-    { name: "Models", content: <ModelSettings {...preferences} /> },
+    { name: "Providers", content: <Providers {...preferences} manager={manager} sound={sound} /> },
     { name: "Commands", content: <AllowedList /> },
-    { name: "Plugins", content: <PluginSettings plugins={plugins} set={setPlugins} loadError={pluginError}><SoundServices state={services} set={setServices} first={sound} /></PluginSettings> },
+    { name: "Plugins", content: <PluginSettings manager={manager} /> },
     { name: "Skills", content: <SkillSettings /> },
     ...(project ? [{ name: "This project", content: project }] : []),
   ];
-  const [current, setCurrent] = useState(sound ? "Plugins" : "Look");
+  const [current, setCurrent] = useState(sound ? "Providers" : "Look");
   return (
     <dialog ref={box} className="settings" aria-labelledby="settings-title" onKeyDown={keys} onPaste={(event) => event.stopPropagation()}
       onCancel={close} onClick={(event) => { if (event.target === event.currentTarget) close(); }}>

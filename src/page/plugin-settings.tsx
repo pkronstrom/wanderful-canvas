@@ -1,7 +1,7 @@
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { asksAny, asksOf, canWork, linesOf, previewsBy, quoted, saysOf, stateOf, usedOf, waitingFor } from "../consent.ts";
 import type { PluginAnswer, PluginDetail, PluginInfo, PluginOffer, PluginShelf, PluginWant } from "../shared.ts";
-import { Fold, Icon } from "./parts.tsx";
+import { Fold, Icon, Row } from "./parts.tsx";
 import { get, messageOf, post } from "./api.ts";
 import { HERE } from "./look.ts";
 import { forgetPages } from "./plugin.tsx";
@@ -16,14 +16,14 @@ function countOf(plugins: readonly PluginInfo[], updates: number): string {
   return [`${on} of ${plugins.length} on`, ...(asks ? [`${asks} ${asks > 1 ? "need" : "needs"} your OK`] : []), ...(updates ? [`${updates} ${updates > 1 ? "updates" : "update"}`] : [])].join(" · ");
 }
 
-/** Which plugins there are, and what each may do. */
-export function PluginSettings({ plugins, set, loadError, children }: { plugins?: readonly PluginInfo[]; set: (all: PluginInfo[]) => void; loadError?: string; /** What stands below the plugins. */ children?: ReactNode }) {
+/** What is installed and what is on the shelf, with everything that changes it. The lists of plugins and of providers share it. */
+export type Manager = { plugins?: readonly PluginInfo[]; shelf?: PluginShelf; loadError?: string; error?: { says: string; id?: string }; fail(error: unknown): void; call: Call };
+export function usePlugins(plugins: readonly PluginInfo[] | undefined, set: (all: PluginInfo[]) => void, loadError?: string): Manager {
   const [shelf, setShelf] = useState<PluginShelf>();
-  const [error, setError] = useState<{ says: string; id?: string }>();
-  const look = () => get<PluginShelf>("plugins/shelf").then(setShelf, (error) => setError({ says: messageOf(error) }));
+  const [error, setError] = useState<Manager["error"]>();
+  const fail = (error: unknown) => setError({ says: messageOf(error) });
+  const look = () => get<PluginShelf>("plugins/shelf").then(setShelf, fail);
   useEffect(() => void look(), []);
-  if (loadError) return <p className="err" role="alert">{loadError}</p>;
-  if (!plugins) return <p>Loading…</p>;
   const refresh = async () => { set(await get<PluginInfo[]>("plugins")); await look(); };
   const call: Call = async (path, body, id) => {
     setError(undefined);
@@ -39,23 +39,34 @@ export function PluginSettings({ plugins, set, loadError, children }: { plugins?
       return false;
     }
   };
-  const fresh = shelf?.offers.filter((one) => !one.installed) ?? [];
-  const updates = shelf?.offers.filter(({ installed }) => installed).length ?? 0;
+  return { plugins, shelf, loadError, error, fail, call };
+}
+/** Something that gives models is a provider for the user, and stands with those. */
+const adds = ({ serves }: PluginInfo) => !serves;
+
+/** Which plugins there are, and what each may do. */
+export function PluginSettings({ manager: { plugins: all, shelf, loadError, error, fail, call } }: { manager: Manager }) {
+  if (loadError) return <p className="err" role="alert">{loadError}</p>;
+  if (!all) return <p>Loading…</p>;
+  const plugins = all.filter(adds);
+  const offers = shelf?.offers.filter(adds) ?? [];
+  const fresh = offers.filter((one) => !one.installed);
+  const updates = offers.length - fresh.length;
   const failed = (id: string) => (error?.id === id ? error.says : undefined);
-  const elsewhere = error && ![...plugins, ...fresh].some(({ id }) => id === error.id);
+  const elsewhere = error && ![...all, ...fresh].some(({ id }) => id === error.id);
   return (
     <div className="plugins">
       <h2>Plugins</h2>
       <p>A plugin runs sealed off: no files, no web, no programs and no agents, except what you allow here.</p>
       {elsewhere && <p className="err" role="alert">{error.says}</p>}
       <Fold title="Installed" says={countOf(plugins, updates)} needs={!plugins.length || updates > 0 || plugins.some((one) => stateOf(one).asks)}>
-      {plugins.map((one) => <Installed key={one.id} plugin={one} update={shelf?.offers.find(({ id, installed }) => installed && id === one.id)} call={call} error={failed(one.id)} />)}
+      {plugins.map((one) => <Installed key={one.id} plugin={one} update={offers.find(({ id, installed }) => installed && id === one.id)} call={call} error={failed(one.id)} />)}
       {!plugins.length && <p>There are none yet.</p>}
       </Fold>
       <Fold title="Available" says={shelf && String(fresh.length)}>
       {fresh.map((one) => <Available key={one.id} offer={one} call={call} error={failed(one.id)} />)}
       {shelf && !fresh.length && <p>Nothing more in {shelf.folder}</p>}
-        <OtherFolder call={call} fail={(error) => setError({ says: messageOf(error) })} />
+        <details><summary>Install from another folder</summary><OtherFolder what="plugin" call={call} fail={fail} /></details>
       </Fold>
       {!!shelf?.broken.length && <><h3>Not working</h3>
         {shelf.broken.map(({ id, why, installed }) => (
@@ -63,13 +74,12 @@ export function PluginSettings({ plugins, set, loadError, children }: { plugins?
             {installed && shelf.offers.some((one) => one.id === id) && <div className="acts"><button className="chip" onClick={() => void call(`${id}/install`)}>Install it again</button></div>}
           </section>
         ))}</>}
-      {children}
     </div>
   );
 }
 
 const Remove = ({ name, run }: { name: string; run: () => void }) => (
-  <button className="ib bin" onClick={run} aria-label={`Remove ${name}`} title="Remove the plugin. What it made stays on your canvases"><Icon name="trash" /></button>
+  <button className="ib bin" onClick={run} aria-label={`Remove ${name}`} title="Remove it. What it made stays on your canvases"><Icon name="trash" /></button>
 );
 
 const About = ({ of: { version, readme, details } }: { of: { version: string; readme: string; details: PluginDetail[] } }) => (
@@ -83,26 +93,7 @@ const About = ({ of: { version, readme, details } }: { of: { version: string; re
 const controlOf = (id: string) => `plugin-${id}`;
 const focusOn = (id: string) => setTimeout(() => document.getElementById(controlOf(id))?.focus());
 
-/** One plugin in few words. Its name opens the rest. */
-function Row({ of: { name, description }, state, control, question, error, children }: { of: PluginInfo; state?: ReactNode; control: ReactNode; question?: ReactNode; error?: string; children: ReactNode }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <section aria-label={name}>
-      <div className="plug">
-        <div>
-          <button className="name" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="chev" /><b>{name}</b></button>{state}
-          <small className={open ? undefined : "short"}>{description}</small>
-        </div>
-        {control}
-      </div>
-      {error && <p className="err" role="alert">{error}</p>}
-      {question}
-      {open && <div className="rest">{children}</div>}
-    </section>
-  );
-}
-
-function Installed({ plugin: one, update, call, error }: { plugin: PluginInfo; update?: PluginOffer; call: Call; error?: string }) {
+export function Installed({ plugin: one, update, call, error }: { plugin: PluginInfo; update?: PluginOffer; call: Call; error?: string }) {
   const { id, name, enabled, stamp } = one;
   const [asking, setAsking] = useState<"on" | "update">();
   const state = stateOf(one);
@@ -119,9 +110,9 @@ function Installed({ plugin: one, update, call, error }: { plugin: PluginInfo; u
   // Switched off by the update, because it attaches to something else.
   const stops = enabled && !!update && !update.enabled;
   return (
-    <Row of={one} error={error}
-      state={<span className="state">{state.asks ? <button className="lk" onClick={() => setAsking("on")} aria-label={`${name}: ${state.says}`}>{state.says}</button> : state.says}
-        {update && <button className="lk" onClick={toUpdate} aria-label={`Update ${name}`} title={update.version === one.version ? "The files of this version have changed" : `Version ${update.version}`}>Update</button>}</span>}
+    <Row name={one.name} about={one.description} error={error}
+      state={<>{state.asks ? <button className="lk" onClick={() => setAsking("on")} aria-label={`${name}: ${state.says}`}>{state.says}</button> : state.says}
+        {update && <button className="lk" onClick={toUpdate} aria-label={`Update ${name}`} title={update.version === one.version ? "The files of this version have changed" : `Version ${update.version}`}>Update</button>}</>}
       control={<><input type="checkbox" role="switch" id={controlOf(id)} checked={enabled} onChange={flip} aria-label={name} /><Remove name={name} run={() => void run("remove")} /></>}
       question={asking === "on" ? <Question key={stamp} of={one} act={enabled ? undefined : "switch on"} yes={(answer) => run("allow", answer).then(done)} close={close} />
         : asking === "update" && update ? <Question key={update.stamp} of={update} says={update.news} act="update" asks={enabled}
@@ -144,7 +135,7 @@ function Available({ offer: one, call, error }: { offer: PluginOffer; call: Call
   const [asking, setAsking] = useState(false);
   const close = () => { setAsking(false); focusOn(one.id); };
   return (
-    <Row of={one} error={error} control={<button className="chip" id={controlOf(one.id)} aria-label={`Install ${one.name}`} aria-expanded={asking} onClick={() => setAsking(!asking)}>Install</button>}
+    <Row name={one.name} about={one.description} error={error} control={<button className="chip" id={controlOf(one.id)} aria-label={`Install ${one.name}`} aria-expanded={asking} onClick={() => setAsking(!asking)}>Install</button>}
       question={asking && <Question key={one.stamp} of={one} says={one.does.map((does) => `${does}.`)} act="install" yes={(answer) => call(`${one.id}/install`, { answer }, one.id).then((went) => { if (went) focusOn(one.id); })} close={close} />}>
       <About of={one} />
     </Row>
@@ -234,16 +225,17 @@ function Service({ want: { name, why, address, needsKey, hasKey }, run }: { want
   );
 }
 
-function OtherFolder({ call, fail }: { call: Call; fail: (error: unknown) => void }) {
+/** `what`: what the user looks for. Either kind can be installed. */
+export function OtherFolder({ what, call, fail }: { what: "plugin" | "provider"; call: Call; fail: (error: unknown) => void }) {
   const [folder, setFolder] = useState("");
   return (
-    <details><summary>Install from another folder</summary>
+    <>
       <p>Only from somebody you trust as much as yourself: a program that you allow runs with your own rights.</p>
       <form onSubmit={(event) => { event.preventDefault(); if (folder.trim()) void call("add", { folder }).then((done) => done && setFolder("")); }}>
-        <input name="folder" value={folder} onChange={(event) => setFolder(event.target.value)} placeholder="Folder of a plugin" aria-label="Folder of a plugin" autoComplete="off" spellCheck={false} />
+        <input name="folder" value={folder} onChange={(event) => setFolder(event.target.value)} placeholder={`Folder of a ${what}`} aria-label={`Folder of a ${what}`} autoComplete="off" spellCheck={false} />
         {HERE && <button type="button" className="chip" onClick={() => void post<{ path?: string }>("pick-folder").then(({ path }) => path && setFolder(path), fail)}>Choose…</button>}
         <button className="chip" disabled={!folder.trim()}>Install</button>
       </form>
-    </details>
+    </>
   );
 }

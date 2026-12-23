@@ -1656,7 +1656,7 @@ export class Project {
         .then(async (outcome) => {
           this.runExchange.delete(runId);
           ended();
-          if (outcome.state === "failed" && conversation.model && this.isGone(conversation.model)) outcome.error = `${conversation.model.modelId} is not there now. Its plugin was switched off or removed, or may not start it any more. See Settings, Plugins, or pick another model.`;
+          if (outcome.state === "failed" && conversation.model && this.isGone(conversation.model)) outcome.error = `${conversation.model.modelId} is not there now. Its provider was switched off or removed, or may not start it any more. See Settings, Providers, or pick another model.`;
           Object.assign(exchange, outcome, { error: outcome.error, closed: outcome.state !== "failed" });
           await this.db.endRun(runId, exchange, this.person);
           await this.turn.end(conversation.engineId);

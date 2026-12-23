@@ -1,26 +1,23 @@
-import { type Dispatch, type SetStateAction, useState } from "react";
+import { type Dispatch, type ReactNode, type SetStateAction, useState } from "react";
 import type { ModelsState, ProviderSignIn } from "../shared.ts";
 import { messageOf, post } from "./api.ts";
-import { Icon } from "./parts.tsx";
+import { Row } from "./parts.tsx";
 
 export const Gone = () => <main className="hin"><h1>This page has an old key</h1><p>Run <code>wanderful</code> again to open this page.</p></main>;
 
-export function SignIns({ state, setState }: { state: ModelsState; setState: Dispatch<SetStateAction<ModelsState | undefined>> }) {
+type SetState = Dispatch<SetStateAction<ModelsState | undefined>>;
+type Send = (path: string, body?: unknown) => Promise<boolean>;
+function useSend(setState: SetState) {
   const [error, setError] = useState<string>();
-  /** The one picked from the list of others. It shows its fields until the user is signed in there. */
-  const [added, setAdded] = useState<string>();
-  const start = (provider: string) => {
-    setError(undefined);
-    post<{ url: string }>(`sign-in/${provider}/browser`).then(({ url }) => {
-      setState((old) => old && { ...old, signIn: { ...old.signIn, pending: { provider, url }, failed: undefined } });
-    }, (error) => setError(messageOf(error)));
-  };
-  const send = (path: string, body?: unknown) => {
+  const send: Send = (path, body) => {
     setError(undefined);
     return post<ModelsState>(path, body).then((next) => { setState(next); return true; }, (error) => { setError(messageOf(error)); return false; });
   };
-  /** `keyPage`: where a key comes from. An address needs none. */
-  const field = (path: string, name: string, placeholder: string, label = placeholder, keyPage?: string) => (
+  return { error, setError, send };
+}
+/** `keyPage`: where a key comes from. An address needs none. */
+function Field({ send, path, name, placeholder, label = placeholder, keyPage }: { send: Send; path: string; name: string; placeholder: string; label?: string; keyPage?: string }) {
+  return (
     <form onSubmit={async (event) => {
       event.preventDefault();
       const form = event.currentTarget;
@@ -31,33 +28,51 @@ export function SignIns({ state, setState }: { state: ModelsState; setState: Dis
       {keyPage && <a href={keyPage} target="_blank" rel="noopener noreferrer">Get a key</a>}
     </form>
   );
-  const { signIn } = state;
-  const out = (who: string) => <button className="chip" onClick={() => send(`sign-in/${who}/out`)}>Sign out</button>;
-  const how = ({ id, name, browser, keyPage, note, in: signedIn, unchecked }: ProviderSignIn) => {
-    if (signedIn) {
-      const words = signedIn === "browser" ? browser?.done : unchecked ? `Using an API key. ${name} could not be asked if it is right.` : "Using an API key";
-      return <p className="in">{!unchecked && <Icon name="check" />}<span>{words}</span>{out(id)}</p>;
-    }
-    const address = signIn.pending?.provider === id && signIn.pending.url;
-    return <>
-      {browser && <p>{address ? <a className="chip pri" href={address} target="_blank" rel="noopener noreferrer">Open the sign-in page</a>
-        : <button className="chip pri" onClick={() => start(id)}>{browser.button}</button>}</p>}
-      {field(`sign-in/${id}/key`, "key", browser ? "Or an API key" : "API key", `${name} API key`, keyPage)}
-      {note && <small>{note}</small>}
-    </>;
-  };
-  const shown = signIn.providers.filter((one) => one.usual || one.in || one.id === added);
-  const others = signIn.providers.filter((one) => !shown.includes(one));
+}
+
+/** The accounts and the local server that are connected, each as one row. */
+export function Accounts({ state: { signIn }, setState }: { state: ModelsState; setState: SetState }) {
+  const { error, send } = useSend(setState);
+  const out = (who: string, name: string) => <button className="chip" aria-label={`Sign out of ${name}`} onClick={() => void send(`sign-in/${who}/out`)}>Sign out</button>;
+  const how = ({ in: signedIn, browser, unchecked }: ProviderSignIn) => (signedIn === "browser" ? browser?.done : unchecked ? "API key, not checked" : "API key");
   return (
-    <section className="signs" aria-label="Sign-ins">
-      <h2>Sign-ins</h2>
-      {shown.map((one) => <div key={one.id}><h3>{one.name}</h3>{how(one)}</div>)}
-      <div><h3>Local models</h3>{signIn.local ? <p className="in">{!signIn.local.error && <Icon name="check" />}<code>{signIn.local.address}</code>{out("local")}</p> : field("sign-in/local", "address", "http://127.0.0.1:8899/v1", "Address of the model server")}{signIn.local?.error && <p className="err">{signIn.local.error}</p>}</div>
-      {others.length > 0 && <div><select aria-label="Add a sign-in" value="" onChange={(event) => setAdded(event.target.value)}>
-        <option value="" disabled>Add a sign-in…</option>
-        {others.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}
-      </select></div>}
+    <>
+      {error && <p className="err" role="alert">{error}</p>}
+      {signIn.providers.filter((one) => one.in).map((one) => (
+        <Row key={one.id} name={one.name} state={how(one)}>
+          {one.unchecked && <p>{one.name} could not be asked if the key is right.</p>}{one.note && <p>{one.note}</p>}{out(one.id, one.name)}
+        </Row>
+      ))}
+      {signIn.local && <Row name="My server" state={signIn.local.error ? "Does not answer" : "Connected"} error={signIn.local.error} about={signIn.local.address}>{out("local", "my server")}</Row>}
+    </>
+  );
+}
+
+/** Everyone who is not connected yet. Nobody is: then the usual ones are open. `children`: other ways to add one. */
+export function Connect({ state: { signIn }, setState, children }: { state: ModelsState; setState: SetState; children?: ReactNode }) {
+  const { error, setError, send } = useSend(setState);
+  const start = (provider: string) => {
+    setError(undefined);
+    post<{ url: string }>(`sign-in/${provider}/browser`).then(({ url }) => {
+      setState((old) => old && { ...old, signIn: { ...old.signIn, pending: { provider, url }, failed: undefined } });
+    }, (error) => setError(messageOf(error)));
+  };
+  const fresh = !signIn.local && !signIn.providers.some((one) => one.in);
+  return (
+    <>
       {(error ?? signIn.failed) && <p className="err" role="alert">{error ?? signIn.failed}</p>}
-    </section>
+      {signIn.providers.filter((one) => !one.in).map(({ id, name, usual, browser, keyPage, note }) => {
+        const address = signIn.pending?.provider === id && signIn.pending.url;
+        return (
+          <Row key={id} name={name} state={browser ? "Sign in, or API key" : "API key"} first={fresh && !!usual}>
+            {browser && <p>{address ? <a className="chip pri" href={address} target="_blank" rel="noopener noreferrer">Open the sign-in page</a> : <button className="chip pri" onClick={() => start(id)}>{browser.button}</button>}</p>}
+            <Field send={send} path={`sign-in/${id}/key`} name="key" placeholder={browser ? "Or an API key" : "API key"} label={`${name} API key`} keyPage={keyPage} />
+            {note && <small>{note}</small>}
+          </Row>
+        );
+      })}
+      {!signIn.local && <Row name="My server" state="Address"><Field send={send} path="sign-in/local" name="address" placeholder="http://127.0.0.1:8080/v1" label="Address of the model server" /><small>On this computer or in your own network, in the form of OpenAI.</small></Row>}
+      {children}
+    </>
   );
 }

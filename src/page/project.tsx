@@ -21,7 +21,7 @@ import { Reader } from "./reader.tsx";
 import { ServicesContext } from "./services.tsx";
 import { QuickSettings, Settings, useSettings, useSettingsShortcut } from "./settings.tsx";
 import { Tabs } from "./tabs.tsx";
-import { Gone, SignIns } from "./sign-ins.tsx";
+import { Connect, Gone } from "./sign-ins.tsx";
 
 const PAGE = crypto.randomUUID();
 const put = <T extends { id: string }>(list: T[], items: T[]): T[] => {
@@ -626,7 +626,7 @@ export function ProjectView({ id }: { id: string }) {
         )}
         {state.folder.problem && <p className="note" role="status">Some boxes have no file yet. {state.folder.problem}</p>}
         {link === "lost" && <p className="note" role="status">Not connected. Trying again…</p>}
-        {models?.models.length === 0 && <SignIns state={models} setState={setModels} />}
+        {models?.models.length === 0 && <section className="signs plugins" aria-label="Connect a provider"><Connect state={models} setState={setModels} /></section>}
         {state.commands.map((item) => (
           <div className="note" key={item.id}>
             <span>{item.locks ? "Still running, so other file changes wait for it: " : "Still running: "}<code>{item.command}</code></span>

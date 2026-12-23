@@ -91,7 +91,7 @@ export class Services {
   }
   private preset(id: string): Preset {
     const found = this.all().presets.get(id);
-    if (!found) throw new UserError("This service is not there any more. Choose another in Settings, Plugins.");
+    if (!found) throw new UserError("This service is not there any more. Choose another in Settings, Providers.");
     return found;
   }
 
@@ -173,15 +173,15 @@ export class Services {
   private allowed(id: string): { preset: Preset; yes: Yes; where: ReturnType<typeof whereOf> } {
     const preset = this.preset(id);
     const yes = this.choices().yes[id];
-    if (yes?.asks !== asksOf(preset)) throw new UserError(`${preset.name} is not allowed, or it was changed since then. Choose it again in Settings, Plugins.`);
+    if (yes?.asks !== asksOf(preset)) throw new UserError(`${preset.name} is not allowed, or it was changed since then. Choose it again in Settings, Providers.`);
     return { preset, yes, where: whereOf(preset.url) };
   }
   /** The one that is in use, for a question about it. Throws, with words for the user, when it could not hear anything now. */
   async inUse(): Promise<Pick<ServiceInfo, "id" | "name" | "where" | "host" | "price">> {
     const { chosen } = this.choices();
-    if (!chosen) throw new UserError("Nothing is chosen yet that turns sound into text. Choose it in Settings, Plugins.");
+    if (!chosen) throw new UserError("Nothing is chosen yet that turns sound into text. Choose it in Settings, Providers.");
     const { preset, where } = this.allowed(chosen);
-    if (preset.key && !(await this.keys.read(hostOf(preset)))) throw new UserError(`${preset.name} needs a key. See Settings, Plugins.`);
+    if (preset.key && !(await this.keys.read(hostOf(preset)))) throw new UserError(`${preset.name} needs a key. See Settings, Providers.`);
     if (preset.start && !placeOf(preset) && !(await modelsAt(preset, undefined, 800))) throw new UserError(`${preset.start[0]} is not installed on this computer.`);
     return { id: chosen, name: preset.name, where, host: hostOf(preset), price: preset.price };
   }
@@ -198,7 +198,7 @@ export class Services {
     const hours = yes.hours ?? HOURS;
     const left = hours * 3600 - (this.choices().used[month()]?.[hostOf(preset)] ?? 0);
     const says = (time: number) => (time >= 5400 ? `${(time / 3600).toFixed(1)} hours` : `${Math.max(0, Math.round(time / 60))} minutes`);
-    if (seconds > left) throw new UserError(`This needs ${says(seconds)}, and ${says(left)} are left of the ${hours} hours for ${preset.name} this month. You can raise that in Settings, Plugins.`);
+    if (seconds > left) throw new UserError(`This needs ${says(seconds)}, and ${says(left)} are left of the ${hours} hours for ${preset.name} this month. You can raise that in Settings, Providers.`);
   }
   private count(preset: Preset, seconds: number): void {
     this.change(({ used }) => {
@@ -212,7 +212,7 @@ export class Services {
     const { preset, yes, where } = this.allowed(id);
     this.fits(id, seconds);
     const key = preset.key ? await this.keys.read(hostOf(preset)) : undefined;
-    if (preset.key && !key) throw new UserError(`${preset.name} needs a key. See Settings, Plugins.`);
+    if (preset.key && !key) throw new UserError(`${preset.name} needs a key. See Settings, Providers.`);
     const place = placeOf(preset);
     if (where !== "outside") await this.servers.ready(id, preset, preset.start && place ? [place, ...preset.start.slice(1)] : undefined, over, yes.trusted);
     // Counted before, so that one that is cut off and may still cost something is not forgotten.

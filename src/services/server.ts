@@ -17,7 +17,7 @@ type Server = Pick<Preset, "name" | "url" | "model" | "stop">;
 /** Something answers, but does not say that it has the model. The user can say that it is the right one. `said`: what it did say. */
 export class NotKnown extends UserError {
   constructor(name: string, { url, model }: Server, readonly said: string) {
-    super(`Something answers at ${new URL(url).host}, but it does not say that it has the model ${model}. It may be another program. If it is ${name}, say so in Settings, Plugins.`);
+    super(`Something answers at ${new URL(url).host}, but it does not say that it has the model ${model}. It may be another program. If it is ${name}, say so in Settings, Providers.`);
   }
 }
 export const saidOf = (models: string[]) => JSON.stringify(models.toSorted().slice(0, 100));

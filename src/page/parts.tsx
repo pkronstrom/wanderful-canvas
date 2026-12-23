@@ -257,3 +257,22 @@ export function Fold({ title, says, needs = false, children }: { title: string; 
     </details>
   );
 }
+
+/** One thing in Settings in few words. Its name opens the rest, when there is more. `state`: how it stands. `first`: open from the start. */
+export function Row({ name, about, state, control, question, error, first = false, children }: { name: string; about?: string; state?: ReactNode; control?: ReactNode; question?: ReactNode; error?: string; first?: boolean; children?: ReactNode }) {
+  const [open, setOpen] = useState(first);
+  return (
+    <section aria-label={name}>
+      <div className="plug">
+        <div>
+          {children ? <button className="name" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="chev" /><b>{name}</b></button> : <b className="name">{name}</b>}{state && <span className="state">{state}</span>}
+          {about && <small className={open ? undefined : "short"}>{about}</small>}
+        </div>
+        {control}
+      </div>
+      {error && <p className="err" role="alert">{error}</p>}
+      {question}
+      {open && children && <div className="rest">{children}</div>}
+    </section>
+  );
+}

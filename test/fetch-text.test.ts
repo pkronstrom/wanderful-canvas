@@ -340,7 +340,7 @@ test("what cannot work is said to the agent, and the user is not asked", async (
     expect(it.output()).toContain("Tell the user.");
     expect(it.p.tools()[0]!.box?.title).toBeUndefined();
   };
-  await refused(none, id, "Nothing is chosen yet that turns sound into text. Choose it in Settings, Plugins.");
+  await refused(none, id, "Nothing is chosen yet that turns sound into text. Choose it in Settings, Providers.");
   await none.services.use("far", (await none.services.state()).services.find((one) => one.id === "far")!.asks);
   // The episode is said to be 62 minutes long.
   none.services.limit("far", 1);

@@ -111,7 +111,7 @@ export class ModelServers {
     if (signal?.aborted || this.closed) throw stopped();
     const mine = this.offers().filter(({ plugin, address, small: other }) => plugin === small.plugin && address === small.address && !other);
     const one = spot.start?.one ?? mine.find(({ key }) => key === spot.now?.key) ?? mine[0];
-    if (!one) throw new UserError(`${small.name} may not be started. See Settings, Plugins.`);
+    if (!one) throw new UserError(`${small.name} may not be started. See Settings, Providers.`);
     // Counted from the start on, so that nothing takes the server away in between.
     spot.beside++;
     let over = false;
@@ -182,7 +182,7 @@ export class ModelServers {
     const all = this.offers();
     // Only now, because the user may have taken it back, or the program may be somewhere else.
     const one = all.find((other) => other.key === key);
-    if (!one) throw new UserError(`${name} may not be started. See Settings, Plugins.`);
+    if (!one) throw new UserError(`${name} may not be started. See Settings, Providers.`);
     const { host } = new URL(one.address);
     if (may) for (const other of this.servers.running()) if (other !== key && (all.find((it) => it.key === other)?.address ?? one.address) === one.address) await this.servers.stop(other);
     try {
