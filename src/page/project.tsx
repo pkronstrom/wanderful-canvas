@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Frame, LiveEvent, MapState, NodeLayout, Place } from "../shared.ts";
+import type { Frame, LiveEvent, MapState, Mark, NodeLayout, Place } from "../shared.ts";
 import { bytesOf, Conflict, follow, messageOf, post, postAgain, SignedOut, upload } from "./api.ts";
 import { type Commands, CommandsContext, onlyViewing, ViewingContext } from "./commands.ts";
 import { copy } from "./copy.ts";
@@ -38,6 +38,7 @@ function apply(state: MapState | undefined, event: LiveEvent): MapState | undefi
     case "conversation": return { ...state, conversations: put(state.conversations, [event.conversation]) };
     case "exchange": return { ...state, exchanges: put(state.exchanges, [event.exchange]) };
     case "tabs": return { ...state, tabs: event.tabs };
+    case "marks": return { ...state, marks: put(state.marks, event.marks) };
     case "frame": return { ...state, frames: put(state.frames, [event.frame]) };
     case "item": return { ...state, items: put(state.items, [event.item]) };
     case "commands": return { ...state, commands: event.commands };
@@ -50,7 +51,7 @@ function apply(state: MapState | undefined, event: LiveEvent): MapState | undefi
 function onTab(whole: MapState, tab: string): MapState {
   const conversations = whole.conversations.filter((one) => one.tab === tab);
   const here = new Set(conversations.map((one) => one.id));
-  return { ...whole, conversations, exchanges: whole.exchanges.filter((one) => here.has(one.conversationId)), items: whole.items.filter((one) => one.tab === tab), frames: whole.frames.filter((one) => one.tab === tab) };
+  return { ...whole, conversations, exchanges: whole.exchanges.filter((one) => here.has(one.conversationId)), items: whole.items.filter((one) => one.tab === tab), frames: whole.frames.filter((one) => one.tab === tab), marks: whole.marks.filter((one) => one.tab === tab) };
 }
 
 /** A change to the map, and how to take it back. Never a question or anything an agent did. */
@@ -235,6 +236,15 @@ export function ProjectView({ id }: { id: string }) {
     };
     return {
       ask: (conversation, question, questionId, items, named) => to(conversation, "ask", { id: questionId, question, items, named }),
+      setMarks: (marks) => {
+        const before = marks.map((mark) => now.current.state?.marks.find((one) => one.id === mark.id) ?? { ...mark, removed: true });
+        const set = (all: Mark[]) => {
+          setState((old) => old && { ...old, marks: put(old.marks, all) });
+          void send("marks", { marks: all });
+        };
+        set(marks);
+        remember({ back: () => set(before), forth: () => set(marks) });
+      },
       setFrame: (frame, place) => {
         const before = now.current.state?.frames.find((one) => one.id === frame.id) ?? { ...frame, removed: true };
         const set = async (frame: Frame, place?: NodeLayout) => {

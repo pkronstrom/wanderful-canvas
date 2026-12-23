@@ -391,3 +391,18 @@ html:has(.settings[open]){overflow:hidden}.settings{margin:auto;padding:0;width:
 #bar .pname{max-width:calc(100% + 6px);padding:0 6px;margin-left:-6px;font-weight:inherit;overflow:hidden;text-overflow:ellipsis;border-radius:3px}#bar b .ren{width:min(320px,100%);color:var(--ink)}
 /* The room of the scrollbar is kept free, so words do not wrap in another way when it comes or goes, and a box can be fitted to them. */
 .node :is(.sc,.nv),.node .ibody[data-whole]:not(:has(>.nv)){scrollbar-gutter:stable}
+/* Drawn and written over the boxes. */
+.drawn{position:absolute;pointer-events:none;z-index:3}.drawn svg{position:absolute;inset:0;width:100%;height:100%;overflow:hidden}.drawn svg.all{overflow:visible}
+.drawn text{pointer-events:auto;cursor:pointer;font-family:inherit;user-select:none;-webkit-user-select:none}
+.drawn .pinned{position:absolute;pointer-events:auto;min-width:20px;height:20px;margin:-10px 0 0 -10px;padding:0 5px;border-radius:10px 10px 10px 2px;color:#fff;font-size:11px;font-weight:600;line-height:20px;text-align:center;box-shadow:0 0 0 1.5px #fff,0 1px 4px #0006;transform:scale(var(--far,1))}
+.drawn .pinned:focus-visible{outline:2px solid var(--lit);outline-offset:3px}
+.easel{position:absolute;inset:0;z-index:11;cursor:crosshair;touch-action:none;user-select:none;-webkit-user-select:none}.easel.select{pointer-events:none}.easel.pin,.easel.text{cursor:copy}.easel.eraser{cursor:cell}.easel svg{width:100%;height:100%;pointer-events:none}
+.tools.paint{left:50%;transform:translateX(-50%);bottom:62px;max-width:calc(100% - 16px);overflow-x:auto;scrollbar-width:none;padding:2px 4px}
+[data-theme] .tools.paint{background:var(--card,var(--paper));border-color:var(--line);box-shadow:0 2px 10px #0002}
+.tools.paint .skt{border:0;padding:0}.tools.paint .skt button{flex:none;height:30px;min-width:30px;padding:0}.tools.paint .skt .end{width:auto;padding:0 10px;color:var(--ink)}
+.skt .thin,.skt .thick{background:currentColor}.skt .dot .thin{width:5px;height:5px}.skt .dot .thick{width:11px;height:11px}.skt button{flex:none}.skw .skt{overflow-x:auto;scrollbar-width:none}
+.tools button[aria-pressed=true]{color:var(--ink);background:var(--soft)}
+.notepop{width:280px;flex-direction:column;align-items:stretch}.notepop textarea{resize:none;min-height:34px;padding:7px 8px;color:var(--ink);background:var(--paper);border-radius:3px}
+.notepop .near{margin:0;padding-left:7px;border-left:2px solid #fff6;font-size:calc(12px*var(--text));opacity:.75;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.notepop .acts{margin:0;flex-wrap:nowrap;gap:4px}.notepop .acts .gap{flex:1}.notepop .acts button{min-height:28px;color:inherit}
+@media(pointer:coarse){.tools.paint .skt button{height:42px;min-width:42px}.drawn .pinned{min-width:28px;height:28px;margin:-14px 0 0 -14px;line-height:28px;border-radius:14px 14px 14px 3px}.notepop .acts button{min-height:40px}}

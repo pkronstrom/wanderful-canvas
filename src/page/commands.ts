@@ -1,7 +1,7 @@
 import type { Copy } from "./copy.ts";
 import { createContext, useContext } from "react";
 import type { Made } from "./incoming.ts";
-import type { Frame, Item, Mode, ModelRef, NodeLayout } from "../shared.ts";
+import type { Frame, Item, Mark, Mode, ModelRef, NodeLayout } from "../shared.ts";
 
 export type Branch = { id: string; from?: string; quote?: string; question: string; questionId: string; items?: string[]; /** Of these, the agent gets only the name. */ named?: string[]; /** Another one than it would get by itself. */ model?: ModelRef; /** The canvas it goes on. The open one, when it is not given. */ tab?: string };
 
@@ -26,6 +26,8 @@ export type Commands = {
   arrange(nodes: NodeLayout[], options?: { silent?: boolean }): void;
   /** Adds a frame at a place, or changes its title or whether it is there. Can be undone. */
   setFrame(frame: Frame, place?: NodeLayout): void;
+  /** Adds marks, changes them, or takes them away. One step to undo. */
+  setMarks(marks: Mark[]): void;
   /** Puts something on the map, or throws. The place comes from the map. */
   addItem(made: Made, layout: NodeLayout, attach: string | undefined, tab: string): Promise<void>;
   /** `based`: which content of its file was changed. Gives the new one, what somebody else wrote in between, or nothing when it failed. */

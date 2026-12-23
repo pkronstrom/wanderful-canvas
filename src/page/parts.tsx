@@ -35,13 +35,21 @@ const ICONS = {
   page: "M2 3h12v10H2zM2 6h12M6.500 6v7",
   sketch: "M2.500 13.500c2-4 3-6 4.500-6s-.5 4 1.500 4 1.500-2.500 3-2.500M10 5l3-3 1.500 1.500-3 3L9.500 7z",
   eraser: "m6 13-3.500-3.500L9 3l4.500 4.500L8 13zM6 13h7.500M5.800 6.200l4.500 4.500",
+  mark: "m4 10 .6-2.600L10.500 1.500l2 2-5.900 5.900zM3 13.500h10",
+  pointer: "M4 2.500 12.500 8l-3.800.8L6.700 12.500z",
+  line: "M3 13 13 3",
+  arrow: "M3 13 13 3M7 3h6v6",
+  rect: "M2.500 3.500h11v9h-11z",
+  ellipse: "M14 8c0 2.500-2.700 4.500-6 4.500S2 10.500 2 8s2.700-4.500 6-4.500S14 5.500 14 8",
+  text: "M3.500 5V3h9v2M8 3v10M6 13h4",
   copy: "M6 6h7.500v7.500H6zM10 6V2.500H2.500V10H6",
   clip: "m12.500 7.500-5 5a2.800 2.800 0 0 1-4-4l5.500-5.500a1.900 1.900 0 0 1 2.700 2.700l-5.400 5.400a.9.9 0 0 1-1.300-1.300l4.700-4.700",
   back: "M13 8H3M7 4 3 8l4 4",
   more: "M3.500 8h.01M8 8h.01M12.500 8h.01",
   undo: "M3 8a5 5 0 1 0 1.500-3.500L3 6M3 2.500V6h3.500",
 };
-export const Icon = ({ name }: { name: keyof typeof ICONS }) => (
+export type IconName = keyof typeof ICONS;
+export const Icon = ({ name }: { name: IconName }) => (
   <svg className="i" viewBox="0 0 16 16" aria-hidden="true"><path d={ICONS[name]} /></svg>
 );
 

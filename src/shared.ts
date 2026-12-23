@@ -173,6 +173,24 @@ export type ConversationInfo = {
   instructionsChanged: boolean;
 };
 
+export type Shape = "line" | "arrow" | "rect" | "ellipse";
+/** The words that a mark is at, how far down in them, and which height of the mark that is. So it stays with them when they move. */
+export type Anchor = { near?: string; down?: number; from?: number };
+/** Something drawn. `points`: x, y and how hard the pen was pressed; a shape has two, from one corner or end to the other. `even`: drawn without a pen, so the pressure is made up. */
+export type Drawn = { colour: string; size: number; points: [number, number, number][]; shape?: Shape; even?: boolean } & Anchor;
+/** A comment on a spot, or words written on the canvas. */
+export type Note = {
+  kind: "pin" | "text"; x: number; y: number; colour: string; size: number; text: string;
+  /** Where the spot is, in words, when there are none at it. */
+  spot?: string;
+  /** The answer that it is in. */
+  exchange?: string;
+  /** The conversation where it was asked. */
+  asked?: string;
+} & Anchor;
+/** Drawn or written over a box, or on the canvas itself. It never changes what is in the box. On a box, the start of its content is 0, 0. A picture, page or sketch is 1000 wide there, and words have their own size. */
+export type Mark = { id: string; tab: string; on?: string; look: Drawn | Note; removed: boolean };
+
 /** A titled area on a canvas. What stands in it moves along. Its place is in the layout, and agents do not know of it. */
 export type Frame = { id: string; tab: string; title: string; removed: boolean };
 
@@ -198,6 +216,7 @@ export type MapState = {
   exchanges: Exchange[];
   items: Item[];
   frames: Frame[];
+  marks: Mark[];
   layout: NodeLayout[];
   commands: RunningCommand[];
 };
@@ -209,6 +228,7 @@ export type LiveEvent =
   | { type: "item"; item: Item }
   | { type: "tabs"; tabs: Tab[] }
   | { type: "frame"; frame: Frame }
+  | { type: "marks"; marks: Mark[] }
   | { type: "commands"; commands: RunningCommand[] }
   /** `by` is the page that moved them, so it can skip its own echo. */
   | { type: "layout"; nodes: NodeLayout[]; by: string }

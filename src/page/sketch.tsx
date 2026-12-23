@@ -3,12 +3,13 @@ import type { Item } from "../shared.ts";
 import { bytesOf } from "./api.ts";
 import { useCommands, useViewing } from "./commands.ts";
 import type { Made } from "./incoming.ts";
-import { Icon } from "./parts.tsx";
-import { COLOURS, hits, join, outline, PAPER, readSvg, SIZES, type Stroke, toSvg } from "./strokes.ts";
+import { isShape, PaintBar, PEN, type Tool } from "./paint-bar.tsx";
+import { hits, join, outline, PAPER, pulled, readSvg, SIZES, type Stroke, toSvg } from "./strokes.ts";
 
 export const isSketch = (item: Item) => item.kind === "image" && item.text === "sketch";
 /** How long the pen rests before what was drawn is saved. */
 const REST = 900;
+const TOOLS: Tool[] = ["pen", "line", "arrow", "rect", "ellipse", "eraser"];
 
 async function filesOf(strokes: readonly Stroke[]): Promise<{ file: Blob; small: Blob }> {
   const canvas = document.createElement("canvas");
@@ -36,7 +37,7 @@ const kept = (id: string): Kept | undefined => {
   }
 };
 /** Once a pen was used, fingers move the page and only the pen draws. */
-const PEN = "pen-seen";
+const PEN_SEEN = "pen-seen";
 
 /** Paper to draw on. On the map, fingers still move the map. `large`: over the whole page, where a finger draws too when there is no pen. */
 export function Sketch({ item, active, large }: { item: Item; active: boolean; large?: boolean }) {
@@ -44,9 +45,9 @@ export function Sketch({ item, active, large }: { item: Item; active: boolean; l
   const viewing = useViewing();
   const [strokes, setStrokes] = useState<Stroke[]>();
   const [failed, setFailed] = useState(false);
-  const [colour, setColour] = useState(COLOURS[0]!);
-  const [size, setSize] = useState(SIZES[0]!);
-  const [erasing, setErasing] = useState(false);
+  const [paint, setPaint] = useState(PEN);
+  const { tool, colour } = paint;
+  const erasing = tool === "eraser";
   const [past, setPast] = useState<{ done: Stroke[][]; undone: Stroke[][] }>({ done: [], undone: [] });
   /** What the file holds, as far as we know, and its hash. */
   const base = useRef<{ hash: string; strokes: Stroke[] }>(undefined);
@@ -139,7 +140,7 @@ export function Sketch({ item, active, large }: { item: Item; active: boolean; l
     if (viewing) return false;
     if (event.pointerType === "pen") return true;
     if (event.pointerType === "mouse") return event.button === 0 && active;
-    return !!large && !localStorage.getItem(PEN);
+    return !!large && !localStorage.getItem(PEN_SEEN);
   };
   const erase = (event: ReactPointer) => {
     const [x, y] = at(event);
@@ -151,13 +152,13 @@ export function Sketch({ item, active, large }: { item: Item; active: boolean; l
     // The pen takes over from a hand that came down first.
     if (drawing.current && event.pointerType !== "pen") return;
     event.stopPropagation();
-    if (event.pointerType === "pen") localStorage.setItem(PEN, "yes");
+    if (event.pointerType === "pen") localStorage.setItem(PEN_SEEN, "yes");
     paper.current!.setPointerCapture(event.pointerId);
     paper.current!.focus({ preventScroll: true });
     drawing.current = { pointer: event.pointerId, before: now.current };
     // The button at the end of some pens is 5.
     if (erasing || event.button === 5) return erase(event);
-    drawing.current.stroke = { id: crypto.randomUUID().slice(0, 13), colour, size, points: [[...at(event), event.pressure || 0.5]], even: event.pointerType !== "pen" };
+    drawing.current.stroke = { id: crypto.randomUUID().slice(0, 13), colour, size: SIZES[paint.thick ? 1 : 0]!, points: [[...at(event), event.pressure || 0.5]], ...(isShape(tool) ? { shape: tool } : { even: event.pointerType !== "pen" }) };
     line.current!.setAttribute("fill", colour);
     line.current!.setAttribute("d", outline(drawing.current.stroke, false));
   };
@@ -166,6 +167,10 @@ export function Sketch({ item, active, large }: { item: Item; active: boolean; l
     if (mine?.pointer !== event.pointerId) return;
     event.stopPropagation();
     if (!mine.stroke) return erase(event);
+    if (mine.stroke.shape) {
+      mine.stroke.points = [mine.stroke.points[0]!, [...pulled(mine.stroke, at(event), event.shiftKey), 0.5]];
+      return line.current!.setAttribute("d", outline(mine.stroke));
+    }
     // Everything the pen did since the last frame, not only where it is now.
     const all = event.nativeEvent.getCoalescedEvents?.() ?? [];
     for (const one of all.length ? all : [event.nativeEvent]) mine.stroke.points.push([...at(one), one.pressure || 0.5]);
@@ -177,6 +182,8 @@ export function Sketch({ item, active, large }: { item: Item; active: boolean; l
     event.stopPropagation();
     drawing.current = undefined;
     line.current!.setAttribute("d", "");
+    // A click makes a dot with the pen, but no shape.
+    if (mine.stroke?.shape && mine.stroke.points.length < 2) return;
     const next = mine.stroke ? [...now.current, mine.stroke] : now.current;
     if (same(next, mine.before)) return;
     now.current = mine.before;
@@ -211,14 +218,8 @@ export function Sketch({ item, active, large }: { item: Item; active: boolean; l
         <path ref={line} />
       </svg>
       {(active || large) && !viewing && (
-        <div className="skt" role="toolbar" aria-label="Drawing" onClick={(event) => { if (event.detail) paper.current?.focus({ preventScroll: true }); }}>
-          {COLOURS.map((one, i) => <button key={one} className="dot" aria-pressed={!erasing && one === colour} aria-label={["Black", "Red", "Blue", "Green"][i]} title={["Black", "Red", "Blue", "Green"][i]} onClick={() => { setColour(one); setErasing(false); }}><i style={{ background: one }} /></button>)}
-          <span className="gap" />
-          {SIZES.map((one, i) => <button key={one} className="dot" aria-pressed={one === size} aria-label={["Thin", "Thick"][i]} title={["Thin", "Thick"][i]} onClick={() => { setSize(one); setErasing(false); }}><i className="nib" style={{ width: 5 + i * 6, height: 5 + i * 6 }} /></button>)}
-          <button aria-pressed={erasing} onClick={() => setErasing(!erasing)} title="Eraser" aria-label="Eraser"><Icon name="eraser" /></button>
-          <span className="gap" />
-          <button disabled={!past.done.length} onClick={() => step(true)} aria-label="Undo in this sketch" title="Undo"><Icon name="undo" /></button>
-          <button className="redo" disabled={!past.undone.length} onClick={() => step(false)} aria-label="Redo in this sketch" title="Redo"><Icon name="undo" /></button>
+        <div className="skw" onClick={(event) => { if (event.detail) paper.current?.focus({ preventScroll: true }); }}>
+          <PaintBar tools={TOOLS} paint={paint} set={setPaint} undo={past.done.length ? () => step(true) : undefined} redo={past.undone.length ? () => step(false) : undefined} />
         </div>
       )}
     </div>

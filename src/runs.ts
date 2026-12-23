@@ -18,8 +18,9 @@ import { summarise } from "./engine/summary.ts";
 import { searchesThrough, searchWeb } from "./engine/websearch.ts";
 import type { Models } from "./engine/models.ts";
 import { type BoxChange, type Passed, type Put, type WebPicture, REFUSED, type Waiting } from "./engine/tools.ts";
+import { markOf, MAX_MARKS } from "./marks.ts";
 import { compose, Files, give, giveName, type Given, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf, isHtml, isPdf, pageWidth } from "./items.ts";
-import { MAX_DATA, type ConversationInfo, type Exchange, type FileRef, type Frame, type Item, type LiveEvent, type MapState, type Mode, type ModelRef, type NewItem, type NodeLayout, type Place, type ProjectInfo, type RunningCommand, type SeenItem, type Helpers, type Tab } from "./shared.ts";
+import { MAX_DATA, type ConversationInfo, type Exchange, type FileRef, type Frame, type Item, type LiveEvent, type MapState, type Mark, type Mode, type ModelRef, type NewItem, type NodeLayout, type Place, type ProjectInfo, type RunningCommand, type SeenItem, type Helpers, type Tab } from "./shared.ts";
 import { type Canvas, open as openBox, overview, search, type Seen } from "./overview.ts";
 import { type Readable, readApart } from "./parse.ts";
 import { readLink } from "./readable.ts";
@@ -91,6 +92,7 @@ export class Project {
   private items = new Map<string, Item>();
   private tabs: Tab[] = [];
   private frames = new Map<string, Frame>();
+  private marks = new Map<string, Mark>();
   private layout = new Map<string, NodeLayout>();
   private listeners = new Set<Listener>();
   private runExchange = new Map<string, string>();
@@ -257,6 +259,7 @@ export class Project {
   private async recover(onProblem: (message: string) => void): Promise<void> {
     this.tabs = await this.db.tabs(this.person);
     for (const frame of await this.db.frames()) this.frames.set(frame.id, frame);
+    for (const mark of await this.db.marks()) this.marks.set(mark.id, mark);
     for (const node of await this.db.layout(this.person)) this.layout.set(node.id, node);
     for (const item of await this.db.items()) this.items.set(item.id, item);
     await this.boxes.settle().catch((error) => {
@@ -590,6 +593,25 @@ export class Project {
       await this.db.setFrame(frame, this.person);
       this.frames.set(id, frame);
       this.tell({ type: "frame", frame });
+    });
+  }
+
+  /** Adds marks, or changes what they look like or whether they are there. They never go to another box or canvas. */
+  async setMarks(sent: unknown[]): Promise<void> {
+    if (sent.length > 500) throw new UserError("These are too many marks at once.");
+    const wanted = sent.map(markOf);
+    await this.inLine(async () => {
+      if (this.marks.size + wanted.filter((one) => !this.marks.has(one.id)).length > MAX_MARKS) throw new UserError(`A project can have ${MAX_MARKS} marks.`);
+      const marks = wanted.map((one): Mark => {
+        const known = this.marks.get(one.id);
+        if (known) return { ...known, look: one.look, removed: one.removed };
+        const box = one.on === undefined ? undefined : this.conversations.get(one.on) ?? this.items.get(one.on);
+        if (one.on !== undefined && !box) throw new UserError("The box for this mark is not there.");
+        return { ...one, tab: this.tab(box?.tab ?? one.tab) };
+      });
+      await this.db.setMarks(marks, this.person);
+      for (const mark of marks) this.marks.set(mark.id, mark);
+      this.tell({ type: "marks", marks });
     });
   }
 
@@ -1578,6 +1600,7 @@ export class Project {
       exchanges: [...this.exchanges.values()].flat().map(toExchange),
       items: [...this.items.values()],
       frames: [...this.frames.values()],
+      marks: [...this.marks.values()].filter((mark) => !mark.removed),
       layout: [...this.layout.values()],
       commands: this.commands(),
     };

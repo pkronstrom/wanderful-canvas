@@ -3,7 +3,7 @@ import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { openSqlite, type SqliteDatabase, type SqliteExecutor } from "../engine/sqlite.ts";
 import type { Given } from "../items.ts";
-import type { Tab, ExchangeState, FileRef, Frame, Item, ItemKind, Mode, ModelRef, NodeLayout, Part, SeenItem, Tokens, Told } from "../shared.ts";
+import type { Tab, ExchangeState, FileRef, Frame, Item, ItemKind, Mark, Mode, ModelRef, NodeLayout, Part, SeenItem, Tokens, Told } from "../shared.ts";
 import { privateDir } from "./paths.ts";
 import { schemaVersion, type Upgrade, upgrade } from "./upgrade.ts";
 
@@ -194,6 +194,18 @@ const UPGRADES: Upgrade[] = [
   (tx) => tx.exec("ALTER TABLE item ADD COLUMN trashed INTEGER NOT NULL DEFAULT 0"),
   // Boxes that a question gave only the name of.
   (tx) => tx.exec("ALTER TABLE used ADD COLUMN named INTEGER NOT NULL DEFAULT 0"),
+  // Drawn and written over boxes and on the canvas.
+  (tx) =>
+    tx.exec(`
+      CREATE TABLE mark (
+        id TEXT PRIMARY KEY,
+        map_id TEXT NOT NULL REFERENCES map,
+        on_id TEXT,
+        look TEXT NOT NULL,
+        created_by TEXT NOT NULL REFERENCES person,
+        removed_at INTEGER
+      ) STRICT;
+    `),
 ];
 
 /** As stored in allow_changes, which began as a yes or no. */
@@ -322,6 +334,20 @@ export class ProjectDb {
   setTabs(tabs: readonly Tab[]) {
     return this.db.transaction(async (tx) => {
       for (const [position, tab] of tabs.entries()) await tx.run("UPDATE map SET name = ?, position = ?, removed_at = CASE WHEN ? THEN coalesce(removed_at, ?) END WHERE id = ?", tab.name, position, tab.removed ? 1 : 0, Date.now(), tab.id);
+    });
+  }
+
+  async marks(): Promise<Mark[]> {
+    const rows = await this.db.all<{ id: string; map_id: string; on_id: string | null; look: string; removed_at: number | null }>("SELECT id, map_id, on_id, look, removed_at FROM mark ORDER BY rowid");
+    return rows.map((row) => ({ id: row.id, tab: row.map_id, ...(row.on_id ? { on: row.on_id } : {}), look: JSON.parse(row.look), removed: row.removed_at !== null }));
+  }
+  async setMarks(marks: Mark[], person: string): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      for (const { id, tab, on, look, removed } of marks)
+        await tx.run(
+          "INSERT INTO mark (id, map_id, on_id, look, created_by, removed_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET look = excluded.look, removed_at = excluded.removed_at",
+          id, tab, on ?? null, JSON.stringify(look), person, removed ? Date.now() : null,
+        );
     });
   }
 

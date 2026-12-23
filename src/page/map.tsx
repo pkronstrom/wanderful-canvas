@@ -6,6 +6,9 @@ import { messageOf, SignedOut } from "./api.ts";
 import { type Choice, Menu, type MenuAt } from "./menu.tsx";
 import { useCommands, useViewing } from "./commands.ts";
 import { FrameArea } from "./frame.tsx";
+import { Marks, NoteWindow, type OpenNote, Painter } from "./marks.tsx";
+import { type Paint, PEN } from "./paint-bar.tsx";
+import { COLOURS } from "./strokes.ts";
 import { align, allOnGrid, around, beside, type Box, clear, fits, GRID, holds, inBand, nearest, organize, place, type Rect, route, settle, shift, snapped, spread, toGrid, wire, within } from "./layout.ts";
 import { huesOf, nameOf, parentOf, useByConversation, useStable } from "./model.ts";
 import { TOUCH } from "./look.ts";
@@ -113,6 +116,12 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
   const hues = useMemo(() => (colours ? huesOf(state) : new Map<string, string>()), [colours, structure]);
 
   const [naming, setNaming] = useState<string>();
+  const marks = useMemo(() => state.marks.filter((mark) => !mark.removed), [state.marks]);
+  const [painting, setPainting] = useState(false);
+  const [paint, setPaint] = useState<Paint>({ ...PEN, tool: "pin", colour: COLOURS[1]! });
+  const [note, setNote] = useState<OpenNote>();
+  const stopPainting = useCallback(() => setPainting(false), []);
+  const zoomNow = useCallback(() => cam.current.z, []);
   const frames = state.frames.filter((frame) => !frame.removed);
   const areas = new Map(frames.flatMap(({ id }): [string, Rect][] => {
     const { x, y, w, h } = layouts.get(id) ?? {};
@@ -930,7 +939,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     if (talks.length + others.length) act.removeAll(talks, others);
     setGroup(new Set());
   };
-  useEffect(() => { if (viewing) setGroup(new Set()); }, [viewing]);
+  useEffect(() => { if (viewing) { setGroup(new Set()); setPainting(false); } }, [viewing]);
   const latestRemove = useRef(removeChosen);
   latestRemove.current = removeChosen;
   useEffect(() => {
@@ -1100,11 +1109,13 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
           // After full screen it starts again, with the words that were written there.
           return <BlankNode key={`${blank.id} ${closings}`} {...partsOf(blank)} x={rect.x} y={rect.y} hidden={!sizes.has(blank.id)} enlarge={() => setLarge(blank.id)} />;
         })}
-        {port && portRect && (
+        <Marks marks={marks} rects={shown} tick={scrolled} zoom={zoomNow} open={setNote} />
+        {!painting && port && portRect && (
           <EdgeDot key={port.id} id={port.id} rect={portRect} at={at} zoom={() => cam.current.z} pick={(side) => addBeside(port, portRect, side)}
             title={port.exchange ? "Branch from the latest answer. Drag to choose the place" : "Ask about this. Drag to a conversation to attach it"} aria-label={!port.exchange ? "Ask about this" : `Branch from “${state.exchanges.find((item) => item.id === port.exchange)?.question.slice(0, 60)}”`} />
         )}
       </div>
+      {painting && !viewing && <Painter tab={tab} marks={marks} paint={paint} set={setPaint} world={world} zoom={zoomNow} open={setNote} undo={history.undo} redo={history.redo} done={stopPainting} />}
       {menu && <Menu menu={menu} close={closeMenu} />}
       {folder && <FromFolder project={project} close={() => setFolder(undefined)} add={(paths) => void take(paths.map((path) => ({ path })), undefined, folder.from)} />}
       <input ref={picker} type="file" name="files" multiple hidden onChange={(event) => { const { to, from } = pickFor.current; void take([...event.target.files!].map((file) => ({ file })), to, from); event.target.value = ""; }} />
@@ -1112,6 +1123,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
         <button onClick={() => addBlank(undefined)} title="New conversation"><Icon name="plus" /><span>New conversation</span></button>
         <button onClick={() => { const box = stage.current!.getBoundingClientRect(); void newNote({ clientX: box.left + box.width / 2 - 125, clientY: box.top + box.height / 3 }); }} title="New note"><Icon name="note" /><span>New note</span></button>
         <button onClick={() => { const box = stage.current!.getBoundingClientRect(); void addSketch({ clientX: box.left + box.width / 2 - 240, clientY: box.top + box.height / 5 }); }} title="New sketch"><Icon name="sketch" /><span>Sketch</span></button>
+        <button onClick={() => setPainting(!painting)} aria-pressed={painting} title="Comment and draw on the canvas and its boxes"><Icon name="mark" /><span>Comment and draw</span></button>
         {makers.map((one) => <button key={one.id} onClick={() => { const box = stage.current!.getBoundingClientRect(); void addOwn(one, { clientX: box.left + box.width / 2 - 180, clientY: box.top + box.height / 4 }); }} title={one.create!.label}><Icon name="page" /><span>{one.create!.label}</span></button>)}
         <PickFiles label="Add files" take={(files) => void take(files.map((file) => ({ file })), active)}><span>Add files</span></PickFiles>
         <button onClick={tidy} title="Organize" disabled={conversations.length + items.length < 2}><Icon name="tidy" /><span>Organize</span></button>
@@ -1125,6 +1137,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
         <button className="wide" onClick={() => zoom(1.25)} aria-label="Zoom in">+</button>
       </div>
     </div>
+    {note && <NoteWindow key={note.mark.id} note={note} close={() => setNote(undefined)} beside={(box) => { const rect = box ? shown.get(box) : undefined; return rect && { id: "", x: rect.x + rect.w + 110, y: rect.y }; }} />}
     {wide && <BlankReader key={wide.id} {...partsOf(wide)} x={shown.get(wide.id)!.x} y={shown.get(wide.id)!.y} close={() => { setLarge(undefined); setClosings((n) => n + 1); }} />}
     </>
   );
