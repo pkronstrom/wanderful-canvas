@@ -245,7 +245,8 @@ test("an agent reads what is on, what the user started, and nothing else", async
   try {
     let read = reads(p);
     expect((await read({ name: "ours" })).output).toContain("Do ours.");
-    expect(await read({ name: "mine" })).toMatchObject({ state: "failed", output: expect.stringContaining("switched on") });
+    expect(await read({ name: "mine" })).toMatchObject({ state: "failed", output: expect.stringMatching(/"mine" is switched off\..*Settings, Skills, or begin a question with \/mine/) });
+    expect(await read({ name: "nowhere" })).toMatchObject({ state: "failed", output: expect.stringMatching(/There is no skill "nowhere"\..*it is missing/) });
     const before = p.last().id;
     await p.ask("/mine the garden");
     const used = await p.ended();

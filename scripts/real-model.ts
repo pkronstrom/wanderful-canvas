@@ -16,10 +16,11 @@ import { Project } from "../src/runs.ts";
 import type { Exchange, LiveEvent } from "../src/shared.ts";
 import { folders } from "../test/helpers.ts"; // the web, the Trash and the user's own folders are out of reach from here on
 
-export type Message = { role: string; content: string | { type: string; text?: string; id?: string; name?: string; arguments?: Record<string, unknown> }[] };
+export type Message = { role: string; content: string | { type: string; text?: string; id?: string; name?: string; arguments?: Record<string, unknown> }[]; sections?: unknown; toolsAdded?: unknown };
 export type Call = { id: string; name: string; args: Record<string, unknown> };
 export const textOf = ({ content }: Message) => (typeof content === "string" ? content : content.map((block) => block.text ?? (block.type === "toolCall" ? JSON.stringify(block.arguments) : "")).join("\n"));
-const lengthOf = (messages: readonly Message[]) => messages.reduce((sum, message) => sum + textOf(message).length, 0);
+/** With the standing instructions and the list of tools, which stand beside the words of the first message. */
+const lengthOf = (messages: readonly Message[]) => messages.reduce((sum, message) => sum + textOf(message).length + (message.role === "system" ? JSON.stringify([message.sections, message.toolsAdded]).length : 0), 0);
 
 type Reply = Parameters<ReturnType<typeof fauxProvider>["setResponses"]>[0][number];
 
@@ -83,9 +84,9 @@ export async function openTry(fake?: (messages: Message[]) => Reply, web?: strin
     for (const late = Date.now() + 15 * 60_000; !exchanges.get(id)?.closed; await Bun.sleep(50)) {
       if (Date.now() > late) throw new Error(`No answer in time to: ${question}`);
       for (const part of exchanges.get(id)?.parts ?? [])
-        if (part.type === "tool" && part.ask && part.action && !refused.has(part.ask.key)) {
+        if (part.type === "tool" && part.ask && !refused.has(part.ask.key)) {
           refused.add(part.ask.key);
-          await project.decide(of, part.action, part.ask.key, false, false).catch(() => {}); // it may have ended by itself
+          await project.decide(of, part.ask.action, part.ask.key, false, false).catch(() => {}); // it may have ended by itself
         }
     }
     const exchange = exchanges.get(id)!;
@@ -96,7 +97,7 @@ export async function openTry(fake?: (messages: Message[]) => Reply, web?: strin
     return {
       conversation: of, exchange, calls, refused: refused.size,
       answer: exchange.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n\n"),
-      /** What it had before it for the answer, and what was sent in all requests together, in characters. */
+      /** What it had before it for the answer, instructions and tools included, and what was sent in all requests together, in characters. */
       had: lengthOf(own.at(-1) ?? []), sent: own.reduce((sum, messages) => sum + lengthOf(messages), 0),
     };
   };

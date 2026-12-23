@@ -65,6 +65,8 @@ for (let from = 0; !found.includes("north wall") || steps === 1; steps++) {
 rows.push([`the decision in question 37 of 40, ${steps} calls`, used]);
 const { tools, sections } = wanderfulTools({ root: base } as never, () => {}) as unknown as { tools: { name: string; description: string; parameters: unknown }[]; sections: { render?: unknown }[] };
 const list = tools.map(({ name, description, parameters }) => [name, description.length, JSON.stringify(parameters).length] as const);
+const [preamble] = await Promise.all([(sections[0] as unknown as { render: () => string }).render()]);
+rows.push(["the standing instructions", preamble.length]);
 rows.push(["the list of tools: descriptions and schemas", list.reduce((sum, [, one, two]) => sum + one + two, 0)]);
 for (const [what, length] of rows) console.log(`${String(length).padStart(8)}  ${what}`);
 for (const [name, one, two] of list) console.log(`${String(one + two).padStart(8)}    ${name}`);

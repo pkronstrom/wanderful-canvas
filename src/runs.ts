@@ -1634,7 +1634,9 @@ export class Project {
   private readSkill(me: string, name: string, file?: string, from?: number): string {
     const skill = this.skills.find(name, this.where());
     const started = () => pathOf(me, [...this.conversations.values()], [...this.exchanges.values()].flat().map(toExchange)).some((one) => one.skill?.name === skill!.name && one.skill.from === skill!.from);
-    if (!skill || !(skill.on || started())) throw new Error(`There is no skill "${name}" that is switched on. Go on without it.`);
+    // The user may have asked for it by name, and only they can change this.
+    if (!skill) throw new Error(`There is no skill "${name}". If the user asked for it, tell them that it is missing: Settings, Skills shows those that are there.`);
+    if (!skill.on && !started()) throw new Error(`The skill "${skill.name}" is switched off. If the user asked for it, tell them: they can switch it on in Settings, Skills, or begin a question with /${skill.name}.`);
     return this.skills.read(skill, file, from, this.hidden(me));
   }
 
