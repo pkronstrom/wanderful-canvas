@@ -143,10 +143,10 @@ export function SkillSettings() {
     <div className="skills">
       <h2>Skills</h2>
       <p>A skill is a folder with instructions for one kind of work. Agents know the name and description of those that are on here, and read the rest when a task needs it. Type / at the start of a question to use any of them, also one that is off. A skill gives no rights: you are asked as always.</p>
-      <p>They are looked for in <code>.agents/skills</code> and <code>.claude/skills</code>, in the project and in your home folder. Your own are off until you switch them on, for all projects.</p>
+      <p>They are looked for in <code>.agents/skills</code> and <code>.claude/skills</code>, in the project and in your home folder. Your own, from the home folder, are listed below: they are off until you tick them, and then on for all projects.</p>
       {error && <p className="err" role="alert">{error}</p>}
       {!state && !error && <p>Loading…</p>}
-      {state && !all.length && <p>There are none yet.</p>}
+      {state && !all.length && <p>None were found.</p>}
       {all.length > 8 && <input type="search" name="find-skill" value={words} onChange={(event) => setWords(event.target.value)} placeholder={`Find among ${all.length}`} aria-label="Find a skill" autoComplete="off" />}
       {!!state?.told && <p className="told">Those that are on take {state.told.toLocaleString("en")} characters of every new conversation. At {state.most.toLocaleString("en")}, their descriptions are cut shorter.</p>}
       {groups.map(({ title, list }) => list.length > 0 && (
