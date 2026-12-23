@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { type App, start } from "../src/app.ts";
-import type { LiveEvent, ModelsState, ProjectInfo } from "../src/shared.ts";
+import type { AllowedCommands, LiveEvent, ModelsState, ProjectInfo } from "../src/shared.ts";
 import { fakeModels } from "./fake.ts";
 import { folders } from "./helpers.ts";
 
@@ -114,6 +114,17 @@ test("open a folder, pick a model, ask, and follow the answer", async () => {
   stop.abort();
   expect(events[0]!.type).toBe("snapshot");
   expect(events.findLast((event) => event.type === "exchange")).toMatchObject({ exchange: { parts: [{ type: "text", text: "Seen: hi" }] } });
+});
+
+test("the list of allowed commands can only be read and shortened from the page", async () => {
+  expect((await fetch(`${origin}/api/allowed`)).status).toBe(401);
+  writeFileSync(`${process.env.WANDERFUL_HOME}/allowed.toml`, `[[allow]]\nproject = "/x"\ncommand = ["bun", "test"]\n`, { mode: 0o600 });
+  const { rules } = (await (await call("allowed")).json()) as AllowedCommands;
+  expect(rules).toEqual([{ id: expect.any(String), project: "/x", says: "bun test", added: "" }]);
+  expect((await call("allowed/remove", { id: "other" })).status).toBe(400);
+  // There is no way to send a rule.
+  expect(((await (await call("allowed", { project: "/x", command: ["rm"], rules: [{ project: "/x", command: ["rm"] }] })).json()) as AllowedCommands).rules).toEqual(rules);
+  expect(await (await call("allowed/remove", { id: rules[0]!.id })).json()).toMatchObject({ rules: [] });
 });
 
 test("starting it twice finds the first one", async () => {

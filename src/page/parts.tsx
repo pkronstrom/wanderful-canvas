@@ -1,8 +1,8 @@
 import DOMPurify from "dompurify";
 import { marked } from "marked";
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useCommands, useViewing } from "./commands.ts";
-import type { Part } from "../shared.ts";
+import { type AlwaysOffer, BY_RULE, type Part } from "../shared.ts";
 import { dropPictures, type Pictures, showPictures } from "./pictures.ts";
 
 const ICONS = {
@@ -106,7 +106,7 @@ export const Markdown = memo(({ text, marks = NO_MARKS, breaks = false }: { text
 });
 
 type Tool = Extract<Part, { type: "tool" }>;
-export type Decide = (tool: Tool, allow: boolean, forConversation: boolean) => void;
+export type Decide = (tool: Tool, allow: boolean, forConversation: boolean, always?: AlwaysOffer["id"]) => void;
 
 const VERBS: Record<string, string> = { bash: "Run", read: "Read", find: "Find", grep: "Search", web_search: "Search the web:", canvas: "Look at", canvas_open: "Read", canvas_put: "Put on the canvas", write: "Write", edit: "Edit" };
 const STATES: Record<Tool["state"], string> = {
@@ -116,13 +116,14 @@ const STATES: Record<Tool["state"], string> = {
 export function ToolCall({ tool, decide, busy }: { tool: Tool; decide: Decide; busy: boolean }) {
   const act = useCommands();
   const viewing = useViewing();
+  const [choosing, setChoosing] = useState(false);
   const { box } = tool;
   const label = <><b>{VERBS[tool.name] ?? tool.name}</b> {box ? <button className="lk" title="Show it on the canvas" onClick={(event) => { event.preventDefault(); act.select(box.id); }}>{box.title}</button> : <code>{tool.subject.split("\n")[0]}</code>}</>;
   if (tool.ask)
     return (
       <section className="askbox" aria-label={tool.ask.reason}>
         <h3>{tool.ask.reason}</h3>
-        {tool.ask.why && <p>Auto did not decide this: {tool.ask.why}</p>}
+        {tool.ask.why && <p>Why you are asked: {tool.ask.why}</p>}
         <pre>{tool.subject}</pre>
         {tool.ask.target && <p>This is a link. It leads to <code>{tool.ask.target}</code></p>}
         <Change change={tool.change} />
@@ -131,12 +132,14 @@ export function ToolCall({ tool, decide, busy }: { tool: Tool; decide: Decide; b
           {tool.ask.canAllowAll && !viewing && (
             <button className="chip" disabled={busy} onClick={() => decide(tool, true, true)}>Allow file changes in this conversation</button>
           )}
+          {tool.ask.always && !viewing && <button className="chip" disabled={busy} aria-expanded={choosing} onClick={() => setChoosing(!choosing)}>Always allow…</button>}
           <button className="chip" disabled={busy} onClick={() => decide(tool, false, false)}>Refuse</button>
         </div>
+        {tool.ask.always && !viewing && choosing && <Always offers={tool.ask.always} busy={busy} pick={(id) => decide(tool, true, false, id)} />}
       </section>
     );
-  const state = <span className={`ts ${tool.state}`}>{tool.state === "running" && <i className="spin" />}{tool.note ?? `${tool.auto ? "Auto · " : ""}${STATES[tool.state]}`}</span>;
-  const auto = tool.auto && <p className="auto">Allowed by Auto: {tool.auto}</p>;
+  const state = <span className={`ts ${tool.state}`}>{tool.state === "running" && <i className="spin" />}{tool.note ?? `${tool.auto === BY_RULE ? "Always allowed · " : tool.auto ? "Auto · " : ""}${STATES[tool.state]}`}</span>;
+  const auto = tool.auto && <p className="auto">{tool.auto === BY_RULE ? tool.auto : `Allowed by Auto: ${tool.auto}`}</p>;
   if (!tool.output && !tool.change && !tool.subject.includes("\n")) return <div className="tool"><div className="tl">{label}{state}</div>{auto}</div>;
   return (
     <details className="tool">
@@ -148,6 +151,16 @@ export function ToolCall({ tool, decide, busy }: { tool: Tool; decide: Decide; b
     </details>
   );
 }
+
+/** What "Always allow" can cover. The server worked these out, and gets back only which one was taken. */
+const Always = ({ offers, busy, pick }: { offers: AlwaysOffer[]; busy: boolean; pick(id: AlwaysOffer["id"]): void }) => (
+  <div className="always" role="group" aria-label="Always allow">
+    <p>It then runs without a question in this project, in every conversation, and can change files only in the project folder. You can take it back in the settings, under Allowed commands.</p>
+    {offers.map((offer) => (
+      <button className="chip" key={offer.id} disabled={busy} onClick={() => pick(offer.id)}><span>{offer.says}</span>{offer.covers.map((one, at) => <code key={at}>{one}</code>)}</button>
+    ))}
+  </div>
+);
 
 const Change = ({ change }: { change: Tool["change"] }) => (
   <>{change?.map((item, index) => (

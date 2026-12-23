@@ -18,6 +18,8 @@ function profile(root: string, temporary: string[], hidden: string[], kept: stri
   // Without these, renaming a folder would give a hidden file another path.
   const above = new Set<string>();
   for (const path of [...hidden, ...kept]) for (let at = dirname(path); isInside(root, at); at = dirname(at)) above.add(at);
+  // The same for Wanderful's own folder, which can be inside any folder that may be written to.
+  for (let at = dirname(realPath(appDir())); at !== dirname(at); at = dirname(at)) above.add(at);
   const literal = (paths: Iterable<string>) => [...paths].map((path) => `(literal ${JSON.stringify(path)})`).join(" ");
   const inHome = (names: string[]) => names.map((name) => realPath(join(home, name)));
   return [

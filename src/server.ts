@@ -8,6 +8,7 @@ import { Changed, UserError } from "./errors.ts";
 import { imageType } from "./items.ts";
 import type { ItemKind, LiveEvent, Mode, ModelRef, NodeLayout, Place, Thinking } from "./shared.ts";
 import type { AppDb } from "./store/app-db.ts";
+import { listAllowed, removeAllowed } from "./tools/allowed.ts";
 
 export type Page = { html: string; js: string; css: string };
 type Options = { port: number; secret: string; page: Page; projects: Projects; access: ModelAccess; db: AppDb; also?: string };
@@ -117,6 +118,10 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
       if (method === "POST") await projects.setCanvases(text(body, "canvases"));
       return { canvases: await projects.canvases() };
     }
+    if (area === "allowed") {
+      if (method === "POST" && id === "remove") removeAllowed(text(body, "id"));
+      return listAllowed();
+    }
     if (area === "pick-folder" && method === "POST") return { path: await pickFolder() };
     if (area === "models" && method === "GET") return access.state();
     if (area === "helpers" && method === "POST") {
@@ -222,7 +227,7 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
           case "again":
             return project.again(item);
           case "decide":
-            return project.decide(item, text(body, "action"), text(body, "key"), body.allow === true, body.forConversation === true);
+            return project.decide(item, text(body, "action"), text(body, "key"), body.allow === true, body.forConversation === true, optional(body, "always"));
           case "go-on":
             return project.goOn(item, body.go === true);
           case "name":

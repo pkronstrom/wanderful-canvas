@@ -76,7 +76,7 @@ test("in Auto, edits and checked commands run and say why, and the rest asks", a
   await p.ended();
 
   // The checker hears what was refused, and never what the agent said.
-  await p.do(["bash", { command: "echo fine" }]);
+  await p.do(["bash", { command: "touch fine" }]);
   await p.ended();
   expect(p.fake.checks.at(-1)!.refusedBefore).toEqual(["bash: touch x", "bash: touch odd", "bash: rm fine"]);
   expect(JSON.stringify(p.fake.checks)).not.toContain("Let me do that");
@@ -100,7 +100,7 @@ test("a branch starts by asking, and its checker knows what the user said before
   if (part.type === "tool") await p.project.decide(id, part.ask!.action, part.ask!.key, true, false);
   await p.until("the end", () => p.view(id).exchanges[0]?.closed);
   await p.project.setMode(id, "auto");
-  await p.project.ask(id, crypto.randomUUID(), 'DO [["bash",{"command":"echo fine 2"}]]');
+  await p.project.ask(id, crypto.randomUUID(), 'DO [["bash",{"command":"touch fine"}]]');
   await p.until("the second end", () => p.view(id).exchanges[1]?.closed);
   expect(p.fake.checks).toHaveLength(1);
   expect(p.fake.checks[0]!.userMessages[0]).toBe("Never touch the docs");
@@ -140,7 +140,7 @@ test("a question that was taken back does not count as what the user wants", asy
   await p.project.stop(p.id);
   await p.until("both ended", () => p.view().exchanges.every((item) => item.closed));
   await p.project.setMode(p.id, "auto");
-  await p.do(["bash", { command: "echo fine" }]);
+  await p.do(["bash", { command: "touch fine" }]);
   await p.ended();
   expect(p.fake.checks[0]!.userMessages).toHaveLength(2);
   expect(p.fake.checks[0]!.userMessages.join()).not.toContain("Clear out");

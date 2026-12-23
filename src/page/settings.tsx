@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Helpers, ModelsState, PluginInfo } from "../shared.ts";
+import { AllowedList } from "./allowed.tsx";
 import { get, messageOf, post } from "./api.ts";
 import { keepLook, type Look, nextSize, readLook } from "./look.ts";
 import { Icon } from "./parts.tsx";
@@ -108,6 +109,7 @@ export function Settings({ preferences, close }: { preferences: Preferences; clo
   const sections = [
     { name: "Look", content: <LookSettings look={look} setLook={setLook} /> },
     { name: "Models", content: <ModelSettings {...preferences} /> },
+    { name: "Commands", content: <AllowedList /> },
     { name: "Plugins", content: <PluginSettings plugins={plugins} set={setPlugins} loadError={pluginError} /> },
   ];
   const [current, setCurrent] = useState("Look");

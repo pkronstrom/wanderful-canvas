@@ -1,7 +1,7 @@
 import type { Copy } from "./copy.ts";
 import { createContext, useContext } from "react";
 import type { Made } from "./incoming.ts";
-import type { Frame, Item, Mode, ModelRef, NodeLayout } from "../shared.ts";
+import type { AlwaysOffer, Frame, Item, Mode, ModelRef, NodeLayout } from "../shared.ts";
 
 export type Branch = { id: string; from?: string; quote?: string; question: string; questionId: string; items?: string[]; /** Of these, the agent gets only the name. */ named?: string[]; /** Another one than it would get by itself. */ model?: ModelRef; /** The canvas it goes on. The open one, when it is not given. */ tab?: string };
 
@@ -13,7 +13,7 @@ export type Commands = {
   rewind(exchange: string, question: string, questionId: string, items: string[], named?: string[]): Promise<boolean>;
   branch(branch: Branch, at?: { x: number; y: number }): Promise<boolean>;
   again(conversation: string): void;
-  decide(conversation: string, action: string, key: string, allow: boolean, forConversation: boolean): void;
+  decide(conversation: string, action: string, key: string, allow: boolean, forConversation: boolean, always?: AlwaysOffer["id"]): void;
   goOn(conversation: string, go: boolean): void;
   stop(conversation: string): void;
   setMode(conversation: string, mode: Mode): void;

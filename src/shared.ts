@@ -7,11 +7,22 @@ export type Ask = {
   reason: string;
   /** The file really meant, when a link leads there. */
   target?: string;
-  /** Why Auto mode did not decide this by itself. */
+  /** Why this was not decided without the user. */
   why?: string;
   /** Whether "allow for this conversation" is offered. Never for commands. */
   canAllowAll: boolean;
+  /** What can be allowed always, for a command. The page sends back which one, and the server knows what it means. */
+  always?: AlwaysOffer[];
 };
+
+/** `wider`: also with other words after it, or the whole site. `covers`: each program that is allowed by it. */
+export type AlwaysOffer = { id: "exact" | "wider"; says: string; covers: string[] };
+/** The reason that a call shows when a rule of the user let it run. */
+export const BY_RULE = "You always allow this.";
+/** A command that the user always allows in one project. */
+export type AllowedCommand = { id: string; project: string; says: string; added: string };
+/** `trouble`: why none of them counts. */
+export type AllowedCommands = { file: string; rules: AllowedCommand[]; trouble?: string };
 
 export type ToolState = "waiting" | "running" | "done" | "failed" | "refused" | "interrupted" | "stopped";
 
@@ -33,7 +44,7 @@ export type Part =
       ask?: Ask;
       /** The box on the canvas that it read. */
       box?: { id: string; title: string };
-      /** Auto mode let it run, and why. */
+      /** It ran without a question, and why: Auto mode let it, or a rule of the user. */
       auto?: string;
       /** Why it is waiting when there is nothing to answer. */
       note?: string;

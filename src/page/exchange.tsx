@@ -45,7 +45,7 @@ export const ExchangeView = memo(function ExchangeView({ item, open, toggle, bra
         <div className="bd" data-answer={item.closed && item.sent ? item.id : undefined}>
           {(item.used || item.told) && <Used used={item.used} told={item.told} />}
           <Parts parts={item.parts} marks={stable.current.marks} busy={false}
-            decide={(tool, allow, all) => act.decide(id, tool.ask!.action, tool.ask!.key, allow, all)} />
+            decide={(tool, allow, all, always) => act.decide(id, tool.ask!.action, tool.ask!.key, allow, all, always)} />
           {item.state === "queued" && <p className="st">Waiting for its turn</p>}
           {item.state === "running" && <p className="st" role="status"><i className="spin" />Working</p>}
           {item.state === "stopped" && <p className="st">{item.error ?? "Stopped"}</p>}

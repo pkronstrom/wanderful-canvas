@@ -53,6 +53,7 @@ pre{margin:0;padding:8px 10px;background:var(--soft2);border-radius:3px;overflow
 .askbox{border:1px solid var(--maghair);background:var(--tint);border-radius:3px;padding:11px 12px;margin:4px 0 12px}.askbox h3{font-size:calc(13.5px*var(--text));margin:0 0 8px}.askbox p{margin:0 0 10px}.askbox pre{background:var(--paper)}
 .diff{margin-top:6px}.diff .old,.askbox .diff .old{background:var(--old)}.diff .new,.askbox .diff .new{background:var(--new)}
 .acts{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin-top:10px}
+.always{display:flex;flex-direction:column;align-items:flex-start;gap:7px;margin-top:10px}.askbox .always p{margin:0}.always .chip{flex-wrap:wrap;text-align:left}.always code{overflow-wrap:anywhere;white-space:pre-wrap}
 .st{display:flex;align-items:center;gap:7px;color:var(--mut);margin:6px 0 0}.tok{font:calc(11.5px*var(--text)) var(--mono);color:var(--mut);margin:8px 0 0;display:none}[data-debug] .tok{display:block}
 .cp{display:flex;align-items:flex-end;gap:6px;flex:none;border-top:1px solid var(--line);padding:5px 5px 5px 5px}
 .reader .cp{padding:8px max(16px,calc((100% - 640px)/2))}
