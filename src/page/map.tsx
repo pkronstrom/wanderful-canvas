@@ -602,7 +602,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     // A question can go along with boxes, but not with other conversations.
     const asked = chosen.filter((one) => items.some((item) => item.id === one));
     if (group.size > 1 && group.has(id)) return choose(`${group.size} boxes`, [
-      asked.length > 0 && { label: asked.length === 1 ? "Ask about the chosen box" : `Ask about these ${asked.length}${asked.length < group.size ? " boxes, without the conversations" : " boxes"}`, icon: "chat", run: () => {
+      asked.length > 0 && { label: `Attach ${asked.length === 1 ? "1 box" : `${asked.length} boxes`} to a new agent`, icon: "chat", run: () => {
         const all = asked.map((one) => latest.current.get(one)!);
         addBlank(undefined, { x: Math.max(...all.map((one) => one.x + one.w)) + 110, y: Math.min(...all.map((one) => one.y)) }, asked);
         setGroup(new Set());
@@ -618,7 +618,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     if (item) {
       const to = conversations.find((one) => one.id === lastConversation.current);
       return choose(item.title, [
-        { label: "Ask about this", icon: "chat", run: () => { const rect = latest.current.get(id)!; addBlank(undefined, { x: rect.x + rect.w + 110, y: rect.y }, [id]); } },
+        { label: "Attach to a new agent", icon: "chat", run: () => { const rect = latest.current.get(id)!; addBlank(undefined, { x: rect.x + rect.w + 110, y: rect.y }, [id]); } },
         (item.kind === "note" || isSketch(item) || isPage(item)) && { label: "Open full screen", icon: "full", run: () => act.openReader(id) },
         to && !item.attached.includes(to.id) && { label: `${item.kind === "note" ? "Connect" : "Attach"} to “${nameOf(to)}”`, icon: "link", run: () => connect(id, to.id) },
         ...conversations.filter((one) => item.attached.includes(one.id)).slice(0, 5).map((one): Choice => ({ label: `Disconnect from “${nameOf(one)}”`, icon: "close", run: () => act.attach(id, one.id, false) })),
