@@ -42,8 +42,8 @@ test("tidying puts what is attached left of its conversation, and nothing overla
 test("a dropped box takes the nearest free place, also upwards, and nothing else moves", () => {
   const above = { x: 0, y: 0, w: 300, h: 200 };
   const drop = { x: 10, y: 180, w: 250, h: 100 };
-  expect(nearest(drop, [above])).toEqual({ ...drop, y: 224 });
-  expect(nearest({ ...drop, y: -70 }, [above])).toEqual({ ...drop, y: -124 });
+  expect(nearest(drop, [above])).toEqual({ ...drop, y: 212 });
+  expect(nearest({ ...drop, y: -70 }, [above])).toEqual({ ...drop, y: -112 });
   expect(nearest({ ...drop, y: 600 }, [above])).toEqual({ ...drop, y: 600 });
   const placed = place(many);
   for (const y of [0, 500, 2000]) {
@@ -154,4 +154,9 @@ test("a frame holds the boxes with their middle in it, and fits around them on t
   const fitted = around([boxes.get("in")!, boxes.get("mostly")!]);
   expect([fitted.x, fitted.y, fitted.w, fitted.h].every((at) => at % 24 === 0)).toBe(true);
   expect([holds(fitted, boxes.get("in")!), holds(fitted, boxes.get("mostly")!), holds(frame, boxes.get("mostly")!)]).toEqual([true, true, false]);
+});
+
+test("collapsed boxes fit on every second line of the grid", () => {
+  const above = { x: 0, y: 0, w: 250, h: 34 };
+  expect(snapped({ x: 3, y: 50, w: 250, h: 34 }, [above])).toMatchObject({ x: 0, y: 48 });
 });

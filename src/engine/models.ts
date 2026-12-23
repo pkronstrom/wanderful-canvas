@@ -6,7 +6,7 @@ import { createModels, createProvider, getSupportedThinkingLevels, type Models, 
 import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
 import type { Credential, CredentialStore } from "@earendil-works/pi-ai";
-import type { ModelInfo, ModelRef, ModelsState } from "../shared.ts";
+import type { ModelInfo, ModelRef, ModelsState, Summaries } from "../shared.ts";
 
 export type { Models };
 
@@ -34,6 +34,13 @@ export function shortList(models: { provider: string; modelId: string }[]): Set<
   }
   const others = models.filter((model) => !known.has(model.provider)).map((model) => `${model.provider}/${model.modelId}`);
   return new Set([...[...best.values()].map((item) => item.id), ...others]);
+}
+
+/** The small, fast model of a provider, where we know which one that is. */
+export function smallOf(models: Pick<Models, "getModels">, provider: string) {
+  const known = models.getModels(provider);
+  const short = shortList(known.map((item) => ({ provider: item.provider, modelId: item.id })));
+  return known.find((item) => short.has(`${item.provider}/${item.id}`) && /-luna$|-haiku-/.test(item.id));
 }
 
 /** What to start with when nothing was chosen yet: the middle one, not the most expensive. */
@@ -145,8 +152,11 @@ export class ModelAccess {
     const last = await this.settings.setting<ModelRef>("model");
     const lastThere = last && models.some((model) => model.provider === last.provider && model.modelId === last.modelId);
     const first = firstChoice(models);
+    const summaries = await this.settings.setting<Summaries>("summaries");
     return {
       models,
+      summaries: { on: summaries?.on === true, models: summaries?.models ?? {} },
+      small: Object.fromEntries([...new Set(models.map((model) => model.provider))].flatMap((provider) => smallOf(this.models, provider)?.name ? [[provider, smallOf(this.models, provider)!.name]] : [])),
       suggested: lastThere ? last : first && { provider: first.provider, modelId: first.modelId },
       signIn: {
         openai: has.openai ? (has.openai === "oauth" ? "plan" : "key") : undefined,
@@ -156,6 +166,12 @@ export class ModelAccess {
         failed: this.failed,
       },
     };
+  }
+
+  /** Whether collapsed conversations get a summary, and by which model of each provider. */
+  async setSummaries({ on, models }: Summaries): Promise<void> {
+    const known = (provider: string, id: string) => !!this.models.getModel(provider, id);
+    await this.settings.set("summaries", { on, models: Object.fromEntries(Object.entries(models).filter(([provider, id]) => known(provider, id))) });
   }
 
   async setKey(provider: "openai" | "anthropic", key: string): Promise<void> {

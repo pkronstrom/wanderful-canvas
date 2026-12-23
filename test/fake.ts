@@ -13,6 +13,8 @@ export function fakeModels(speed = 2000) {
   const checks: Check[] = [];
   /** The newest question as it was sent, with what the app says before it. */
   const sent: string[] = [];
+  /** What was sent to be summarised. */
+  const summed: { title: string; conversation: { question: string; answer: string }[] }[] = [];
   let calls = 0;
   let failing = false;
   faux.setResponses(
@@ -33,6 +35,10 @@ export function fakeModels(speed = 2000) {
         const allow = asked.command.includes("fine");
         return fauxAssistantMessage(JSON.stringify({ allow, why: allow ? "It fits the question." : "It is not clear why." }));
       }
+      if (last.role === "user" && text(last).startsWith('{"title"')) {
+        summed.push(JSON.parse(text(last)));
+        return failing ? fauxAssistantMessage("", { stopReason: "error", errorMessage: "invalid_api_key" }) : fauxAssistantMessage(`<think>hm</think>Summary ${summed.length}\n of it.`);
+      }
       const questions = messages.filter((message) => message.role === "user").map(text);
       // What goes with a question comes before it.
       const wish = last.role === "user" ? text(last).split("The user's question:\n\n").at(-1)! : "";
@@ -51,5 +57,5 @@ export function fakeModels(speed = 2000) {
   );
   const models = createModels();
   models.setProvider(faux.provider);
-  return { models, model: { provider: "faux", modelId: "faux-1" }, state: faux.state, checks, sent, fail: (on: boolean) => void (failing = on) };
+  return { models, model: { provider: "faux", modelId: "faux-1" }, state: faux.state, checks, sent, summed, fail: (on: boolean) => void (failing = on) };
 }

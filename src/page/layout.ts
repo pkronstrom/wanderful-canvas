@@ -3,9 +3,12 @@ export type Rect = { x: number; y: number; w: number; h: number };
 export type Box = { id: string; parent?: string; w: number; h: number; at?: { x: number; y: number } };
 
 const BESIDE = 110;
-const GAP = 24;
+/** Between boxes that make room by themselves. */
+const GAP = 12;
+/** The least there has to be between boxes. Small enough that collapsed ones fit on every second line of the grid. */
+const LEAST = 8;
 
-const touches = (a: Rect, b: Rect, gap = 20) =>
+const touches = (a: Rect, b: Rect, gap = LEAST) =>
   a.x < b.x + b.w + gap && a.x + a.w + gap > b.x && a.y < b.y + b.h + gap && a.y + a.h + gap > b.y;
 
 /** Moves `rect` down until it is free of `others`. */

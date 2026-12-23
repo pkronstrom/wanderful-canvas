@@ -224,6 +224,8 @@ button,.stage{-webkit-tap-highlight-color:transparent}button{touch-action:manipu
 /* A page that an agent wrote */
 .web{position:relative;flex:none;width:100%;overflow:hidden;background:#fff}.web iframe{position:absolute;left:0;top:0;border:0;background:#fff;transform-origin:0 0;pointer-events:none}.node.item[style*="height"] .web{flex:1 1 auto;aspect-ratio:auto!important;min-height:0}
 .web.large{flex:1 1 0;display:flex;justify-content:center;background:var(--soft)}.web.large iframe{position:static;width:100%;height:100%;pointer-events:auto}
+/* What a collapsed conversation says */
+.sum{margin:0;line-height:1.45;overflow-wrap:anywhere}.sized .sum{flex:1 1 0;min-height:0;overflow:hidden}.menu .by{padding-left:25px}.menu .by select{max-width:150px}
 /* A frame, behind the boxes in it. Its title can be read from far away */
 .frame{position:absolute;border:calc(1px*var(--far,1)) solid var(--line);border-radius:6px;background:color-mix(in srgb,var(--paper) 55%,transparent);pointer-events:none}.frame .rz{pointer-events:auto}
 .ft{position:absolute;z-index:4;left:0;bottom:100%;max-width:100%;padding:calc(3px*var(--far,1)) calc(4px*var(--far,1));overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;font-size:calc(13px*var(--text)*var(--far,1));line-height:1.35;font-weight:600;color:var(--mut);pointer-events:auto;cursor:move;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}button.ft:hover{color:var(--ink)}input.ft{width:100%;height:auto;min-width:calc(140px*var(--far,1));max-width:none;border:0;background:var(--field);color:var(--ink);cursor:text;user-select:text;-webkit-user-select:text}

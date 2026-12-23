@@ -12,10 +12,11 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileName } from "./canvas/names.ts";
 import { Engine, ENGINE_VERSION, type Live, projectInstructions } from "./engine/index.ts";
 import { check } from "./engine/checker.ts";
+import { summarise } from "./engine/summary.ts";
 import type { Models } from "./engine/models.ts";
 import { type BoxChange, type Passed, type Put, type WebPicture, REFUSED, type Waiting } from "./engine/tools.ts";
 import { compose, Files, give, type Given, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf, isHtml, isPdf, pageWidth } from "./items.ts";
-import type { ConversationInfo, Exchange, FileRef, Frame, Item, LiveEvent, MapState, Mode, ModelRef, NewItem, NodeLayout, Place, ProjectInfo, RunningCommand, SeenItem, Tab } from "./shared.ts";
+import type { ConversationInfo, Exchange, FileRef, Frame, Item, LiveEvent, MapState, Mode, ModelRef, NewItem, NodeLayout, Place, ProjectInfo, RunningCommand, SeenItem, Summaries, Tab } from "./shared.ts";
 import { type Canvas, open as openBox, overview, search, type Seen } from "./overview.ts";
 import { type Readable, readApart } from "./parse.ts";
 import { readLink } from "./readable.ts";
@@ -72,6 +73,8 @@ const MAX_GALLERY = 24;
 const MAX_PAGE = 400_000;
 const MAX_TABS = 200;
 const MAX_FRAMES = 2000;
+/** Answers with fewer characters than this in all are not summarised. */
+const SHORT = 300;
 const tabName = (wanted: string) => wanted.replace(/\s+/g, " ").trim().slice(0, 60) || "Canvas";
 /** One part of an address in Markdown, where brackets would end it. */
 const addressed = (part: string) => encodeURIComponent(part).replace(/[()]/g, (one) => (one === "(" ? "%28" : "%29"));
@@ -94,6 +97,11 @@ export class Project {
   private commandsSeen = "";
   private timer?: Timer;
   private closing = false;
+  /** Up to which question a summary is being written, by conversation. */
+  private summing = new Map<string, string>();
+  private left = new AbortController();
+  private summaries: () => Promise<Summaries | undefined> = async () => undefined;
+  private models!: Models;
   private checking?: Promise<void>;
   /** Whether the index may say something else now. */
   private changed = true;
@@ -112,7 +120,7 @@ export class Project {
     private turn: Turn,
   ) {}
 
-  static async open(info: ProjectInfo, dir: string, models: Models, onProblem: (message: string) => void, onFailed: () => void = () => {}): Promise<Project> {
+  static async open(info: ProjectInfo, dir: string, models: Models, onProblem: (message: string) => void, onFailed: () => void = () => {}, summaries?: () => Promise<Summaries | undefined>): Promise<Project> {
     const db = await ProjectDb.open(dir, ENGINE_VERSION);
     const leftovers = new Leftovers(join(dir, "commands"));
     const waiting = new Map<number, Waiting>();
@@ -173,6 +181,8 @@ export class Project {
     const files = new Files(join(dir, "files"), (hash) => project!.boxes.byHash(hash));
     project = new Project(info, db, engine, leftovers, waiting, await db.person(), files, turn);
     project.stale = stale;
+    project.models = models;
+    if (summaries) project.summaries = summaries;
     try {
       await project.openFolder(dir);
       await project.recover(onProblem);
@@ -524,6 +534,34 @@ export class Project {
     }
   }
 
+  /** Writes what a collapsed conversation says, when the user wants that and it is not there yet. Without one, its last answer shows. */
+  private async sum(id: string): Promise<void> {
+    const wanted = await this.summaries().catch(() => undefined);
+    const [row, list] = [this.conversations.get(id), this.exchanges.get(id)];
+    const last = list?.at(-1);
+    if (!wanted?.on || this.closing || !row?.model || row.removed || !last?.closed || last.state !== "finished") return;
+    if (row.summary?.upTo === last.id || this.summing.get(id) === last.id) return;
+    const said = list!.filter((one) => one.closed).map((one) => ({ question: one.question, answer: one.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n\n").trim() }));
+    // A short answer says it best itself.
+    if (said.reduce((sum, one) => sum + one.answer.length, 0) < SHORT) return;
+    this.summing.set(id, last.id);
+    try {
+      const text = await summarise(this.models, row.model, wanted.models[row.model.provider], row.name, said, this.left.signal);
+      const summary = { text, upTo: last.id };
+      await this.inLine(async () => {
+        // It went on, or back to an earlier question, in the meantime.
+        if (this.closing || this.exchanges.get(id)?.at(-1)?.id !== last.id) return;
+        await this.db.setSummary(id, summary);
+        row.summary = summary;
+        this.tellInfo(row);
+      });
+    } catch (error) {
+      if (!this.closing) console.error(`No summary of "${row.name}":`, error instanceof Error ? error.message : error);
+    } finally {
+      if (this.summing.get(id) === last.id) this.summing.delete(id);
+    }
+  }
+
   /** Adds a frame, or changes its title or whether it is there. It never goes to another canvas. */
   async setFrame({ id, tab, title, removed }: Frame): Promise<void> {
     await this.inLine(async () => {
@@ -541,7 +579,9 @@ export class Project {
   async setLayout(nodes: NodeLayout[], by: string): Promise<void> {
     const known = nodes.filter((node) => this.conversations.has(node.id) || this.items.has(node.id) || this.frames.has(node.id));
     await this.db.setLayout(known, this.person);
+    const folded = known.filter((node) => node.open === false && (this.layout.get(node.id)?.open ?? true) && this.conversations.has(node.id));
     for (const node of known) this.layout.set(node.id, node);
+    for (const node of folded) void this.sum(node.id);
     if (known.length) this.tell({ type: "layout", nodes: known, by });
   }
 
@@ -1290,6 +1330,7 @@ export class Project {
           conversation.unread = true;
           this.tell({ type: "exchange", exchange: toExchange(exchange) });
           this.tellInfo(conversation);
+          if (this.layout.get(conversation.id)?.open === false) void this.sum(conversation.id);
         })
         .catch((error) => {
           if (this.closing) return placed();
@@ -1428,6 +1469,7 @@ export class Project {
   /** Ends every live view. A page that is still open connects again. */
   private leave(): void {
     this.closing = true;
+    this.left.abort();
     clearInterval(this.timer);
     for (const listener of this.listeners) listener.end();
     this.listeners.clear();
@@ -1466,6 +1508,7 @@ export class Project {
       removed: row.removed,
       private: row.private,
       pinned: row.pinned,
+      summary: row.summary,
       mode: row.mode,
       instructionsChanged: currentInstructions !== row.instructionsHash,
     };

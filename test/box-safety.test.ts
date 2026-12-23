@@ -28,7 +28,7 @@ const words = (path: string) => readFileSync(path, "utf8");
 /** The database as it was before boxes had files. */
 const older = () => {
   const db = new Database(join(base, "home/projects/p/project.db"));
-  db.exec("DROP TABLE frame; DROP TABLE box_file; ALTER TABLE item DROP COLUMN pinned; ALTER TABLE item DROP COLUMN made_by; ALTER TABLE item DROP COLUMN suggested; ALTER TABLE exchange DROP COLUMN seen; ALTER TABLE conversation DROP COLUMN pinned; ALTER TABLE exchange DROP COLUMN told; ALTER TABLE map DROP COLUMN position; ALTER TABLE map DROP COLUMN removed_at; UPDATE meta SET value = '5' WHERE key = 'schema'");
+  db.exec("DROP TABLE frame; ALTER TABLE conversation DROP COLUMN summary; DROP TABLE box_file; ALTER TABLE item DROP COLUMN pinned; ALTER TABLE item DROP COLUMN made_by; ALTER TABLE item DROP COLUMN suggested; ALTER TABLE exchange DROP COLUMN seen; ALTER TABLE conversation DROP COLUMN pinned; ALTER TABLE exchange DROP COLUMN told; ALTER TABLE map DROP COLUMN position; ALTER TABLE map DROP COLUMN removed_at; UPDATE meta SET value = '5' WHERE key = 'schema'");
   db.close();
 };
 

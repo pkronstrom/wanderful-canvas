@@ -188,6 +188,8 @@ const UPGRADES: Upgrade[] = [
         removed_at INTEGER
       ) STRICT;
     `),
+  // What a collapsed conversation says.
+  (tx) => tx.exec("ALTER TABLE conversation ADD COLUMN summary TEXT"),
 ];
 
 /** As stored in allow_changes, which began as a yes or no. */
@@ -209,6 +211,7 @@ export type ConversationRow = {
   removed: boolean;
   private: boolean;
   pinned: boolean;
+  summary?: { text: string; upTo: string };
 };
 
 export type ExchangeRow = {
@@ -348,6 +351,7 @@ export class ProjectDb {
       removed: row.removed_at !== null,
       private: row.private === 1,
       pinned: row.pinned === 1,
+      summary: row.summary ? JSON.parse(row.summary as string) : undefined,
     }));
   }
 
@@ -374,6 +378,9 @@ export class ProjectDb {
 
   setModel(id: string, model: ModelRef) {
     return this.db.run("UPDATE conversation SET model = ? WHERE id = ?", JSON.stringify(model), id);
+  }
+  setSummary(id: string, summary: { text: string; upTo: string }) {
+    return this.db.run("UPDATE conversation SET summary = ? WHERE id = ?", JSON.stringify(summary), id);
   }
   setName(id: string, name: string) {
     return this.db.run("UPDATE conversation SET name = ? WHERE id = ?", name, id);

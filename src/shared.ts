@@ -149,6 +149,8 @@ export type ConversationInfo = {
   private: boolean;
   /** Every other conversation is told that it is there. */
   pinned: boolean;
+  /** What came out of it, in a few words, and up to which question. Older than the last answer, it is not shown. */
+  summary?: { text: string; upTo: string };
   mode: Mode;
   /** AGENTS.md or CLAUDE.md is different from what this conversation was started with. */
   instructionsChanged: boolean;
@@ -206,4 +208,7 @@ export type SignIn = {
   failed?: string;
 };
 /** `suggested`: what a conversation without a model gets, the last one used if it is still there. */
-export type ModelsState = { signIn: SignIn; models: ModelInfo[]; suggested?: ModelRef };
+/** Short summaries on collapsed conversations. `models`: the one that writes them, by provider. A provider without one uses its small model, or else the conversation's own. */
+export type Summaries = { on: boolean; models: Record<string, string> };
+/** `small`: the names of the small models that are known, by provider. */
+export type ModelsState = { summaries: Summaries; small: Record<string, string>; signIn: SignIn; models: ModelInfo[]; suggested?: ModelRef };

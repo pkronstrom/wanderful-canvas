@@ -11,13 +11,14 @@ export const WIDTH = 330;
 export type Blank = { id: string; from?: string; label: string; at?: { x: number; y: number }; items?: string[]; quote?: string; edit?: boolean };
 
 /** What a collapsed box shows: the newest question and how its answer starts, formatted. Only to look at, so it can be dragged anywhere. */
-const Glimpse = memo(function Glimpse({ last, title }: { last?: Exchange; title: string }) {
+const Glimpse = memo(function Glimpse({ last, title, summary }: { last?: Exchange; title: string; summary?: ConversationInfo["summary"] }) {
   const answer = last?.parts.findLast((part) => part.type === "text" && part.text.trim());
   const text = answer?.type === "text" ? answer.text.trim() : "";
   // Whole lines, so no link or table row is cut in half.
   const start = text.length > 3000 ? text.slice(0, Math.max(text.lastIndexOf("\n", 3000), 0) || 3000) : text;
   // An unnamed conversation is called after its first question.
   const repeats = last?.question.replace(/\s+/g, " ").trim().startsWith(title.replace(/…$/, "").trim());
+  if (summary && summary.upTo === last?.id) return <p className="sum">{summary.text}</p>;
   return (
     <div className="look" inert>
       {last && !repeats && <p className="q">{last.question}</p>}
@@ -115,7 +116,7 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
         </>
       ) : (
         <>
-          <div className={`med ${layout?.lowH ? "sized" : ""}`} data-drag={id} onDoubleClick={expand}><Glimpse last={exchanges.at(-1)} title={title} />{(!asking || busy) && statusLine}</div>
+          <div className={`med ${layout?.lowH ? "sized" : ""}`} data-drag={id} onDoubleClick={expand}><Glimpse last={exchanges.at(-1)} title={title} summary={conversation.summary} />{(!asking || busy) && statusLine}</div>
           {asking && composer(expand)}
           <div className="rz" data-size={id} />
         </>

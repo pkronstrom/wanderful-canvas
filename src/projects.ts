@@ -6,7 +6,7 @@ import { inGit } from "./canvas/folder.ts";
 import { fileName, freeName } from "./canvas/names.ts";
 import type { Models } from "./engine/models.ts";
 import { Project, UserError } from "./runs.ts";
-import type { Choice, ModelRef, Place, ProjectInfo, ProjectListItem } from "./shared.ts";
+import type { Choice, ModelRef, Place, ProjectInfo, ProjectListItem, Summaries } from "./shared.ts";
 import type { AppDb } from "./store/app-db.ts";
 import { appDir, canvasesDir } from "./store/paths.ts";
 import { isInside, realPath } from "./tools/rules.ts";
@@ -127,7 +127,7 @@ export class Projects {
     return Project.open(info, this.folder(id), this.models, (message) => console.error(`${info.name}: ${message}`), () => {
       this.ready.delete(id);
       this.open.delete(id);
-    });
+    }, () => this.db.setting<Summaries>("summaries"));
   }
 
   /** Opens the projects that were in the middle of something, so their answers go on without the page. */

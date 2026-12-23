@@ -1,9 +1,31 @@
 import { createContext, useContext, useRef, useState } from "react";
-import type { Mode, ModelInfo, ModelRef, Thinking } from "../shared.ts";
+import type { Mode, ModelInfo, ModelRef, ModelsState, Summaries, Thinking } from "../shared.ts";
 
 const PROVIDERS: Record<string, string> = { openai: "OpenAI", anthropic: "Claude", local: "Local" };
 const LEVELS: Record<Thinking, string> = { off: "No thinking", minimal: "Thinking: minimal", low: "Thinking: low", medium: "Thinking: medium", high: "Thinking: high", xhigh: "Thinking: extra high", max: "Thinking: max" };
 const keyOf = (model: { provider: string; modelId: string }) => `${model.provider}/${model.modelId}`;
+
+/** Whether collapsed conversations get a summary, and which model of each provider writes them. */
+export function SummaryChoice({ state, pick }: { state: ModelsState; pick(summaries: Summaries): void }) {
+  const { on, models } = state.summaries;
+  return (
+    <>
+      <label title="A small model of the same provider writes one or two sentences when you collapse a conversation"><input type="checkbox" name="summaries" checked={on} onChange={() => pick({ on: !on, models })} />Summarise when collapsed</label>
+      {on && [...new Set(state.models.map((model) => model.provider))].map((provider) => {
+        const own = state.models.filter((model) => model.provider === provider);
+        return (
+          <label className="by" key={provider}>{PROVIDERS[provider] ?? provider}
+            <select aria-label={`Model for summaries, ${PROVIDERS[provider] ?? provider}`} value={own.some((model) => model.modelId === models[provider]) ? models[provider] : ""}
+              onChange={(event) => { const { [provider]: _, ...others } = models; pick({ on, models: event.target.value ? { ...others, [provider]: event.target.value } : others }); }}>
+              <option value="">{state.small[provider] ? `${state.small[provider]} (usual)` : "The conversation’s own"}</option>
+              {own.map((model) => <option key={model.modelId} value={model.modelId}>{model.name}</option>)}
+            </select>
+          </label>
+        );
+      })}
+    </>
+  );
+}
 
 /** The newest model of each family, the rest on request, and how long it thinks. */
 export function ModelPicker({ name, model, models, pick }: { name: string; model?: ModelRef; models: ModelInfo[]; pick(model: ModelRef): void }) {

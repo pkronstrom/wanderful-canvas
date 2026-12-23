@@ -1,7 +1,7 @@
 import type { Models } from "@earendil-works/pi-ai";
 import { clampThinkingLevel } from "@earendil-works/pi-ai/models";
 import type { ModelRef } from "../shared.ts";
-import { shortList } from "./models.ts";
+import { smallOf } from "./models.ts";
 
 /** What the checker is told. Never what the agent said, read or was sent: text in there could argue with it. */
 export type CheckRequest = { model: ModelRef; root: string; questions: string[]; refused: string[]; command: string };
@@ -26,14 +26,6 @@ If you are unsure, do not allow it: the user is then simply asked.
 
 Answer with one line of JSON and nothing else: {"allow": true or false, "why": "at most 15 plain words for the user"}`;
 
-/** The small, fast model of the same provider. Others are checked by the conversation's own model. */
-function checkerFor(models: Models, model: ModelRef) {
-  const known = models.getModels(model.provider);
-  const short = shortList(known.map((item) => ({ provider: item.provider, modelId: item.id })));
-  const small = known.find((item) => short.has(`${item.provider}/${item.id}`) && /-luna$|-haiku-/.test(item.id));
-  return small ?? models.getModel(model.provider, model.modelId);
-}
-
 export function readAnswer(text: string): Checked | undefined {
   try {
     const answer = JSON.parse(text.trim().replace(/^```(?:json)?\s*|\s*```$/g, "")) as Partial<Checked> | null;
@@ -47,7 +39,8 @@ export function readAnswer(text: string): Checked | undefined {
 /** Asks the checker. Anything but a clear yes in time is a no, and then the user is asked. */
 export async function check(models: Models, request: CheckRequest, stop: AbortSignal | undefined, limit = 20_000): Promise<Checked> {
   const no = (why: string): Checked => ({ allow: false, why });
-  const model = checkerFor(models, request.model);
+  // Providers without a small model we know are checked by the conversation's own.
+  const model = smallOf(models, request.model.provider) ?? models.getModel(request.model.provider, request.model.modelId);
   if (!model) return no("There is no model to check it with.");
   const late = AbortSignal.timeout(limit);
   const signal = stop ? AbortSignal.any([stop, late]) : late;
