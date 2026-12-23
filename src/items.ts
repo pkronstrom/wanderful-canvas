@@ -113,9 +113,9 @@ export function give(item: Item, text: string | undefined, changed = false, line
 }
 
 /** For an agent that should only know that it is there. `open`: it may read it when it needs to. */
-export const giveName = ({ id, kind, title, version, private: hidden }: Item): Given => ({
+export const giveName = ({ id, kind, title, version, private: hidden }: Item, changed = false): Given => ({
   id, kind, title, version, named: true,
-  sent: `[${{ note: "Note", link: "Link", image: "Picture", file: "File" }[kind]} "${title}"]\n(Only the name, as the user chose.${hidden || kind === "image" ? "" : ` If the question needs its content, canvas_open "${shortId(id)}" gives it.`})`,
+  sent: `[${{ note: "Note", link: "Link", image: "Picture", file: "File" }[kind]} "${title}"]\n(Only the name, as the user chose.${changed ? " It has changed since you last read it." : ""}${hidden || kind === "image" ? "" : ` If the question needs its content, canvas_open "${shortId(id)}" gives it.`})`,
 });
 
 /** A question with what goes with it. Without items it is only the question. */

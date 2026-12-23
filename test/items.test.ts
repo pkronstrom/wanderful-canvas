@@ -203,6 +203,10 @@ test("a box can go with only its name, and then the agent has not read it", asyn
   const second = await named("And in it?", [note], []);
   expect(second.used!.map((one) => one.named)).toEqual([undefined]);
   expect(heard()).toContain("under the oak");
+  await p.project.editItem(note, "Secret ferns\nin a pot");
+  await named("Still?", [note], [note]);
+  expect(heard()).toContain("It has changed since you last read it.");
+  await named("Now?", [note], []);
   // A name for something that does not go along changes nothing.
   expect((await named("More?", [note], [note])).used).toBeUndefined();
   // A new conversation starts the same way.

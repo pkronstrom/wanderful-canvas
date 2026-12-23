@@ -1,9 +1,9 @@
 import { useFirstModel, NodeSettings } from "./picker.tsx";
-import { memo, useCallback, useLayoutEffect, useRef, useState } from "react";
+import { memo, useCallback, useContext, useLayoutEffect, useRef, useState } from "react";
 import type { ConversationInfo, Exchange, NodeLayout } from "../shared.ts";
 import { useCommands } from "./commands.ts";
 import { AskButton, Composer, ExchangeView, useAsking, useDraft, useFollow, useNamed } from "./exchange.tsx";
-import { Attached, Private, Pin, useDue } from "./item.tsx";
+import { Attached, ItemsContext, Private, Pin, useDue } from "./item.tsx";
 import { nameOf, statusOf } from "./model.ts";
 import { Icon, Markdown } from "./parts.tsx";
 
@@ -149,6 +149,7 @@ function useBlank({ blank, x, y, drop }: BlankParts, sent?: () => void) {
   const [text, setText] = useDraft(`blank:${blank.id}`);
   const { named, set: setNamed, turn } = useNamed(blank.id);
   const [sending, setSending] = useState(false);
+  const items = useContext(ItemsContext);
   const { picked, row } = useFirstModel(blank.from);
   const discard = () => {
     setText("");
@@ -162,6 +163,8 @@ function useBlank({ blank, x, y, drop }: BlankParts, sent?: () => void) {
     if (await act.branch({ id: blank.id, from: blank.from, quote: blank.quote, question: text, questionId: `${blank.id}-1`, items: blank.items, named: named.filter((one) => blank.items?.includes(one)), model: picked }, { x, y })) {
       sent?.();
       discard();
+      // The conversation has the draft's id. Its notes stay attached, and so does what was chosen for them.
+      setNamed(named.filter((one) => blank.items?.includes(one) && items.get(one)?.kind === "note"));
     } else setSending(false);
   };
   return { named, turn, text, setText, sending, discard, send, row, title: blank.from ? "New branch" : "New conversation", about: blank.edit ? "Your earlier message, to change and ask again. The old answer and its branches stay as they are." : blank.from ? `From “${blank.label}”. The agent knows everything up to there.` : "Starts without any history." };

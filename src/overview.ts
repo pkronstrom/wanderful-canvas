@@ -50,7 +50,7 @@ const nameOf = (canvas: Canvas, id: string) => {
 const startOf = (canvas: Canvas, from: { exchange: string } | undefined) => from && canvas.exchanges.find((item) => item.id === from.exchange);
 
 function itemLine(canvas: Canvas, item: Item): string {
-  const got = new Set(canvas.exchanges.filter((one) => one.sent && one.used?.some((used) => used.id === item.id)).map((one) => one.conversationId));
+  const got = new Set(canvas.exchanges.filter((one) => one.sent && one.used?.some((used) => used.id === item.id && !used.named)).map((one) => one.conversationId));
   const names = (ids: Iterable<string>) => [...ids].map((id) => nameOf(canvas, id)).filter(Boolean).join(", ");
   const [connected, sent] = [names(item.attached), names([...got].filter((id) => !item.attached.includes(id)))];
   return [`- ${shortId(item.id)} ${item.kind} "${oneLine(item.title, 80)}"`, connected && `connected to ${connected}`, sent && `was given to ${sent}`].filter(Boolean).join(" · ");

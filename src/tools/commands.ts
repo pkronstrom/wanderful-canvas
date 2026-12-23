@@ -27,33 +27,58 @@ const ASKS: [RegExp, string][] = [
   [/\b(?:npm|pnpm|yarn|bun|cargo|gem|twine|poetry|uv)\s(?:.*\s)?(?:publish|unpublish|login|logout|adduser|token|owner|upload|deprecate)\b/, "It can publish something."],
   [/\|\s*(?:\S*\/)?(?:env\s+)?(?:ba|z|da|fi|k)?sh\b|\|\s*(?:\S*\/)?(?:python\d?|node|bun|perl|ruby|osascript)\b/, PIPED],
   [word("eval|source|exec"), "It runs text as a command."],
+  [/(?:^|[\s;&|(\/])(?:(?:ba|z|da|fi|k)?sh|python\d?|node|perl|ruby)\s+(?:-\S+\s+)*["']?(?:<\(|\$|`)|\bxargs\b.*\b(?:(?:ba|z|da|fi|k)?sh|python\d?|node|perl|ruby)\b/, "It runs text as a command."],
+  [/(?:^|[;&|({\n])\s*cd\s*(?:$|[;&|)}\n]|-)/, "It leaves the project."],
   [word("printenv|security|pbpaste|pbcopy|secret|op|pass"), "It can show secrets or the clipboard."],
   [/(?:^|[;&|({\n`])\s*(?:\S*\/)?(?:env(?:\s+-\S+)*|export(?:\s+-p)?|declare(?:\s+-\w+)?|typeset(?:\s+-\w+)?|set)\s*(?:$|[;&|<>)}\n`]|\d>)/, "It shows the environment, which can hold secrets."],
   [word("kill|killall|pkill|shutdown|reboot|halt"), "It can end other programs."],
 ];
+/** All that a script may load. None of these starts programs or opens files by itself. */
+const HARMLESS = new Set(["sys", "json", "re", "csv", "html", "math", "collections"]);
 /**
- * Whether every program after a pipe is Python or Node with its own short script, so what comes in is only read. The
- * script is in single quotes, where the shell puts nothing in, and names nothing that starts programs or runs text.
+ * Whether every program after a pipe is Python with its own short script, so what comes in is only read. The script is in
+ * single quotes, where the shell puts nothing in, loads only harmless modules, and has no word that runs text or opens files.
  */
 const onlyReads = (line: string) =>
-  !/\|\s*(?:\S*\/)?(?:env\s+)?(?:ba|z|da|fi|k)?sh\b|\|\s*(?:\S*\/)?(?:bun|perl|ruby|osascript)\b/.test(line) &&
-  [...line.matchAll(/\|\s*(?:\S*\/)?(?:python\d?|node)\b/g)].every(({ index }) => {
-    const script = /^\|\s*(?:python\d?|node)\s+-[ce]\s+'([^']*)'(?=$|[\s;|&)])/.exec(line.slice(index))?.[1];
-    return script !== undefined && !/system|popen|spawn|subprocess|child_process|function\s*\(|compile|import\s*\(|importlib|constructor|getattr|builtins|globals|runpy|pickle|marshal|ctypes|__(?:class|base|mro|subclasses|dict|code|call|init|loader|getattribute|import|builtins|globals)|\b(?:eval|exec\w*|pty|vm|os|fork|worker\w*|binding)\b/i.test(script);
+  !/\|\s*(?:\S*\/)?(?:env\s+)?(?:ba|z|da|fi|k)?sh\b|\|\s*(?:\S*\/)?(?:bun|node|perl|ruby|osascript)\b/.test(line) &&
+  [...line.matchAll(/\|\s*(?:\S*\/)?python\d?\b/g)].every(({ index }) => {
+    const script = /^\|\s*python\d?\s+-c\s+'([^']*)'(?=$|[\s;|&)])/.exec(line.slice(index))?.[1];
+    if (script === undefined || /\.\s*_|\b__(?:import|loader|spec|builtins)|open|breakpoint|system|popen|spawn|compile|eval|exec|importlib|import_module|getattr|attrgetter|methodcaller|builtins|globals|locals|vars|modules|codecs|copyreg|fileio|functiontype|codetype|\b(?:io|os|pty|vm|help|input)\b/i.test(script)) return false;
+    const loads = script.split(/[\n;:]/).map((one) => one.trim()).filter((one) => /\bimport\b/.test(one));
+    return loads.every((one) => {
+      const names = /^from\s+(\w+)\s+import\s+[\w\s,()*]+$/.exec(one)?.[1] ?? /^import\s+(\w+(?:\s+as\s+\w+)?(?:\s*,\s*\w+(?:\s+as\s+\w+)?)*)$/.exec(one)?.[1];
+      return !!names?.split(",").every((name) => HARMLESS.has(name.trim().split(/\s/)[0]!));
+    });
   });
 /** Programs of the system, which are only run from there. */
-const SYSTEM = /^(?:\/dev\/(?:null|stdout|stderr)|(?:\/usr)?\/bin\/[\w.+-]+)$/;
+const SYSTEM = /^(?:\/dev\/(?:null|stdout|stderr)|(?:\/usr)?\/bin\/[\w+-][\w.+-]*)$/;
 
 /** Each place where `text` stands in a command, with what is before and after it. */
 const around = (line: string, text: string) => line.split(text).slice(0, -1).map((_, i, all) => [all.slice(0, i + 1).join(text), line.slice(all.slice(0, i + 1).join(text).length + text.length)] as const);
-/**
- * Part of a web address or a pattern, such as /v1/search: nothing in the computer's top folder has that name. Only when it
- * stands alone: in "$PWD"/x, $(pwd)/x and /e"tc" the shell makes another path of it.
- */
+/** Where the single-quoted patterns of grep, rg and sed stand in a command, and scripts that only read. The shell changes nothing in them. */
+function patterns(line: string): [number, number][] {
+  // What is found can be put together to a path by the rest of the line.
+  if (/<<|#|\\'|\b(?:xargs|for|while|until|printf|parallel)\b|\bread\s|\$\(|`/.test(line.replace(/\|\s*python\d?\s+-c\s+'[^']*'/g, "")) || !onlyReads(line)) return [];
+  const found: [number, number][] = [];
+  let double = false;
+  for (let at = 0; at < line.length; at++) {
+    if (line[at] === "\\") at++;
+    else if (line[at] === '"') double = !double;
+    else if (line[at] === "'" && !double) {
+      const end = line.indexOf("'", at + 1);
+      if (end < 0) return [];
+      if (/(?:^|[\s;&|(])(?:[ef]?grep|rg|sed)(?:\s+-[A-Za-eg-z]+)*\s+$|\|\s*python\d?\s+-c\s+$/.test(line.slice(0, at)) && /^(?:$|[\s;&|)])/.test(line.slice(end + 1))) found.push([at, end]);
+      at = end;
+    }
+  }
+  return double ? [] : found;
+}
+/** Part of a pattern to look for, such as /v1/search: nothing in the computer's top folder has that name. */
 const noSuchPlace = (line: string, piece: string) => {
   const top = /^\/([\w-][\w.-]*)(?:\/|$)/.exec(piece)?.[1];
   if (top === undefined || existsSync(`/${top}`) || /(?:^|\/)\.\.?(?:\/|$)|(?:^|\/)\.git(?:\/|$)/.test(piece) || reading("/", piece) === "secret") return false;
-  return around(line, piece).every(([before, after]) => /(?:^|[\s(|<])["']?$/.test(before) && !/^["'`{(\\$*?[]+[^\s;|&)]/.test(after) && !/^[*?[]/.test(after));
+  const quoted = patterns(line);
+  return quoted.length > 0 && around(line, piece).every(([before]) => quoted.some(([from, to]) => before.length > from && before.length < to));
 };
 /** The "anything" of a pattern, as in "<b>(.*?)</b>", which is not a list of hidden files. */
 const isPattern = (line: string, piece: string) => /^\.[*+]\??$/.test(piece) && around(line, piece).every(([before]) => /[^=\s$]\($/.test(before));
@@ -66,7 +91,10 @@ export function commandRule(root: string, command: string): Rule {
   if (/[^\t\n\x20-\x7e\u00a0-\u{10ffff}]|[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/u.test(line)) return { say: "ask", why: "It holds hidden characters." };
   for (const [rule, why] of ASKS) if (rule.test(line) && !(why === PIPED && onlyReads(line))) return { say: "ask", why };
   // Every word that could be a path, also inside --option=path and "HEAD:path".
-  for (const raw of line.split(/[\s'"`;&|<>(){}=,]+/)) {
+  // Two quotes with nothing between them only hide a name.
+  for (const word of [line, line.replace(/""|''/g, "")].flatMap((one) => one.split(/[\s'"`;&|<>(){}=,]+/))) {
+    // -f/etc/x and -d@/etc/x hold a path, and \/etc is /etc.
+    const raw = word.replace(/^-[A-Za-z]@?(?=[~/])/, "").replace(/^\\+(?=[~/.])/, (slashes) => (existsSync(`/${/^\\+\/([\w.-]+)/.exec(word)?.[1] ?? "nowhere-at-all"}`) || !word.startsWith("\\/") ? "" : slashes));
     if (/^file:/i.test(raw)) return { say: "ask", why: "It opens a file by its address." };
     if (/^[a-z][a-z+.-]*:\/\//i.test(raw)) continue;
     for (const piece of raw.includes(":") ? [raw, ...raw.split(":")] : [raw]) {

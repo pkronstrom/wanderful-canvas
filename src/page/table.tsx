@@ -15,7 +15,7 @@ const MOST = 20_000;
 
 /** The first rows, in a box on the map. */
 export function FewRows({ table, more }: { table: Table; more: React.ReactNode }) {
-  const right = table.head.map((_, column) => !!numbersIn(table, column));
+  const right = useMemo(() => table.head.map((_, column) => !!numbersIn(table, column)), [table]);
   return (
     <>
       <div className="tb few"><table><thead><tr>{table.head.map((name, at) => <th key={at} className={right[at] ? "num" : undefined}>{name}</th>)}</tr></thead>

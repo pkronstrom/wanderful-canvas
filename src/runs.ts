@@ -1216,7 +1216,7 @@ export class Project {
     for (const { id, changed } of due) {
       const item = this.item(id);
       if (named.includes(id)) {
-        given.push(giveName(item));
+        given.push(giveName(item, changed));
         continue;
       }
       if (item.kind === "note") {
@@ -1271,7 +1271,7 @@ export class Project {
     const seen: SeenItem[] = [];
     await this.lookForCut(row.id);
     const used = await this.gather(items, row.model, row.id, seen, named);
-    const told = pinsFor(row.id, [...this.items.values()].filter((one) => one.tab === row.tab), [...this.conversations.values()].filter((one) => one.tab === row.tab), this.remembered(row.id), new Set(used.map((one) => one.id)));
+    const told = pinsFor(row.id, [...this.items.values()].filter((one) => one.tab === row.tab), [...this.conversations.values()].filter((one) => one.tab === row.tab), this.remembered(row.id), new Set(used.filter((one) => !one.named).map((one) => one.id)));
     const list = this.exchanges.get(conversationId)!;
     const last = list.at(-1);
     for (const failed of list.filter((item) => !item.closed && item.state === "failed")) {

@@ -38,3 +38,19 @@ test("a line only for dates that are all different", () => {
   expect(ticksOf(0, 97)).toEqual([0, 50, 100]);
   expect(ticksOf(-3, 12)).toEqual([-5, 0, 5, 10, 15]);
 });
+
+test("numbers that could be read two ways are no numbers, and one sure sign settles the rest", () => {
+  const read = (between: string, ...cells: string[]) => numbersIn({ between, head: ["a"], rows: cells.map((one) => [one]) }, 0);
+  expect(read(";", "1.5", "2.5", "1,250")).toEqual([1.5, 2.5, 1250]);
+  expect(read(";", "950", "1.500", "12.000")).toBeUndefined();
+  expect(read(";", "1,500", "2,000,000", "900", "1,000", "3")).toEqual([1500, 2_000_000, 900, 1000, 3]);
+  expect(read(";", "1.500", "1.250.000", "3")).toEqual([1500, 1_250_000, 3]);
+  expect(read(",", "1.5", "2,5")).toBeUndefined();
+  expect(read(";", "0,500", "1,250")).toEqual([0.5, 1.25]);
+});
+
+test("a table that is broken is no table, and long rows keep their cells", () => {
+  expect(readTable('name,size\nOak,1\n"Elm,2\nAsh,3\nBirch,4')).toBeUndefined();
+  const long = readTable(`a,b\n${"1,2\n".repeat(1200)}1,2,3`)!;
+  expect([long.head.length, long.rows.at(-1)]).toEqual([3, ["1", "2", "3"]]);
+});

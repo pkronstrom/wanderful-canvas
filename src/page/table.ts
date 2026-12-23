@@ -1,8 +1,8 @@
 /** A CSV or TSV file as rows of cells. */
 export type Table = { between: string; head: string[]; rows: string[][] };
 
-/** Splits by what stands between cells, minding quotes. A quote opens a cell only at its start. */
-function cells(text: string, between: string, most = Infinity): string[][] {
+/** Splits by what stands between cells, minding quotes. A quote opens a cell only at its start. Nothing when one is never closed. */
+function cells(text: string, between: string, most = Infinity): string[][] | undefined {
   const rows: string[][] = [];
   let row: string[] = [];
   let cell = "";
@@ -20,6 +20,7 @@ function cells(text: string, between: string, most = Infinity): string[][] {
     else if (one === "\n" || one === "\r") { if (one === "\r" && text[at + 1] === "\n") at++; line(); }
     else cell += one;
   }
+  if (quoted) return undefined;
   if (rows.length < most && (cell || row.length)) line();
   return rows;
 }
@@ -29,36 +30,45 @@ export function readTable(text: string, tabs = false): Table | undefined {
   const words = text.replace(/^\uFEFF/, "");
   // The one that gives the most columns that most of the first rows agree on.
   const agree = (between: string) => {
-    const widths = cells(words, between, 20).map((row) => row.length);
-    return widths[0]! > 1 ? widths[0]! * (widths.filter((width) => width === widths[0]).length / widths.length) : 0;
+    const widths = cells(words, between, 20)?.map((row) => row.length) ?? [];
+    return widths.length && widths[0]! > 1 ? widths[0]! * (widths.filter((width) => width === widths[0]).length / widths.length) : 0;
   };
   const between = tabs && agree("\t") ? "\t" : [",", ";", "\t", "|"].map((one) => ({ one, fits: agree(one) })).sort((a, b) => b.fits - a.fits)[0]!;
   const mark = typeof between === "string" ? between : between.fits ? between.one : undefined;
   if (!mark) return undefined;
   const all = cells(words, mark);
-  if (all.length < 2) return undefined;
-  const width = Math.max(...all.slice(0, 1000).map((row) => row.length));
+  if (!all || all.length < 2) return undefined;
+  const width = all.reduce((most, row) => Math.max(most, row.length), 0);
   const even = (row: string[]) => Array.from({ length: width }, (_, at) => (row[at] ?? "").trim());
   return { between: mark, head: even(all[0]!).map((name, at) => name || `Column ${at + 1}`), rows: all.slice(1).map(even) };
 }
 
 const bare = (text: string) => text.replace(/[\s\u00A0\u202F'’]/g, "").replace(/^[€$£]|[€$£%]$/g, "").replace(/^[\u2212–]/, "-");
+/** Numbers with a dot before the decimals, and those with a comma. The other mark parts thousands. */
+const DOT = /^[-+]?(?:\d+|[1-9]\d{0,2}(?:,\d{3})+)?(?:\.\d*)?(?:e[-+]?\d+)?$/i;
+const COMMA = /^[-+]?(?:\d+|[1-9]\d{0,2}(?:\.\d{3})+)?(?:,\d*)?(?:e[-+]?\d+)?$/i;
 /** The numbers in a column, or nothing when it is not one of numbers. 1,5 and 1,500 are told apart by the whole column. */
 export function numbersIn(table: Table, column: number): (number | undefined)[] | undefined {
   const words = table.rows.map((row) => bare(row[column]!));
-  const with1 = words.filter((word) => word.includes(","));
-  const both = with1.find((word) => word.includes("."));
-  const comma = both ? both.lastIndexOf(",") > both.lastIndexOf(".") : with1.length > 0 && (table.between === ";" || !with1.every((word) => /^-?\d{1,3}(,\d{3})+$/.test(word)));
-  let some = 0, read = 0;
-  const numbers = words.map((word) => {
-    if (!word) return undefined;
+  let some = 0, dots = 0, commas = 0, either = 0, marks = "";
+  for (const word of words) {
+    if (!word) continue;
     some++;
-    const plain = comma ? word.replaceAll(".", "").replace(",", ".") : word.replaceAll(",", "");
-    if (!/^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(plain)) return undefined;
-    read++;
-    return Number(plain);
-  });
-  return read > 0 && read >= some * 0.8 ? numbers : undefined;
+    if (!/\d/.test(word)) continue;
+    const [dot, comma] = [DOT.test(word), COMMA.test(word)];
+    if (dot && comma) {
+      either++;
+      if (/[.,]/.test(word)) marks += word.includes(",") ? "," : ".";
+    } else if (dot) dots++;
+    else if (comma) commas++;
+  }
+  // Both ways of writing in one column, or 1.500 where it may be 1500 as well: better no numbers than wrong ones.
+  if (dots && commas) return undefined;
+  if (!dots && !commas && ((marks.includes(".") && marks.includes(",")) || (marks.includes(".") && table.between === ";"))) return undefined;
+  const read = dots + commas + either;
+  if (!read || read < some * 0.8) return undefined;
+  const comma = commas > 0 || (!dots && marks.includes(",") && table.between === ";");
+  return words.map((word) => (/\d/.test(word) && (comma ? COMMA : DOT).test(word) ? Number(comma ? word.replaceAll(".", "").replace(",", ".") : word.replaceAll(",", "")) : undefined));
 }
 
 /** The order of the rows by one column. Empty cells come last, both ways. */

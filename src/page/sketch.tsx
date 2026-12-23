@@ -87,7 +87,10 @@ export function Sketch({ item, active, large }: { item: Item; active: boolean; l
       show(next);
       // Undo takes back only what was drawn here.
       if (open) {
-        const joined = (one: Stroke[]) => join(open.before, one, theirs);
+        // Our own save can come back this way too, and what was drawn here is no news to the steps before it.
+        const had = new Set(open.before.map((one) => one.id)), mine = new Set(open.mine.map((one) => one.id));
+        const others = theirs.filter((one) => had.has(one.id) || !mine.has(one.id));
+        const joined = (one: Stroke[]) => join(open.before, one, others);
         setPast(({ done, undone }) => ({ done: done.map(joined), undone: undone.map(joined) }));
         if (drawing.current) drawing.current.before = joined(drawing.current.before);
       }
