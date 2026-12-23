@@ -65,7 +65,7 @@ async function open({ use = "mine", key = true }: { use?: "mine" | "far" | "none
   const services = new Services({ read: async () => (has ? "k" : undefined), write: async () => {} }, { mine: HERE(server.port!), far: FAR });
   if (use !== "none") {
     has = true;
-    await services.use(use, (await services.state()).services.find((one) => one.id === use)!.asks);
+    await services.use(use, (await services.state()).services.find((one) => one.id === `${use}/m`)!.asks);
     has = key;
   }
   let p!: Awaited<ReturnType<typeof openProject>>;
@@ -322,7 +322,7 @@ test("a yes is for one service: with another one chosen meanwhile, the user is a
   const id = await it.add("episode");
   await it.open(id, { fetch: true });
   const tool = await it.asked();
-  await it.services.use("far", (await it.services.state()).services.find((one) => one.id === "far")!.asks);
+  await it.services.use("far", (await it.services.state()).services.find((one) => one.id === "far/m")!.asks);
   await it.say(tool, true);
   const again = await it.p.until("the new question", () => it.p.tools()[0]?.ask?.reason === "Transcribe this with Far" && it.p.tools()[0]);
   expect([it.seen.fetched, it.seen.heard]).toEqual([0, 0]);
@@ -341,7 +341,7 @@ test("what cannot work is said to the agent, and the user is not asked", async (
     expect(it.p.tools()[0]!.box?.title).toBeUndefined();
   };
   await refused(none, id, "Nothing is chosen yet that turns sound into text. Choose it in Settings, Providers.");
-  await none.services.use("far", (await none.services.state()).services.find((one) => one.id === "far")!.asks);
+  await none.services.use("far", (await none.services.state()).services.find((one) => one.id === "far/m")!.asks);
   // The episode is said to be 62 minutes long.
   none.services.limit("far", 1);
   await refused(none, id, "are left of the 1 hours for Far this month");

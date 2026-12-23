@@ -13,7 +13,7 @@ It attaches to one or more of these places, called seams:
 |---|---|---|---|
 | `file.view` | Shows and changes one kind of file, by the end of its name | in a sealed frame on the page | `geo-map`, `diff` |
 | `link.read` | Gives the text behind links to some sites | in a sealed process on the server | `video-transcript` |
-| `models.serve` | Gives chat models that run on this computer | no script: Wanderful starts a program | none here |
+| `provider` | Gives models, for chats, summaries or sound. It stands under Settings, Providers | no script: Wanderful starts programs | none here |
 
 ```text
 ┌ Wanderful ───────────────────────────┐     ┌ your script, sealed ───┐
@@ -73,7 +73,7 @@ script depends on the version of Bun, so build with the one that the project use
 |---|---|
 | `id` | Small letters, digits and `-`, starts with a letter. Never change it |
 | `version` | Raise it with every change: a page that is open keeps the script of a version |
-| `attaches` | Each seam at most once: `to`, the script `run`, and what it is `for`. `models.serve` has neither script nor `for`, see below |
+| `attaches` | Each seam at most once: `to`, the script `run`, and what it is `for`. `provider` has only a `file`, see below |
 | `for` of `file.view` | Ends of file names. Not those that Wanderful shows itself, such as `.md`, `.html`, `.csv`, `.pdf` and pictures |
 | `readOnly` of `file.view` | Optional: those ends from `for` that the plugin only shows and never changes. See below |
 | `agents` of `file.view` | Optional: one line that tells agents how to make a good file of this kind. See below |
@@ -87,7 +87,7 @@ Each want has `why` and `learns`, which the user sees: what it is for, and what 
 
 - **a web address**, `web`: starts with `https://` and a fixed name. `{gaps}` are filled by the plugin, `{key}` only by Wanderful. `true` means that
   the user gives an address. `every` is the least time between two requests, in milliseconds. The answer is JSON or a picture.
-- **a program**, `program` and `words`, only with `link.read` and `models.serve`. See below.
+- **a program**, `program` and `words`, only with `link.read`. See below.
 - **sound**, `"gives": "sound"`, only with `link.read`: a program that writes one file, or `"web": "any"`. See below.
 
 - **what the page of the link says about itself**, `"gives": "page-data"` with `"web": "{address}"`, only with `link.read`. See below.
@@ -277,38 +277,45 @@ sound: { want: "sound", values: { address: "https://files.example.com/episode.mp
 - Limits: 90 seconds, 20 MB, 20 files, one program at a time.
 - A program that is not there cannot be allowed, and has to be allowed again when it moves. Say in the README what works without it.
 
-## models.serve: only a manifest
+## provider: models, and only data
 
-The models stand in the usual list, under "On this Mac". The server speaks as OpenAI's does (`/v1/models`, `/v1/chat/completions`).
+`"attaches": [{ "to": "provider", "file": "provider.toml" }]`, with nothing else beside it and no `wants`. The servers speak as OpenAI's does
+(`/v1/models`, `/v1/chat/completions`, `/v1/audio/transcriptions`).
 
-```json
-"attaches": [{
-  "to": "models.serve", "at": "http://127.0.0.1:9000/v1", "start": "serve",
-  "models": [{ "id": "Small-8B-4bit", "word": "small-8b", "name": "Small 8B", "context": 32768, "thinks": true }]
-}],
-"wants": {
-  "serve": {
-    "program": "my-server", "words": ["serve", "{model}", "--port", "9000"],
-    "why": "Start and stop the model that you ask", "learns": "nothing"
-  }
-}
+```toml
+name = "My models"
+
+[[server]]
+url   = "http://127.0.0.1:9000/v1"
+start = ["my-server", "serve", "{model}", "--port", "9000"]
+
+[[server.model]]
+id      = "Small-8B-4bit"
+word    = "small-8b"
+name    = "Small 8B"
+does    = "chat"
+context = 32768
+thinks  = true
 ```
 
 | Field | What it is |
 |---|---|
-| `at` | Where the server listens: `http`, on this computer, with a port |
-| `start` | The want that is the server. It goes on running until it is told to end, and ends what it started itself |
-| `id` | What the server calls the model in `/v1/models` |
-| `word` | What `{model}` becomes, when the program knows the model by another name. No other gap is filled |
-| `context` | In tokens, as the server is started |
-| `thinks` | Optional: it can think first, switched by `enable_thinking` for its chat template |
-| `small` | Optional: the same server offers it beside each of the others and loads it only when it is asked. It writes summaries, and conversations cannot pick it. It needs no `word` |
+| `keys` | Optional, above all servers: the page where the user gets a key |
+| `url` | Where the server is. Outside this computer and the own network only with https |
+| `start` | The program that is the server, and its words, only on this computer. It goes on running until it is told to end, and ends what it started itself |
+| `stop` | `"idle"`, or `"never"` for one that Wanderful starts and leaves running |
+| `key` | Only a name for the key. Wanderful asks for the key itself, and sends it to this server only |
+| `id`, `word` | What the server calls the model in `/v1/models`, and what `{model}` becomes when the program has another name for it |
+| `does` | `"chat"`, also for summaries and judging. `"summaries"`: the same server loads it beside each of the others, and no chat can pick it. `"sound"`: sound to text |
+| `context`, `thinks` | For chats and summaries: how many tokens it reads, and whether `enable_thinking` in its chat template lets it think first. They need a server on this computer with `start` |
+| `format`, `price`, `most` | For sound: `"verbose_json"`, `"json"` or `"ndjson"`, dollars for an hour, and megabytes for a file |
 
-- A question starts the model, and the conversation says so. Ten minutes without a question, or the end of Wanderful, stop it.
-- One model at a time for each address. Another one waits until the first has answered, and then takes its place.
-- Summaries and the judge of Auto use a model that is there. They never start or swap one. A small one writes the summaries of its plugin's conversations, or all of them when the user picks that. It starts the server when none is there, with the last model or the first of the list, so a server that loads that one at once is a poor place for it.
-- A server that somebody else started at `at` is used when it lists the model, and never stopped. When it does not, the user is told.
-- Another list of models, address or line switches the plugin off until the user agrees again.
+- The user allows each line that starts a server by itself. Another word, address or program is a new question. All others stay allowed.
+- A question starts a model, and so does sound that the user wants as text. Ten minutes without work, or the end of Wanderful, stop it.
+- One model at a time for each address, whatever it is for. Another one waits until the first is done, and then takes its place.
+- The judge of Auto uses a model that is there, and never starts or swaps one. One for `"summaries"` starts the server when none is there, with the last model or the first of the list.
+- A server that somebody else started is used when it lists the model, and never stopped. When it does not, the user is told.
+- The same file without a folder, in `services` in Wanderful's own folder, is for sound only. Under Settings, Providers, Sound to text, "My own…" writes it.
 
 ## Rules
 

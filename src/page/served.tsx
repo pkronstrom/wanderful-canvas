@@ -23,15 +23,15 @@ export function ServedModels({ plugin, on }: { plugin: string; on: string }) {
   if (!mine.length) return null;
   return (
     <div className="served" role="group" aria-label="Models">
-      {mine.map(({ key, name, now, answering, problem, small }) => (
+      {mine.map(({ key, name, now, answering, problem, small, sound }) => (
         <div key={key}>
-          <span><b>{name}</b><small role="status">{small ? "Writes summaries, beside the others" : answering ? "Answering" : NOW[now]}</small>{problem && now === "off" && <small className="err">{problem}</small>}</span>
-          {!small && now === "off" && <button className="chip" aria-label={`Start ${name}`} onClick={() => call("start", key)}>Start</button>}
+          <span><b>{name}</b><small role="status">{small ? "Writes summaries, beside the others" : sound && now === "off" ? "Turns sound into text" : answering ? "Working" : NOW[now]}</small>{problem && now === "off" && <small className="err">{problem}</small>}</span>
+          {!small && !sound && now === "off" && <button className="chip" aria-label={`Start ${name}`} onClick={() => call("start", key)}>Start</button>}
           {(now === "running" || now === "starting") && <button className="chip" aria-label={`Stop ${name}`} onClick={() => call("stop", key)}>Stop</button>}
         </div>
       ))}
       {error && <p className="err" role="alert">{error}</p>}
-      <small>One runs at a time. It stops by itself after ten minutes without a question.</small>
+      <small>They stop by themselves after ten minutes without work.</small>
     </div>
   );
 }

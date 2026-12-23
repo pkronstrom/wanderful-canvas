@@ -7,12 +7,10 @@ import { environment } from "../programs.ts";
 import { appDir, privateDir } from "../store/paths.ts";
 import { Leftovers } from "../tools/leftovers.ts";
 import { modelsAt } from "./client.ts";
-import type { Preset } from "./preset.ts";
+import type { Listener } from "./provider.ts";
 
-/** Seconds. `start`: loading a model can take a while. `idle`: so long a server that we started waits for more work. `end`: to put its things away. */
-export const TIMES = { start: 120, idle: 300, end: 10 };
-/** What of a preset counts here. A model that a plugin gives has it too. */
-type Server = Pick<Preset, "name" | "url" | "model" | "stop">;
+/** What counts here of a model, whatever it is for. */
+type Server = Pick<Listener, "name" | "url" | "model" | "stop">;
 
 /** Something answers, but does not say that it has the model. The user can say that it is the right one. `said`: what it did say. */
 export class NotKnown extends UserError {
@@ -58,8 +56,8 @@ export class Servers {
   private stopping = new Map<string, Promise<void>>();
   private starting = new Map<string, Promise<void>>();
 
-  /** `folder`: where it notes what is running. Each kind of server has its own. */
-  constructor(folder = "services-running", private times = TIMES) {
+  /** `folder`: where it notes what is running. `times`: in seconds. Loading a model can take a while to `start`, one that we started waits for more work while it is `idle`, and has some time to `end`. */
+  constructor(folder: string, private times: { start: number; idle: number; end: number }) {
     this.dir = privateDir(join(appDir(), folder));
     this.ours = new Leftovers(this.dir);
   }
@@ -156,11 +154,11 @@ export class Servers {
   /** Resolves when those that are just ending are gone, with everything that they started. */
   settled = (): Promise<unknown> => Promise.all(this.stopping.values());
   /** Those that we started and that are still there. */
-  running = (): string[] => this.ours.running().map(({ id }) => id.replace(".", "/"));
+  running = (): string[] => this.ours.running().map(({ id }) => decodeURIComponent(id));
 }
 
-/** Own presets are "own/name", and a slash cannot be in the name of a file. */
-const fileOf = (id: string) => id.replace("/", ".");
+/** A slash cannot be in the name of a file. */
+const fileOf = encodeURIComponent;
 function lastOf(file: string): string {
   try {
     const lines = readFileSync(file, "utf8").replace(/\u001b\[[\d;]*m/g, "").trim().split("\n");

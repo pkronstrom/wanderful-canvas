@@ -115,10 +115,11 @@ function Helping({ state, pick }: { state: ModelsState; pick(helpers: Helpers): 
 
 function Sound({ state, set, first }: { state?: ServicesState; set(state: ServicesState): void; first: boolean }) {
   const top = useRef<HTMLDivElement>(null);
+  const heard = state?.services.find((one) => one.chosen && one.allowed);
   useEffect(() => { if (first && state) top.current?.scrollIntoView({ block: "start" }); }, [first, !state]);
   return (
     <div className="sounds" ref={top}>
-      <Row name="Sound to text" about="Only when you press Transcribe, or say yes to an agent" state={state && (state.services.find((one) => one.chosen && one.allowed)?.name ?? "Nothing chosen")} first={first}>
+      <Row name="Sound to text" about="Only when you press Transcribe, or say yes to an agent" state={state && (heard ? `${heard.name}, ${heard.title}` : state.services.some((one) => one.chosen) || state.gone ? "Needs your choice" : "Nothing chosen")} first={first}>
         <SoundServices state={state} set={set} />
       </Row>
     </div>

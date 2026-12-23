@@ -41,31 +41,37 @@ export function SoundServices({ state, set }: { state?: ServicesState; set: (sta
       setTried({ id, state: "failed", says: messageOf(error) });
     }
   };
+  const row = (one: ServiceInfo) => <Service key={one.id} one={one} tried={tried?.id === one.id ? tried : undefined} call={call} tryIt={() => void tryIt(one.id)} />;
+  // Without a key or its program, one could not be used right now.
+  const [ready, others] = [true, false].map((wanted) => (state?.services ?? []).filter((one) => (one.chosen || one.own || (one.needsKey ? one.hasKey : !one.missing || one.answers === "yes")) === wanted)) as [ServiceInfo[], ServiceInfo[]];
   return (
     <>
       {error && <p className="err" role="alert">{error}</p>}
       {state && !state.ffmpeg && <p className="err" role="status">The program ffmpeg is not installed on this computer. It is needed to cut sound into parts. Get it with “brew install ffmpeg”, or from ffmpeg.org.</p>}
-      {state?.services.map((one) => <Service key={one.id} one={one} tried={tried?.id === one.id ? tried : undefined} call={call} tryIt={() => void tryIt(one.id)} />)}
+      {state?.gone && <p className="err">The one that you chose is not there any more. Nothing takes its place until you choose.</p>}
+      {ready.map(row)}
       {state?.broken.map(({ file, why }) => <section key={file}><b>{file}</b><small>Not working. {why}</small></section>)}
+      {others.length > 0 && <details open={!ready.length || undefined}><summary>Others</summary>{others.map(row)}</details>}
       {state && <Own state={state} call={call} />}
     </>
   );
 }
 
 function Service({ one, tried, call, tryIt }: { one: ServiceInfo; tried?: Tried; call: Call; tryIt: () => void }) {
-  const { id, name, asks, line, missing, answers, needsKey, hasKey, allowed, chosen } = one;
+  const { id, title, asks, line, missing, answers, needsKey, hasKey, allowed, chosen, off } = one;
+  const name = `${one.name}, ${title}`;
   const inUse = allowed && chosen;
   const use = async (key?: string) => { if (await call("use", { id, asks, key })) tryIt(); };
   const there = missing ? (answers === "yes" ? "It is running" : `${missing} is not installed on this computer`) : answers === "yes" ? "It is running" : line ? "Found on this Mac" : "";
   return (
     <section className="has" aria-label={name}>
       <div className="svc">
-        <span><b>{name}</b>{inUse && <em>In use</em>}<small>{[goesTo(one), there].filter(Boolean).join(". ")}.</small></span>
-        {!inUse && (!needsKey || hasKey) && <button className="chip" disabled={!!missing && answers !== "yes"} aria-label={`Use ${name}`} onClick={() => void use()}>Use</button>}
-        {one.own && <button className="ib" onClick={() => void call("remove", { id })} aria-label={`Remove ${name}`} title="Remove this service"><Icon name="trash" /></button>}
+        <span><b>{one.name}</b> {title}{inUse && <em>In use</em>}<small>{[goesTo(one), there].filter(Boolean).join(". ")}.</small></span>
+        {!inUse && !off && (!needsKey || hasKey) && <button className="chip" disabled={!!missing && answers !== "yes"} aria-label={`Use ${name}`} onClick={() => void use()}>Use</button>}
+        {one.own && <button className="ib" onClick={() => void call("remove", { id })} aria-label={`Remove ${name}`} title="Remove this file"><Icon name="trash" /></button>}
       </div>
       {line && !missing && <details className="cmdline"><summary title="The whole command, started with your own rights when it is needed"><code>{line}</code></summary></details>}
-      {chosen && !allowed && <p className="err">It was changed since you chose it. Look at it, and press Use again.</p>}
+      {chosen && !allowed && <p className="err">{off ? `${one.name} is off, or may not start this. See above.` : "It was changed since you chose it. Look at it, and press Use again."}</p>}
       {!inUse && needsKey && !hasKey && <Key name={name} page={one.keys} use={use} />}
       {inUse && <div className="acts">
         <button className="chip" disabled={tried?.state === "trying"} onClick={tryIt}>Try it</button>
@@ -74,7 +80,7 @@ function Service({ one, tried, call, tryIt }: { one: ServiceInfo; tried?: Tried;
       </div>}
       {tried && <p className={tried.state === "failed" || tried.state === "other" ? "err" : "tried"} role="status">
         {tried.state === "trying" ? "Trying it with five seconds of sound. The first time can take a minute…" : tried.state === "works" ? `It works. It heard: “${tried.says}”${tried.times ? "" : " It does not say when something is said, so a text has a time only every five minutes."}` : tried.says}
-        {tried.state === "other" && <> <button className="lk" onClick={() => void call("trust", { id }).then((done) => done && tryIt())}>It is {name}, use it</button></>}
+        {tried.state === "other" && <> <button className="lk" onClick={() => void call("trust", { id }).then((done) => done && tryIt())}>It is {one.name}, use it</button></>}
       </p>}
     </section>
   );
@@ -107,7 +113,7 @@ function Own({ state: { sample, folder }, call }: { state: ServicesState; call: 
     <details><summary>My own…</summary>
       <p>A few lines about a server or a service that speaks like OpenAI. They are kept in {folder}.</p>
       <form className="own" onSubmit={(event) => { event.preventDefault(); void call("add", { text }).then((done) => done && setText(sample)); }}>
-        <textarea value={text} onChange={(event) => setText(event.target.value)} aria-label="My own service" spellCheck={false} rows={14} />
+        <textarea value={text} onChange={(event) => setText(event.target.value)} aria-label="My own server" spellCheck={false} rows={14} />
         <button className="chip">Add</button>
       </form>
     </details>

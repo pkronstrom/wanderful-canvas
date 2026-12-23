@@ -30,18 +30,18 @@ const SAID = "Welcome back. Last week we slept in the old lighthouse, and in the
 const going = new Map<string, "listening">();
 let project: Project;
 const hears: Hears = {
-  offer: async () => ({ id: "stand-in", name: "TurboLLM", where: "mac", host: "127.0.0.1", own: false }),
+  offer: async () => ({ id: "stand-in", name: "Stand-in", where: "mac", host: "127.0.0.1", own: false }),
   start: (item, _name, from) => {
     going.set(item, "listening");
     setTimeout(async () => {
-      await project.keepSaid(item, from, written([{ at: 0, length: 60, by: "TurboLLM, parakeet", pieces: [{ at: 1, text: SAID }] }], "2026-12-23"));
+      await project.keepSaid(item, from, written([{ at: 0, length: 60, by: "Stand-in, parakeet", pieces: [{ at: 1, text: SAID }] }], "2026-12-23"));
       going.delete(item);
       project.heard(item);
     }, 1500);
     return {};
   },
   stop: async () => {},
-  state: (item) => (going.has(item) ? { state: "listening", by: "TurboLLM" } : undefined),
+  state: (item) => (going.has(item) ? { state: "listening", by: "Stand-in" } : undefined),
   unreadable: () => undefined,
 };
 

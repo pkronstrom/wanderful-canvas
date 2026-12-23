@@ -138,7 +138,7 @@ async function open(options: { heard?: (at: number, request: Request) => Respons
   const server = hearing(0, { lists: () => ["m"], heard: async (_, at, request) => { asked++; return (await options.heard?.(at, request)) ?? Response.json({ text: `Part ${at + 1}.`, segments: [{ start: 1, text: `Part ${at + 1}.` }] }); } });
   ends.push(() => server.stop(true));
   const services = new Services(keys, { mine: preset(server.port!), far: OUT });
-  for (const id of ["mine", "far"]) await services.use(id, (await services.state()).services.find((one) => one.id === id)!.asks);
+  for (const id of ["mine", "far"]) await services.use(id, (await services.state()).services.find((one) => one.id === `${id}/m`)!.asks);
   const kept: Kept[] = [];
   let fetched = 0;
   const place: Place = {

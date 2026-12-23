@@ -3,8 +3,8 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, symli
 import { join } from "node:path";
 import { ModelAccess } from "../src/engine/models.ts";
 import { readAnswer } from "../src/services/client.ts";
-import { readPreset, SAMPLE, whereOf } from "../src/services/preset.ts";
-import { TIMES } from "../src/services/server.ts";
+import { MODEL_TIMES as TIMES } from "../src/services/model-servers.ts";
+import { listenersOf, readProvider, SAMPLE, whereOf } from "../src/services/provider.ts";
 import { type Keys, Services } from "../src/services/services.ts";
 import { CLIP, hearing } from "./fake-hearing.ts";
 import { folders } from "./helpers.ts";
@@ -23,7 +23,7 @@ beforeEach(() => {
   kept.clear();
 });
 afterEach(async () => {
-  for (const one of all.splice(0)) await one.close();
+  for (const one of all.splice(0)) await one.pool.close();
   for (const one of servers.splice(0)) await one.stop(true);
   process.env.PATH = path;
   globalThis.fetch = real;
@@ -34,7 +34,9 @@ const make = (name: string, script: string) => { writeFileSync(join(bin, name), 
 const freePort = () => { const one = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response() }); const { port } = one; one.stop(true); return port!; };
 const services = (shipped: Record<string, string>) => { const one = new Services(keys, shipped); all.push(one); return one; };
 const preset = (more: string) => `kind = "transcribe"\nname = "Mine"\napi = "openai"\nmodel = "m"\n${more}`;
-const asks = async (one: Services, id: string) => (await one.state()).services.find((service) => service.id === id)!.asks;
+const asks = async (one: Services, id: string) => (await one.state()).services.find((service) => service.id.startsWith(`${id}/`))!.asks;
+/** The first form of a file, which goes on working. */
+const readPreset = (text: string) => listenersOf(readProvider(text))[0]![1];
 /** A service outside that is not really there. */
 const outside = (answer: (request: Request) => Response | Promise<Response>) => { globalThis.fetch = (async (to: string, options: RequestInit) => (String(to).startsWith("https://hear.example/") ? answer(new Request(to, options)) : real(to, options))) as typeof fetch; };
 const OUT = preset('url = "https://hear.example/v1"\nkey = "hear"\nprice = 0.5');
@@ -43,7 +45,7 @@ const has = async (limit: number, find: () => boolean) => { for (const end = Dat
 test("the presets that come along, and the sample for an own one, can be read", async () => {
   const { services: found, broken } = await new Services(keys).state();
   expect(broken).toEqual([]);
-  expect(found.map(({ id, where }) => [id, where]).sort()).toEqual([["groq", "outside"], ["openai", "outside"], ["turbollm", "mac"]]);
+  expect(found.map(({ id, where }) => [id, where]).sort()).toEqual([["groq/whisper-large-v3-turbo", "outside"], ["openai/gpt-transcribe", "outside"]]);
   expect(found.every((one) => !one.allowed && !one.chosen)).toBe(true);
   expect(readPreset(SAMPLE)).toMatchObject({ name: "My server", stop: "idle", format: "verbose_json" });
 });
@@ -91,11 +93,11 @@ test("a server is started with the words that were allowed, in a folder of its o
   await mine.use("mine", before.asks);
   TIMES.idle = 0.2;
   expect(await mine.try("mine")).toMatchObject({ heard: CLIP });
-  expect(existsSync(join(process.env.WANDERFUL_HOME!, "services-running/mine.folder/mine.txt"))).toBe(true);
-  expect(await has(5000, () => !mine.servers.running().length)).toBe(true);
+  expect(existsSync(join(process.env.WANDERFUL_HOME!, "models-running/mine%2Fm.folder/mine.txt"))).toBe(true);
+  expect(await has(5000, () => !mine.pool.servers.running().length)).toBe(true);
   await Bun.sleep(200);
   expect(readFileSync(join(base, "ran.txt"), "utf8")).toBe("started\nended\n");
-  expect(statSync(join(process.env.WANDERFUL_HOME!, "services.json")).mode & 0o777).toBe(0o600);
+  expect(statSync(join(process.env.WANDERFUL_HOME!, "sound.json")).mode & 0o777).toBe(0o600);
 }, 20_000);
 
 test("one that was started before a crash is known again, and ended", async () => {
@@ -106,10 +108,10 @@ test("one that was started before a crash is known again, and ended", async () =
   await first.use("mine", await asks(first, "mine"));
   await first.try("mine");
   const next = services(shipped);
-  expect(next.servers.running()).toEqual(["mine"]);
+  expect(next.pool.servers.running()).toEqual(["mine/m"]);
   TIMES.idle = 0.1;
-  next.tidy([]);
-  expect(await has(5000, () => !next.servers.running().length)).toBe(true);
+  next.pool.tidy();
+  expect(await has(5000, () => !next.pool.servers.running().length)).toBe(true);
   await Bun.sleep(200);
   expect(readFileSync(join(base, "ran.txt"), "utf8")).toBe("started\nended\n");
 }, 20_000);
@@ -119,7 +121,7 @@ test("a program that cannot start says why, and nothing is left", async () => {
   const mine = services({ mine: preset(`url = "http://127.0.0.1:${freePort()}/v1"\nstart = ["hear-it"]`) });
   await mine.use("mine", await asks(mine, "mine"));
   await expect(mine.try("mine")).rejects.toThrow("Mine did not start. It said: No such model");
-  expect(mine.servers.running()).toEqual([]);
+  expect(mine.pool.servers.running()).toEqual([]);
 });
 
 test("one that was running already is used and left alone, and another program there gets no sound", async () => {
@@ -128,14 +130,16 @@ test("one that was running already is used and left alone, and another program t
   const server = hearing(0, { lists: () => lists, heard: () => { got++; return Response.json({ text: CLIP }); } });
   servers.push(server);
   make("hear-it", `echo x > ${join(base, "ran.txt")}`);
-  const mine = services({ mine: preset(`url = "http://127.0.0.1:${server.port}/v1"\nstart = ["hear-it"]`) });
+  const shipped = { mine: preset(`url = "http://127.0.0.1:${server.port}/v1"\nstart = ["hear-it"]`) };
+  let mine = services(shipped);
   await mine.use("mine", await asks(mine, "mine"));
   expect((await mine.state(true)).services[0]!.answers).toBe("yes");
   // Its form should have times. It has none, so from now on the parts are short.
   expect(mine.about("mine").times).toBe(true);
   expect(await mine.try("mine")).toEqual({ heard: CLIP, times: false });
   expect(mine.about("mine").times).toBe(false);
-  await mine.close();
+  await mine.pool.close();
+  mine = services(shipped);
   expect((await fetch(`http://127.0.0.1:${server.port}/v1/models`)).ok).toBe(true);
   expect(existsSync(join(base, "ran.txt"))).toBe(false);
   for (const others of [["other"], []]) {
@@ -194,7 +198,7 @@ test("outside: a key goes only to its own host, and a limit for the month stops 
   await expect(mine.use("out", await asks(mine, "out"))).rejects.toThrow("needs a key");
   await mine.use("out", await asks(mine, "out"), "secret-key");
   expect([...kept]).toEqual([["hear.example", "secret-key"]]);
-  expect(readFileSync(join(process.env.WANDERFUL_HOME!, "services.json"), "utf8")).not.toContain("secret-key");
+  expect(readFileSync(join(process.env.WANDERFUL_HOME!, "sound.json"), "utf8")).not.toContain("secret-key");
   expect(JSON.stringify(await mine.state())).not.toContain("secret-key");
   expect(await mine.try("out")).toMatchObject({ heard: CLIP });
   expect(seen).toEqual(["Bearer secret-key"]);
@@ -240,7 +244,7 @@ test("own presets are files in the folder of the app, and a broken one says why"
   writeFileSync(join(dir, "bad.toml"), "kind = 3");
   symlinkSync("/etc/hosts", join(dir, "link.toml"));
   const state = await mine.state();
-  expect(state.services.map((one) => one.id)).toEqual(["own/my-server"]);
+  expect(state.services.map((one) => one.id)).toEqual(["own/my-server/whisper-large-v3"]);
   expect(state.broken.map((one) => one.file)).toEqual(["bad.toml", "link.toml"]);
   expect(() => mine.add("nothing")).toThrow();
   await expect(mine.remove("turbollm")).rejects.toThrow("Only own");

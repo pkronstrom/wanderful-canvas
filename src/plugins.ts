@@ -6,14 +6,16 @@ import { type CheckedCard, readCard } from "./cards.ts";
 import { asksOf, hostOf, previewsBy, quoted, usedOf } from "./consent.ts";
 import { imageType } from "./items.ts";
 import type { Drawn } from "./drawn.ts";
-import { changesOf, type Checked, checkAddress, detailsOf, doesOf, filesOf, PLUGIN_ID as ID, readManifest, readsAny, seam, typesOf, wordOf, wordsFor } from "./manifest.ts";
-import type { Answer, Attach, Want, WebAnswer } from "./plugin-api.ts";
+import { changesOf, type Checked, checkAddress, detailsOf, doesOf, filesOf, givesOf, type Place as At, PLUGIN_ID as ID, readManifest, readsAny, seam, startName, typesOf } from "./manifest.ts";
+import type { Answer, Want, WebAnswer } from "./plugin-api.ts";
 import { fillWords, findProgram, runForSound, runProgram } from "./programs.ts";
 import type { LinkFound, PageOf, Reader } from "./readable.ts";
 import { runSealed } from "./sealed.ts";
 import { soundFromWeb } from "./services/fetch.ts";
 import type { Place, Source } from "./services/jobs.ts";
 import type { Served } from "./services/model-servers.ts";
+import { lineFor, listenersOf, wordOf } from "./services/provider.ts";
+import { type FolderSound, wasAllowed } from "./services/services.ts";
 import { type PluginAnswer, type PluginInfo, type PluginOffer, type PluginShelf, type PluginWant, type SoundOffer, viewOf } from "./shared.ts";
 import { videoOf } from "./video.ts";
 import { appDir, privateDir } from "./store/paths.ts";
@@ -49,7 +51,7 @@ type Package = { manifest: Checked; files: Record<string, string> };
 function readPackage(dir: string, installed = false): Package {
   const text = readPart(dir, "plugin.json");
   if (text === undefined) throw new UserError("There is no plugin.json in this folder.");
-  const manifest = readManifest(text, installed);
+  const manifest = readManifest(text, installed, (name) => readPart(dir, name));
   const files: Record<string, string> = { "plugin.json": text };
   for (const name of filesOf(manifest)) {
     const words = readPart(dir, name);
@@ -74,7 +76,8 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
  */
 const onlyReads = (manifest: Checked) => seam(manifest, "file.view")?.readOnly ?? [];
 const agentsOf = (manifest: Checked) => seam(manifest, "file.view")?.agents;
-const forOf = (one: Attach) => (one.to === "models.serve" ? [one.at, ...one.models.map(wordOf)] : one.for);
+/** Each line that starts a model is allowed by itself, so a provider with other models is still the same. */
+const forOf = (one: At) => (one.to === "provider" ? [] : one.for);
 const placesOf = ({ attaches }: Checked) => attaches.map((one) => ({ to: one.to, for: forOf(one).toSorted(), readOnly: "readOnly" in one ? one.readOnly!.toSorted() : [] })).sort((a, b) => (a.to < b.to ? -1 : 1));
 const isTypeOn = (choice: Choice | undefined, id: string) => choice?.types?.[id] !== false;
 /** Whether something is asked for by a type of link that is on. What no type names belongs to the whole plugin. */
@@ -94,10 +97,11 @@ function newsOf(before: Checked, next: Checked): string[] {
   const changes = onlyReads(before).filter((one) => seam(next, "file.view")?.for.includes(one) && !onlyReads(next).includes(one));
   return [
     ...(same(placesOf(before), placesOf(next)) ? [] : doesOf(next).filter((one) => !doesOf(before).includes(one)).map((one) => `New: ${one}.`)),
+    ...givesOf(next).filter((one) => !givesOf(before).includes(one)).map((one) => `New: ${one}.`),
     ...(changes.length ? [`New: Can change files that end in ${changes.join(", ")}. Until now it only read them.`] : []),
     ...(agentsOf(before) && !agentsOf(next) ? ["No longer tells agents how to make its files."] : []),
     ...typesOf(next).filter(({ id }) => typesOf(before).length && !typesOf(before).some((one) => one.id === id)).map(({ name, shows }) => `New type of link: ${quoted(name)}, ${quoted(shows)}.`),
-    ...Object.entries(before.wants).flatMap(([name, want]) => (next.wants[name] ? [] : [`No longer asks for: ${quoted(want.why)}.`])),
+    ...Object.entries(before.wants).flatMap(([name, want]) => (next.wants[name] || seam(next, "provider") ? [] : [`No longer asks for: ${quoted(want.why)}.`])),
   ];
 }
 /** Everything that the user sees of what a plugin asks for, with the places of its programs and the addresses that are used. */
@@ -137,13 +141,20 @@ export class Plugins {
   private manifest(id: string): Checked {
     const text = ID.test(id) ? readPart(join(this.dir, id), "plugin.json") : undefined;
     if (text === undefined) throw new UserError("This plugin is not installed.");
-    const manifest = readManifest(text, true);
+    const manifest = readManifest(text, true, (name) => readPart(join(this.dir, id), name));
     if (manifest.id !== id) throw new UserError("Its folder has another name than its id.");
     return manifest;
   }
 
+  /** What the user chose for this one. Its lines were once allowed all at once, under one name. */
+  private choiceOf(manifest: Checked, choice = this.choices()[manifest.id]): Choice | undefined {
+    const was = seam(manifest, "provider")?.was;
+    const mine = was && choice?.wants[was];
+    return mine ? { ...choice!, wants: Object.fromEntries(Object.keys(manifest.wants).map((name) => [name, choice!.wants[name] ?? { ...mine }])) } : choice;
+  }
   private info(id: string, choice: Choice | undefined): PluginInfo {
-    return this.describe(this.manifest(id), choice, readPart(join(this.dir, id), "README.md"));
+    const manifest = this.manifest(id);
+    return this.describe(manifest, this.choiceOf(manifest, choice), readPart(join(this.dir, id), "README.md"));
   }
   /** Also of one that is not installed, with the choices that it would get. */
   private describe(manifest: Checked, choice: Choice | undefined, readme = ""): PluginInfo {
@@ -152,7 +163,7 @@ export class Plugins {
     const wants = this.wants(manifest, choice);
     return {
       ...(view?.agents && { agents: { says: view.agents, on: choice?.agents === view.agents, ...(choice?.agents === "" && { refused: true as const }) } }),
-      id, stamp: stampOf(manifest, wants), name, version, description, enabled: choice?.enabled === true, opens: view?.for ?? [], readOnly: onlyReads(manifest), create: view?.new, serves: !!seam(manifest, "models.serve"), does: doesOf(manifest), details: detailsOf(manifest),
+      id, stamp: stampOf(manifest, wants), name, version, description, enabled: choice?.enabled === true, opens: view?.for ?? [], readOnly: onlyReads(manifest), create: view?.new, serves: !!seam(manifest, "provider"), does: doesOf(manifest), details: detailsOf(manifest),
       readme: readme.slice(0, 20_000),
       types: typesOf(manifest).map((one) => ({ ...one, on: isTypeOn(choice, one.id) })),
       wants,
@@ -202,15 +213,25 @@ export class Plugins {
     });
   }
 
-  /** The models of plugins that are on, and whose program the user allowed. Asked again before each start, because that can be taken back. */
+  /** The models for chats and summaries of folders that are on, and whose line the user allowed. Asked again before each start, because that can be taken back. */
   served(): Served[] {
-    return this.list().filter(({ enabled }) => enabled).flatMap(({ id: plugin, wants }) => {
-      const manifest = this.manifest(plugin);
-      const one = seam(manifest, "models.serve");
-      const want = one && manifest.wants[one.start];
-      const found = wants.find(({ name, on }) => on && name === one?.start)?.program?.found;
-      if (!one || !want || !("program" in want) || !found) return [];
-      return one.models.map((model): Served => ({ key: `${plugin}/${wordOf(model)}`, plugin, id: model.id, name: model.name, context: model.context, thinks: model.thinks === true, small: model.small === true, address: one.at, line: [found, ...wordsFor(want.words, model)] }));
+    return this.list().filter(({ enabled, serves }) => enabled && serves).flatMap(({ id: plugin, wants }) => seam(this.manifest(plugin), "provider")!.provider.servers.flatMap((server) => {
+      const all = server.models.filter(({ does }) => does !== "sound").map((model): Served => {
+        const found = wants.find(({ name, on }) => on && name === startName(server, model))?.program?.found;
+        return { key: `${plugin}/${wordOf(model)}`, plugin, id: model.id, name: model.name, context: model.context!, thinks: model.thinks === true, small: model.does === "summaries", address: server.url, line: found ? [found, ...lineFor(server.start!, model).slice(1)] : [] };
+      });
+      const may = all.filter(({ line }) => line.length);
+      return may.length ? [...may, ...all.filter(({ small }) => small)] : [];
+    }));
+  }
+  /** Their models that turn sound into text, also those that may not be used yet. */
+  sounds(): FolderSound[] {
+    return this.list().filter(({ serves }) => serves).flatMap(({ id: plugin, name, enabled, wants }) => {
+      const { provider } = seam(this.manifest(plugin), "provider")!;
+      return listenersOf(provider).map(([word, listener]): FolderSound => ({
+        id: `plugin:${plugin}/${word}`, plugin, listener: { ...listener, name },
+        allowed: enabled && (!listener.start || wants.some(({ on, name }) => on && name === JSON.stringify([listener.url, ...listener.start!]))),
+      }));
     });
   }
 
@@ -259,15 +280,21 @@ export class Plugins {
     } catch (error) {
       whyOf(error);
     }
-    const known = before && this.choices()[manifest.id];
+    const known = before && this.choiceOf(before);
     const stranger = !!known && known.from !== from;
     const old = stranger ? undefined : known;
     const wants = Object.entries(old?.wants ?? {}).flatMap(([name, mine]) => (!manifest.wants[name] ? [] : same(before!.wants[name], manifest.wants[name]) ? [[name, mine] as const] : mine.on === false ? [[name, { on: false }] as const] : []));
+    // A line that was allowed when it came along with Wanderful is not asked again.
+    const given = (seam(manifest, "provider")?.provider.servers ?? []).flatMap((server) => server.models.flatMap((model) => {
+      const [name, start] = [startName(server, model), server.start && lineFor(server.start, model)];
+      const at = start && findProgram(start[0]!);
+      return at && manifest.wants[name] && !old?.wants[name] && wasAllowed({ ...server, start }, at) ? [[name, { on: true, at }] as const] : [];
+    }));
     return { before, stranger, wasOn: known?.enabled === true, choice: {
       from,
       agents: old?.agents,
       enabled: old?.enabled === true && same(placesOf(before!), placesOf(manifest)),
-      wants: Object.fromEntries(wants),
+      wants: Object.fromEntries([...wants, ...given]),
       types: Object.fromEntries(Object.entries(old?.types ?? {}).filter(([type]) => typesOf(manifest).some(({ id }) => id === type))),
     } };
   }
@@ -308,7 +335,8 @@ export class Plugins {
 
   /** Switches it on with the user's answer to all that it asks for. */
   allow(id: string, answer: PluginAnswer): void {
-    this.keep(id, this.agreed(this.manifest(id), this.choices()[id] ?? { enabled: false, wants: {} }, answer));
+    const manifest = this.manifest(id);
+    this.keep(id, this.agreed(manifest, this.choiceOf(manifest) ?? { enabled: false, wants: {} }, answer));
   }
   /** The choices after an answer. Only what is asked right now, just as it was shown, can be answered. */
   private agreed(manifest: Checked, choice: Choice, { stamp, yes, no, agents }: PluginAnswer): Choice {
@@ -330,7 +358,7 @@ export class Plugins {
   /** One choice by itself. Switching on allows nothing. `key`: an empty one takes it away, none leaves it. */
   choose(id: string, wanted: { enabled?: boolean; agents?: boolean; want?: { name: string; on?: boolean; address?: string; key?: string; agents?: boolean }; type?: { id: string; on: boolean } }): void {
     const manifest = this.manifest(id);
-    const choice = this.choices()[id] ?? { enabled: false, wants: {} };
+    const choice = this.choiceOf(manifest) ?? { enabled: false, wants: {} };
     const line = agentsOf(manifest);
     if (wanted.agents !== undefined) {
       if (!line) throw new UserError("This plugin has no words for agents.");
@@ -494,7 +522,7 @@ export class Plugins {
       return { json: await page.data() };
     }
     if (want?.gives === "sound") throw new UserError("Sound is only offered, and never asked for.");
-    if (name === seam(this.manifest(id), "models.serve")?.start) throw new UserError("This program is only for the models.");
+    if (seam(this.manifest(id), "provider")) throw new UserError("This program is only for the models.");
     if (!want || !("program" in want)) return this.ask(id, name, values);
     const words = fillWords(want.words, values, address);
     const wait = Plugins.programs;

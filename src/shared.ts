@@ -173,14 +173,14 @@ export type PluginInfo = {
   wants: PluginWant[];
   /** Empty for a plugin that is on or off as a whole. */
   types: PluginType[];
-  /** It gives chat models that run on this computer. */
+  /** It gives models, and nothing for the canvas. */
   serves: boolean;
 };
 /**
  * One of those, while its plugin is on and its program is allowed. `other`: a server that Wanderful did not start has it. `answering`: it
- * is writing now. `problem`: why it could not be started the last time. `small`: it is loaded beside the others when it is needed.
+ * is writing now. `problem`: why it could not be started the last time. `small`: it is loaded beside the others when it is needed. `sound`: it turns sound into text.
  */
-export type ServedModelState = { key: string; plugin: string; name: string; now: "off" | "starting" | "running" | "other"; answering: boolean; problem?: string; small?: boolean };
+export type ServedModelState = { key: string; plugin: string; name: string; now: "off" | "starting" | "running" | "other"; answering: boolean; problem?: string; small?: boolean; sound?: true };
 /** One line about how a plugin works. `code`: an address or a command, as it is. */
 export type PluginDetail = { name: string; says?: string; code?: string };
 /** One that can be installed, or that is newer than the installed one: as it would be then. `news`: what is different, besides what it asks for. */
@@ -194,16 +194,17 @@ export type ServiceWhere = "mac" | "home" | "outside";
 /**
  * One way to turn sound into text. `asks`: what a yes is for, and it is sent back with that. `line`: the program that is started, with all its
  * words. `missing`: that program, when it is not installed. `answers`: whether a server is there now, and "other" when it does not name the model.
+ * `title`: the name of the model. `off`: its provider is switched off, or may not start its program.
  * `allowed`: the user said yes, and nothing of that has changed. `price`: dollars for an hour of sound. `hours`: the most in a month, of which `used` are gone.
  */
 export type ServiceInfo = {
-  id: string; name: string; own: boolean; where: ServiceWhere; host: string; model: string; asks: string;
+  id: string; name: string; own: boolean; where: ServiceWhere; host: string; title: string; asks: string; off?: true;
   line?: string; missing?: string; answers?: "yes" | "other";
   needsKey: boolean; hasKey: boolean; keys?: string; price?: number; hours?: number; used?: number;
   allowed: boolean; chosen: boolean;
 };
-/** `folder`: where own ones are. `ffmpeg`: whether the program that cuts sound is there. */
-export type ServicesState = { services: ServiceInfo[]; broken: { file: string; why: string }[]; folder: string; sample: string; ffmpeg: boolean };
+/** `gone`: the one that was chosen is not there any more. `folder`: where own ones are. `ffmpeg`: whether the program that cuts sound is there. */
+export type ServicesState = { services: ServiceInfo[]; gone?: true; broken: { file: string; why: string }[]; folder: string; sample: string; ffmpeg: boolean };
 
 /**
  * A folder with instructions for one kind of work, as the settings and the list behind "/" show it. `from`: this project, or the

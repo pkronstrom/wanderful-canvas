@@ -6,6 +6,7 @@ import { ModelAccess } from "../src/engine/models.ts";
 import { readManifest } from "../src/manifest.ts";
 import { Plugins } from "../src/plugins.ts";
 import { MODEL_TIMES, ModelServers } from "../src/services/model-servers.ts";
+import { Services } from "../src/services/services.ts";
 import { serving } from "./fake-served.ts";
 import { folders, openProject } from "./helpers.ts";
 
@@ -40,17 +41,23 @@ const ran = () => (existsSync(join(base, "ran.txt")) ? readFileSync(join(base, "
 const note = (name: string, there = true) => (there ? writeFileSync(join(base, name), "") : rmSync(join(base, name), { force: true }));
 const has = async (find: () => unknown, limit = 8000) => { for (const end = Date.now() + limit; Date.now() < end; await Bun.sleep(20)) if (await find()) return true; return false; };
 
-const manifest = (change: object = {}, want: object = {}) => ({
-  api: 2, id: "mine", name: "Mine", version: "1", description: "Models of my own.",
-  attaches: [{ to: "models.serve", at: `http://127.0.0.1:${port}/v1`, start: "serve", models: [{ id: "big", name: "Big", context: 100_000, thinks: true }, { id: "small", name: "Small", context: 8000 }], ...change }],
-  wants: { serve: { program: "serve-it", words: ["{model}", String(port), base], why: "Run the models", learns: "nothing", ...want } },
-});
-const install = (on = true, change: object = {}) => {
+type Model = { id: string; name: string; does?: string; word?: string; context?: unknown; thinks?: boolean; price?: number };
+type Wanted = { url?: string; start?: string[]; models?: Model[]; more?: string };
+/** A provider.toml. What JSON writes for words and lists is TOML too. */
+const provider = ({ url = `http://127.0.0.1:${port}/v1`, start = ["serve-it", "{model}", String(port), base], models = [{ id: "big", name: "Big", context: 100_000, thinks: true }, { id: "small", name: "Small", context: 8000 }], more = "" }: Wanted = {}) =>
+  `name = "Mine"\n[[server]]\nurl = ${JSON.stringify(url)}\n${start.length ? `start = ${JSON.stringify(start)}\n` : ""}${more}${models.map((one) => `\n[[server.model]]\n${Object.entries({ does: "chat", ...one }).filter(([, value]) => value !== undefined).map(([name, value]) => `${name} = ${JSON.stringify(value)}`).join("\n")}\n`).join("")}`;
+const manifest = { api: 2, id: "mine", name: "Mine", version: "1", description: "Models of my own.", attaches: [{ to: "provider", file: "provider.toml" }] };
+const install = (on = true, wanted: Wanted = {}) => {
   mkdirSync(join(base, "from"), { recursive: true });
-  writeFileSync(join(base, "from/plugin.json"), JSON.stringify(manifest(change)));
+  writeFileSync(join(base, "from/plugin.json"), JSON.stringify(manifest));
+  writeFileSync(join(base, "from/provider.toml"), provider(wanted));
   plugins.add(join(base, "from"));
-  if (on) plugins.choose("mine", { enabled: true, want: { name: "serve", on: true } });
+  if (on) allow();
   served.changed();
+};
+const allow = () => {
+  plugins.choose("mine", { enabled: true });
+  for (const { name } of plugins.list()[0]!.wants) plugins.choose("mine", { want: { name, on: true } });
 };
 /** A project whose conversations use these models. */
 const project = async () => {
@@ -65,38 +72,45 @@ const second = async (p: Awaited<ReturnType<typeof project>>, model: string, que
   return () => p.view("second").exchanges.at(-1);
 };
 
-test("a manifest with models needs no script, names one program, and says only what can be shown", () => {
-  const read = (change: object = {}, want: object = {}, whole: object = {}) => readManifest(JSON.stringify({ ...manifest(change, want), ...whole }));
-  expect(read().attaches[0]).toMatchObject({ to: "models.serve", start: "serve", models: [{ id: "big", thinks: true }, { id: "small" }] });
-  const one = { id: "a/b:c", name: "A", word: "a", context: 8000 };
-  expect(read({ models: [one] }, { words: ["x"] }).attaches).toHaveLength(1);
-  for (const at of ["http://192.168.1.5:80/v1", "https://127.0.0.1:80/v1", "http://127.0.0.1/v1", "http://127.0.0.1.evil.example:80/v1", "http://a@127.0.0.1:80/v1", "http://127.0.0.1:80/v1?x=1", "http://127.0.0.1:80/../x", "http://127.0.0.1:99999/v1"])
-    expect(() => read({ at })).toThrow("address of this computer");
-  const wrong: [object, object, string][] = [
-    [{ models: [] }, {}, "could not be read"], [{ models: [{ ...one, word: undefined }] }, {}, "“word”"], [{ models: [{ ...one, word: "--all" }] }, {}, "“word”"], [{ models: [{ ...one, context: 0 }] }, {}, "read at once"],
-    [{ models: [one, one] }, {}, "twice"], [{ models: [{ ...one, name: "a\u202eb" }] }, {}, "name of a model"], [{ start: "other" }, {}, "does not ask for the program"], [{}, { words: ["{model}", "{port}"] }, "Only {model}"],
-    [{}, { words: ["x"] }, "do not say which model"], [{}, { gives: "sound" }, "does not ask for the program"], [{}, { program: "bash" }, "cannot be allowed"],
+test("a provider is data in one file, read strictly, and asks for nothing but its lines", () => {
+  const read = (wanted: Wanted = {}, whole: object = {}) => readManifest(JSON.stringify({ ...manifest, ...whole }), false, () => provider(wanted));
+  const made = read();
+  expect(Object.values(made.wants)).toMatchObject([{ program: "serve-it", words: ["big", String(port), base] }, { program: "serve-it", words: ["small", String(port), base] }]);
+  const one: Model = { id: "a/b:c", name: "A", word: "a", context: 8000 };
+  expect(Object.keys(read({ models: [one], start: ["serve-it"] }).wants)).toHaveLength(1);
+  for (const url of ["http://192.168.1.5:80/v1", "https://my.example/v1", "http://127.0.0.1/v1"]) expect(() => read({ url, start: url.includes("127") ? undefined : [] })).toThrow("need a server on this Mac, with a port");
+  const wrong: [Wanted, string][] = [
+    [{ models: [] }, "“model” is missing"], [{ models: [{ ...one, word: undefined }] }, "“word”"], [{ models: [{ ...one, word: "--all" }] }, "“word”"], [{ models: [{ ...one, context: 0 }] }, "“context”"], [{ models: [{ ...one, context: undefined }] }, "“context”"],
+    [{ models: [one, one] }, "twice"], [{ models: [{ ...one, name: "a\u202eb" }] }, "“name”"], [{ start: ["serve-it", "{model}", "{port}"] }, "Only {model}"], [{ start: ["{model}"] }, "begins with the name"],
+    [{ start: ["serve-it"] }, "does not say which model"], [{ start: ["bash", "{model}"] }, "runs whatever"], [{ start: ["/bin/serve-it", "{model}"] }, "not with where it is"], [{ start: [] }, "“start”"],
+    [{ models: [{ ...one, does: "judging" }] }, "“does”"], [{ models: [{ ...one, does: "summaries" }] }, "stands beside one for chats"], [{ more: 'token = "x"\n' }, "“token” is not known"], [{ more: 'key = "x"\n' }, "only sent over https"],
   ];
-  for (const [change, want, problem] of wrong) expect(() => read(change, want)).toThrow(problem);
-  // Another program has nothing to do here.
-  expect(() => read({}, {}, { wants: { ...manifest().wants, other: { program: "x", words: [], why: "x", learns: "x" } } })).toThrow("Only a plugin that reads links");
+  for (const [wanted, problem] of wrong) expect(() => read(wanted)).toThrow(problem);
+  expect(() => read({}, { wants: { other: { program: "x", words: [], why: "x", learns: "x" } } })).toThrow("no “wants”");
+  expect(() => read({}, { attaches: [...manifest.attaches, { to: "file.view", run: "a.js", for: [".x"] }] })).toThrow("nothing else");
+  expect(() => read({}, { attaches: [{ to: "provider", file: "../provider.toml" }] })).toThrow("own folder");
 });
 
-test("the models are listed only while the plugin is on and its program is allowed", async () => {
+test("the models are listed only while the provider is on and their line is allowed", async () => {
   const names = async () => (await access.state()).models.map(({ provider, from, name, served }) => [provider, from, name, served]);
   install(false);
   expect(await names()).toEqual([]);
   plugins.choose("mine", { enabled: true });
   served.changed();
   expect(await names()).toEqual([]);
-  plugins.choose("mine", { want: { name: "serve", on: true } });
+  // Each by itself.
+  plugins.choose("mine", { want: { name: plugins.list()[0]!.wants[1]!.name, on: true } });
+  served.changed();
+  expect((await names()).map(([, , name]) => name)).toEqual(["Small"]);
+  allow();
   served.changed();
   expect(await names()).toEqual([["plugin:mine", expect.stringMatching(/^On this/), "Big", true], ["plugin:mine", expect.stringMatching(/^On this/), "Small", true]]);
-  expect(plugins.list()[0]!.details).toContainEqual({ name: "Model Big", code: `serve-it big ${port} ${base}` });
-  // Other models are something else than what was agreed to.
-  install(false, { models: [{ id: "other", name: "Other", context: 8000 }] });
+  // What is new waits for a yes, and all else stays. Another address is new too.
+  install(false, { models: [{ id: "big", name: "Big", context: 100_000 }, { id: "other", name: "Other", context: 8000 }] });
+  expect((await names()).map(([, , name]) => name)).toEqual(["Big"]);
+  expect(plugins.list()[0]!).toMatchObject({ enabled: true, wants: [{ on: true }, { on: false }] });
+  install(false, { url: "http://127.0.0.1:1/v1" });
   expect(await names()).toEqual([]);
-  expect(plugins.list()[0]!.enabled).toBe(false);
 });
 
 test("a question starts its model, says so, and it stops when nobody needs it", async () => {
@@ -257,7 +271,7 @@ test("what helps along uses a model that is there, and never starts or swaps one
 }, 20_000);
 
 test("a small model writes summaries beside the others: it starts the server, swaps nothing, and is waited for", async () => {
-  const models = [{ id: "big", name: "Big", context: 100_000 }, { id: "other", name: "Other", context: 8000 }, { id: "org/tiny", name: "Tiny", context: 8000, small: true }];
+  const models = [{ id: "big", name: "Big", context: 100_000 }, { id: "other", name: "Other", context: 8000 }, { id: "org/tiny", name: "Tiny", context: 8000, does: "summaries" }];
   install(true, { models });
   const said = [{ question: "a", answer: "b" }];
   const sum = (question = "a") => summarise(access.models, { provider: "openai", modelId: "x" }, { all: { provider: "plugin:mine/small", modelId: "org/tiny" } }, question, said, new AbortController().signal);
@@ -284,7 +298,6 @@ test("a small model writes summaries beside the others: it starts the server, sw
   plugins.choose("mine", { enabled: false });
   served.changed();
   await expect(sum()).rejects.toThrow("is not there now");
-  expect(() => readManifest(JSON.stringify(manifest({ models: [models[2]] })))).toThrow("only small ones");
   await p.project.close();
 }, 20_000);
 
@@ -314,3 +327,38 @@ test("everything ends with the app, also a start", async () => {
   await served.close();
   expect(ran()).toEqual(["+big", "-big"]);
 }, 20_000);
+
+test("sound is in the same pool: it takes its turn at an address, and cuts off nobody", async () => {
+  const [chat, sound] = [{ id: "big", name: "Big", context: 100_000 }, { id: "ear", name: "Ear", does: "sound" }];
+  install(true, { models: [chat, sound] });
+  const services: Services = new Services({ read: async () => undefined, write: async () => {} }, {}, served, () => plugins.sounds());
+  await served.close();
+  served = new ModelServers(() => [...plugins.served(), ...services.served()], (all) => access.useServed(all, (model, signal) => served.take(model, signal)));
+  more.push(served);
+  const all = new Services({ read: async () => undefined, write: async () => {} }, {}, served, () => plugins.sounds());
+  served.changed();
+  // No conversation can pick it.
+  expect((await access.state()).models.map(({ modelId }) => modelId)).toEqual(["big"]);
+  const p = await project();
+  await p.use("big");
+  await p.ask("slow please");
+  expect(await has(() => p.text() === "I am big")).toBe(true);
+  const [one] = (await all.state()).services;
+  expect(one).toMatchObject({ id: "plugin:mine/ear", title: "Ear", where: "mac", allowed: false });
+  await all.use(one!.id, one!.asks);
+  const heard = all.try("plugin:mine/ear");
+  heard.catch(() => {});
+  await Bun.sleep(300);
+  expect(ran()).toEqual(["+big"]);
+  note("go");
+  // The pretend server hears nothing, but by then it was started, and only after the answer.
+  await expect(heard).rejects.toThrow("did not take the sound");
+  expect(p.last().state).toBe("finished");
+  expect(ran()).toEqual(["+big", "-big", "+ear"]);
+  // Without its yes it is gone, and its server ends.
+  plugins.choose("mine", { want: { name: plugins.list()[0]!.wants[1]!.name, on: false } });
+  served.changed();
+  expect(await has(() => ran().includes("-ear"))).toBe(true);
+  await expect(all.try("plugin:mine/ear")).rejects.toThrow("not allowed");
+  await p.project.close();
+}, 30_000);

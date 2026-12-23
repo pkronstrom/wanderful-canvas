@@ -1,9 +1,13 @@
 import { UserError } from "./errors.ts";
 import { MAX_READ_ONLY, type PluginDetail as Detail } from "./shared.ts";
-import type { Attach, FileView, LinkRead, LinkType, Manifest, ModelsServe, ProgramWant, ServedModel, Want } from "./plugin-api.ts";
+import type { Attach, FileView, LinkRead, LinkType, Manifest, ProgramWant, ProviderFile, Want } from "./plugin-api.ts";
+import { checkProvider, lineFor, type Provider, type ProviderModel, type ProviderServer, readProvider } from "./services/provider.ts";
 
 /** One that was read and checked. */
-export type Checked = Omit<Manifest, "wants"> & { wants: Record<string, Want> };
+export type Checked = Omit<Manifest, "wants" | "attaches"> & { wants: Record<string, Want>; attaches: Place[] };
+/** `was`: the name under which an older version asked for all of its lines at once. */
+export type Provides = ProviderFile & { provider: Provider; was?: string };
+export type Place = Exclude<Attach, ProviderFile> | Provides;
 type Raw = Record<string, unknown>;
 
 export const PLUGIN_ID = /^[a-z][a-z0-9-]{1,40}$/;
@@ -92,31 +96,10 @@ const linkRead = (raw: Raw): LinkRead => ({
   for: names(raw.for, /^\*$|^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/, 20, "This plugin does not say which sites it reads, as in youtube.com."),
   ...(raw.types !== undefined && { types: linkTypes(raw.types) }),
 });
-/** Only this computer, and never a port that is not said. */
-const HERE = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\]):[1-9]\d{0,4}(\/[A-Za-z0-9_-]+){0,4}$/;
-function modelsServe(raw: Raw): ModelsServe {
-  const at = words(raw.at, "address for its models", 100);
-  if (!HERE.test(at) || !URL.canParse(at)) throw new UserError("A plugin's models are at an address of this computer with a port, as in http://127.0.0.1:9000/v1.");
-  if (!Array.isArray(raw.models) || !raw.models.length || raw.models.length > 20 || !raw.models.every(isObject)) throw new UserError("The models of this plugin could not be read, or are too many.");
-  const models = raw.models.map(({ id, name, word, context, thinks, small }): ServedModel => {
-    const made = { id: words(id, "id of a model", 200), name: words(name, "name of a model", 60) };
-    // It becomes one word for a program: neither a path nor an option.
-    if (small !== true && !/^[A-Za-z0-9][\w.-]{0,199}$/.test(String(word ?? id))) throw new UserError(`The model ${made.name} needs a “word” of letters, digits, “_”, “.” and “-”, for the program that starts it.`);
-    if (!Number.isInteger(context) || (context as number) < 1000 || (context as number) > 100_000_000) throw new UserError(`This plugin does not say how much ${made.name} can read at once.`);
-    return { ...made, ...(word !== undefined && { word: word as string }), context: context as number, ...(thinks === true && { thinks }), ...(small === true && { small }) };
-  });
-  for (const key of [(one: ServedModel) => one.id, wordOf]) if (new Set(models.map(key)).size < models.length) throw new UserError("This plugin has the same model twice.");
-  if (models.every(({ small }) => small)) throw new UserError("A small model stands beside another one. This plugin has only small ones.");
-  return { to: "models.serve", at, start: words(raw.start, "program for its models", 20), models };
-}
-export const wordOf = ({ id, word = id }: ServedModel) => word;
-/** The words that start one model. */
-export const wordsFor = (line: string[], model: ServedModel) => line.map((one) => one.replaceAll("{model}", wordOf(model)));
-
 /** The places where a plugin can attach. A new one is one entry here, its types in plugin-api.ts, and where it is called. */
-const SEAMS: Record<string, (raw: Raw) => Attach> = { "file.view": fileView, "link.read": linkRead, "models.serve": modelsServe };
+const SEAMS: Record<string, (raw: Raw) => Place> = { "file.view": fileView, "link.read": linkRead };
 
-function attaches(raw: unknown): Attach[] {
+function attaches(raw: unknown): Place[] {
   if (!Array.isArray(raw) || !raw.length || !raw.every(isObject)) throw new UserError("This plugin does not say where it attaches.");
   const all = raw.map((one) => {
     if (typeof one.to !== "string" || !Object.hasOwn(SEAMS, one.to)) throw new UserError(NEWER);
@@ -169,8 +152,39 @@ function fromFirst(raw: Raw): Raw {
   };
 }
 
-/** `installed`: it is here already, so it may be of the first form. */
-export function readManifest(text: string, installed = false): Checked {
+/** Before there was provider.toml, a manifest itself could name chat models. One that is installed goes on working. */
+function fromServe({ wants, name }: Raw, { at, start, models }: Raw): Provides {
+  const want = isObject(wants) && isObject(wants[String(start)]) ? (wants[String(start)] as Raw) : {};
+  const all = Array.isArray(models) ? models.filter(isObject).map(({ small, ...model }) => ({ ...model, does: small ? "summaries" : "chat" })) : [];
+  return { to: "provider", file: "plugin.json", was: String(start), provider: checkProvider({ name, server: [{ url: at, start: [want.program, ...(Array.isArray(want.words) ? want.words : [])], model: all }] }) };
+}
+/** One that gives models does nothing else, and asks for nothing by itself. */
+function provides(raw: Raw, installed: boolean, read: (name: string) => string | undefined): Provides | undefined {
+  const all = Array.isArray(raw.attaches) ? raw.attaches.filter(isObject) : [];
+  const [old, one] = ["models.serve", "provider"].map((to) => all.find((at) => at.to === to));
+  if (!old && !one) return undefined;
+  if (all.length > 1) throw new UserError("A plugin that gives models can do nothing else.");
+  if (old && !installed) throw new UserError("This plugin is made for an older Wanderful. Its models belong in a provider.toml.");
+  if (old) return fromServe(raw, old);
+  if (raw.wants !== undefined) throw new UserError("What a provider needs is asked from its provider.toml, so it has no “wants”.");
+  const file = pathIn(one!.file, ".toml");
+  const text = read(file);
+  if (text === undefined) throw new UserError(`${file} is not there.`);
+  const provider = readProvider(text);
+  const paths = provider.servers.find(({ start }) => start?.[0]!.includes("/"));
+  if (paths) throw new UserError("“start” begins with the name of a program, not with where it is.");
+  return { to: "provider", file, provider };
+}
+/** The name of what the user is asked for one model. The address and all words are in it, so with others the question is a new one. */
+export const startName = ({ url, start = [] }: ProviderServer, model: ProviderModel) => JSON.stringify([url, ...lineFor(start, model)]);
+/** Each line that starts a server is one question. A model for summaries has none: the server of another one has it too. */
+const linesOf = ({ servers }: Provider): Record<string, Want> => Object.fromEntries(servers.flatMap((server) => (server.start ? server.models.filter(({ does }) => does !== "summaries").map((model) => {
+  const [program, ...words] = lineFor(server.start!, model) as [string, ...string[]];
+  return [startName(server, model), { program, words, why: `Start ${model.name} at ${new URL(server.url).host} when ${model.does === "sound" ? "you want sound as text" : "you ask it something"}`, learns: "what the program itself asks for, such as a model that is missing" }];
+}) : [])));
+
+/** `installed`: it is here already, so it may be of an older form. `read`: gives another file of its folder. */
+export function readManifest(text: string, installed = false, read: (name: string) => string | undefined = () => undefined): Checked {
   let raw: unknown;
   try {
     raw = JSON.parse(text);
@@ -183,43 +197,34 @@ export function readManifest(text: string, installed = false): Checked {
   const from = raw as Raw;
   if (from.api !== 2) throw new UserError(typeof from.api === "number" && from.api > 2 ? NEWER : "plugin.json does not say for which Wanderful it is made.");
   if (typeof from.id !== "string" || !PLUGIN_ID.test(from.id) || taken(from.id)) throw new UserError("This plugin's id does not work.");
-  const made: Checked = { api: 2, id: from.id, name: words(from.name, "name", 60), version: words(from.version, "version", 30), description: words(from.description, "description"), attaches: attaches(from.attaches), wants: wants(from.wants) };
-  const served = checkServed(made);
-  if (Object.entries(made.wants).some(([name, want]) => name !== served && ("program" in want || want.gives)) && !seam(made, "link.read")) throw new UserError("Only a plugin that reads links can ask for a program or for sound.");
+  const about = { api: 2 as const, id: from.id, name: words(from.name, "name", 60), version: words(from.version, "version", 30), description: words(from.description, "description") };
+  const given = provides(from, installed, read);
+  if (given) return { ...about, attaches: [given], wants: linesOf(given.provider) };
+  const made: Checked = { ...about, attaches: attaches(from.attaches), wants: wants(from.wants) };
+  if (Object.values(made.wants).some((want) => "program" in want || want.gives) && !seam(made, "link.read")) throw new UserError("Only a plugin that reads links can ask for a program or for sound.");
   if (readsAny(made) && !Object.values(made.wants).some(({ gives }) => gives === "page-data")) throw new UserError("Only a plugin that asks for what a page says about itself can read links to any site.");
   if (typesOf(made).some(({ uses }) => uses.some((name) => !Object.hasOwn(made.wants, name)))) throw new UserError("A type of link of this plugin uses something that the plugin does not ask for.");
   return made;
 }
 
-/** The program that gives models is only for that, and nothing in its line but the model is open. Gives its name in `wants`. */
-function checkServed(made: Checked): string | undefined {
-  const one = seam(made, "models.serve");
-  if (!one) return undefined;
-  const want = Object.hasOwn(made.wants, one.start) ? made.wants[one.start]! : undefined;
-  if (!want || !("program" in want) || want.gives) throw new UserError("This plugin does not ask for the program that gives its models.");
-  const gaps = want.words.flatMap((word) => word.match(/\{\w+\}/g) ?? []);
-  if (gaps.some((gap) => gap !== "{model}")) throw new UserError("Only {model} can be open in the words of a program that gives models.");
-  if (one.models.filter(({ small }) => !small).length > 1 && !gaps.length) throw new UserError("The words of the program do not say which model is wanted. Put {model} in them.");
-  if (typesOf(made).some(({ uses }) => uses.includes(one.start))) throw new UserError("The program that gives models is not for links.");
-  return one.start;
-}
-
-export const seam = <To extends Attach["to"]>({ attaches }: Checked, to: To) => attaches.find((one): one is Extract<Attach, { to: To }> => one.to === to);
+export const seam = <To extends Place["to"]>({ attaches }: Checked, to: To) => attaches.find((one): one is Extract<Place, { to: To }> => one.to === to);
+const FOR = { chat: "for chats", summaries: "for summaries", sound: "for sound" };
+/** Its models in words, as in “Whisper, for sound”. */
+export const givesOf = (manifest: Checked): string[] => (seam(manifest, "provider")?.provider.servers ?? []).flatMap(({ models }) => models.map(({ name, does }) => `${name}, ${FOR[does]}`));
 /** The kinds of links that can be switched on and off by themselves. */
 export const typesOf = (manifest: Checked): LinkType[] => seam(manifest, "link.read")?.types ?? [];
 /** Whether it also reads links that no plugin names the site of. */
 export const readsAny = (manifest: Checked): boolean => seam(manifest, "link.read")?.for.includes("*") === true;
 const sitesOf = (sites: string[]) => { const named = sites.filter((one) => one !== "*").join(", "); return !sites.includes("*") ? named : named ? `${named}, and any other web page` : "any web page"; };
 /** The files that a plugin is made of, besides plugin.json and its README. */
-export const filesOf = ({ attaches }: Checked): string[] => [...new Set(attaches.flatMap((one) => (one.to === "models.serve" ? [] : [one.run, ...("style" in one && one.style ? [one.style] : [])])))];
+export const filesOf = ({ attaches }: Checked): string[] => [...new Set(attaches.flatMap((one) => (one.to === "provider" ? (one.was ? [] : [one.file]) : [one.run, ...("style" in one && one.style ? [one.style] : [])])))];
 /** Where it attaches, in plain words. */
 export const doesOf = ({ attaches }: Checked): string[] => attaches.flatMap((one) => (one.to === "file.view"
   ? [`Opens every box whose name ends in ${one.for.join(", ")}`, ...(one.readOnly ? [`Only reads ${one.readOnly.join(", ")}, and never changes these files. Gets them up to ${MAX_READ_ONLY / 1e6} MB`] : [])]
-  : one.to === "link.read" ? [`Reads links to ${sitesOf(one.for)}`] : [`Gives chat models that run on this computer: ${one.models.map(({ name }) => name).join(", ")}`]));
-const startOf = (want: Want | undefined, model: ServedModel) => (want && "program" in want ? [want.program, ...wordsFor(want.words, model)].join(" ") : "");
+  : one.to === "link.read" ? [`Reads links to ${sitesOf(one.for)}`] : [`Gives models: ${one.provider.servers.flatMap(({ models }) => models.map(({ name }) => name)).join(", ")}`]));
 /** What agents get by it. */
-function agentsGet(one: Attach): string {
-  if (one.to === "models.serve") return "What you ask its models stays on this computer, apart from what their tools fetch";
+function agentsGet(one: Place): string {
+  if (one.to === "provider") return "What you ask its chat models stays on this computer, apart from what their tools fetch";
   if (one.to === "link.read") return "Agents read the text it got, with the tools they have";
   const changes = changesOf(one);
   return `Agents work on the file itself, with the tools they have${changes.length ? `. While this is on, they hear that it draws ${changes.join(", ")}, and can put new files of that kind on the canvas without asking` : ""}`;
@@ -239,13 +244,13 @@ export function detailsOf({ attaches, wants }: Checked): Detail[] {
   return [
     ...attaches.map((one): Detail => one.to === "file.view"
       ? { name: "Hook file.view", says: `${showsOf(one)}${one.new ? `. Adds “${one.new.label}” to the menu` : ""}` }
-      : one.to === "models.serve" ? { name: "Hook models.serve", says: `When you ask one of its models, its program is started and asked at ${one.at}. It is stopped when nobody needs it` }
+      : one.to === "provider" ? { name: "Hook provider", says: `Asked at ${one.provider.servers.map(({ url }) => url).join(", ")}. What it starts is stopped when nobody needs it` }
       : { name: "Hook link.read", says: `Gets the text behind a link to ${sitesOf(one.for)}, in a sealed process` }),
     ...attaches.flatMap((one) => ("types" in one ? (one.types ?? []) : [])).map(({ name, shows, uses }): Detail => ({ name: `Type ${name}`, says: `${shows}. Uses ${uses.join(", ") || "nothing"}` })),
-    ...attaches.flatMap((one) => (one.to === "models.serve" ? one.models.map((model): Detail => (model.small ? { name: `Model ${model.name}`, says: "Writes summaries, beside the others" } : { name: `Model ${model.name}`, code: startOf(wants[one.start], model) })) : [])),
+    ...givesOf({ attaches } as Checked).map((one): Detail => ({ name: `Model ${one.split(", ")[0]}`, says: one.split(", ").at(-1)! })),
     { name: "Tools for agents", says: `None. ${attaches.map(agentsGet).join(". ")}` },
     ...Object.entries(wants).map(([name, want]): Detail => ("program" in want
-      ? { name: `Program ${name}`, code: `${want.program} ${want.words.join(" ")}` }
+      ? { name: `Program ${name.startsWith("[") ? want.program : name}`, code: `${want.program} ${want.words.join(" ")}` }
       : want.gives === "page-data" ? { name: `Web ${name}`, says: "Only the page of the link that is read: what it says about itself for machines, and a picture that it names" }
       : want.web === "any" ? { name: `Web ${name}`, says: "Any public https address, only for sound, and only when you press Transcribe or say yes to an agent" }
       : want.web === true ? { name: `Web ${name}`, says: "An address that you give" } : { name: `Web ${name}`, code: want.web })),

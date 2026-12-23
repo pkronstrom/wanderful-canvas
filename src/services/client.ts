@@ -1,5 +1,5 @@
 import { UserError } from "../errors.ts";
-import type { Preset } from "./preset.ts";
+import type { Listener } from "./provider.ts";
 
 /** Something that is said. `at`: seconds from the start of the file, when the service says so. */
 export type Piece = { at?: number; text: string };
@@ -12,7 +12,7 @@ export class Busy extends UserError {
 
 const MAX_ANSWER = 30_000_000;
 const LISTENS = 15 * 60_000;
-type Server = Pick<Preset, "name" | "url" | "model" | "format">;
+type Server = Pick<Listener, "name" | "url" | "model" | "format">;
 type Raw = Record<string, unknown>;
 const isObject = (value: unknown): value is Raw => typeof value === "object" && value !== null && !Array.isArray(value);
 const parsed = (text: string): unknown => {
@@ -54,7 +54,7 @@ async function bodyOf(response: Response, most: number): Promise<string> {
 const headers = (key?: string): Record<string, string> => ({ "user-agent": "Wanderful", ...(key && { authorization: `Bearer ${key}` }) });
 
 /** The models that a server says it has. Nothing when nobody answers in this form. */
-export async function modelsAt({ url }: Pick<Preset, "url">, key?: string, time = 3000): Promise<string[] | undefined> {
+export async function modelsAt({ url }: Pick<Listener, "url">, key?: string, time = 3000): Promise<string[] | undefined> {
   try {
     const response = await fetch(`${url}/models`, { headers: headers(key), redirect: "error", signal: AbortSignal.timeout(time) });
     const said = response.ok ? parsed(await bodyOf(response, 2_000_000)) : undefined;

@@ -56,7 +56,6 @@ export class Jobs {
 
   /** Goes on with what was in the middle. The user had said yes to those. */
   resume(): void {
-    this.services.tidy([...this.jobs.values()].filter(({ state }) => state === "waiting" || state === "working").map(({ service }) => service));
     for (const [id, job] of this.jobs) if (job.state === "working") this.save(id, { ...job, state: "waiting" });
     this.next();
   }
@@ -190,8 +189,6 @@ export class Jobs {
       if (over.aborted) return this.save(id, { ...now, state: "stopped", changed: Date.now() });
       if (!(error instanceof UserError)) console.error("sound", error);
       this.save(id, { ...now, state: "failed", problem: error instanceof UserError ? error.message : "The sound could not be turned into text.", changed: Date.now() });
-    } finally {
-      this.services.rest(job.service);
     }
   }
   private show(id: string, { project, item }: Job, show: Pick<Hearing, "state" | "from" | "done">): void {

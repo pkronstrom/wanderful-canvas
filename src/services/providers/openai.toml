@@ -1,12 +1,16 @@
 # https://developers.openai.com/api/docs/guides/speech-to-text and /pricing, read on 2026-12-23: 25 MB for each file, $0.0045 a minute.
 # It does not say when something is said, so the text gets the time of each part. The older whisper-1 does, but ends on 2027-02-26.
-kind   = "transcribe"
-name   = "OpenAI"
-api    = "openai"
-url    = "https://api.openai.com/v1"
-model  = "gpt-transcribe"
+name = "OpenAI"
+keys = "https://platform.openai.com/api-keys"
+
+[[server]]
+url = "https://api.openai.com/v1"
+key = "openai"
+
+[[server.model]]
+id     = "gpt-transcribe"
+name   = "GPT Transcribe"
+does   = "sound"
 format = "json"
-key    = "openai"
-keys   = "https://platform.openai.com/api-keys"
 price  = 0.27
 most   = 25

@@ -203,7 +203,7 @@ export function serve({ port, secret, page, projects, access, db, services, jobs
       return served.state();
     }
     if (area === "plugins") {
-      const heard = <T>(done: T): T => (projects.instructionsChanged(), served.changed(), done);
+      const heard = <T>(done: T): T => (projects.instructionsChanged(), services.settle(), served.changed(), done);
       if (!id) return plugins.list();
       if (id === "add" && method === "POST") return heard(plugins.add(resolve(text(body, "folder").trim().replace(/^~(?=\/)/, homedir()))));
       if (id === "shelf" && !what && method === "GET") return plugins.shelf();

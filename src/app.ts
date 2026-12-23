@@ -112,10 +112,12 @@ export async function start(page: Page, prepare?: (access: ModelAccess, db: AppD
   const db = await AppDb.open(dir);
   const access = await ModelAccess.open(dir, db);
   await prepare?.(access, db);
-  const served = new ModelServers(() => new Plugins().served(), (all) => access.useServed(all, (one, signal) => served.take(one, signal)));
+  const plugins = new Plugins();
+  const served: ModelServers = new ModelServers(() => [...plugins.served(), ...services.served()], (all) => access.useServed(all, (one, signal) => served.take(one, signal)));
+  const services = new Services({ read: (host) => access.serviceKey(host), write: (host, key) => access.setServiceKey(host, key) }, undefined, served, () => plugins.sounds());
+  await services.tidy();
   served.tidy();
   const projects = new Projects(dir, db, access.models, personalHome(), served.answers);
-  const services = new Services({ read: (host) => access.serviceKey(host), write: (host, key) => access.setServiceKey(host, key) });
   const jobs = new Jobs(services, projects.sounds);
   projects.hearWith(jobs);
   const secret = keyOf(dir);
@@ -144,7 +146,6 @@ export async function start(page: Page, prepare?: (access: ModelAccess, db: AppD
       await server.stop(true);
       await jobs.close();
       await projects.close();
-      await services.close();
       await served.close();
       await db.close();
       held.close();
