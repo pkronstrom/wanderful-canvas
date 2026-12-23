@@ -217,7 +217,7 @@ export function ProjectView({ id }: { id: string }) {
       }
     };
     return {
-      ask: (conversation, question, questionId, items) => to(conversation, "ask", { id: questionId, question, items }),
+      ask: (conversation, question, questionId, items, named) => to(conversation, "ask", { id: questionId, question, items, named }),
       setFrame: (frame, place) => {
         const before = now.current.state?.frames.find((one) => one.id === frame.id) ?? { ...frame, removed: true };
         const set = async (frame: Frame, place?: NodeLayout) => {
@@ -326,10 +326,10 @@ export function ProjectView({ id }: { id: string }) {
         select(branch.id);
         return true;
       },
-      rewind: async (exchange, question, questionId, items) => {
+      rewind: async (exchange, question, questionId, items, named) => {
         setError(undefined);
         try {
-          const { earlier, removed } = await post<{ earlier?: string; removed?: boolean }>(`projects/${id}/rewind/${exchange}`, { question, questionId, items });
+          const { earlier, removed } = await post<{ earlier?: string; removed?: boolean }>(`projects/${id}/rewind/${exchange}`, { question, questionId, items, named });
           if (earlier) setToast(removed ? { text: "Went back to this question. The earlier answers are under Settings, Removed", label: "Bring back as a branch", run: () => restore([earlier]) } : { text: "Went back to this question. The earlier answers have branches, so they stay as one too", label: "Show", run: () => select(earlier) });
           return true;
         } catch (error) {

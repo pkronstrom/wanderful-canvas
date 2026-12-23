@@ -96,7 +96,7 @@ export type Told = { id: string; what: string; title: string; gone?: boolean; ve
 export type SeenItem = { id: string; version: number; end: number; all: boolean; after?: number };
 
 /** An item as a question was given it. */
-export type UsedItem = Pick<Item, "id" | "kind" | "title" | "version">;
+export type UsedItem = Pick<Item, "id" | "kind" | "title" | "version"> & { /** Only its name was given, so the agent has not read it. */ named?: boolean };
 
 export type NewItem = { id: string; /** Without one: the first canvas. */ tab?: string; kind: ItemKind; text?: string; name?: string; file?: { hash: string; mime: string }; small?: string; attach?: string; pin?: boolean; /** A file that is already in the project, from the list of those. Its kind follows from what it is. */ from?: string };
 

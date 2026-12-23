@@ -112,6 +112,12 @@ export function give(item: Item, text: string | undefined, changed = false, line
   return { ...base, sent: `[File "${title}", ${item.file!.mime}, ${size(item.file!.size)}]\n(Only the name. Its content cannot be read yet.)` };
 }
 
+/** For an agent that should only know that it is there. `open`: it may read it when it needs to. */
+export const giveName = ({ id, kind, title, version, private: hidden }: Item): Given => ({
+  id, kind, title, version, named: true,
+  sent: `[${{ note: "Note", link: "Link", image: "Picture", file: "File" }[kind]} "${title}"]\n(Only the name, as the user chose.${hidden || kind === "image" ? "" : ` If the question needs its content, canvas_open "${shortId(id)}" gives it.`})`,
+});
+
 /** A question with what goes with it. Without items it is only the question. */
 export async function compose(question: string, given: readonly Given[], files: Files, pins = ""): Promise<Content> {
   if (!given.length) return pins ? `${pins}\n\nThe user's question:\n\n${question}` : question;

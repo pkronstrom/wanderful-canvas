@@ -182,3 +182,32 @@ test("a connected note goes again only when it has changed, and a branch keeps w
 test("a note is named after its first line, without the Markdown signs", () => {
   expect(["# Garden plan\nmore", "- first", "#tag", "   ", "# "].map((text) => titleOf("note", text))).toEqual(["Garden plan", "first", "#tag", "Empty note", "#"]);
 });
+
+test("a box can go with only its name, and then the agent has not read it", async () => {
+  const note = await add({ kind: "note", text: "Secret ferns\nunder the oak", attach: p.id });
+  const text = await file("a,b\n1,2", "plants.csv", "text/csv");
+  const named = async (question: string, items: string[], names: string[], of = p.id) => {
+    await p.project.ask(of, crypto.randomUUID(), question, items, names);
+    return p.until("the end", () => p.view(of).exchanges.at(-1)?.closed && p.view(of).exchanges.at(-1));
+  };
+  const first = await named("What is there?", [note, text], [note, text]);
+  expect(first.used!.map((one) => [one.title, one.named])).toEqual([["Secret ferns", true], ["plants.csv", true]]);
+  expect(heard()).toContain('[Note "Secret ferns"]');
+  expect(heard()).toContain(`canvas_open "${note.slice(0, 8)}"`);
+  for (const words of ["under the oak", "1,2"]) expect(heard()).not.toContain(words);
+  // The note stays connected, and is still to be given, also after a restart. The file went.
+  expect([item(note).attached, item(text).attached]).toEqual([[p.id], []]);
+  await p.project.close();
+  p = await openProject(base);
+  expect(p.view().exchanges.at(-1)!.used!.map((one) => one.named)).toEqual([true, true]);
+  const second = await named("And in it?", [note], []);
+  expect(second.used!.map((one) => one.named)).toEqual([undefined]);
+  expect(heard()).toContain("under the oak");
+  // A name for something that does not go along changes nothing.
+  expect((await named("More?", [note], [note])).used).toBeUndefined();
+  // A new conversation starts the same way.
+  const id = crypto.randomUUID();
+  await p.project.branch({ id, questionId: crypto.randomUUID(), question: "Fresh", items: [note], named: [note] });
+  await p.until("the end", () => p.view(id).exchanges.at(-1)?.closed);
+  expect(heard(id)).not.toContain("under the oak");
+});

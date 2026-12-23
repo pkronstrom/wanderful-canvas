@@ -90,7 +90,7 @@ function EditQuestion({ item, close, toBranch }: { item: Exchange; close: () => 
     if (!text.trim() || sending) return;
     setSending(true);
     const used = item.used?.map((one) => one.id).filter((one) => items.get(one)?.removed === false) ?? [];
-    if (await act.rewind(item.id, text, questionId, used)) close();
+    if (await act.rewind(item.id, text, questionId, used, item.used?.flatMap((one) => (one.named ? [one.id] : [])))) close();
     else setSending(false);
   };
   return (
@@ -144,6 +144,16 @@ export function useDraft(key: string) {
   };
   return [text, set] as const;
 }
+/** Boxes of which the next question gives only the name. Kept like its words, and the same in every view of the conversation. */
+export function useNamed(key: string) {
+  const [text, setText] = useDraft(`named:${key}`);
+  const named = text.split(" ").filter(Boolean);
+  const set = (next: string[]) => {
+    setText(next.join(" "));
+    dispatchEvent(new CustomEvent("draft-added", { detail: `named:${key}` }));
+  };
+  return { named, set, turn: (id: string) => set(named.includes(id) ? named.filter((one) => one !== id) : [...named, id]) };
+}
 /** A passage as Markdown quotes it. */
 export const quoted = (words: string) => words.split("\n").map((line) => `> ${line}`.trimEnd()).join("\n");
 /** Puts words after what is being written in a conversation, and the cursor behind them. */
@@ -186,7 +196,9 @@ export function Composer({ conversation, working, focus, asked, sent, close }: {
   const pending = useRef<{ text: string; id: string }>(undefined);
   const canAsk = !!conversation.model;
   /** Everything connected. The app leaves out what the agent already has, also when a change is still being saved. */
-  const attached = [...useItems().values()].filter((item) => !item.removed && item.attached.includes(conversation.id)).map((item) => item.id);
+  const items = useItems();
+  const attached = [...items.values()].filter((item) => !item.removed && item.attached.includes(conversation.id)).map((item) => item.id);
+  const { named, set: setNamed, turn } = useNamed(conversation.id);
   const due = useDue(conversation.id);
   useLayoutEffect(() => {
     if (!box.current) return;
@@ -202,8 +214,10 @@ export function Composer({ conversation, working, focus, asked, sent, close }: {
     if (!text.trim() || sending || !canAsk) return;
     if (pending.current?.text !== text) pending.current = { text, id: crypto.randomUUID() };
     setSending(true);
-    if (await act.ask(conversation.id, text, pending.current.id, attached)) {
+    if (await act.ask(conversation.id, text, pending.current.id, attached, named.filter((one) => attached.includes(one)))) {
       pending.current = undefined;
+      // Notes stay connected, and so does what was chosen for them.
+      if (named.length) setNamed(named.filter((one) => attached.includes(one) && items.get(one)?.kind === "note"));
       // Something may have been typed meanwhile, here or in the other view of this conversation.
       if (localStorage.getItem(`draft:${conversation.id}`) === text) setText("");
       sent?.();
@@ -212,7 +226,7 @@ export function Composer({ conversation, working, focus, asked, sent, close }: {
   };
   return (
     <>
-    <Attached ids={due.map((one) => one.id)} changed={new Set(due.filter((one) => one.changed).map((one) => one.id))} fixed={new Set(due.filter((one) => !attached.includes(one.id)).map((one) => one.id))} detach={(id) => act.attach(id, conversation.id, false)} />
+    <Attached ids={due.map((one) => one.id)} named={named} turn={turn} changed={new Set(due.filter((one) => one.changed).map((one) => one.id))} fixed={new Set(due.filter((one) => !attached.includes(one.id)).map((one) => one.id))} detach={(id) => act.attach(id, conversation.id, false)} />
     <form className="cp" onSubmit={send} data-composer={conversation.id}>
       <PickFiles className="ib clip" label="Add files to the question" take={(files) => act.addFiles(files, conversation.id)} />
       <textarea ref={box} rows={1} value={text} name="question" aria-label={`Question in ${conversation.name || "the new conversation"}`} placeholder={canAsk ? (working ? "Ask next" : "Ask") : "Pick a model first"}

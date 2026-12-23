@@ -131,9 +131,9 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
       if (what === "open") return { conversation: await project.conversation(await defaultModel()) };
       if (what === "branch" && method === "POST") {
         const { id: conversation, questionId, question } = { id: text(body, "id"), questionId: text(body, "questionId"), question: text(body, "question") };
-        return project.branch({ id: conversation, tab: optional(body, "tab"), from: optional(body, "from"), quote: optional(body, "quote"), questionId, question, items: list(body.items), model: body.model ? await wantedModel(body.model as Body) : undefined }, await defaultModel());
+        return project.branch({ id: conversation, tab: optional(body, "tab"), from: optional(body, "from"), quote: optional(body, "quote"), questionId, question, items: list(body.items), named: list(body.named), model: body.model ? await wantedModel(body.model as Body) : undefined }, await defaultModel());
       }
-      if (what === "rewind" && item && method === "POST") return project.rewind(item, { questionId: text(body, "questionId"), question: text(body, "question"), items: list(body.items) });
+      if (what === "rewind" && item && method === "POST") return project.rewind(item, { questionId: text(body, "questionId"), question: text(body, "question"), items: list(body.items), named: list(body.named) });
       if (what === "others" && method === "GET") return project.others();
       if (what === "show-folder" && method === "POST") return showFolder(project.info.path);
       if (what === "git-known" && method === "POST") return project.gitKnown();
@@ -186,7 +186,7 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
       if (what === "conversation" && item && method === "POST") {
         switch (path[4]) {
           case "ask":
-            return project.ask(item, text(body, "id"), text(body, "question"), list(body.items));
+            return project.ask(item, text(body, "id"), text(body, "question"), list(body.items), list(body.named));
           case "again":
             return project.again(item);
           case "decide":

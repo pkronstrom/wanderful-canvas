@@ -192,6 +192,8 @@ const UPGRADES: Upgrade[] = [
   (tx) => tx.exec("ALTER TABLE conversation ADD COLUMN summary TEXT"),
   // Boxes whose file went to the Trash.
   (tx) => tx.exec("ALTER TABLE item ADD COLUMN trashed INTEGER NOT NULL DEFAULT 0"),
+  // Boxes that a question gave only the name of.
+  (tx) => tx.exec("ALTER TABLE used ADD COLUMN named INTEGER NOT NULL DEFAULT 0"),
 ];
 
 /** As stored in allow_changes, which began as a yes or no. */
@@ -483,7 +485,7 @@ export class ProjectDb {
     );
     return rows.map((row) => ({
       used: used.filter((one) => one.exchange_id === row.id).map((one) => ({
-        id: one.item_id as string, kind: one.kind as ItemKind, title: one.title as string, version: one.version as number, sent: one.sent as string,
+        id: one.item_id as string, kind: one.kind as ItemKind, title: one.title as string, version: one.version as number, sent: one.sent as string, named: one.named === 1 || undefined,
         image: one.image ? JSON.parse(one.image as string) : undefined,
       })),
       id: row.id as string,
@@ -523,8 +525,8 @@ export class ProjectDb {
       await tx.run("UPDATE conversation SET head_id = ? WHERE id = ?", row.id, row.conversationId);
       for (const [position, item] of row.used.entries()) {
         await tx.run(
-          "INSERT INTO used VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-          row.id, position, item.id, item.version, item.kind, item.title, item.sent, item.image ? JSON.stringify(item.image) : null,
+          "INSERT INTO used (exchange_id, position, item_id, version, kind, title, sent, image, named) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          row.id, position, item.id, item.version, item.kind, item.title, item.sent, item.image ? JSON.stringify(item.image) : null, item.named ? 1 : 0,
         );
         if (item.kind === "note" && !connected.has(item.id)) continue;
         if (item.kind === "note") await tx.run("INSERT OR IGNORE INTO connection VALUES (?, ?, ?)", item.id, row.conversationId, person);

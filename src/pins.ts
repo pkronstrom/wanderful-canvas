@@ -20,7 +20,7 @@ export function pinsFor(conversationId: string, items: readonly Item[], conversa
         told.set(one.id, one);
         if (one.version !== undefined) heard.set(one.id, one.version);
       }
-      for (const { id, version } of [...(exchange.used ?? []), ...(exchange.seen ?? [])]) heard.set(id, version);
+      for (const { id, version } of [...(exchange.used ?? []).filter((one) => !one.named), ...(exchange.seen ?? [])]) heard.set(id, version);
     }
   // Conversations last: there are few of them, and the first ones are left out when there are too many.
   const pinned: Told[] = [

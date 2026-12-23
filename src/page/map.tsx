@@ -354,6 +354,8 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
       quote: before ? undefined : origin.from?.quote, items: old.used?.map((one) => one.id).filter((one) => items.some((item) => item.id === one)),
     };
     localStorage.setItem(`draft:blank:${blank.id}`, words);
+    const named = old.used?.filter((one) => one.named).map((one) => one.id).join(" ");
+    if (named) localStorage.setItem(`draft:named:${blank.id}`, named);
     setBlanks((all) => [...all, blank]);
     setPort(undefined);
   };

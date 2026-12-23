@@ -2,7 +2,7 @@ import { useFirstModel, NodeSettings } from "./picker.tsx";
 import { memo, useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { ConversationInfo, Exchange, NodeLayout } from "../shared.ts";
 import { useCommands } from "./commands.ts";
-import { AskButton, Composer, ExchangeView, useAsking, useDraft, useFollow } from "./exchange.tsx";
+import { AskButton, Composer, ExchangeView, useAsking, useDraft, useFollow, useNamed } from "./exchange.tsx";
 import { Attached, Private, Pin, useDue } from "./item.tsx";
 import { nameOf, statusOf } from "./model.ts";
 import { Icon, Markdown } from "./parts.tsx";
@@ -147,22 +147,24 @@ type BlankParts = { blank: Blank; x: number; y: number; drop: () => void; detach
 function useBlank({ blank, x, y, drop }: BlankParts, sent?: () => void) {
   const act = useCommands();
   const [text, setText] = useDraft(`blank:${blank.id}`);
+  const { named, set: setNamed, turn } = useNamed(blank.id);
   const [sending, setSending] = useState(false);
   const { picked, row } = useFirstModel(blank.from);
   const discard = () => {
     setText("");
+    setNamed([]);
     drop();
   };
   const send = async () => {
     if (!text.trim() || sending) return;
     setSending(true);
     // The branch keeps this id, so sending it again after a lost reply does not make a second one.
-    if (await act.branch({ id: blank.id, from: blank.from, quote: blank.quote, question: text, questionId: `${blank.id}-1`, items: blank.items, model: picked }, { x, y })) {
+    if (await act.branch({ id: blank.id, from: blank.from, quote: blank.quote, question: text, questionId: `${blank.id}-1`, items: blank.items, named: named.filter((one) => blank.items?.includes(one)), model: picked }, { x, y })) {
       sent?.();
       discard();
     } else setSending(false);
   };
-  return { text, setText, sending, discard, send, row, title: blank.from ? "New branch" : "New conversation", about: blank.edit ? "Your earlier message, to change and ask again. The old answer and its branches stay as they are." : blank.from ? `From “${blank.label}”. The agent knows everything up to there.` : "Starts without any history." };
+  return { named, turn, text, setText, sending, discard, send, row, title: blank.from ? "New branch" : "New conversation", about: blank.edit ? "Your earlier message, to change and ask again. The old answer and its branches stay as they are." : blank.from ? `From “${blank.label}”. The agent knows everything up to there.` : "Starts without any history." };
 }
 
 function BlankForm({ of: { text, setText, sending, send, row }, field, onEscape }: { of: ReturnType<typeof useBlank>; field: React.RefObject<HTMLTextAreaElement | null>; onEscape: (event: React.KeyboardEvent) => void }) {
@@ -194,7 +196,7 @@ export function BlankNode({ hidden, enlarge, ...parts }: BlankParts & { hidden: 
         <button className="ib" onClick={draft.discard} aria-label="Discard" title="Discard"><Icon name="close" /></button>
       </header>
       <div className="med"><p>{draft.about}</p></div>
-      <Attached ids={blank.items ?? []} detach={detach} />
+      <Attached ids={blank.items ?? []} named={draft.named} turn={draft.turn} detach={detach} />
       <BlankForm of={draft} field={field} onEscape={(event) => { if (draft.text) return; event.stopPropagation(); draft.discard(); }} />
     </section>
   );
@@ -213,7 +215,7 @@ export function BlankReader({ close, ...parts }: BlankParts & { close: () => voi
         <button className="ib" onClick={close} aria-label="Back to the map" title="Back to the map"><Icon name="close" /></button>
       </header>
       <div className="rs"><div className="col"><p className="empty">{draft.about}</p></div></div>
-      <Attached ids={parts.blank.items ?? []} detach={parts.detach} />
+      <Attached ids={parts.blank.items ?? []} named={draft.named} turn={draft.turn} detach={parts.detach} />
       <BlankForm of={draft} field={field} onEscape={() => {}} />
     </section>
   );

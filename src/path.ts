@@ -31,7 +31,7 @@ export function dueOf(items: readonly Item[], conversationId: string, conversati
   const given = new Map<string, number>();
   for (const exchange of lineOf(conversationId, conversations, exchanges))
     if (exchange.sent || (!exchange.closed && exchange.state !== "failed")) {
-      for (const { id, version } of exchange.used ?? []) given.set(id, version);
+      for (const { id, version, named } of exchange.used ?? []) if (!named) given.set(id, version);
       for (const { id, version, all } of exchange.seen ?? []) if (all) given.set(id, version);
     }
   return items.filter((item) => item.kind !== "note" || given.get(item.id) !== item.version).map(({ id }) => ({ id, changed: given.has(id) }));

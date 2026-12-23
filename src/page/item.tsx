@@ -353,18 +353,36 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, act
   );
 });
 
-/** What goes with the next question, above the field. */
-/** `fixed`: these go by themselves, because the agent made them. */
-export function Attached({ ids, changed, fixed, detach }: { ids: string[]; changed?: ReadonlySet<string>; fixed?: ReadonlySet<string>; detach: (id: string) => void }) {
+/** What an agent gets of a box, in a word or two and in a sentence. */
+export function givesOf(item: Item, changed = false): { say: string; more: string; /** There is nothing to leave out. */ least?: boolean } {
+  if (item.kind === "image") return item.gives === "name" ? { say: "only the name", more: "This picture is too big for agents", least: true } : { say: "picture", more: "The agent sees the picture" };
+  if (item.kind === "link" && !item.file) return item.reading && !item.reading.problem ? { say: "reading…", more: "The text of the page goes along once it is here" } : { say: "only the address", more: "The page was not read", least: true };
+  if (item.kind === "file" && (item.gives === "name" || (isPdf(item) && !item.small))) return item.reading && !item.reading.problem ? { say: "reading…", more: "Its text goes along once it is here" } : { say: "only the name", more: "Its content cannot be read", least: true };
+  if (changed) return { say: "what changed", more: "The agent has an earlier version. It gets the changed lines, or all of it when much is different" };
+  return item.gives === "part" ? { say: "first part", more: "The agent gets the first 60,000 characters and can open the rest" } : { say: "full text", more: "The agent gets all of it" };
+}
+
+/**
+ * What goes with the next question, above the field, and how much of it. `fixed`: these go by themselves, because the
+ * agent made them. `named`: only the name goes. `turn` switches that.
+ */
+export function Attached({ ids, changed, fixed, named, turn, detach }: { ids: string[]; changed?: ReadonlySet<string>; fixed?: ReadonlySet<string>; named: string[]; turn: (id: string) => void; detach: (id: string) => void }) {
   const items = useItems();
   if (!ids.length) return null;
   return (
-    <div className="att" aria-label="Goes with the next question">
+    <div className="att" role="group" aria-label="Goes with the next question">
       {ids.map((id) => {
         const item = items.get(id);
-        return item && (
-          <span className="ac" key={id}><Icon name={ICON[item.kind]} /><span title={item.title}>{item.title}</span>{changed?.has(id) && <small>changed</small>}
-            {!fixed?.has(id) && <button type="button" className="ib" onClick={() => detach(id)} aria-label={`Disconnect ${item.title}`} title={item.kind === "note" ? "Disconnect this, also from later questions" : "Do not send this"}><Icon name="close" /></button>}</span>
+        if (!item) return null;
+        const own = !fixed?.has(id);
+        const only = own && named.includes(id);
+        const { say, more, least } = givesOf(item, changed?.has(id));
+        return (
+          <span className="ac" key={id}><Icon name={ICON[item.kind]} /><span title={item.title}>{item.title}</span>
+            {own && (only || !least)
+              ? <button type="button" className="gv" onClick={() => turn(id)} aria-label={`${item.title}: ${only ? "only the name" : say}. ${only ? "Give the content too" : "Give only the name"}`} title={only ? `Only the name goes along.${item.private || item.kind === "image" ? "" : " The agent can still open it."} Click to give the content too` : `${more}. Click to give only the name`}>{only ? "only the name" : say}</button>
+              : <small title={more}>{say}</small>}
+            {own && <button type="button" className="ib" onClick={() => detach(id)} aria-label={`Disconnect ${item.title}`} title={item.kind === "note" ? "Disconnect this, also from later questions" : "Do not send this"}><Icon name="close" /></button>}</span>
         );
       })}
     </div>
@@ -378,10 +396,10 @@ export function Used({ used = [], told = [] }: { used?: UsedItem[]; told?: Told[
   const list = (say: string, some: Told[]) => (some.length ? `${say}:\n${some.map((one) => one.title).join("\n")}` : "");
   return (
     <div className="att">
-      {used.map(({ id, kind, title, version }) => {
+      {used.map(({ id, kind, title, version, named }) => {
         const now = items.get(id);
         const note = !now || now.removed ? ", removed from the map" : now.version !== version ? ", changed since" : "";
-        return <button className="ac" key={id} disabled={!now || now.removed} title={`${title}${note}`} onClick={() => act.select(id)}><Icon name={ICON[kind]} /><span>{title}</span>{note && <small>{note.slice(2)}</small>}</button>;
+        return <button className="ac" key={id} disabled={!now || now.removed} title={`${title}${note}`} onClick={() => act.select(id)}><Icon name={ICON[kind]} /><span>{title}</span>{named && <small>only the name</small>}{note && <small>{note.slice(2)}</small>}</button>;
       })}
       {told.length > 0 && <small className="told" title={[list("Told that these are pinned", told.filter((one) => !one.gone && !one.changed)), list("Told that these pinned boxes changed", told.filter((one) => one.changed)), list("Told that these are not pinned any more", told.filter((one) => one.gone))].filter(Boolean).join("\n\n")}><Icon name="pin" />{told.length}</small>}
     </div>

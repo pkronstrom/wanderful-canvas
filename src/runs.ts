@@ -16,7 +16,7 @@ import { check } from "./engine/checker.ts";
 import { summarise } from "./engine/summary.ts";
 import type { Models } from "./engine/models.ts";
 import { type BoxChange, type Passed, type Put, type WebPicture, REFUSED, type Waiting } from "./engine/tools.ts";
-import { compose, Files, give, type Given, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf, isHtml, isPdf, pageWidth } from "./items.ts";
+import { compose, Files, give, giveName, type Given, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf, isHtml, isPdf, pageWidth } from "./items.ts";
 import type { ConversationInfo, Exchange, FileRef, Frame, Item, LiveEvent, MapState, Mode, ModelRef, NewItem, NodeLayout, Place, ProjectInfo, RunningCommand, SeenItem, Summaries, Tab } from "./shared.ts";
 import { type Canvas, open as openBox, overview, search, type Seen } from "./overview.ts";
 import { type Readable, readApart } from "./parse.ts";
@@ -44,7 +44,7 @@ const toExchange = (row: ExchangeRow): Exchange => ({
   createdAt: row.createdAt,
   closed: row.closed,
   sent: row.firstEntry !== undefined || (!row.closed && row.state !== "queued" && row.state !== "failed"),
-  used: row.used.length ? row.used.map(({ id, kind, title, version }) => ({ id, kind, title, version })) : undefined,
+  used: row.used.length ? row.used.map(({ id, kind, title, version, named }) => ({ id, kind, title, version, named })) : undefined,
   told: row.told,
   seen: row.seen,
 });
@@ -371,10 +371,10 @@ export class Project {
    * Starts a conversation with its first question: from the end of an exchange, or with no history. The page makes both
    * ids, so sending the same one twice is harmless.
    */
-  async branch(b: { id: string; from?: string; quote?: string; questionId: string; question: string; items?: string[]; model?: ModelRef; tab?: string }, defaultModel?: ModelRef): Promise<void> {
+  async branch(b: { id: string; from?: string; quote?: string; questionId: string; question: string; items?: string[]; named?: string[]; model?: ModelRef; tab?: string }, defaultModel?: ModelRef): Promise<void> {
     if (!b.question.trim()) throw new UserError("Write a question first.");
     // Before anything is made: a box may be removed while its text is on the way.
-    await this.textsOf(b.items);
+    await this.textsOf(b.items?.filter((one) => !b.named?.includes(one)));
     await this.inLine(async () => {
       if (this.conversations.has(b.id)) return;
       if (b.from === undefined) {
@@ -382,7 +382,7 @@ export class Project {
         const tab = this.tab(b.tab);
         await this.boxes.check(true);
         // Before anything is made, so a refused question leaves no empty conversation behind.
-        await this.gather(b.items, model);
+        await this.gather(b.items, model, undefined, [], b.named);
         return this.add(b.id, model, undefined, tab);
       }
       const exchange = this.find(b.from);
@@ -392,10 +392,10 @@ export class Project {
       if (exchange.lastEntry === undefined) throw new UserError("This question was never sent, so there is nothing to branch from.");
       const quote = b.quote?.trim().slice(0, MAX_QUOTE) || undefined;
       const model = b.model ?? parent.model;
-      await this.gather(b.items, model);
+      await this.gather(b.items, model, undefined, [], b.named);
       return this.add(b.id, model, { exchange, quote }, parent.tab);
     });
-    await this.ask(b.id, b.questionId, b.question, b.items);
+    await this.ask(b.id, b.questionId, b.question, b.items, b.named);
   }
 
   /**
@@ -403,9 +403,9 @@ export class Project {
    * answered from there on moves to a conversation of its own: out of sight, unless something visible branched from it.
    * Files that an agent changed stay changed. Sending the same one twice is harmless.
    */
-  async rewind(exchangeId: string, b: { questionId: string; question: string; items?: string[] }): Promise<{ earlier?: string; removed?: boolean }> {
+  async rewind(exchangeId: string, b: { questionId: string; question: string; items?: string[]; named?: string[] }): Promise<{ earlier?: string; removed?: boolean }> {
     if (!b.question.trim()) throw new UserError("Write a question first.");
-    await this.textsOf(b.items);
+    await this.textsOf(b.items?.filter((one) => !b.named?.includes(one)));
     return this.inLine(async () => {
       if (this.find(b.questionId)) return {};
       const first = this.find(exchangeId);
@@ -416,7 +416,7 @@ export class Project {
       if (!row.model) throw new UserError("Sign in and pick a model first.");
       // Before anything is changed, so a refused question leaves all as it was.
       await this.boxes.check(true);
-      await this.gather(b.items, row.model);
+      await this.gather(b.items, row.model, undefined, [], b.named);
       const stay = all.filter((item) => item.number < first.number);
       const go = all.filter((item) => item.number >= first.number);
       const before = stay.findLast((item) => item.lastEntry !== undefined);
@@ -442,7 +442,7 @@ export class Project {
       this.exchanges.set(old.id, go);
       this.conversations = new Map([...this.conversations].flatMap(([id, one]) => (id === row.id ? [[id, one], [old.id, old]] : [[id, one]]) as [string, ConversationRow][]));
       this.tell({ type: "snapshot", ...this.snapshot() });
-      await this.takeNow(row.id, b.questionId, b.question, b.items);
+      await this.takeNow(row.id, b.questionId, b.question, b.items, b.named);
       return { earlier: old.id, removed: old.removed };
     });
   }
@@ -1010,7 +1010,7 @@ export class Project {
     const items = [...this.items.values()].filter((item) => !item.removed && there.has(item.tab));
     const seen = conversations.filter((row) => !row.private || row.id === me);
     // A private one that this conversation was given as it is now can be read on: long ones are sent only in part.
-    const given = new Set((me === undefined ? [] : pathOf(me, [...this.conversations.values()], [...this.exchanges.values()].flat().map(toExchange))).flatMap((one) => one.used?.map(({ id, version }) => `${id} ${version}`) ?? []));
+    const given = new Set((me === undefined ? [] : pathOf(me, [...this.conversations.values()], [...this.exchanges.values()].flat().map(toExchange))).flatMap((one) => one.used?.filter((it) => !it.named).map(({ id, version }) => `${id} ${version}`) ?? []));
     const open = items.filter((item) => !item.private || (me !== undefined && this.makerOf(item) === me) || given.has(`${item.id} ${item.version}`));
     const hidden = new Map<string, number>();
     for (const one of [...conversations.filter((row) => !seen.includes(row)), ...items.filter((item) => !open.includes(item))]) hidden.set(one.tab, (hidden.get(one.tab) ?? 0) + 1);
@@ -1059,7 +1059,7 @@ export class Project {
     // The last it read counts: a question from the queue can tell of an older text than one that was opened before it.
     if (line.some((one) => one.seen?.some((seen) => seen.id === id))) return this.lastSeen(me, id)?.version === version;
     // From before that was stored. A longer one was sent only in part.
-    return text.length <= MAX_SENT && line.some((one) => one.used?.some((used) => used.id === id && used.version === version));
+    return text.length <= MAX_SENT && line.some((one) => one.used?.some((used) => used.id === id && used.version === version && !used.named));
   }
 
   private async boxChange(me: string, wanted: Put): Promise<BoxChange> {
@@ -1198,7 +1198,7 @@ export class Project {
   }
 
   /** What a question will be sent with. */
-  private async gather(ids: readonly string[] | undefined, model: ModelRef | undefined, conversationId?: string, seen: SeenItem[] = []): Promise<Given[]> {
+  private async gather(ids: readonly string[] | undefined, model: ModelRef | undefined, conversationId?: string, seen: SeenItem[] = [], named: readonly string[] = []): Promise<Given[]> {
     const given: Given[] = [];
     const items = [...new Set(ids)].map((id) => this.item(id));
     // A note that the agent has as it is now does not go again.
@@ -1208,6 +1208,10 @@ export class Project {
     if (conversationId !== undefined) due.push(...newsOf([...this.items.values()], conversationId, [...this.conversations.values()], this.remembered(conversationId)).filter(({ id }) => !items.some((item) => item.id === id) && !this.everSaw(conversationId, this.items.get(id)!)));
     for (const { id, changed } of due) {
       const item = this.item(id);
+      if (named.includes(id)) {
+        given.push(giveName(item));
+        continue;
+      }
       if (item.kind === "note") {
         const had = changed ? this.lastSeen(conversationId!, id) : undefined;
         const before = had && (await this.db.textOf(id, had.version));
@@ -1230,14 +1234,14 @@ export class Project {
   }
 
   /** Takes a question. The page makes the id, so sending the same question twice is harmless. */
-  async ask(conversationId: string, id: string, question: string, items?: string[]): Promise<void> {
+  async ask(conversationId: string, id: string, question: string, items?: string[], named: string[] = []): Promise<void> {
     // One that waits for a text keeps its place before the later ones.
     const before = this.asking.get(conversationId);
-    const texts = this.textsOf(items);
+    const texts = this.textsOf(items?.filter((one) => !named.includes(one)));
     const mine = (async () => {
       await before?.catch(() => {});
       await texts;
-      await this.take(conversationId, id, question, items);
+      await this.take(conversationId, id, question, items, named);
     })();
     this.asking.set(conversationId, mine);
     try {
@@ -1247,10 +1251,11 @@ export class Project {
     }
   }
   private asking = new Map<string, Promise<void>>();
-  private take(conversationId: string, id: string, question: string, items?: string[]): Promise<void> {
-    return this.inLine(() => this.takeNow(conversationId, id, question, items));
+  /** `named`: those of the items that the agent gets only the name of. */
+  private take(conversationId: string, id: string, question: string, items?: string[], named?: string[]): Promise<void> {
+    return this.inLine(() => this.takeNow(conversationId, id, question, items, named));
   }
-  private async takeNow(conversationId: string, id: string, question: string, items?: string[]): Promise<void> {
+  private async takeNow(conversationId: string, id: string, question: string, items?: string[], named?: string[]): Promise<void> {
     const row = this.get(conversationId);
     if (this.find(id)) return;
     if (!question.trim()) throw new UserError("Write a question first.");
@@ -1258,7 +1263,7 @@ export class Project {
     await this.boxes.check(true);
     const seen: SeenItem[] = [];
     await this.lookForCut(row.id);
-    const used = await this.gather(items, row.model, row.id, seen);
+    const used = await this.gather(items, row.model, row.id, seen, named);
     const told = pinsFor(row.id, [...this.items.values()].filter((one) => one.tab === row.tab), [...this.conversations.values()].filter((one) => one.tab === row.tab), this.remembered(row.id), new Set(used.map((one) => one.id)));
     const list = this.exchanges.get(conversationId)!;
     const last = list.at(-1);
