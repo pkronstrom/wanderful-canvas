@@ -6,7 +6,7 @@ import { inGit } from "./canvas/folder.ts";
 import { fileName, freeName } from "./canvas/names.ts";
 import type { Models } from "./engine/models.ts";
 import { Project, UserError } from "./runs.ts";
-import type { Choice, ModelRef, Place, ProjectInfo, ProjectListItem, Helpers, SkillsState, UsedSkill } from "./shared.ts";
+import type { Choice, ModelRef, Place, ProjectInfo, ProjectListItem, Helpers, SkillsState, SwitchSkill } from "./shared.ts";
 import { Skills } from "./skills.ts";
 import type { AppDb } from "./store/app-db.ts";
 import { appDir, canvasesDir } from "./store/paths.ts";
@@ -42,7 +42,7 @@ export class Projects {
     await this.skills.load();
     return project === undefined ? this.skills.state() : (await this.get(project)).skillsState();
   }
-  async setSkill(skill: UsedSkill & { on: boolean }, project?: string): Promise<SkillsState> {
+  async setSkill(skill: SwitchSkill, project?: string): Promise<SkillsState> {
     if (skill.from === "project" && project === undefined) throw new UserError("Open the project first.");
     // Before anything is stored, so a project that is not there leaves nothing behind.
     if (project !== undefined) await this.get(project);

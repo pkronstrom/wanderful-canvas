@@ -151,7 +151,7 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
       if (method === "GET") return projects.skillsIn(id);
       const from = text(body, "from");
       if (from !== "project" && from !== "personal") throw new UserError("Unknown kind of skill.");
-      return projects.setSkill({ name: text(body, "name").slice(0, 100), from, on: body.on === true }, id);
+      return projects.setSkill({ name: Array.isArray(body.name) ? body.name.slice(0, 2000).map((one) => String(one).slice(0, 100)) : text(body, "name").slice(0, 100), from, on: body.on === true }, id);
     }
     if (area === "sign-in" && method === "POST" && id) {
       const who = provider(id);

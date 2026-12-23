@@ -136,6 +136,8 @@ export type SkillInfo = { name: string; description: string; from: "project" | "
 export type SkillsState = { skills: SkillInfo[]; told: number; most: number };
 /** The skill that a question was started with. */
 export type UsedSkill = Pick<SkillInfo, "name" | "from">;
+/** One skill, or several of the same place at once, to switch on or off. */
+export type SwitchSkill = { name: string | string[]; from: SkillInfo["from"]; on: boolean };
 
 /** What a question said about a pinned box. `gone`: it is not pinned any more. `changed`: the agent knew it before, and it is different now. */
 export type Told = { id: string; what: string; title: string; gone?: boolean; version?: number; changed?: boolean };
