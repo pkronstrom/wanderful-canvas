@@ -78,6 +78,12 @@ export function totalOf(plan: Plan): string {
   return `${km}, ${Math.round(known.reduce((sum, { leg }) => sum + leg!.min!, 0))} min by ${all("mode")}, from ${all("by")}${missing ? `. ${missing} of ${steps.length} legs have no directions and are left out` : ""}`;
 }
 
+/** Directions of these services are made from OpenStreetMap, which asks to be named wherever they are shown. */
+const FROM_OSM = new Set(["routing.openstreetmap.de"]);
+export const OSM = "© OpenStreetMap contributors";
+/** Who has to be named for the directions that are drawn. The name of a service comes from the file, so it is only looked up, never shown here. */
+export const creditOf = (plan: Plan): string => (stepsOf(plan).some(({ leg }) => leg?.line && FROM_OSM.has(leg.by)) ? OSM : "");
+
 /** The nearest one next, from the first stop on. A guess that is often good, not the shortest way. */
 export function suggest(plan: Plan): string[] {
   const left = plan.places.map((one) => one.id).filter((id) => (plan.order.length > 1 ? plan.order.includes(id) : true));
