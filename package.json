@@ -15,6 +15,7 @@
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "turndown": "7.2.5",
+    "unbash": "6.0.6",
     "unpdf": "3.1.0"
   },
   "devDependencies": {
