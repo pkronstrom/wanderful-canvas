@@ -10,6 +10,9 @@ test("view mode refuses what changes the canvas, and leaves reading, answering a
   for (const name of NAMES) if (name !== "addItem") await act[name]!([]);
   expect(ran.sort()).toEqual(["copy", "decide", "editItem", "goOn", "keepCopy", "openReader", "saveData", "saveFile", "saveSketch", "select", "stop"]);
   await expect(act.addItem!()).rejects.toThrow("view mode");
+  const asked: unknown[][] = [];
+  onlyViewing({ ...all, decide: (...given: unknown[]) => void asked.push(given) } as Commands).decide("c", "a", "k", true, true);
+  expect(asked).toEqual([["c", "a", "k", true, false]]);
   // The place of a new box, which the map worked out by itself.
   await act.arrange!([], { silent: true });
   expect(ran).toContain("arrange");

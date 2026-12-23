@@ -7,7 +7,7 @@ const SCROLLS = ".sc, .ibody, .nv";
 /** A box that is higher than this was made so. */
 export const USUAL = 430;
 /** The heights from before, to go back to. */
-const before = new Map<string, number | undefined>();
+const before = new Map<string, { from?: number; to: number }>();
 
 /** How high a box has to be to show all of its words. */
 export const fullHeight = (node: HTMLElement) =>
@@ -27,14 +27,15 @@ export function TallHandle({ id, title, layout }: { id: string; title: string; l
     const look = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(() => setCut(fullHeight(node) > node.offsetHeight + 4)); };
     const [size, words] = [new ResizeObserver(look), new MutationObserver(look)];
     size.observe(node);
-    words.observe(node, { childList: true, subtree: true, characterData: true });
+    words.observe(node, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["open"] });
     look();
     return () => { cancelAnimationFrame(frame); size.disconnect(); words.disconnect(); };
   }, []);
-  const grown = !cut && (layout?.h ?? 0) > USUAL;
+  const grown = !cut && !!layout?.h && (layout.h > USUAL || layout.h === before.get(id)?.to);
   const change = () => {
-    if (cut) before.set(id, layout?.h);
-    const h = cut ? Math.ceil(fullHeight(nodeOf())) : before.get(id);
+    const to = Math.ceil(fullHeight(nodeOf()));
+    const h = cut ? to : before.get(id)?.from;
+    if (cut) before.set(id, { from: layout?.h, to });
     act.arrange([{ ...layout, id, h }]);
     handle.current?.blur();
   };

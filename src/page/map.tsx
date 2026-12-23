@@ -14,7 +14,7 @@ import { Icon } from "./parts.tsx";
 import { makeOf, type Piece, piecesOf } from "./incoming.ts";
 import { isSketch, newSketch } from "./sketch.tsx";
 import { PluginsContext } from "./plugin.tsx";
-import { EdgeDot } from "./edge-dot.tsx";
+import { EdgeDot, type Side } from "./edge-dot.tsx";
 import { canOpen } from "./found.tsx";
 import { FromFolder } from "./place.tsx";
 import { textChoice } from "./found.tsx";
@@ -121,8 +121,9 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
 
   // ---- where it is
   const viewing = useViewing();
-  // Drafts wait, out of sight, until things can be changed again.
-  const live = viewing ? [] : blanks.filter((blank) => !state.conversations.some((item) => item.id === blank.id) && (!blank.from || conversations.some((item) => item.id === ownerOf(blank.from!))));
+  const drafts = blanks.filter((blank) => !state.conversations.some((item) => item.id === blank.id) && (!blank.from || conversations.some((item) => item.id === ownerOf(blank.from!))));
+  // In view mode they are out of sight but still there, with what was chosen and what is on its way.
+  const live = viewing ? [] : drafts;
   const covered = reading || live.some((blank) => blank.id === large);
   function ownerOf(exchange: string) {
     return state.exchanges.find((item) => item.id === exchange)?.conversationId;
@@ -288,6 +289,9 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
       }
       const inside = (event.target as Element).closest<HTMLElement>(".sc, .nv, .pick, textarea, pre");
       if (inside && inside.scrollHeight > inside.clientHeight + 1 && Math.abs(event.deltaY) >= Math.abs(event.deltaX)) return;
+      // A table that is wider than its box goes sideways in it.
+      const table = (event.target as Element).closest<HTMLElement>(".ans table");
+      if (table && table.scrollWidth > table.clientWidth + 1 && Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
       event.preventDefault();
       move({ ...cam.current, x: cam.current.x - event.deltaX, y: cam.current.y - event.deltaY });
     };
@@ -353,6 +357,15 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
   }, [state.exchanges, show, snap, viewing]);
   const latestAdd = useRef(addBlank);
   latestAdd.current = addBlank;
+  /** A new conversation on the side where the dot was clicked, with room for the line between them. */
+  const addBeside = ({ id, exchange }: Port, { x, y, w, h }: Rect, side: Side) => {
+    const [far, high] = [110, 160];
+    // A branch goes where the map puts branches, which is on the right.
+    if (exchange && side === "right") return addBlank(exchange);
+    const wanted = { right: { x: x + w + far, y }, left: { x: x - WIDTH - far, y }, bottom: { x, y: y + h + far }, top: { x, y: y - high - far } }[side];
+    const { x: left, y: top } = side === "right" ? wanted : nearest({ ...wanted, w: WIDTH, h: high }, [...latest.current.values()]);
+    addBlank(exchange, { x: left, y: top }, exchange ? undefined : withChosen(id));
+  };
   /** Asks an earlier question in other words. What came of it stays, so nothing that branched off loses its place. */
   const again = (id: string, words: string) => {
     if (viewing) return;
@@ -736,8 +749,8 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     // Nothing can be moved, so the map moves instead.
     if (viewing && target.closest("[data-drag], [data-frame]")) return setDrag({ type: "pan", ...start, from: cam.current });
     if (target.closest(".port") && port) {
-      const rect = latest.current.get(port.id)!;
-      return setDrag({ type: "link", id: port.id, exchange: port.exchange, ...start, from: { x: rect.x + rect.w, y: at(event).y } });
+      const { left, top } = target.closest<HTMLElement>(".port")!.style;
+      return setDrag({ type: "link", id: port.id, exchange: port.exchange, ...start, from: { x: parseFloat(left), y: parseFloat(top) } });
     }
     const area = target.closest<HTMLElement>("[data-frame]");
     const from = area && areas.get(area.dataset.frame!);
@@ -1082,13 +1095,13 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
         {chosen.map((id) => { const { x, y, w, h } = shown.get(id)!; return <div key={id} className="picked" style={{ left: x, top: y, width: w, height: h }} />; })}
         {drag?.type === "band" && <div className="band" style={{ left: Math.min(drag.from.x, drag.to.x), top: Math.min(drag.from.y, drag.to.y), width: Math.abs(drag.to.x - drag.from.x), height: Math.abs(drag.to.y - drag.from.y), borderWidth: 1 / cam.current.z }} />}
         {overNode && shown.get(overNode) && <div className="target" style={{ left: shown.get(overNode)!.x, top: shown.get(overNode)!.y, width: shown.get(overNode)!.w, height: shown.get(overNode)!.h }} />}
-        {live.map((blank) => {
-          const rect = shown.get(blank.id)!;
+        {drafts.map((blank) => {
+          const rect = shown.get(blank.id) ?? { x: 0, y: 0 };
           // After full screen it starts again, with the words that were written there.
           return <BlankNode key={`${blank.id} ${closings}`} {...partsOf(blank)} x={rect.x} y={rect.y} hidden={!sizes.has(blank.id)} enlarge={() => setLarge(blank.id)} />;
         })}
         {port && portRect && (
-          <EdgeDot key={port.id} rect={portRect} at={at} zoom={() => cam.current.z} onClick={() => (port.exchange ? addBlank(port.exchange) : addBlank(undefined, { x: portRect.x + portRect.w + 110, y: portRect.y }, withChosen(port.id)))}
+          <EdgeDot key={port.id} id={port.id} rect={portRect} at={at} zoom={() => cam.current.z} pick={(side) => addBeside(port, portRect, side)}
             title={port.exchange ? "Branch from the latest answer. Drag to choose the place" : "Ask about this. Drag to a conversation to attach it"} aria-label={!port.exchange ? "Ask about this" : `Branch from “${state.exchanges.find((item) => item.id === port.exchange)?.question.slice(0, 60)}”`} />
         )}
       </div>

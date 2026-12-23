@@ -41,7 +41,7 @@ input{height:30px;min-width:0;border:1px solid var(--line);background:var(--fiel
 .ans{font-size:calc(14.5px*var(--text));line-height:1.55;overflow-wrap:anywhere}.ans>:first-child{margin-top:0}.ans p,.ans ul,.ans ol,.ans pre,.ans table,.ans blockquote{margin:0 0 10px}
 .ans h1,.ans h2,.ans h3,.ans h4{font-size:calc(14.5px*var(--text));line-height:1.35;margin:18px 0 5px}.ans h1{font-size:calc(18px*var(--text))}.ans h2{font-size:calc(16px*var(--text))}
 .ans ul,.ans ol{padding-left:22px}.ans blockquote{padding-left:12px;border-left:2px solid var(--line);color:var(--mut)}
-.ans table{border-collapse:collapse;display:block;overflow-x:auto;font-size:calc(13px*var(--text))}/* "anywhere" would let a column shrink to one letter. Whole words, and a wide table scrolls. */.ans th,.ans td{text-align:left;vertical-align:top;overflow-wrap:break-word;padding:5px 10px 5px 0;border-bottom:1px solid var(--line)}
+.ans table{border-collapse:collapse;display:block;overflow-x:auto;overscroll-behavior-x:contain;font-size:calc(13px*var(--text))}/* "anywhere" would let a column shrink to one letter. Whole words, and a wide table scrolls. */.ans th,.ans td{text-align:left;vertical-align:top;overflow-wrap:break-word;padding:5px 10px 5px 0;border-bottom:1px solid var(--line)}
 .ans img{display:block;max-width:100%;max-height:460px;margin:4px 0;border-radius:3px}.ans [data-picture] small{color:var(--mut)}
 .ans :not(pre)>code{background:var(--soft2);padding:1px 4px;border-radius:3px}
 pre{margin:0;padding:8px 10px;background:var(--soft2);border-radius:3px;overflow:auto;max-height:320px;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -292,7 +292,8 @@ button,.stage{-webkit-tap-highlight-color:transparent}button{touch-action:manipu
 [data-theme=hidden] .edges circle{display:none}[data-theme=hidden] .edges .lit .turn{display:block;fill:var(--sea);stroke:var(--bc,var(--deep));stroke-width:calc(2px*var(--far,1))}
 [data-theme=hidden] .edges .loose{stroke:var(--deep)}[data-theme=hidden] .port{background:var(--deep);border-color:var(--sea)}
 /* Leave room for the last button and the resize handle even on a one-line box. */
-.port:after{left:-1px;right:-22px}
+/* It can be hit from outside the box, not over what is in it. */
+.port.right:after{left:-1px;right:-22px}.port.left:after{left:-22px;right:-1px}.port.top:after{top:-22px;bottom:-1px}.port.bottom:after{top:-1px;bottom:-22px}
 
 /* Keep the buttons in the tab order, but let a first tap reach the content. Drafts have no chosen state. */
 [data-theme=hidden] .node:where(:has(>.qa)){z-index:2}
@@ -363,7 +364,7 @@ button,.stage{-webkit-tap-highlight-color:transparent}button{touch-action:manipu
 /* A field of its own just below the box, so the outline of the box stays whole. */
 [data-theme=hidden] .node>.qa{top:calc(100% + 9px);border:1px solid var(--line);border-radius:8px;box-shadow:0 2px 8px #00000014;overflow:hidden}[data-theme=hidden] .node>.qa:focus-within{border-color:color-mix(in srgb,var(--deep) 45%,var(--line))}[data-theme=hidden] .node>.qa .cp,[data-theme=hidden] .node>.qa textarea{background:none}
 /* View mode: what would change a box is not there. Themes give some of these a place of their own, so this has the last word. */
-.viewing :is(.rz,.tall,.rm,.ask,.fold,.ed,.bh,.tick){display:none!important}.viewing .cp.only{justify-content:flex-end}.viewing .pn1{pointer-events:none}.viewing [data-drag]{cursor:default}
+.viewing :is(.rz,.tall,.rm,.ask,.fold,.ed,.bh,.tick,.eq,.pa,.node.draft){display:none!important}.viewing .cp.only{justify-content:flex-end}.viewing .pn1{pointer-events:none}.viewing [data-drag]{cursor:default}
 #bar .mode.act{display:inline-flex;align-items:center;gap:6px;width:auto;padding:0 10px;border-radius:14px;background:var(--fill);color:var(--on)}#bar .mode.act:hover{background:var(--fill2)}
 /* The keyboard still finds the dot when the pointer is not near it. */
 .port.away:not(:focus-visible){opacity:0;pointer-events:none}

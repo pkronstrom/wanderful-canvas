@@ -33,7 +33,7 @@ export const ExchangeView = memo(function ExchangeView({ item, open, toggle, bra
   const tags = branches.map((branch) => <button key={branch.id} className="chip br" title={`Go to “${branch.name}”`} onClick={() => act.select(branch.id)}><Icon name="branch" />{branch.name}</button>);
   return (
     <article className={`ck ${open ? "op" : ""} ${known ? "" : "out"}`} data-ex={item.id} title={known ? undefined : "The current conversation does not know this"}>
-      {editing && <EditQuestion item={item} close={() => setEditing(false)} toBranch={onBranch && ((words) => { setEditing(false); onBranch(item.id, words); })} />}
+      {wanted && <EditQuestion item={item} close={() => setEditing(false)} toBranch={onBranch && ((words) => { setEditing(false); onBranch(item.id, words); })} />}
       {!editing && <button className="row" onClick={toggle} aria-expanded={open}>
         <Icon name="chev" />
         <span className="t">{item.question}</span>

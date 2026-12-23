@@ -116,7 +116,7 @@ export function PluginCard({ item, plugin, large, exchanges = [] }: { item: Item
       {html === undefined || !ready ? !problem && <p className="what">Loading…</p>
         // What is allowed is told at the start, so a change starts it again. So does a newer version.
         : <iframe key={`${html.version} ${JSON.stringify(plugin.wants)}`} ref={frame} src="/frame" title={`${item.title}, ${plugin.name}`} sandbox="allow-scripts" tabIndex={large ? 0 : -1} onLoad={() => frame.current?.contentWindow?.postMessage(html.text, "*")} />}
-      {large && !viewing && <AskAgent item={item} selection={selection} />}
+      {large && <AskAgent item={item} selection={selection} />}
     </div>
   );
 }

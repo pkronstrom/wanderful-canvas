@@ -1,7 +1,7 @@
 import DOMPurify from "dompurify";
 import { marked } from "marked";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
-import { useCommands } from "./commands.ts";
+import { useCommands, useViewing } from "./commands.ts";
 import type { Part } from "../shared.ts";
 import { dropPictures, type Pictures, showPictures } from "./pictures.ts";
 
@@ -115,6 +115,7 @@ const STATES: Record<Tool["state"], string> = {
 
 export function ToolCall({ tool, decide, busy }: { tool: Tool; decide: Decide; busy: boolean }) {
   const act = useCommands();
+  const viewing = useViewing();
   const { box } = tool;
   const label = <><b>{VERBS[tool.name] ?? tool.name}</b> {box ? <button className="lk" title="Show it on the canvas" onClick={(event) => { event.preventDefault(); act.select(box.id); }}>{box.title}</button> : <code>{tool.subject.split("\n")[0]}</code>}</>;
   if (tool.ask)
@@ -127,7 +128,7 @@ export function ToolCall({ tool, decide, busy }: { tool: Tool; decide: Decide; b
         <Change change={tool.change} />
         <div className="acts">
           <button className="chip pri" disabled={busy} onClick={() => decide(tool, true, false)}>Allow once</button>
-          {tool.ask.canAllowAll && (
+          {tool.ask.canAllowAll && !viewing && (
             <button className="chip" disabled={busy} onClick={() => decide(tool, true, true)}>Allow file changes in this conversation</button>
           )}
           <button className="chip" disabled={busy} onClick={() => decide(tool, false, false)}>Refuse</button>

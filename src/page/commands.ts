@@ -74,9 +74,12 @@ export const useViewing = () => useContext(ViewingContext);
 const STAYS = new Set<keyof Commands>(["select", "openReader", "copy", "saveFile", "decide", "goOn", "stop", "editItem", "saveSketch", "saveData", "keepCopy"]);
 /** The controls are not shown in view mode. This refuses what comes another way, such as with a key. */
 export function onlyViewing(act: Commands): Commands {
+  /** Yes or no, but not what is allowed from now on. */
+  const decide: Commands["decide"] = (conversation, action, key, allow) => act.decide(conversation, action, key, allow, false);
   const refuse = Object.fromEntries(Object.entries(act).map(([name, run]) => [name, STAYS.has(name as keyof Commands) ? run : async () => false])) as unknown as Commands;
   return {
     ...refuse,
+    decide,
     // A place that was worked out for a new box is kept, so that it stays there.
     arrange: (nodes, options) => { if (options?.silent) act.arrange(nodes, options); },
     addItem: async () => { throw new Error("This is view mode. Switch to edit mode to add something."); },

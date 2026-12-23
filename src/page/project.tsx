@@ -134,14 +134,14 @@ export function ProjectView({ id }: { id: string }) {
   const current = none ? undefined : (visible.find((item) => item.id === chosen) ?? visible[0]);
   const active = current?.id ?? (none ? chosen : "");
   // A conversation from before the sign-in has no model yet.
-  const bare = current && !current.model ? current.id : undefined;
+  const bare = !viewing && current && !current.model ? current.id : undefined;
   const suggested = models?.suggested;
   useEffect(() => {
     if (bare && suggested) void post(`projects/${id}/conversation/${bare}/model`, suggested).catch(fail);
   }, [id, bare, suggested, fail]);
   // The question that this canvas was started with.
   const first = `first:${id}`;
-  const ready = current?.model && current.id;
+  const ready = !viewing && current?.model && current.id;
   useEffect(() => {
     const question = ready && sessionStorage.getItem(first);
     if (!question) return;
@@ -585,7 +585,7 @@ export function ProjectView({ id }: { id: string }) {
           {shownReader && <Reader key={shownReader.id} state={state} id={shownReader.id} exchange={shownReader.exchange} close={closeReader} />}
           {shownNote && <NoteReader key={shownNote.id} item={shownNote} exchanges={state.exchanges} conversations={visible} close={closeReader} />}
           <div className="toasts" role="status">
-            {toast && <div className="toast"><span>{toast.text}</span>{toast.run && <button onClick={() => { toast.run!(); setToast(undefined); }}>{toast.label}</button>}</div>}
+            {toast && <div className="toast"><span>{toast.text}</span>{toast.run && !(viewing && toast.label === "Undo") && <button onClick={() => { toast.run!(); setToast(undefined); }}>{toast.label}</button>}</div>}
           </div>
         </main>
         {choosing && <PluginSettings plugins={plugins} set={setPlugins} close={() => setChoosing(false)} />}
