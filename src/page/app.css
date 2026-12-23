@@ -406,3 +406,4 @@ html:has(.settings[open]){overflow:hidden}.settings{margin:auto;padding:0;width:
 .notepop .near{margin:0;padding-left:7px;border-left:2px solid #fff6;font-size:calc(12px*var(--text));opacity:.75;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .notepop .acts{margin:0;flex-wrap:nowrap;gap:4px}.notepop .acts .gap{flex:1}.notepop .acts button{min-height:28px;color:inherit}
 @media(pointer:coarse){.tools.paint .skt button{height:42px;min-width:42px}.drawn .pinned{min-width:28px;height:28px;margin:-14px 0 0 -14px;line-height:28px;border-radius:14px 14px 14px 3px}.notepop .acts button{min-height:40px}}
+@media(max-width:560px){.tools.left{max-width:calc(100% - 78px);overflow-x:auto;scrollbar-width:none}.tools.left button{flex:none}}
