@@ -4,7 +4,7 @@ import { AllowedList } from "./allowed.tsx";
 import { get, messageOf, post } from "./api.ts";
 import { keepLook, type Look, nextSize, readLook } from "./look.ts";
 import { Icon } from "./parts.tsx";
-import { HelperModels } from "./picker.tsx";
+import { HelperModels, StartModel } from "./picker.tsx";
 import { SkillSettings } from "./skills.tsx";
 import { PluginSettings } from "./plugin-settings.tsx";
 import { SignIns } from "./sign-ins.tsx";
@@ -58,15 +58,27 @@ function TextSize({ look, setLook }: Appearance) {
   return <span className="size">{step(false, "Smaller text", "A−")}<output aria-label="Text size">{Math.round(look.text * 100)}%</output>{step(true, "Larger text", "A+")}</span>;
 }
 
+function Ticks({ look, setLook }: Appearance) {
+  const all = [["context", "Show what the agent knows"], ["colours", "Colour branches"], ["snap", "Snap to grid", "Hold Option or Alt to place a box freely"]] as const;
+  return all.map(([key, label, title]) => <label key={key} title={title}><input type="checkbox" name={key} checked={look[key]} onChange={() => setLook({ ...look, [key]: !look[key] })} />{label}</label>);
+}
+
+/** What is changed most often, for the menu on a canvas. All of it is in Settings too. */
+export const QuickSettings = ({ preferences: { look, setLook, models, setModels }, viewing }: { preferences: Preferences; viewing: boolean }) => (
+  <div className="quick">
+    {!viewing && !!models?.models.length && <div className="llm">New chats <StartModel state={models} set={setModels} /></div>}
+    <div>Text size <TextSize look={look} setLook={setLook} /></div>
+    <Ticks look={look} setLook={setLook} />
+  </div>
+);
+
 function LookSettings({ look, setLook }: Appearance) {
   return (
     <div className="appearance">
       <h2>Look</h2>
       <label>Theme <select name="theme" value={look.theme} onChange={(event) => setLook({ ...look, theme: event.target.value as Look["theme"] })}><option value="minimal">Minimal</option><option value="hidden">Hidden</option><option value="technical">Technical</option><option value="technical-dark">Technical dark</option><option value="transit">Transit (trial)</option></select></label>
       <div>Text size<TextSize look={look} setLook={setLook} /></div>
-      <label><input type="checkbox" name="context" checked={look.context} onChange={() => setLook({ ...look, context: !look.context })} />Show what the agent knows</label>
-      <label><input type="checkbox" name="colours" checked={look.colours} onChange={() => setLook({ ...look, colours: !look.colours })} />Colour branches</label>
-      <label title="Hold Option or Alt to place a box freely"><input type="checkbox" name="snap" checked={look.snap} onChange={() => setLook({ ...look, snap: !look.snap })} />Snap to grid</label>
+      <Ticks look={look} setLook={setLook} />
       <label><input type="checkbox" name="debug" checked={look.debug} onChange={() => setLook({ ...look, debug: !look.debug })} />Debug info, such as tokens</label>
     </div>
   );
@@ -82,6 +94,7 @@ function ModelSettings({ models, setModels, modelError }: Pick<Preferences, "mod
     <>
       {modelError && <p className="err" role="alert">{modelError}</p>}
       {models ? <SignIns state={models} setState={setModels} /> : !modelError && <p>Loading…</p>}
+      {!!models?.models.length && <section className="helpers"><h2>New conversations</h2><section><small>The model a new conversation starts with. A branch keeps the model it comes from, and you can change any of them later.</small><div className="llm"><StartModel state={models} set={setModels} /></div></section></section>}
       {!!models?.models.length && <HelperModels state={models} pick={pick} />}
       {error && <p className="err" role="alert">{error}</p>}
     </>
@@ -99,7 +112,8 @@ function keys(event: React.KeyboardEvent<HTMLDialogElement>) {
   (event.shiftKey ? fields.at(-1) : fields[0])?.focus();
 }
 
-export function Settings({ preferences, close }: { preferences: Preferences; close(): void }) {
+/** `project`: what is only about the open project. */
+export function Settings({ preferences, close, project }: { preferences: Preferences; close(): void; project?: React.ReactNode }) {
   const box = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     const dialog = box.current!;
@@ -113,6 +127,7 @@ export function Settings({ preferences, close }: { preferences: Preferences; clo
     { name: "Commands", content: <AllowedList /> },
     { name: "Plugins", content: <PluginSettings plugins={plugins} set={setPlugins} loadError={pluginError} /> },
     { name: "Skills", content: <SkillSettings /> },
+    ...(project ? [{ name: "This project", content: project }] : []),
   ];
   const [current, setCurrent] = useState("Look");
   return (

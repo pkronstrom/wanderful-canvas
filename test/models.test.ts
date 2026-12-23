@@ -27,6 +27,13 @@ test("a new sign-in suggests the middle model, later the last one used", async (
   expect(models.filter((model) => model.main)).toHaveLength(3);
   kept.set("model", { provider: "openai", modelId: "gpt-4o", thinking: "off" });
   expect((await access.state()).suggested?.modelId).toBe("gpt-4o");
+  // What the user chose for new ones goes before the last one used, but only while it can be used.
+  await access.setStart({ provider: "openai", modelId: "gpt-4.1" });
+  expect(await access.state()).toMatchObject({ start: { modelId: "gpt-4.1" }, suggested: { modelId: "gpt-4.1" } });
+  await access.setStart({ provider: "anthropic", modelId: "claude-opus-5-6" });
+  expect(await access.state()).toMatchObject({ start: undefined, suggested: { modelId: "gpt-4o" } });
+  await access.setStart(undefined);
+  expect((await access.state()).start).toBeUndefined();
 });
 
 test("the model is asked to think, a branch keeps the level, and old conversations get one", async () => {

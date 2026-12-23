@@ -135,6 +135,10 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
     }
     if (area === "pick-folder" && method === "POST") return { path: await pickFolder() };
     if (area === "models" && method === "GET") return access.state();
+    if (area === "start" && method === "POST") {
+      await access.setStart(body.provider ? await wantedModel(body) : undefined);
+      return access.state();
+    }
     if (area === "helpers" && method === "POST") {
       const byProvider = (from: unknown) => Object.fromEntries(Object.entries((from ?? {}) as Record<string, unknown>).filter((one): one is [string, string] => typeof one[1] === "string").slice(0, 20));
       const levels = (body.levels ?? {}) as Record<string, unknown>;
@@ -187,7 +191,7 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
       if (what === "open") return { conversation: await project.conversation(await defaultModel()) };
       if (what === "branch" && method === "POST") {
         const { id: conversation, questionId, question } = { id: text(body, "id"), questionId: text(body, "questionId"), question: text(body, "question") };
-        return project.branch({ id: conversation, tab: optional(body, "tab"), from: optional(body, "from"), quote: optional(body, "quote"), questionId, question, items: list(body.items), named: list(body.named), model: body.model ? await wantedModel(body.model as Body) : undefined }, await defaultModel());
+        return project.branch({ id: conversation, tab: optional(body, "tab"), from: optional(body, "from"), quote: optional(body, "quote"), questionId, question, items: list(body.items), named: list(body.named), model: body.model ? await wantedModel(body.model as Body) : body.from ? undefined : (await access.state()).start }, await defaultModel());
       }
       if (what === "rewind" && item && method === "POST") return project.rewind(item, { questionId: text(body, "questionId"), question: text(body, "question"), items: list(body.items), named: list(body.named) });
       if (what === "others" && method === "GET") return project.others();
@@ -197,7 +201,7 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
       if (what === "place" && method === "POST") return projects.setPlace(id, placeOf(text(body, "place")));
       if (what === "tabs" && method === "POST") return project.orderTabs(list(body.ids));
       if (what === "tab" && item && method === "POST") {
-        if (path[4] === "add") return project.addTab(item, text(body, "name"), await defaultModel());
+        if (path[4] === "add") return project.addTab(item, text(body, "name"), await defaultModel(), (await access.state()).start);
         if (path[4] === "name") return project.renameTab(item, text(body, "name"));
         if (path[4] === "remove" || path[4] === "restore") return project.removeTab(item, path[4] === "remove");
       }

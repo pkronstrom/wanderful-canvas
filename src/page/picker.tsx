@@ -1,4 +1,5 @@
 import { createContext, type ReactNode, type RefObject, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { messageOf, post } from "./api.ts";
 import { useCommands } from "./commands.ts";
 import { Icon } from "./parts.tsx";
 import type { ConversationInfo, Mode, ModelInfo, ModelRef, ModelsState, Helpers, Thinking } from "../shared.ts";
@@ -84,6 +85,18 @@ export function HelperModels({ state, pick }: { state: ModelsState; pick(helpers
   );
 }
 
+/** The model of all new conversations. */
+export function StartModel({ state, set }: { state: ModelsState; set(state: ModelsState): void }) {
+  const [error, setError] = useState<string>();
+  const pick = (model?: ModelRef) => void post<ModelsState>("start", model ?? {}).then((state) => { set(state); setError(undefined); }, (error) => setError(messageOf(error)));
+  return (
+    <>
+      <ModelPicker name="new conversations" none="Same as the last one" model={state.start} models={state.models} pick={pick} />
+      {error && <span className="err" role="alert">{error}</span>}
+    </>
+  );
+}
+
 /** A window over the canvas. */
 export function Sheet({ title, close, children }: { title: string; close(): void; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
@@ -99,7 +112,8 @@ export function Sheet({ title, close, children }: { title: string; close(): void
 }
 
 /** The newest model of each family, the rest on request, and how long it thinks. */
-export function ModelPicker({ name, model, models, pick }: { name: string; model?: ModelRef; models: ModelInfo[]; pick(model: ModelRef): void }) {
+/** `none`: the words for having no choice, where that is one too. */
+export function ModelPicker({ name, model, models, pick, none }: { name: string; model?: ModelRef; models: ModelInfo[]; none?: undefined; pick(model: ModelRef): void } | { name: string; model?: ModelRef; models: ModelInfo[]; none: string; pick(model?: ModelRef): void }) {
   const [all, setAll] = useState(false);
   const list = useRef<HTMLSelectElement>(null);
   const shown = models.filter((item) => all || item.main || (model && keyOf(item) === keyOf(model)));
@@ -113,11 +127,12 @@ export function ModelPicker({ name, model, models, pick }: { name: string; model
             openWith(list, () => setAll(!all));
             return;
           }
+          if (!event.target.value && none) return pick();
           const next = models.find((item) => keyOf(item) === event.target.value)!;
           // A model that cannot think says nothing about what is wanted from the next one.
           pick({ provider: next.provider, modelId: next.modelId, thinking: current && current.levels.length > 1 ? model?.thinking : undefined });
         }}>
-        <option value="" disabled>Pick a model</option>
+        <option value="" disabled={!none}>{none ?? "Pick a model"}</option>
         {[...new Set(shown.map((item) => item.provider))].map((provider) => (
           <optgroup key={provider} label={shown.find((item) => item.provider === provider)!.from}>
             {shown.filter((item) => item.provider === provider).map((item) => <option key={item.modelId} value={keyOf(item)}>{item.name}</option>)}

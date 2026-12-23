@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Place } from "../shared.ts";
-import { get, messageOf } from "./api.ts";
+import { get, messageOf, post } from "./api.ts";
 
 /** Whether a canvas's files are right in the folder or kept apart in it. */
 export const PlaceChoice = ({ place, git, pick }: { place: Place; git: boolean; pick: (place: Place) => void }) => (
@@ -35,5 +35,29 @@ export function FromFolder({ project, add, close }: { project: string; add: (pat
       </div>
       <div className="acts"><button className="chip pri" disabled={!ticked.size}>{ticked.size > 1 ? `Add ${ticked.size} files` : "Add"}</button><button type="button" className="chip" onClick={close}>Cancel</button></div>
     </form>
+  );
+}
+
+/** The part of Settings that is only about the open project. */
+export function ProjectSettings({ id, place, folder }: { id: string; place: Place; folder: { path: string; git: boolean } }) {
+  const [error, setError] = useState<string>();
+  const [wanted, setWanted] = useState(place);
+  const [moving, setMoving] = useState(false);
+  // It changed, here or on another page.
+  useEffect(() => setWanted(place), [place]);
+  const move = () => {
+    setError(undefined);
+    setMoving(true);
+    post(`projects/${id}/place`, { place: wanted }).catch((error) => setError(messageOf(error))).finally(() => setMoving(false));
+  };
+  return (
+    <>
+      <h2>This project</h2>
+      <PlaceChoice place={wanted} git={folder.git} pick={setWanted} />
+      <p>They are now in <code>{folder.path}</code></p>
+      {wanted !== place && <p>Only what Wanderful made or you dropped here is moved. Your other files stay where they are, and you can switch back.</p>}
+      {wanted !== place && <button className="chip pri" disabled={moving} onClick={move}>{moving ? "Moving…" : "Move the files"}</button>}
+      {error && <p className="err" role="alert">{error}</p>}
+    </>
   );
 }

@@ -158,8 +158,12 @@ export class ModelAccess {
       helps: helperLevel(model),
       main: short.has(`${model.provider}/${model.id}`),
     }));
-    const last = await this.settings.setting<ModelRef>("model");
-    const lastThere = last && models.some((model) => model.provider === last.provider && model.modelId === last.modelId);
+    // Only while it can be used: after signing out it is as if nothing was chosen.
+    const kept = async (key: string) => {
+      const one = await this.settings.setting<ModelRef>(key);
+      return one && models.some((model) => model.provider === one.provider && model.modelId === one.modelId) ? one : undefined;
+    };
+    const [start, last] = [await kept("start"), await kept("model")];
     const first = firstChoice(models);
     const helpers = await this.settings.setting<Helpers>("summaries");
     return {
@@ -167,7 +171,8 @@ export class ModelAccess {
       helpers: { on: helpers?.on === true, models: helpers?.models ?? {}, check: helpers?.check ?? {}, search: helpers?.search, levels: helpers?.levels ?? {}, words: helpers?.words },
       words: SUMMARY_WORDS,
       small: Object.fromEntries([...new Set(models.map((model) => model.provider))].flatMap((provider) => { const small = smallOf(this.models, provider); return small ? [[provider, small.id]] : []; })),
-      suggested: lastThere ? last : first && { provider: first.provider, modelId: first.modelId },
+      start,
+      suggested: start ?? last ?? (first && { provider: first.provider, modelId: first.modelId }),
       signIn: {
         providers: PROVIDERS.map(({ id, name, usual, browser, keyPage, note }) => ({
           id, name, usual, browser, keyPage, note, in: has[id] && (has[id] === "oauth" ? "browser" : "key"), unchecked: this.unchecked.has(id) || undefined,
@@ -178,6 +183,9 @@ export class ModelAccess {
       },
     };
   }
+
+  /** What new conversations get from now on. Nothing: the model of the one before. */
+  setStart = (model?: ModelRef): Promise<unknown> => this.settings.set("start", model);
 
   /** Which models help along, and whether collapsed conversations get a summary. Kept where only the summaries were at first. */
   async setHelpers({ on, models, check = {}, search, levels = {}, words }: Helpers): Promise<void> {

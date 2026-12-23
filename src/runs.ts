@@ -317,7 +317,7 @@ export class Project {
     this.tell({ type: "tabs", tabs });
   }
   /** One more canvas, with an empty conversation. The page makes the id, so sending it twice is harmless. */
-  async addTab(id: string, wanted: string, defaultModel: ModelRef | undefined): Promise<void> {
+  async addTab(id: string, wanted: string, defaultModel: ModelRef | undefined, start?: ModelRef): Promise<void> {
     await this.inLine(async () => {
       if (this.tabs.some((one) => one.id === id)) return;
       if (this.tabs.length >= MAX_TABS) throw new UserError(`A project can have ${MAX_TABS} canvases.`);
@@ -325,7 +325,7 @@ export class Project {
       await this.db.addTab(tab, this.tabs.length, this.person);
       this.tabs = [...this.tabs, tab];
       this.tell({ type: "tabs", tabs: this.tabs });
-      await this.add(crypto.randomUUID(), this.usual(defaultModel), undefined, id);
+      await this.add(crypto.randomUUID(), start ?? this.usual(defaultModel), undefined, id);
     });
   }
   /** A canvas for exploring something on the side, for an agent in another program. Its brief goes with the first question, and nothing is sent. */

@@ -307,4 +307,4 @@ export type SignIn = {
 export type Helpers = { on: boolean; models: Record<string, string>; check?: Record<string, string>; search?: string; levels?: HelperLevels; /** The user's own instructions for summaries. */ words?: string };
 export type HelperLevels = { models?: Record<string, Thinking>; check?: Record<string, Thinking>; search?: Thinking };
 /** `small`: the ids of the small models that are known, by provider. `words`: the instructions for summaries when the user has none. */
-export type ModelsState = { helpers: Helpers; words: string; small: Record<string, string>; signIn: SignIn; models: ModelInfo[]; suggested?: ModelRef };
+export type ModelsState = { helpers: Helpers; words: string; small: Record<string, string>; signIn: SignIn; models: ModelInfo[]; suggested?: ModelRef; /** What the user chose for all new conversations. Without it, they get the model of the one before. */ start?: ModelRef };

@@ -16,9 +16,9 @@ import { Icon } from "./parts.tsx";
 import { PassageAsk } from "./passage.tsx";
 import { Bin } from "./bin.tsx";
 import { PluginsContext } from "./plugin.tsx";
-import { PlaceChoice } from "./place.tsx";
+import { ProjectSettings } from "./place.tsx";
 import { Reader } from "./reader.tsx";
-import { Settings, useSettings, useSettingsShortcut } from "./settings.tsx";
+import { QuickSettings, Settings, useSettings, useSettingsShortcut } from "./settings.tsx";
 import { Tabs } from "./tabs.tsx";
 import { Gone, SignIns } from "./sign-ins.tsx";
 
@@ -148,7 +148,7 @@ export function ProjectView({ id }: { id: string }) {
   const active = current?.id ?? (none ? chosen : "");
   // A conversation from before the sign-in has no model yet.
   const bare = !viewing && current && !current.model ? current.id : undefined;
-  const suggested = models?.suggested;
+  const { suggested, start } = models ?? {};
   useEffect(() => {
     if (bare && suggested) void post(`projects/${id}/conversation/${bare}/model`, suggested).catch(fail);
   }, [id, bare, suggested, fail]);
@@ -178,9 +178,9 @@ export function ProjectView({ id }: { id: string }) {
     models: models?.models ?? [],
     usual: (from?: string) => {
       const parent = from && state?.exchanges.find((one) => one.id === from)?.conversationId;
-      return parent ? state?.conversations.find((one) => one.id === parent)?.model : (whole?.conversations.findLast((one) => one.model)?.model ?? suggested);
+      return parent ? state?.conversations.find((one) => one.id === parent)?.model : (start ?? whole?.conversations.findLast((one) => one.model)?.model ?? suggested);
     },
-  }), [models, whole?.conversations, state?.conversations, state?.exchanges, suggested]);
+  }), [models, whole?.conversations, state?.conversations, state?.exchanges, start, suggested]);
   const act = useMemo<Commands>(() => {
     const send = async (path: string, body?: unknown): Promise<boolean> => {
       setError(undefined);
@@ -595,13 +595,14 @@ export function ProjectView({ id }: { id: string }) {
         {tabs.length > 1 && <Tabs state={whole} tabs={tabs} open={tab} fixed={viewing} go={goTab} add={() => void addTab()} rename={(one, name) => void tabCall(one, "name", { name })} remove={(one) => void removeTab(one)} order={(ids) => void post(`projects/${id}/tabs`, { ids }).catch(fail)} />}
         {menu && (
           <div className="menu" ref={menuBox} role="dialog" aria-label="Project menu">
-            {!viewing && current && models && models.models.length > 0 && <div className="llm" role="group" aria-label={`Model for “${nameOf(current)}”`}><ModelPicker name={nameOf(current)} model={current.model} models={models.models} pick={(model) => act.setModel(current.id, model)} /></div>}
+            {!viewing && current && models && models.models.length > 0 && <div className="llm" role="group" aria-label={`Model for “${nameOf(current)}”`}>This chat <ModelPicker name={nameOf(current)} model={current.model} models={models.models} pick={(model) => act.setModel(current.id, model)} /></div>}
             {!viewing && current && <label>Permissions <ModePicker name={nameOf(current)} mode={current.mode} pick={(mode) => act.setMode(current.id, mode)} /></label>}
-            {!viewing && <PlaceChoice place={state.project.place} git={state.folder.git} pick={setPlace} />}
-            <p className="path" title={state.folder.path}>{state.folder.path}</p>
-            {ON_THIS_MAC && <button className="chip" title={state.project.path} onClick={() => { setMenu(false); post(`projects/${id}/show-folder`).catch(fail); }}><Icon name="folder" />Open project in Finder</button>}
-            {binned > 0 && !viewing && <button className="chip" onClick={() => { setMenu(false); setBin(true); }}><Icon name="trash" />Bin ({binned})…</button>}
-            <button className="open-settings" autoFocus onClick={openSettings} aria-haspopup="dialog" aria-keyshortcuts="Meta+, Control+,"><Icon name="cog" />Settings…<kbd aria-hidden="true">{/Mac/.test(navigator.platform) ? "⌘," : "Ctrl+,"}</kbd></button>
+            <QuickSettings preferences={preferences} viewing={viewing} />
+            <div className="rows">
+              {ON_THIS_MAC && <button title={state.project.path} onClick={() => { setMenu(false); post(`projects/${id}/show-folder`).catch(fail); }}><Icon name="folder" />Open project in Finder</button>}
+              {binned > 0 && !viewing && <button onClick={() => { setMenu(false); setBin(true); }}><Icon name="trash" />Bin ({binned})…</button>}
+              <button autoFocus onClick={openSettings} aria-haspopup="dialog" aria-keyshortcuts="Meta+, Control+,"><Icon name="cog" />Settings…<kbd aria-hidden="true">{/Mac/.test(navigator.platform) ? "⌘," : "Ctrl+,"}</kbd></button>
+            </div>
           </div>
         )}
         {state.folder.became && !toldGit && !viewing && (
@@ -631,7 +632,7 @@ export function ProjectView({ id }: { id: string }) {
             {toast && <div className="toast"><span>{toast.text}</span>{toast.run && !(viewing && toast.label === "Undo") && <button onClick={() => { toast.run!(); setToast(undefined); }}>{toast.label}</button>}</div>}
           </div>
         </main>
-        {settings && <Settings preferences={preferences} close={() => setSettings(false)} />}
+        {settings && <Settings preferences={preferences} close={() => setSettings(false)} project={!viewing && <ProjectSettings id={id} place={state.project.place} folder={state.folder} />} />}
         {bin && <Bin tabs={removedTabs} conversations={removed} items={removedItems} close={() => setBin(false)}
           restoreTab={(one) => void tabCall(one, "restore").then((done) => done && goTab(one))} restoreItem={(one) => void post(`projects/${id}/item/${one}/restore`).catch(fail)}
           empty={async (ids) => { for (const one of ids) await post(`projects/${id}/item/${one}/trash`); }} />}
