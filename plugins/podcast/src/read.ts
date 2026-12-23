@@ -1,5 +1,5 @@
 import type { LinkReader } from "../../../src/plugin-api.ts";
-import { type Chapter, type Episode, findSame, type Place, placeOf, readCard, readChapters, readEpisode, readPrinted, textOf } from "./episode.ts";
+import { type Episode, findSame, type Place, placeOf, readCard, readEpisode, readPrinted, textOf } from "./episode.ts";
 
 type Link = Parameters<LinkReader>[0];
 const get = async ({ ask }: Link, what: string, values: Record<string, string>): Promise<unknown> => {
@@ -41,12 +41,7 @@ async function pocketCasts(link: Link, place: Extract<Place, { from: "pocketcast
     if (same) found = { ...found, notes: same.notes, date: found.date || same.date, length: found.length || same.length };
     else if (!missing.length) missing.push("The show notes were not found.");
   } else missing.push("The show notes were not looked for, because that is not allowed in Settings.");
-  let chapters: Chapter[] = [];
-  if (may.includes("chapters") && found.hasChapters && show && id) {
-    const values = { show, episode: id };
-    chapters = (await extra("The chapters", async () => readChapters(await get(link, "chapters", values)))) ?? [];
-  }
-  return textOf(show && id ? `https://pca.st/episode/${id}` : link.address, found, chapters, { start: place.start, missing });
+  return textOf(show && id ? `https://pca.st/episode/${id}` : link.address, found, { start: place.start, missing });
 }
 
 async function apple({ ask, address }: Link, start: number) {
@@ -55,7 +50,7 @@ async function apple({ ask, address }: Link, start: number) {
   if (!found) throw new Error("yt-dlp could not read this episode. It may be gone, or yt-dlp may be too old.");
   // Items of a list are left with only a few spaces between them.
   found.notes = found.notes.replace(/ {2,}/g, "\n");
-  return textOf(address, found, [], { start, missing: found.notes.trim() ? [] : ["There are no show notes."] });
+  return textOf(address, found, { start, missing: found.notes.trim() ? [] : ["There are no show notes."] });
 }
 
 const read: LinkReader = async (link) => {

@@ -36,7 +36,6 @@ function readEpisode(raw, id) {
   const one = list(show.episodes).find(({ uuid }) => uuid === id);
   if (!one || !line(one.title))
     return;
-  const transcript = words(one.generated_transcript_url);
   return {
     ...none,
     title: line(one.title),
@@ -44,12 +43,9 @@ function readEpisode(raw, id) {
     by: line(show.author),
     date: day(one.published),
     length: seconds(one.duration),
-    sound: words(one.url),
-    hasChapters: !!words(one.generated_chapters_url),
-    .../^https:\/\/shownotes\.pocketcasts\.com\/[\w./-]+$/.test(transcript) && { transcript }
+    sound: words(one.url)
   };
 }
-var readChapters = (raw) => list(object(raw).chapters).map((one) => ({ title: line(one.title), at: seconds(one.startTime) })).filter(({ title }) => title).sort((a, b) => a.at - b.at);
 var alike = (a, b) => simple(a) === simple(b) && !!simple(a);
 var simple = (text) => text.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 function findSame(raw, wanted) {
@@ -102,20 +98,18 @@ function quoted(notes) {
 
 `);
 }
-function textOf(address, episode, chapters, more) {
-  const { title, show, by, date, length, notes, transcript } = episode;
+function textOf(address, episode, more) {
+  const { title, show, by, date, length, notes } = episode;
   const facts = [
     `Podcast episode${show ? ` of ${short(show)}` : ""}${by && by !== show ? `, by ${short(by)}` : ""}`,
     [date && `Published on ${date}`, length && `${clock(length)} long`].filter(Boolean).join(" \xB7 "),
     address,
     more.start && `The link leads to ${clock(more.start)}`,
-    transcript ? `What is said in it is not here. Pocket Casts has a transcript made by a machine: ${transcript}` : "What is said in it is not here: no transcript was found.",
+    "What is said in it is not here.",
     ...more.missing
   ].filter(Boolean);
   const parts = [
-    ...notes.trim() ? ["## Show notes", quoted(notes)] : [],
-    ...chapters.length ? ["## Chapters", "Found by a machine in the sound.", chapters.slice(0, 200).map(({ title: title2, at }) => `- ${clock(at)} ${short(title2)}`).join(`
-`)] : []
+    ...notes.trim() ? ["## Show notes", quoted(notes)] : []
   ];
   return { title: show ? `${title} (${show})` : title, text: `${[`# ${short(title)}`, facts.join(`
 `), ...parts].join(`
@@ -168,12 +162,7 @@ async function pocketCasts(link, place) {
       missing.push("The show notes were not found.");
   } else
     missing.push("The show notes were not looked for, because that is not allowed in Settings.");
-  let chapters = [];
-  if (may.includes("chapters") && found.hasChapters && show && id) {
-    const values = { show, episode: id };
-    chapters = await extra("The chapters", async () => readChapters(await get(link, "chapters", values))) ?? [];
-  }
-  return textOf(show && id ? `https://pca.st/episode/${id}` : link.address, found, chapters, { start: place.start, missing });
+  return textOf(show && id ? `https://pca.st/episode/${id}` : link.address, found, { start: place.start, missing });
 }
 async function apple({ ask, address }, start) {
   const answer = await ask("apple");
@@ -182,7 +171,7 @@ async function apple({ ask, address }, start) {
     throw new Error("yt-dlp could not read this episode. It may be gone, or yt-dlp may be too old.");
   found.notes = found.notes.replace(/ {2,}/g, `
 `);
-  return textOf(address, found, [], { start, missing: found.notes.trim() ? [] : ["There are no show notes."] });
+  return textOf(address, found, { start, missing: found.notes.trim() ? [] : ["There are no show notes."] });
 }
 var read = async (link) => {
   const place = placeOf(link.address);

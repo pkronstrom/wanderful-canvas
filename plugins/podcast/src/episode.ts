@@ -7,11 +7,7 @@ export type Episode = {
   notes: string;
   /** Where the sound is. It says for certain whether two services mean the same episode. */
   sound: string;
-  /** A transcript that Pocket Casts made. It is not data, so it cannot be fetched from here. */
-  transcript?: string;
-  hasChapters?: boolean;
 };
-export type Chapter = { title: string; at: number };
 /** `start`: where in the episode the link leads. */
 export type Place = { from: "pocketcasts"; page?: string; show?: string; episode?: string; start: number } | { from: "apple"; start: number };
 
@@ -54,14 +50,10 @@ export function readEpisode(raw: unknown, id: string): Episode | undefined {
   const show = object(object(raw).podcast);
   const one = list(show.episodes).find(({ uuid }) => uuid === id);
   if (!one || !line(one.title)) return undefined;
-  const transcript = words(one.generated_transcript_url);
   return {
     ...none, title: line(one.title), show: line(show.title), by: line(show.author), date: day(one.published), length: seconds(one.duration), sound: words(one.url),
-    hasChapters: !!words(one.generated_chapters_url), ...(/^https:\/\/shownotes\.pocketcasts\.com\/[\w./-]+$/.test(transcript) && { transcript }),
   };
 }
-
-export const readChapters = (raw: unknown): Chapter[] => list(object(raw).chapters).map((one) => ({ title: line(one.title), at: seconds(one.startTime) })).filter(({ title }) => title).sort((a, b) => a.at - b.at);
 
 const alike = (a: string, b: string) => simple(a) === simple(b) && !!simple(a);
 // Not "NFKC": it needs a file of the system that a sealed script cannot read, and ends the script.
@@ -116,19 +108,19 @@ function quoted(notes: string): string {
 }
 
 /** The facts first, because an agent gets the start of a text and its headings before the rest. */
-export function textOf(address: string, episode: Episode, chapters: Chapter[], more: { start: number; missing: string[] }): { title: string; text: string } {
-  const { title, show, by, date, length, notes, transcript } = episode;
+export function textOf(address: string, episode: Episode, more: { start: number; missing: string[] }): { title: string; text: string } {
+  const { title, show, by, date, length, notes } = episode;
   const facts = [
     `Podcast episode${show ? ` of ${short(show)}` : ""}${by && by !== show ? `, by ${short(by)}` : ""}`,
     [date && `Published on ${date}`, length && `${clock(length)} long`].filter(Boolean).join(" · "),
     address,
     more.start && `The link leads to ${clock(more.start)}`,
-    transcript ? `What is said in it is not here. Pocket Casts has a transcript made by a machine: ${transcript}` : "What is said in it is not here: no transcript was found.",
+    // Pocket Casts makes transcripts and chapters for some, but only for those who pay, so they are not pointed to.
+    "What is said in it is not here.",
     ...more.missing,
   ].filter(Boolean);
   const parts = [
     ...(notes.trim() ? ["## Show notes", quoted(notes)] : []),
-    ...(chapters.length ? ["## Chapters", "Found by a machine in the sound.", chapters.slice(0, 200).map(({ title, at }) => `- ${clock(at)} ${short(title)}`).join("\n")] : []),
   ];
   return { title: show ? `${title} (${show})` : title, text: `${[`# ${short(title)}`, facts.join("\n"), ...parts].join("\n\n")}\n` };
 }
