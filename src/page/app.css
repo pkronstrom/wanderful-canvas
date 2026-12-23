@@ -274,3 +274,4 @@ button,.stage{-webkit-tap-highlight-color:transparent}button{touch-action:manipu
 .binned{overflow:auto;min-height:0}.binned section>div{display:flex;align-items:center;gap:8px;padding:4px 0}.binned section span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ps.sheet>.acts{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.ps.sheet>.acts span{flex:1 1 220px}.ps.sheet>section>label{display:flex;align-items:center;gap:8px;padding:4px 0}.ps.sheet>section>label>span{flex:1}.ps.sheet>section select{max-width:60%}
 .cm [role=group]+[role=group]{margin-top:4px;padding-top:4px;border-top:1px solid var(--hair)}.more .i{stroke-width:2.4;stroke-linecap:round}.ps.sheet>section>small{display:block}
 .node.on .hd .more{width:22px;opacity:1;margin:0}@media(pointer:coarse){.node.on .hd .more{width:36px}}
+.med .sum .ans{font-size:inherit;line-height:1.45}.med .sum .ans p{margin:0}

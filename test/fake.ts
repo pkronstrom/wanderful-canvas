@@ -37,7 +37,7 @@ export function fakeModels(speed = 2000) {
       }
       if (last.role === "user" && text(last).startsWith('{"title"')) {
         summed.push(JSON.parse(text(last)));
-        return failing ? fauxAssistantMessage("", { stopReason: "error", errorMessage: "invalid_api_key" }) : fauxAssistantMessage(`<think>hm</think>Summary ${summed.length}\n of it.`);
+        return failing ? fauxAssistantMessage("", { stopReason: "error", errorMessage: "invalid_api_key" }) : fauxAssistantMessage(`<think>hm</think># **Title ${summed.length}**\n\nSummary ${summed.length}\n of it.`);
       }
       const questions = messages.filter((message) => message.role === "user").map(text);
       // What goes with a question comes before it.

@@ -215,7 +215,7 @@ export type ConversationRow = {
   removed: boolean;
   private: boolean;
   pinned: boolean;
-  summary?: { text: string; upTo: string };
+  summary?: { title?: string; text: string; upTo: string };
 };
 
 export type ExchangeRow = {
@@ -383,7 +383,7 @@ export class ProjectDb {
   setModel(id: string, model: ModelRef) {
     return this.db.run("UPDATE conversation SET model = ? WHERE id = ?", JSON.stringify(model), id);
   }
-  setSummary(id: string, summary: { text: string; upTo: string }) {
+  setSummary(id: string, summary: { title?: string; text: string; upTo: string }) {
     return this.db.run("UPDATE conversation SET summary = ? WHERE id = ?", JSON.stringify(summary), id);
   }
   setName(id: string, name: string) {
