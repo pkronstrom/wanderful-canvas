@@ -160,11 +160,11 @@ function AskAgent({ item, selection }: { item: Item; selection?: { label: string
 }
 
 /** Which plugins there are, and what each may do. */
-export function PluginSettings({ plugins, set, close }: { plugins: readonly PluginInfo[]; set: (all: PluginInfo[]) => void; close: () => void }) {
+export function PluginSettings({ plugins, set, loadError }: { plugins?: readonly PluginInfo[]; set: (all: PluginInfo[]) => void; loadError?: string }) {
   const [folder, setFolder] = useState("");
   const [error, setError] = useState<string>();
-  const box = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => box.current?.focus(), []);
+  if (loadError) return <p className="err" role="alert">{loadError}</p>;
+  if (!plugins) return <p>Loading…</p>;
   const call = async (path: string, body?: unknown) => {
     setError(undefined);
     try {
@@ -178,38 +178,36 @@ export function PluginSettings({ plugins, set, close }: { plugins: readonly Plug
     }
   };
   return (
-    <div className="cover" onPointerDown={(event) => { if (event.target === event.currentTarget) close(); }}>
-      <div className="sheet ps" ref={box} tabIndex={-1} role="dialog" aria-label="Plugins" onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); close(); } }}>
-        <header><h2>Plugins</h2><button className="ib" onClick={close} aria-label="Close" title="Close"><Icon name="close" /></button></header>
-        <p>A plugin runs sealed off: no files, no web and no agents, except what you allow here.</p>
-        {error && <p className="err" role="alert">{error}</p>}
-        <div className="pick">
-          {plugins.map((one) => (
-            <section key={one.id}>
-              <label className="on"><input type="checkbox" checked={one.enabled} onChange={() => void call(`${one.id}/set`, { enabled: !one.enabled })} /><span><b>{one.name}</b> {one.version}<small>{one.description} It opens every box whose name ends in {one.opens.join(", ")}.</small></span></label>
-              {one.wants.map((want) => (
-                <div className="want" key={want.name}>
-                  <label><input type="checkbox" checked={want.on} disabled={!one.enabled || !want.address} onChange={() => void call(`${one.id}/set`, { want: { name: want.name, on: !want.on } })} /><span>{want.why}<small>{want.address ? `${hostOf(want.address)} learns ${want.learns}` : `Needs the address of a service. It learns ${want.learns}`}</small></span></label>
-                  <details><summary>Service</summary>
-                    <form onSubmit={(event) => { event.preventDefault(); const data = new FormData(event.currentTarget); const key = String(data.get("key") ?? ""); void call(`${one.id}/set`, { want: { name: want.name, address: String(data.get("address")), ...(key ? { key } : {}) } }); }}>
-                      <input name="address" key={want.address} defaultValue={want.address} placeholder="https://…" aria-label={`Address for: ${want.why}`} autoComplete="off" spellCheck={false} />
-                      {want.needsKey && <input name="key" type="password" placeholder={want.hasKey ? "Key is saved" : "Key"} aria-label={`Key for: ${want.why}`} autoComplete="off" />}
-                      <button className="chip">Save</button>
-                    </form>
-                  </details>
-                </div>
-              ))}
-              <button className="lk" onClick={() => void call(`${one.id}/remove`)}>Remove the plugin</button><small> What it made stays on your canvases.</small>
-            </section>
-          ))}
-          {!plugins.length && <p>There are none yet.</p>}
-        </div>
-        <form className="addp" onSubmit={(event) => { event.preventDefault(); if (folder.trim()) void call("add", { folder }).then((done) => done && setFolder("")); }}>
-          <input name="folder" value={folder} onChange={(event) => setFolder(event.target.value)} placeholder="Folder of a plugin" aria-label="Folder of a plugin" autoComplete="off" spellCheck={false} />
-          {HERE && <button type="button" className="chip" onClick={() => void post<{ path?: string }>("pick-folder").then(({ path }) => path && setFolder(path), (error) => setError(messageOf(error)))}>Choose…</button>}
-          <button className="chip" disabled={!folder.trim()}>Install</button>
-        </form>
+    <div className="plugins">
+      <h2>Plugins</h2>
+      <p>A plugin runs sealed off: no files, no web and no agents, except what you allow here.</p>
+      {error && <p className="err" role="alert">{error}</p>}
+      <div className="pick">
+        {plugins.map((one) => (
+          <section key={one.id}>
+            <label className="on"><input type="checkbox" checked={one.enabled} onChange={() => void call(`${one.id}/set`, { enabled: !one.enabled })} /><span><b>{one.name}</b> {one.version}<small>{one.description} It opens every box whose name ends in {one.opens.join(", ")}.</small></span></label>
+            {one.wants.map((want) => (
+              <div className="want" key={want.name}>
+                <label><input type="checkbox" checked={want.on} disabled={!one.enabled || !want.address} onChange={() => void call(`${one.id}/set`, { want: { name: want.name, on: !want.on } })} /><span>{want.why}<small>{want.address ? `${hostOf(want.address)} learns ${want.learns}` : `Needs the address of a service. It learns ${want.learns}`}</small></span></label>
+                <details><summary>Service</summary>
+                  <form onSubmit={(event) => { event.preventDefault(); const data = new FormData(event.currentTarget); const key = String(data.get("key") ?? ""); void call(`${one.id}/set`, { want: { name: want.name, address: String(data.get("address")), ...(key ? { key } : {}) } }); }}>
+                    <input name="address" key={want.address} defaultValue={want.address} placeholder="https://…" aria-label={`Address for: ${want.why}`} autoComplete="off" spellCheck={false} />
+                    {want.needsKey && <input name="key" type="password" placeholder={want.hasKey ? "Key is saved" : "Key"} aria-label={`Key for: ${want.why}`} autoComplete="off" />}
+                    <button className="chip">Save</button>
+                  </form>
+                </details>
+              </div>
+            ))}
+            <button className="lk" onClick={() => void call(`${one.id}/remove`)}>Remove the plugin</button><small> What it made stays on your canvases.</small>
+          </section>
+        ))}
+        {!plugins.length && <p>There are none yet.</p>}
       </div>
+      <form className="addp" onSubmit={(event) => { event.preventDefault(); if (folder.trim()) void call("add", { folder }).then((done) => done && setFolder("")); }}>
+        <input name="folder" value={folder} onChange={(event) => setFolder(event.target.value)} placeholder="Folder of a plugin" aria-label="Folder of a plugin" autoComplete="off" spellCheck={false} />
+        {HERE && <button type="button" className="chip" onClick={() => void post<{ path?: string }>("pick-folder").then(({ path }) => path && setFolder(path), (error) => setError(messageOf(error)))}>Choose…</button>}
+        <button className="chip" disabled={!folder.trim()}>Install</button>
+      </form>
     </div>
   );
 }

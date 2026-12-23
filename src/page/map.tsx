@@ -936,7 +936,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
   useEffect(() => {
     if (!chosen.length || covered) return;
     const key = (event: KeyboardEvent) => {
-      if ((event.target as Element).closest?.("input, textarea, select, [contenteditable]")) return;
+      if ((event.target as Element).closest?.("dialog, input, textarea, select, [contenteditable]")) return;
       if (event.key === "Escape") setGroup(new Set());
       else if (event.key === "Delete" || event.key === "Backspace") latestRemove.current();
       else return;

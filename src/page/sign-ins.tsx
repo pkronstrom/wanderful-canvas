@@ -1,22 +1,17 @@
-import { useEffect, useState } from "react";
+import { type Dispatch, type SetStateAction, useState } from "react";
 import type { ModelsState } from "../shared.ts";
 import { messageOf, post } from "./api.ts";
-import { Icon } from "./parts.tsx";
 
 export const Gone = () => <main className="hin"><h1>Wanderful was restarted</h1><p>Run <code>wanderful</code> again to open this page.</p></main>;
 
-export function SignIns({ state, setState, reload, close }: { state?: ModelsState; setState: (state: ModelsState) => void; reload: () => void; close?: () => void }) {
+export function SignIns({ state, setState }: { state: ModelsState; setState: Dispatch<SetStateAction<ModelsState | undefined>> }) {
   const [error, setError] = useState<string>();
-  const [url, setUrl] = useState<string>();
-  const pending = !!state?.signIn.pending;
-  useEffect(() => {
-    if (!pending && !url) return;
-    const timer = setInterval(reload, 1500);
-    return () => clearInterval(timer);
-  }, [pending, url, reload]);
-  useEffect(() => {
-    if (state?.signIn.openai === "plan" || state?.signIn.failed) setUrl(undefined);
-  }, [state?.signIn.openai, state?.signIn.failed]);
+  const start = () => {
+    setError(undefined);
+    post<{ url: string }>("sign-in/openai/plan").then((pending) => {
+      setState((old) => old && { ...old, signIn: { ...old.signIn, pending, failed: undefined } });
+    }, (error) => setError(messageOf(error)));
+  };
   const send = (path: string, body?: unknown) => {
     setError(undefined);
     return post<ModelsState>(path, body).then((next) => { setState(next); return true; }, (error) => { setError(messageOf(error)); return false; });
@@ -31,15 +26,15 @@ export function SignIns({ state, setState, reload, close }: { state?: ModelsStat
       <button className="chip">{secret ? "Save" : "Connect"}</button>
     </form>
   );
-  const signIn = state?.signIn ?? {};
+  const { signIn } = state;
   const out = (who: string) => <button className="chip" onClick={() => send(`sign-in/${who}/out`)}>Sign out</button>;
-  const address = url ?? signIn.pending?.url;
+  const address = signIn.pending?.url;
   return (
     <section className="signs" aria-label="Sign-ins">
-      <header><h2>Sign-ins</h2>{close && <button className="ib" onClick={close} aria-label="Close"><Icon name="close" /></button>}</header>
+      <h2>Sign-ins</h2>
       <div><h3>OpenAI</h3>{signIn.openai ? <p>{signIn.openai === "plan" ? "Signed in with ChatGPT" : "Using an API key"} {out("openai")}</p> : <>
         {address ? <p><a className="chip pri" href={address} target="_blank" rel="noopener noreferrer">Open the ChatGPT sign-in page</a></p>
-          : <p><button className="chip pri" onClick={() => { setError(undefined); post<{ url: string }>("sign-in/openai/plan").then(({ url }) => setUrl(url), (error) => setError(messageOf(error))); }}>Sign in with ChatGPT</button></p>}
+          : <p><button className="chip pri" onClick={start}>Sign in with ChatGPT</button></p>}
         {field("sign-in/openai/key", "key", "Or an OpenAI API key", true)}</>}</div>
       <div><h3>Claude</h3>{signIn.anthropic ? <p>Using an API key {out("anthropic")}</p> : field("sign-in/anthropic/key", "key", "Anthropic API key", true)}</div>
       <div><h3>Local models</h3>{signIn.local ? <p><code>{signIn.local.address}</code> {out("local")}</p> : field("sign-in/local", "address", "http://127.0.0.1:8899/v1", false)}{signIn.local?.error && <p className="err">{signIn.local.error}</p>}</div>

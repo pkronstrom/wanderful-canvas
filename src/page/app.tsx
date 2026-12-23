@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Choice, Place, ProjectInfo, ProjectListItem } from "../shared.ts";
 import { get, messageOf, post, postAgain, SignedOut } from "./api.ts";
@@ -6,6 +6,7 @@ import { followKeyboard, HERE, readLook, showLook } from "./look.ts";
 import { Icon } from "./parts.tsx";
 import { PlaceChoice } from "./place.tsx";
 import { ProjectView } from "./project.tsx";
+import { Settings, useSettings, useSettingsShortcut } from "./settings.tsx";
 import { Gone } from "./sign-ins.tsx";
 
 const projectInAddress = () => new URLSearchParams(location.hash.slice(1)).get("project");
@@ -39,7 +40,11 @@ function Home() {
   const [gone, setGone] = useState(false);
   /** The folder that was clicked, until its canvas is there. */
   const [opening, setOpening] = useState<string>();
-  const fail = (error: unknown) => (error instanceof SignedOut ? setGone(true) : setError(messageOf(error)));
+  const fail = useCallback((error: unknown) => (error instanceof SignedOut ? setGone(true) : setError(messageOf(error))), []);
+  const [settings, setSettings] = useState(false);
+  const openSettings = useCallback(() => setSettings(true), []);
+  useSettingsShortcut(openSettings);
+  const preferences = useSettings(fail, settings);
   useEffect(() => {
     document.title = "Wanderful";
     let asking = false;
@@ -86,7 +91,11 @@ function Home() {
   if (gone) return <Gone />;
   return (
     <main className="hin">
-      <h1>What do you want to look into?</h1>
+      <header className="home-title">
+        <h1>What do you want to look into?</h1>
+        <button className="ib" aria-haspopup="dialog" aria-keyshortcuts="Meta+, Control+," aria-label="Settings" title="Settings" onClick={(event) => { event.currentTarget.focus(); openSettings(); }}><Icon name="cog" /></button>
+      </header>
+      {settings && <Settings preferences={preferences} close={() => setSettings(false)} />}
       <form className="hs" onSubmit={(event) => { event.preventDefault(); void start(about); }}>
         <input name="about" value={about} onChange={(event) => setAbout(event.target.value)} placeholder="Ask something, and it becomes a canvas" aria-label="First question" autoFocus={HERE} />
         <button className="chip pri" disabled={starting}>{about.trim() ? "Ask" : "Empty canvas"}</button>

@@ -59,7 +59,7 @@ pre{margin:0;padding:8px 10px;background:var(--soft2);border-radius:3px;overflow
 .cp textarea{flex:1;min-width:0;resize:none;border:1px solid var(--line);background:var(--field);padding:6px 9px;font-size:calc(14px*var(--text));line-height:1.4}
 .go{padding:0;width:34px;height:34px;display:grid;place-items:center;background:var(--fill);color:var(--on);flex:none}.go:hover:not(:disabled){background:var(--fill2)}.go.stop{background:var(--paper);color:var(--ink);border:1px solid var(--line)}
 .signs{flex:none;max-height:60%;overflow:auto;background:var(--soft2);border-bottom:1px solid var(--line);padding:12px max(16px,calc((100% - 640px)/2))}
-.signs header{display:flex;justify-content:space-between;align-items:center}.signs h2{font-size:calc(14px*var(--text));margin:0}.signs h3{font-size:calc(13px*var(--text));font-weight:500;margin:0;width:110px;flex:none;line-height:30px}
+.signs h2{font-size:calc(14px*var(--text));margin:0}.signs h3{font-size:calc(13px*var(--text));font-weight:500;margin:0;width:110px;flex:none;line-height:30px}
 .signs>div{display:flex;flex-wrap:wrap;gap:6px 10px;padding:8px 0;border-top:1px solid var(--hair)}.signs p{margin:0}.signs form{display:flex;gap:6px;flex:1 1 260px}.signs form input{flex:1}.ib{width:28px;height:28px;display:grid;place-items:center}
 
 #bar .cog{display:grid;place-items:center;width:32px;padding:0}#bar .cog .i{width:16px;height:16px;stroke-width:1.3}#bar .cog[aria-expanded=true]{background:#ffffff1f}[data-theme=minimal] #bar .cog[aria-expanded=true]{background:var(--soft)}
@@ -163,7 +163,27 @@ button,.stage{-webkit-tap-highlight-color:transparent}button{touch-action:manipu
 /* Scroll bars: thin, without a track. */
 ::-webkit-scrollbar{width:7px;height:7px}::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:none}::-webkit-scrollbar-thumb{background:var(--line);border-radius:4px;border:2px solid transparent;background-clip:padding-box}::-webkit-scrollbar-thumb:hover{border-width:1px;background-color:var(--lit)}
 @supports not selector(::-webkit-scrollbar){*{scrollbar-width:thin;scrollbar-color:var(--line) transparent}}
-.size{display:inline-flex;align-items:center;gap:4px}.menu .size{flex:none;overflow:visible}.menu .size .chip{min-width:34px;justify-content:center}
+/* Settings. The title and section list stay in reach while the forms scroll. */
+.home-title{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}.home-title .ib,.settings .ib{width:32px;height:32px}.home-title .i,.settings .ib .i{width:16px;height:16px}
+.open-settings{display:flex;align-items:center;gap:8px;width:100%;margin-top:8px;padding:8px;border-top:1px solid var(--hair)}.open-settings:hover{background:var(--soft)}.open-settings kbd{margin-left:auto;font:inherit;color:var(--mut)}
+html:has(.settings[open]){overflow:hidden}.settings{margin:auto;padding:0;width:min(740px,94vw);height:min(540px,86dvh);max-width:none;max-height:none;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:10px;box-shadow:0 16px 64px #0003;overflow:hidden}.settings::backdrop{background:#10182052}
+.preferences{display:grid;grid-template-columns:23% minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);height:100%}
+.preferences>header{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;padding:10px 14px 10px 22px;border-bottom:1px solid var(--hair)}.settings h1{margin:0;font-size:calc(17px*var(--text))}
+.preferences nav{display:flex;flex-direction:column;gap:4px;overflow:auto;padding:16px 10px;background:var(--soft2);border-right:1px solid var(--hair)}
+.preferences nav button{flex:none;padding:9px 12px;text-align:left;border-radius:5px;color:var(--mut)}.preferences nav button:hover{color:var(--ink);background:var(--paper)}.preferences nav [aria-current]{background:var(--soft);color:var(--deep);font-weight:600}
+.preferences-body{padding:22px 26px 32px;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere}.settings h2{font-size:calc(15px*var(--text));margin:0 0 12px}.settings p{margin:0 0 12px}.settings small{font-size:calc(12px*var(--text));color:var(--mut)}
+.settings select{min-width:0;max-width:65%;min-height:30px;padding:2px 6px;border:1px solid var(--line);background:var(--field)}.settings input[type=checkbox]{flex:none;width:16px;height:16px;margin:0;accent-color:var(--fill)}
+.appearance>*,.helpers label{display:flex;align-items:center;gap:10px}.appearance>:not(h2){min-height:48px;padding:8px 0;border-top:1px solid var(--hair)}.appearance :is(select,.size){margin-left:auto}.appearance label{cursor:pointer}
+.size{display:inline-flex;align-items:center;gap:4px}.size .chip{min-width:36px;justify-content:center}.size output{min-width:4em;text-align:center;font-variant-numeric:tabular-nums}
+.settings .signs{padding:0;background:none;max-height:none;overflow:visible;border:0}.settings .signs p{margin:0}.settings .signs form{min-width:0}.settings .signs h3{width:8em}
+.helpers{margin-top:24px}.helpers section,.plugins section{padding:12px 0;border-top:1px solid var(--hair)}.helpers label{padding:4px 0}.helpers label span{flex:1}.helpers small{display:block}
+.plugins .pick{overflow:visible}.plugins small{display:block}.plugins section>small{display:inline}.plugins .pick label{align-items:flex-start;padding:5px 0}.plugins .pick label input{margin-top:2px}.plugins .want{margin-left:24px}.plugins details{margin:0 0 8px 24px}.plugins summary{cursor:pointer;color:var(--deep)}.plugins form{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.plugins form input{flex:1 1 180px}
+@media(max-width:640px),(pointer:coarse) and (max-height:500px){
+.settings{width:100%;height:var(--page,100dvh);margin:0;border:0;border-radius:0;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.preferences{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr)}.preferences>header{padding:6px 10px 6px 16px}.preferences nav{flex-direction:row;padding:6px 10px;border:0;border-bottom:1px solid var(--hair)}.preferences nav button{flex:1 0 auto;text-align:center;padding:8px}.preferences-body{padding:18px 16px 32px}
+.appearance>div{flex-wrap:wrap}.plugins .want{margin-left:0}
+}
+@media(pointer:coarse){.settings :is(select,input:not([type=checkbox])),.preferences nav button,.open-settings{min-height:40px}.settings .ib,.home-title .ib{width:40px;height:40px}}
 /* The question field in a box: one slim line. The paperclip comes with the focus or the pointer, the arrow with the first letter. */
 .node:not(.draft) .cp{padding:1px 22px 1px 3px;gap:2px;align-items:center;border-top-color:var(--hair)}
 .node:not(.draft) .cp textarea{padding:3px 8px;border-color:transparent;background:none;outline:0}
@@ -269,10 +289,10 @@ button,.stage{-webkit-tap-highlight-color:transparent}button{touch-action:manipu
 /* Boxes that a plugin shows, and the settings of plugins */
 .pl{position:relative;display:flex;flex-direction:column;flex:1 1 auto;min-height:0}.pl iframe{display:block;flex:1 1 auto;width:100%;min-height:0;aspect-ratio:4/3;border:0;background:var(--paper);pointer-events:none}.node.item[style*="height"] .pl iframe{aspect-ratio:auto}.pl.large{flex:1 1 0}.pl.large iframe{aspect-ratio:auto;pointer-events:auto}
 .pa{flex:none;padding:8px 16px calc(8px + env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--paper)}.pa>div{display:flex;gap:8px}.pa input{flex:1;min-width:0;height:32px;padding:0 9px}.pa p{margin:4px 0 0;color:var(--mut);font-size:calc(12px*var(--text))}.pa pre{max-height:180px;overflow:auto;margin:0 0 8px;padding:8px;background:var(--soft2);white-space:pre-wrap}
-.ps.sheet{width:min(560px,calc(100% - 24px));align-items:stretch;text-align:left}.ps:focus{outline:none}.ps .pick,.ps .addp{width:100%;max-width:none}.ps header{display:flex;align-items:center;justify-content:space-between}.ps section{padding:10px 0;border-top:1px solid var(--hair)}.ps small{display:block;color:var(--mut)}.ps section>small{display:inline}.ps .pick label{align-items:flex-start;padding:4px 0}.ps .pick label input{margin-top:3px;flex:none}.ps .want{margin-left:24px}.ps details{margin:0 0 6px 23px;font-size:calc(12px*var(--text))}.ps details form,.addp{display:flex;flex-wrap:wrap;gap:6px;margin-top:5px}.ps form input{flex:1 1 180px;min-width:0;height:30px;padding:0 8px}
-@media(pointer:coarse){.pa input,.ps form input{height:40px}}
-.binned{overflow:auto;min-height:0}.binned section>div{display:flex;align-items:center;gap:8px;padding:4px 0}.binned section span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ps.sheet>.acts{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.ps.sheet>.acts span{flex:1 1 220px}.ps.sheet>section>label{display:flex;align-items:center;gap:8px;padding:4px 0}.ps.sheet>section>label>span{flex:1}.ps.sheet>section select{max-width:60%}
-.cm [role=group]+[role=group]{margin-top:4px;padding-top:4px;border-top:1px solid var(--hair)}.more .i{stroke-width:2.4;stroke-linecap:round}.ps.sheet>section>small{display:block}
+@media(pointer:coarse){.pa input{height:40px}}
+.ps.sheet{width:min(560px,calc(100% - 24px));align-items:stretch;text-align:left}.ps:focus{outline:none}.ps header{display:flex;align-items:center;justify-content:space-between}.ps section{padding:10px 0;border-top:1px solid var(--hair)}
+.binned{overflow:auto;min-height:0}.binned section>div{display:flex;align-items:center;gap:8px;padding:4px 0}.binned section span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ps.sheet>.acts{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.ps.sheet>.acts span{flex:1 1 220px}
+.cm [role=group]+[role=group]{margin-top:4px;padding-top:4px;border-top:1px solid var(--hair)}.more .i{stroke-width:2.4;stroke-linecap:round}
 .node.on .hd :is(.more,.rm){width:22px;opacity:1;margin:0}@media(pointer:coarse){.node.on .hd .more{width:36px}}
 .med .sum .ans{font-size:inherit;line-height:1.45}.med .sum .ans p{margin:0}
 

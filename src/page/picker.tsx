@@ -8,7 +8,7 @@ const LEVELS: Record<Thinking, string> = { off: "No thinking", minimal: "Thinkin
 const keyOf = (model: { provider: string; modelId: string }) => `${model.provider}/${model.modelId}`;
 
 /** Which model does each small job. They are chosen by themselves, and shown so that the user knows. */
-export function HelperModels({ state, pick, close }: { state: ModelsState; pick(helpers: Helpers): void; close(): void }) {
+export function HelperModels({ state, pick }: { state: ModelsState; pick(helpers: Helpers): void }) {
   const { helpers } = state;
   const { on, models, check = {}, search } = helpers;
   const providers = [...new Set(state.models.map((model) => model.provider))];
@@ -26,12 +26,13 @@ export function HelperModels({ state, pick, close }: { state: ModelsState; pick(
   const by = (job: string, all: Record<string, string>, set: (all: Record<string, string>) => void) => providers.map((provider) =>
     one(job, provider, all[provider], (id) => { const { [provider]: _, ...others } = all; set(id ? { ...others, [provider]: id } : others); }));
   return (
-    <Sheet title="Helper models" close={close}>
+    <section className="helpers">
+      <h2>Helper models</h2>
       <p>Small, fast models do these jobs. Which one depends on the provider that a conversation uses.</p>
       <section><b>Judging commands in Auto</b>{by("Judging commands", check, (check) => pick({ ...helpers, check }))}</section>
       <section><b>Searching the web</b>{providers.includes("openai") ? one("Searching the web", "openai", search, (search) => pick({ ...helpers, search })) : <small>Needs the sign-in for OpenAI.</small>}</section>
       <section><label><input type="checkbox" name="summaries" checked={on} onChange={() => pick({ ...helpers, on: !on })} /><b>Summing up collapsed conversations</b></label>{on && by("Summing up", models, (models) => pick({ ...helpers, models }))}</section>
-    </Sheet>
+    </section>
   );
 }
 
