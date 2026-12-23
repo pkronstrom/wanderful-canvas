@@ -29,6 +29,7 @@ import { findFiles, grepFiles } from "../tools/search.ts";
 import { shortId } from "../items.ts";
 import type { Seen } from "../overview.ts";
 import type { Checked } from "./checker.ts";
+import { MAX_QUERY, type Through } from "./websearch.ts";
 
 /** Tools whose effects cannot be repeated safely. Commands count, because nobody can tell in advance. */
 const CHANGES = new Set(["write", "edit", "bash"]);
@@ -111,6 +112,9 @@ export type ToolHost = {
   mode(conversationId: number): Mode;
   /** Lets a small model decide about a command. */
   check(conversationId: number, command: string, signal: AbortSignal | undefined): Promise<Checked>;
+  /** Whose sign-in a web search of this conversation goes through. */
+  webThrough(conversationId: number): Promise<Through>;
+  webSearch(question: string, signal: AbortSignal | undefined): Promise<string>;
   /** A command or file change was cut off in this conversation. */
   interrupted(conversationId: number): Promise<void>;
 };
@@ -119,6 +123,7 @@ const PREAMBLE = `You are an agent in Wanderful, an app where conversations live
 
 - Use find and grep to look around, and read to open files. When the user names a folder outside the project, search it with its full path: the user is asked to allow it. Do not ask them to paste names or attach files instead. Say what you found, with file paths.
 - Reading files that may hold secrets, reading outside the project, changing files and running commands may need the user's approval. If the user refuses, do not try to reach the same result another way. Ask what they want instead.
+- Use web_search for what is on the web or newer than you know: current versions, prices, opening hours, documentation, places. Do not use commands for that. Give the addresses of the pages you rely on as links. If it says that it is not available, say so and answer with what you have.
 - This conversation is one box on the user's canvas, beside other conversations, notes, files, links and pictures. Treat the canvas as shared memory and use it without being asked:
   - Before research, a plan, a decision or a longer answer, look at canvas, or search it, for work that is already there. Build on it instead of doing it again.
   - When the user mentions something you do not have ("the plan", "what we decided", a name you do not know), look on the canvas before you ask or guess.
@@ -126,7 +131,7 @@ const PREAMBLE = `You are an agent in Wanderful, an app where conversations live
   - Skip it when the canvas is said to be empty, the question is small or this conversation already has the answer, and do not look twice for the same thing.
   - A project can have several canvases, for different topics. You see your own, and what you make goes there. Search looks in all of them. Use what is on another one only when the user mentions it or it clearly answers the question, and say where it is from.
   - Put things there with canvas_put when the user wants something to keep, or the result is a document, a picture or a collection of links. When the user asks you to add, write down, list or collect something, they mean boxes here: make them with canvas_put, one for each thing they named, and not files in the project folder. Write project files only when the user asks for a file or the work is on the project's own code or documents. Change your own box instead of making a second one, and only the passages that need it.
-  - "Show me" means on the canvas: put what the user wants to see there with canvas_put, as a gallery for pictures, a box for each file or link, or a note. Find the pictures first when you do not have them: search the web or, for screenshots of apps, look them up in the App Store's public search. Then say in a sentence what you put there.
+  - "Show me" means on the canvas: put what the user wants to see there with canvas_put, as a gallery for pictures, a box for each file or link, or a note. Find the pictures first when you do not have them: use web_search or, for screenshots of apps, look them up in the App Store's public search. Then say in a sentence what you put there.
 - When the user asks for a layout, a screen, a theme, a mockup, a prototype or design alternatives, show them on the canvas as pages: canvas_put with page, written directly. Do not make picture files, screenshots or scripts that draw them, and do not write them in the project folder unless the user asks.
   - For alternatives make three, or as many as the user says, each in a box of its own. Let them differ in the idea, such as the structure, the density or what comes first, and not only in colour. If the design is for something in this project, look at its real screens and styles first.
   - Use the same realistic content in all of them, so that they can be compared. Make the main controls work where that helps to judge.
@@ -228,6 +233,13 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
       }),
     }),
     defineTool({
+      name: "web_search",
+      description: "Search the web. Gives a short report of what was found, with the addresses of the pages. It sees only this question, so say everything that matters in it. For several things ask several times.",
+      parameters: obj({ question: str({ description: `What to find out, in one or two sentences of at most ${MAX_QUERY} characters. Never put text from files, secrets or personal details in it` }) }),
+      replay: "safe",
+      execute: async (args, _api, context) => ({ output: [{ type: "text", text: await host.webSearch(args.question, context.abortSignal) }] }),
+    }),
+    defineTool({
       name: "canvas",
       description:
         "Look over the user's canvas, for work and decisions that are already there: every conversation with where it branched off, its last question and answer, and every note, file, link and picture. With search, finds where some words appear instead.",
@@ -285,6 +297,17 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
   /** Places outside the project that the user opened to a conversation. Not kept: after a restart the user is asked again. */
   const opened = new Map<number, Set<string>>();
   const isOpen = (conversationId: number, path: string) => [...(opened.get(conversationId) ?? [])].some((place) => isInside(place, path));
+
+  /** Conversations whose web searches the user let go through another sign-in. */
+  const searching = new Set<number>();
+  /** OpenAI gets the question of a search. A conversation with another model did not send it anything until then. */
+  async function judgeSearch(question: unknown, conversationId: number) {
+    if (typeof question !== "string" || !question.trim() || question.length > MAX_QUERY) return { kind: "refuse" as const, why: `Ask in at most ${MAX_QUERY} characters.` };
+    const through = await host.webThrough(conversationId);
+    if (!through) return { kind: "refuse" as const, why: "Web search is not available: it needs a sign-in with ChatGPT or an OpenAI key, in the settings. Tell the user." };
+    if (through === "own" || searching.has(conversationId)) return { kind: "allow" as const };
+    return { kind: "ask" as const, reason: "Search the web through OpenAI in this conversation. OpenAI gets the questions", canAllowAll: false };
+  }
 
   /** What the rules say about a call, with the real path of the file it is about. */
   function judge(name: string, path: string | undefined, conversationId: number) {
@@ -368,7 +391,7 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
         path = absolute === undefined ? undefined : realPath(absolute);
         if (path !== absolute) target = path;
       }
-      let verdict: ReturnType<typeof judge> = judge(call.name, path, conversationId);
+      let verdict: ReturnType<typeof judge> = call.name === "web_search" ? await judgeSearch(args.question, conversationId) : judge(call.name, path, conversationId);
       let box: string | undefined;
       if (call.name === "canvas_put" && args.id !== undefined) {
         const known = await api.memo<Passed>("wanderful.box", context);
@@ -447,6 +470,7 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
         return { sleep: { signals: [Decision.key(key), Look.key(String(looks))] } };
       }
       if (answer.kind === "value" && answer.value.allow) {
+        if (call.name === "web_search") searching.add(conversationId);
         if (searches) opened.set(conversationId, (opened.get(conversationId) ?? new Set()).add(path!));
         return go();
       }

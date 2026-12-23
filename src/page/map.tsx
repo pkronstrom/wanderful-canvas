@@ -599,7 +599,14 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     ]);
     const open = layouts.get(id)?.open ?? true;
     const fold: Choice = { label: open ? "Collapse" : "Expand", icon: "chev", run: () => act.arrange([{ ...layouts.get(id), id, open: !open }]) };
+    // A question can go along with boxes, but not with other conversations.
+    const asked = chosen.filter((one) => items.some((item) => item.id === one));
     if (group.size > 1 && group.has(id)) return choose(`${group.size} boxes`, [
+      asked.length > 0 && { label: asked.length === 1 ? "Ask about the chosen box" : `Ask about these ${asked.length}${asked.length < group.size ? " boxes, without the conversations" : " boxes"}`, icon: "chat", run: () => {
+        const all = asked.map((one) => latest.current.get(one)!);
+        addBlank(undefined, { x: Math.max(...all.map((one) => one.x + one.w)) + 110, y: Math.min(...all.map((one) => one.y)) }, asked);
+        setGroup(new Set());
+      } },
       { label: "Fit to the screen", icon: "full", run: () => fit(chosen.map((one) => latest.current.get(one)!)) },
       { label: "Tidy", icon: "tidy", run: () => tidyChosen() },
       { label: "Align left", run: () => together(align(chosenRects(), "x")) },

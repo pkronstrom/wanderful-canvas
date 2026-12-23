@@ -14,6 +14,7 @@ import { fileName } from "./canvas/names.ts";
 import { Engine, ENGINE_VERSION, type Live, projectInstructions } from "./engine/index.ts";
 import { check } from "./engine/checker.ts";
 import { summarise } from "./engine/summary.ts";
+import { searchesThrough, searchWeb } from "./engine/websearch.ts";
 import type { Models } from "./engine/models.ts";
 import { type BoxChange, type Passed, type Put, type WebPicture, REFUSED, type Waiting } from "./engine/tools.ts";
 import { compose, Files, give, giveName, type Given, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf, isHtml, isPdf, pageWidth } from "./items.ts";
@@ -165,6 +166,8 @@ export class Project {
             if (!row?.model) return { allow: false, why: "There is no model to check it with." };
             return check(models, { model: row.model, root: realPath(info.path), command, ...project!.told(row) }, signal);
           },
+          webThrough: async (id) => Project.web.through(models, byEngine(id)?.model?.provider ?? ""),
+          webSearch: (question, signal) => Project.web.search(models, question, signal),
           interrupted: async (id) => {
             const row = byEngine(id);
             if (row) await project!.setMode(row, "ask");
@@ -729,6 +732,8 @@ export class Project {
   /** Reads what is behind an address. Tests put their own here. */
   static reader: (address: string) => Promise<Readable> = (address) => readLink(address);
   private reader = Project.reader;
+  /** Searches the web for agents. Tests put their own here. */
+  static web = { through: searchesThrough, search: searchWeb };
   static still: (id: string) => Promise<Uint8Array> = stillOf;
   private still = Project.still;
 
