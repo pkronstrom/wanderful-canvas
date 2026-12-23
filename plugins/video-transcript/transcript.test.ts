@@ -10,8 +10,27 @@ const link = (address: string, answers: Answer[], may = ["youtube", "yle"]) => {
 
 test("a YouTube video becomes its transcript, from the captions in its own language", async () => {
   const found = await link("https://youtu.be/abcdefghijk", [{ printed: info(), files: [{ name: "video.fi-orig.json3", text: "{}" }, { name: "video.en.json3", text: captions }] }, { printed: info(), files: [{ name: "video.fi.json3", text: captions }] }]);
-  expect(found).toEqual({ title: "Ponds", text: "# Ponds\n\nGarden · 1:01:40\nhttps://www.youtube.com/watch?v=abcdefghijk\n\n## Start\n\n[0:01](https://youtu.be/abcdefghijk?t=1) Hello there still \\*here\\*\n\n## End\n\n[1:05](https://youtu.be/abcdefghijk?t=65) the end\n" });
+  expect(found).toEqual({ title: "Ponds", text: "# Ponds\n\nGarden · 1:01:40\nCaptions: fi\nhttps://www.youtube.com/watch?v=abcdefghijk\n\n## Start\n\n[0:01](https://youtu.be/abcdefghijk?t=1) Hello there still \\*here\\*\n\n## End\n\n[1:05](https://youtu.be/abcdefghijk?t=65) the end\n" });
   expect(asked).toEqual([["youtube", { language: "en" }], ["youtube", { language: "fi" }]]);
+});
+
+test("it says when a machine made the captions of YouTube", async () => {
+  const found = await link("https://youtu.be/abcdefghijk", [{ printed: info({ subtitles: {} }), files: [{ name: "video.fi-orig.json3", text: captions }] }]);
+  expect(found!.text).toContain("\nCaptions: fi, made by a machine from the sound. Names and numbers in them can be wrong\nhttps://www.youtube.com/");
+  expect(found!.sound).toBeUndefined();
+});
+
+const NONE = "It has no captions. What is said in it is not here, unless there is a part “What is said” below. The user can make that with “Transcribe” in the box.";
+test("without captions, the facts are there and the sound is offered", async () => {
+  const tube = await link("https://youtu.be/abcdefghijk", [{ printed: info({ subtitles: {}, automatic_captions: {} }), files: [] }]);
+  expect(tube).toEqual({ title: "Ponds", text: `# Ponds\n\nGarden · 1:01:40\n${NONE}\nhttps://www.youtube.com/watch?v=abcdefghijk\n`, sound: { want: "sound" } });
+  const vimeo = await link("https://vimeo.com/123", [{ printed: about({ subtitles: {} }), files: [] }], all);
+  expect(vimeo!.sound).toEqual({ want: "vimeosound", values: { video: "123" } });
+  expect(vimeo!.text).toContain(`${NONE}\nhttps://vimeo.com/123\n\nAbout it:`);
+  expect((await link("https://dai.ly/x7tgad0", [{ printed: about({ subtitles: { "../x": [], "-o": [] } }), files: [] }], all))!.sound).toEqual({ want: "sound" });
+  const yle = await link("https://areena.yle.fi/1-77139163", [{ printed: "", files: [] }, { printed: '[{"episode_title":"Historia","description":"On *it*"}]', files: [] }], ["yle", "yleabout"]);
+  expect(yle).toEqual({ title: "Historia", text: `# Historia\n\nYle Areena\n${NONE.replace("captions", "subtitles")}\nhttps://areena.yle.fi/1-77139163\n\nAbout it: On \\*it\\*\n`, sound: { want: "ylesound" } });
+  for (const printed of ["", "[]", "[3]", "{}"]) expect((await link("https://areena.yle.fi/1-77139163", [{ printed: "", files: [] }, { printed, files: [] }], ["yle", "yleabout"]))!.title).toBe("Yle Areena");
 });
 
 test("which captions are best", () => {
@@ -28,7 +47,6 @@ test("which captions are best", () => {
 test("it says why there is no transcript", async () => {
   const at = "https://www.youtube.com/watch?v=abcdefghijk";
   await expect(link(at, [{ printed: "", files: [] }])).rejects.toThrow("could not read this video");
-  await expect(link(at, [{ printed: info({ subtitles: {}, automatic_captions: {} }), files: [] }])).rejects.toThrow("no captions");
   await expect(link(at, [{ printed: info({ subtitles: {} }), files: [{ name: "video.fi-orig.json3", text: "<html>" }] }])).rejects.toThrow("did not give the captions");
   await expect(link("https://areena.yle.fi/1-77139163", [{ printed: "", files: [{ name: "a.mkv", text: "x" }] }])).rejects.toThrow("no subtitles");
 });
@@ -46,7 +64,7 @@ test("subtitles of Yle, with what stands there twice only once", async () => {
   expect(readSubtitles("WEBVTT\r\n\r\n00:01.500 --> 00:02.000 align:left\r\nHei\r\n")).toEqual([{ at: 1, words: "Hei" }]);
   const files = [{ name: "Historia: Extra: 2026-10-26T00:01.swe.srt", text: srt.replaceAll("Boris", "Bo") }, { name: "Historia: Extra: 2026-10-26T00:01.fin.srt", text: srt }];
   const found = await link("https://areena.yle.fi/1-77139163", [{ printed: "", files }]);
-  expect(found).toEqual({ title: "Historia: Extra", text: "# Historia: Extra\n\nYle Areena\nhttps://areena.yle.fi/1-77139163\n\n8:47 Boris? - Hyvää päivää.\n\n1:09:00 \\# Me istumme\n" });
+  expect(found).toEqual({ title: "Historia: Extra", text: "# Historia: Extra\n\nYle Areena\nhttps://areena.yle.fi/1-77139163\n\n8:47 Boris? - Hyvää päivää.\n\n1:09:00 \\# Me istumme\n", sound: { want: "ylesound" } });
   expect(titleIn("2026-10-26T00:01.srt")).toBe("Yle Areena");
 });
 
@@ -72,7 +90,7 @@ test("TED: the facts first, and a heading for every five minutes when there are 
 
 test("Vimeo: by the number of the video, and it says when a machine made the captions", async () => {
   const found = await link("https://vimeo.com/channels/pond/123?x=1", [{ printed: about({ subtitles: { "en-x-autogen": [] } }), files: [] }, { printed: about(), files: [{ name: "video.en-x-autogen.vtt", text: vtt }] }], all);
-  expect(found!.text).toContain("Captions: en-x-autogen, made by a machine from the sound\nhttps://vimeo.com/123\n");
+  expect(found!.text).toContain("Captions: en-x-autogen, made by a machine from the sound. Names and numbers in them can be wrong\nhttps://vimeo.com/123\n");
   expect(asked).toEqual([["vimeo", { language: "en", video: "123" }], ["vimeo", { language: "en-x-autogen", video: "123" }]]);
 });
 
@@ -84,8 +102,6 @@ test("which addresses of the other sites are one video for everyone", () => {
 test("the other sites say why there is no transcript, and nothing odd breaks", async () => {
   const at = "https://dai.ly/x7tgad0";
   for (const printed of ["", "null", "[]", '{"title":3}']) await expect(link(at, [{ printed, files: [] }], all)).rejects.toThrow("could not read this video");
-  await expect(link(at, [{ printed: about({ subtitles: { "../x": [], "-o": [] } }), files: [] }], all)).rejects.toThrow("no captions");
-  await expect(link(at, [{ printed: about({ subtitles: [] }), files: [] }], all)).rejects.toThrow("no captions");
   await expect(link(at, [{ printed: about(), files: [] }, { printed: about(), files: [] }], all)).rejects.toThrow("could not be fetched");
   expect(await link(at, [], ["vimeo", "youtube"])).toBeUndefined();
   // Only one line far out in time must not make a heading for every five minutes before it.

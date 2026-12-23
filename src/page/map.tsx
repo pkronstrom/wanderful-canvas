@@ -25,6 +25,8 @@ import { EdgeDot, type Side } from "./edge-dot.tsx";
 import { canOpen } from "./found.tsx";
 import { FromFolder } from "./place.tsx";
 import { textChoice } from "./found.tsx";
+import { useService } from "./services.tsx";
+import { canHearAgain } from "./sound.tsx";
 import { DueContext, ITEM_WIDTH, ItemNode, PickFiles } from "./item.tsx";
 
 type Camera = { x: number; y: number; z: number };
@@ -77,6 +79,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
   history: { undo?: () => void; redo?: () => void };
 }) {
   const act = useCommands();
+  const { service } = useService();
   const due = useContext(DueContext);
   const project = state.project.id;
   /** Both show the controls of a box only when they are wanted, and beside it, so nothing shifts. */
@@ -739,6 +742,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
         ...conversations.filter((one) => item.attached.includes(one.id)).slice(0, 5).map((one): Choice => ({ label: `Disconnect from “${nameOf(one)}”`, icon: "close", run: () => act.attach([id], one.id, false) })),
       ], [
         textChoice(item) && { label: textChoice(item)!, icon: "file", run: () => act.readItem(id) },
+        service && canHearAgain(item) && { label: `Transcribe again with ${service.name}`, icon: "file", run: () => void act.hear(id, service.id) },
         ...copiesOf(item).map((what): Choice => ({ label: what.label, icon: "copy", reads: true, run: () => act.copy(what) })),
         !!item.file && { label: "Save a copy", icon: "file", reads: true, run: () => act.saveFile(item) },
       ], [

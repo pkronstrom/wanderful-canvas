@@ -86,6 +86,7 @@ Each want has `why` and `learns`, which the user sees: what it is for, and what 
 - **a web address**, `web`: starts with `https://` and a fixed name. `{gaps}` are filled by the plugin, `{key}` only by Wanderful. `true` means that
   the user gives an address. `every` is the least time between two requests, in milliseconds. The answer is JSON or a picture.
 - **a program**, `program` and `words`, only with `link.read`. See below.
+- **sound**, `"gives": "sound"`, only with `link.read`: a program that writes one file, or `"web": "any"`. See below.
 
 A manifest that names something unknown is not installed, and Settings says why.
 
@@ -189,6 +190,24 @@ card: {
   that begins with the site, and whole in full screen. A link of the card to that same address is left out.
 - Title and second line 200 characters, summary 400, label 30, value 80. More is cut, and a part that does not work is left out (`src/cards.ts`).
 
+**Sound.** When what is said can only be heard, offer the sound beside `title` and `text`. The box then has a button, “Transcribe”:
+
+```ts
+sound: { want: "sound", values: { address: "https://files.example.com/episode.mp3" } }
+```
+```json
+"sound": { "gives": "sound", "web": "any", "why": "Get the sound of an episode, to write down what is said", "learns": "which episode it is" },
+"video": { "gives": "sound", "program": "yt-dlp", "words": ["--output", "sound.%(ext)s", "--", "{address}"], "why": "…", "learns": "…" }
+```
+
+- The script only offers. It cannot ask for sound, and gets neither the sound nor its text. Nothing is fetched before the user presses.
+- `"web": "any"` takes the public address in the value `address`. Wanderful follows it only over https and only to public addresses, also when it leads
+  elsewhere, and takes nothing but sound or video. A program leaves exactly one file. At most 1 GB and 6 hours.
+- The user chooses in Settings which service hears it. A plugin does not choose one, and does not name one.
+- What is said comes below your text, under `## What is said`, and stays there when the link is read again. So write no such heading, and nothing
+  that becomes untrue then.
+- Offer it only when there is no written text, or when that covers a part.
+
 **Types.** A plugin that reads several kinds of links can name them, and Settings shows a switch for each:
 
 ```json
@@ -240,4 +259,4 @@ is off again, and one that attaches to something new, or that has another `readO
 
 ## Only ideas so far
 
-`look`, `sound.read`, `picture.make` and `web.search`, see `docs/plans/2026-12-23-plugin-packages-design.md`. Do not write plugins for these before they exist.
+`look`, `picture.make` and `web.search`, see `docs/plans/2026-12-23-plugin-packages-design.md`. Do not write plugins for these before they exist.

@@ -1,0 +1,11 @@
+# https://console.groq.com/docs/speech-to-text, read on 2026-12-23: 25 MB for each file, $0.04 an hour, at least 10 seconds each.
+kind   = "transcribe"
+name   = "Groq"
+api    = "openai"
+url    = "https://api.groq.com/openai/v1"
+model  = "whisper-large-v3-turbo"
+format = "verbose_json"
+key    = "groq"
+keys   = "https://console.groq.com/keys"
+price  = 0.04
+most   = 25

@@ -88,6 +88,10 @@ export type Item = {
   gives: "all" | "part" | "name";
   /** Its text is being fetched, or why that did not work. Not stored. */
   reading?: { problem?: string };
+  /** A plugin knows where its sound is. `host`: when it is behind an address. `said`: what is said is in the text already. */
+  sound?: SoundOffer & { said?: true };
+  /** Its sound is on the way to text, or stopped there. Not stored with the box. */
+  hearing?: Hearing;
   /** Its file in the canvas folder, or in the project for one that was there before. Links and empty notes have none. */
   path?: string;
   /** Wrong with its file. The last words that were read are kept. */
@@ -111,6 +115,13 @@ export type Item = {
   suggested?: boolean;
 };
 
+/** Sound that a plugin found behind a link: one of its `wants` that gives sound, with the values for it. Nothing is fetched before the user asks. */
+export type SoundOffer = { plugin: string; want: string; values: Record<string, string>; host?: string };
+/** `by`: the name of the service. `from`: the host that gives the sound. `done`: how much of this step, from 0 to 1. When it stopped or failed: how much was heard, and it can go on from there. */
+export type Hearing = { state: "waiting" | "getting" | "preparing" | "listening" | "stopped" | "failed"; by: string; from?: string; done?: number; problem?: string };
+/** A file with sound, such as a recording or a video. */
+export const isSound = ({ kind, file, title }: Pick<Item, "kind" | "file" | "title">) => kind === "file" && (/^(audio|video)\//i.test(file!.mime) || /\.(mp3|m4a|m4b|aac|wav|flac|ogg|oga|opus|aiff?|caf|amr|mp4|m4v|mov|mkv|webm|avi)$/i.test(title));
+
 /** Bytes of a file that a plugin can change. */
 export const MAX_DATA = 1_500_000;
 /** Bytes of a file that a plugin only reads. */
@@ -130,6 +141,8 @@ export type PluginWant = {
   name: string; why: string; learns: string; address?: string; needsKey: boolean; hasKey: boolean; on: boolean;
   /** `line`: the words it runs with. `found`: where it is, when it is installed. */
   program?: { name: string; line: string; found?: string };
+  /** It is asked only when the user wants the text of the sound. Without a program, from any public address. */
+  sound?: true;
 };
 /** One kind of link inside a plugin. `uses`: names of what it asks for. */
 export type PluginType = { id: string; name: string; shows: string; uses: string[]; on: boolean };
@@ -154,6 +167,22 @@ export type PluginInfo = {
 export type PluginDetail = { name: string; says?: string; code?: string };
 export type PluginOffer = { id: string; name: string; version: string; description: string; readme: string; does: string[]; details: PluginDetail[]; asks: string[]; installed: boolean; before?: string; news: string[] };
 export type PluginShelf = { folder: string; offers: PluginOffer[]; broken: { id: string; why: string; installed: boolean }[] };
+
+/** Where sound goes to become text: it stays on this Mac, goes to a computer in the house, or leaves it. */
+export type ServiceWhere = "mac" | "home" | "outside";
+/**
+ * One way to turn sound into text. `asks`: what a yes is for, and it is sent back with that. `line`: the program that is started, with all its
+ * words. `missing`: that program, when it is not installed. `answers`: whether a server is there now, and "other" when it does not name the model.
+ * `allowed`: the user said yes, and nothing of that has changed. `price`: dollars for an hour of sound. `hours`: the most in a month, of which `used` are gone.
+ */
+export type ServiceInfo = {
+  id: string; name: string; own: boolean; where: ServiceWhere; host: string; model: string; asks: string;
+  line?: string; missing?: string; answers?: "yes" | "other";
+  needsKey: boolean; hasKey: boolean; keys?: string; price?: number; hours?: number; used?: number;
+  allowed: boolean; chosen: boolean;
+};
+/** `folder`: where own ones are. `ffmpeg`: whether the program that cuts sound is there. */
+export type ServicesState = { services: ServiceInfo[]; broken: { file: string; why: string }[]; folder: string; sample: string; ffmpeg: boolean };
 
 /**
  * A folder with instructions for one kind of work, as the settings and the list behind "/" show it. `from`: this project, or the

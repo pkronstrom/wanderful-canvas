@@ -208,6 +208,20 @@ export class ModelAccess {
     this.failed = undefined;
   }
 
+  /** The key for a service at one host, such as one that turns sound into text. A key for models also counts, but only at the host that it is for. */
+  async serviceKey(host: string): Promise<string | undefined> {
+    const known = PROVIDERS.find(({ check }) => new URL(check.address).host === host);
+    const one = (await this.credentials.read(`service:${host}`)) ?? (known && (await this.credentials.read(known.id)));
+    return one?.type === "api_key" ? one.key : undefined;
+  }
+  /** Without a key, the one that is kept is forgotten. That for models stays. */
+  async setServiceKey(host: string, input: string | undefined): Promise<void> {
+    const key = input?.trim();
+    if (!key) return this.credentials.delete(`service:${host}`);
+    if (!/^[\x21-\x7e]+$/.test(key)) throw new Error("This does not look like a key. Copy it again.");
+    await this.credentials.modify(`service:${host}`, async () => ({ type: "api_key", key }));
+  }
+
   async signOut(provider: string): Promise<void> {
     if (provider !== "local") {
       this.unchecked.delete(provider);

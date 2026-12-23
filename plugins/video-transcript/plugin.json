@@ -2,7 +2,7 @@
   "api": 2,
   "id": "video-transcript",
   "name": "Video transcripts",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Puts what is said in a video from YouTube, Yle Areena, TED, Vimeo or Dailymotion in its box, as text that agents can read.",
   "attaches": [
     { "to": "link.read", "run": "dist/read.js", "for": ["youtube.com", "youtu.be", "areena.yle.fi", "arenan.yle.fi", "ted.com", "vimeo.com", "dailymotion.com", "dai.ly"] }
@@ -41,6 +41,33 @@
       ],
       "why": "Get the captions of videos from Vimeo, by way of its player, which needs no sign-in",
       "learns": "which video, as if you opened it"
+    },
+    "yleabout": {
+      "program": "yle-dl",
+      "words": ["--config", "/dev/null", "--latestepisode", "--showmetadata", "--", "{address}"],
+      "why": "Get the name and the description of a programme in Yle Areena that has no subtitles",
+      "learns": "which programme, as if you opened it"
+    },
+    "sound": {
+      "gives": "sound",
+      "program": "yt-dlp",
+      "words": ["--ignore-config", "--no-plugin-dirs", "--no-playlist", "--no-warnings", "--quiet", "--no-progress", "--no-cache-dir", "--match-filters", "!is_live", "--format", "bestaudio/worst[height>=240]/best", "--max-filesize", "1G", "--output", "sound.%(ext)s", "--", "{address}"],
+      "why": "Get the sound of a video from YouTube, TED or Dailymotion that has no captions, to write down what is said",
+      "learns": "which video, as if you watched it"
+    },
+    "vimeosound": {
+      "gives": "sound",
+      "program": "yt-dlp",
+      "words": ["--ignore-config", "--no-plugin-dirs", "--no-playlist", "--no-warnings", "--quiet", "--no-progress", "--no-cache-dir", "--match-filters", "!is_live", "--format", "bestaudio/worst[height>=240]/best", "--max-filesize", "1G", "--output", "sound.%(ext)s", "--", "https://player.vimeo.com/video/{video}"],
+      "why": "Get the sound of a video from Vimeo that has no captions, to write down what is said",
+      "learns": "which video, as if you watched it"
+    },
+    "ylesound": {
+      "gives": "sound",
+      "program": "yle-dl",
+      "words": ["--config", "/dev/null", "--latestepisode", "--sublang", "none", "--maxbitrate", "600", "-o", "sound.mkv", "--", "{address}"],
+      "why": "Get the sound of a programme in Yle Areena, to write down what is said",
+      "learns": "which programme, as if you listened to it"
     }
   }
 }

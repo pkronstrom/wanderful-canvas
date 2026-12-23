@@ -30,8 +30,8 @@ function profile(program: string, source?: string): string {
   ].join("\n");
 }
 
-/** What the script gave. Its card can be anything until `readCard` has seen it. */
-export type Said = { title: string; text: string; card?: unknown };
+/** What the script gave. Its card and its sound can be anything until `Plugins` has checked them. */
+export type Said = { title: string; text: string; card?: unknown; sound?: unknown };
 /** `over`: the script has ended, so nobody waits for this any more. */
 type Answers = (what: string, values: Record<string, unknown>, over: AbortSignal) => Promise<Answer>;
 
@@ -81,9 +81,9 @@ async function run(start: Start, answer: Answers): Promise<Said | undefined> {
     }
     if ("problem" in line) throw new UserError(String(line.problem).replace(/\s+/g, " ").slice(0, 300) || "It did not work.");
     if (!("done" in line)) return { done: undefined };
-    const { title, text, card } = (line.done ?? {}) as Partial<Said>;
+    const { title, text, card, sound } = (line.done ?? {}) as Partial<Said>;
     if (typeof title !== "string" || typeof text !== "string" || !text.trim()) throw new UserError("It gave no text.");
-    return { done: { title, text, ...(card !== undefined && { card }) } };
+    return { done: { title, text, ...(card !== undefined && { card }), ...(sound !== undefined && { sound }) } };
   };
   try {
     tell(start);

@@ -2,8 +2,8 @@
   "api": 2,
   "id": "podcast",
   "name": "Podcasts",
-  "version": "0.2.0",
-  "description": "Reads links to podcast episodes in Pocket Casts and Apple Podcasts: the show, the date, the length, the cover and the show notes, as a card.",
+  "version": "0.3.0",
+  "description": "Reads links to podcast episodes in Pocket Casts and Apple Podcasts: the show, the date, the length, the cover and the show notes, as a card. What is said can be written down from the sound.",
   "attaches": [
     { "to": "link.read", "run": "dist/read.js", "for": ["pca.st", "pocketcasts.com", "podcasts.apple.com"] }
   ],
@@ -34,6 +34,12 @@
       "words": ["--ignore-config", "--no-plugin-dirs", "--no-playlist", "--no-warnings", "--skip-download", "--dump-single-json", "--", "{address}"],
       "why": "Get the show, the date, the length and the show notes of an episode in Apple Podcasts",
       "learns": "which episode it is, as if you opened it"
+    },
+    "sound": {
+      "gives": "sound",
+      "web": "any",
+      "why": "Get the sound of an episode, to write down what is said",
+      "learns": "which episode it is, as if you listened to it. So do those that count listeners for the show"
     }
   }
 }

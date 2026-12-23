@@ -65,11 +65,11 @@ function readPrinted(printed) {
   try {
     raw = JSON.parse(printed);
   } catch {}
-  const { title, series, timestamp, duration, description } = object(raw);
+  const { title, series, timestamp, duration, description, url } = object(raw);
   if (!line(title))
     return;
   const at = new Date(seconds(timestamp) * 1000);
-  return { ...none, title: line(title), show: line(series), date: seconds(timestamp) && !Number.isNaN(at.getTime()) ? at.toISOString().slice(0, 10) : "", length: seconds(duration), notes: words(description) };
+  return { ...none, title: line(title), show: line(series), date: seconds(timestamp) && !Number.isNaN(at.getTime()) ? at.toISOString().slice(0, 10) : "", length: seconds(duration), notes: words(description), sound: words(url) };
 }
 var oneLine = (text) => text.replace(/\s+/g, " ").trim();
 var visible = (text) => text.replace(/\r\n?|[\u2028\u2029\u0085\v\f]/g, `
@@ -98,6 +98,7 @@ function quoted(notes) {
 
 `);
 }
+var isWeb = (address) => /^https?:$/.test(URL.parse(address)?.protocol ?? "");
 var firstOf = (notes) => oneLine(visible(notes).replace(ALWAYS_THERE, "")).slice(0, 1000);
 function cardOf({ title, show, by, date, length, notes }, { start, cover, page }) {
   const maker = by && by !== show ? by : "";
@@ -115,13 +116,13 @@ function cardOf({ title, show, by, date, length, notes }, { start, cover, page }
   };
 }
 function textOf(address, episode, more) {
-  const { title, show, by, date, length, notes } = episode;
+  const { title, show, by, date, length, notes, sound } = episode;
   const facts = [
     `Podcast episode${show ? ` of ${short(show)}` : ""}${by && by !== show ? `, by ${short(by)}` : ""}`,
     [date && `Published on ${date}`, length && `${clock(length)} long`].filter(Boolean).join(" \xB7 "),
     address,
     more.start && `The link leads to ${clock(more.start)}`,
-    "What is said in it is not here.",
+    isWeb(sound) ? "What is said in it is not here, unless there is a part \u201CWhat is said\u201D below. The user can make that with \u201CTranscribe\u201D in the box." : "What is said in it is not here.",
     ...more.missing
   ].filter(Boolean);
   const parts = [
@@ -131,7 +132,7 @@ function textOf(address, episode, more) {
 `), ...parts].join(`
 
 `)}
-`, card: cardOf(episode, { ...more, page: address }) };
+`, card: cardOf(episode, { ...more, page: address }), ...isWeb(sound) && { sound: { want: "sound", values: { address: sound } } } };
 }
 
 // src/read.ts
@@ -173,7 +174,7 @@ async function pocketCasts(link, place) {
     const known = found;
     const same = await extra("The show notes", async () => findSame(await get(link, "notes", { words: `${title} ${name}`.slice(0, 200) }), known));
     if (same)
-      found = { ...found, notes: same.notes, date: found.date || same.date, length: found.length || same.length };
+      found = { ...found, notes: same.notes, date: found.date || same.date, length: found.length || same.length, sound: found.sound || same.sound };
     else if (!missing.length)
       missing.push("The show notes were not found.");
   } else

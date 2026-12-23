@@ -46,7 +46,7 @@ test("only a caller with the secret, the right address and no foreign website ge
 
 test("one more address is let in when it is set, over HTTPS only", async () => {
   const { serve } = await import("../src/server.ts");
-  const one = serve({ port: 0, secret: "s", page, projects: { list: async () => [] } as never, access: {} as never, db: {} as never, also: "mac.example.ts.net:8447" });
+  const one = serve({ port: 0, secret: "s", page, projects: { list: async () => [] } as never, access: {} as never, services: {} as never, jobs: {} as never, db: {} as never, also: "mac.example.ts.net:8447" });
   const get = (headers: Record<string, string>) => fetch(`http://127.0.0.1:${one.port}/api/projects`, { headers: { authorization: "Bearer s", ...headers } }).then((answer) => answer.status);
   expect(await get({ host: "mac.example.ts.net:8447", origin: "https://mac.example.ts.net:8447" })).toBe(200);
   expect(await get({ host: "mac.example.ts.net:8447", origin: "http://mac.example.ts.net:8447" })).toBe(403);
@@ -59,7 +59,7 @@ test("one more address is let in when it is set, over HTTPS only", async () => {
 test("the page's large files are sent small, and kept only under their exact version", async () => {
   const { serve } = await import("../src/server.ts");
   const big = { html: '<link href="/app.css"><script src="/app.js"></script>', js: "let a = 1;\n".repeat(1000), css: "a { b: c }\n" };
-  const one = serve({ port: 0, secret: "s", page: big, projects: {} as never, access: {} as never, db: {} as never });
+  const one = serve({ port: 0, secret: "s", page: big, projects: {} as never, access: {} as never, services: {} as never, jobs: {} as never, db: {} as never });
   const at = `http://127.0.0.1:${one.port}`;
   const front = await fetch(at);
   expect(front.headers.get("cache-control")).toBe("no-store");

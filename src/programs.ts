@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { accessSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
+import { accessSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
 import { basename, delimiter, isAbsolute, join } from "node:path";
 import { UserError } from "./errors.ts";
 import { textOf } from "./items.ts";
@@ -9,9 +9,13 @@ import { appDir, privateDir } from "./store/paths.ts";
 
 /** What a program may use. `size`: of what it prints and writes. `scratch`: with what it puts among its temporary files, where some unpack themselves. */
 export const PROGRAM = { seconds: 90, size: 20_000_000, files: 20, scratch: 500_000_000 };
+/** The same for one that gets sound, which can be a whole film. */
+export const SOUND = { seconds: 45 * 60, size: 1_000_000_000, scratch: 2_000_000_000 };
 
 /** Where programs are looked for. Not in what a project brings along: `bun run` and the like put that first. */
 const placesIn = (path: string) => path.split(delimiter).filter((dir) => isAbsolute(dir) && !/(^|\/)node_modules(\/|$)/.test(dir));
+/** What a program gets to know of our environment. Not all of it, because there can be keys in it. */
+export const environment = (): Record<string, string> => ({ ...Object.fromEntries(["HOME", "LANG"].flatMap((one) => (process.env[one] ? [[one, process.env[one]!]] : []))), PATH: placesIn(process.env.PATH ?? "").join(delimiter) });
 /** Where a program is on this computer, unless its name only leads to one that runs whatever it is given. */
 export function findProgram(name: string, path = process.env.PATH ?? ""): string | undefined {
   for (const dir of placesIn(path)) {
@@ -38,9 +42,27 @@ export function fillWords(words: string[], values: Record<string, unknown>, addr
   }));
 }
 
-/** Runs a program without a shell, in an empty folder that is removed afterwards. Gives what it printed and the text files it left there. */
-export async function runProgram(program: string, words: string[], over?: AbortSignal): Promise<ProgramAnswer> {
-  const name = program.split("/").at(-1)!;
+/** Runs a program, and gives what it printed and the text files it left. */
+export const runProgram = (program: string, words: string[], over?: AbortSignal): Promise<ProgramAnswer> => run(program, words, PROGRAM, over, (dir, printed) => {
+  const name = basename(program);
+  const files = filesIn(dir, name);
+  if (!printed.trim() && !files.length) throw new UserError(`${name} found nothing, or did not work.`);
+  return { printed, files };
+});
+/** Runs a program that writes one file with sound, and moves that into a folder of ours under our own name. */
+export const runForSound = (program: string, words: string[], to: string, over: AbortSignal): Promise<string> => run(program, words, SOUND, over, (dir) => {
+  const all = readdirSync(dir);
+  const at = join(dir, all[0] ?? "");
+  // Not by way of a link to somewhere else, or a second name of a file of the user.
+  const file = all.length === 1 ? lstatSync(at) : undefined;
+  if (!file?.isFile() || file.nlink > 1 || !file.size) throw new UserError(`${basename(program)} did not get the sound. It may be larger than 1 GB, not be there any more, or need a newer ${basename(program)}.`);
+  renameSync(at, join(to, "sound"));
+  return "sound";
+});
+
+/** Without a shell, in an empty folder that is removed afterwards. `take`: what is wanted of that folder. */
+async function run<T>(program: string, words: string[], limits: Pick<typeof PROGRAM, "seconds" | "size" | "scratch">, over: AbortSignal | undefined, take: (dir: string, printed: string) => T): Promise<T> {
+  const name = basename(program);
   // In Wanderful's own folder, where the commands of agents cannot reach. Among temporary files, one could put a link in the way of what the program writes.
   const all = privateDir(join(appDir(), "running"));
   // From when the app was stopped in the middle.
@@ -49,19 +71,17 @@ export async function runProgram(program: string, words: string[], over?: AbortS
   const [dir, scratch] = [join(around, "work"), join(around, "scratch")];
   try {
     for (const one of [dir, scratch]) mkdirSync(one);
-    const env = { ...Object.fromEntries(["HOME", "LANG"].flatMap((one) => (process.env[one] ? [[one, process.env[one]!]] : []))), PATH: placesIn(process.env.PATH ?? "").join(delimiter), TMPDIR: scratch };
+    const env = { ...environment(), TMPDIR: scratch };
     // A group of its own, so that what it starts is ended with it.
     const child = spawn(program, words, { cwd: dir, env, shell: false, detached: true, stdio: ["ignore", "pipe", "ignore"] });
-    const printed = await listen(child, name, () => sizeOf(dir) > PROGRAM.size || sizeOf(scratch) > PROGRAM.scratch, over);
-    const files = filesIn(dir, name);
-    if (!printed.trim() && !files.length) throw new UserError(`${name} found nothing, or did not work.`);
-    return { printed, files };
+    const printed = await listen(child, name, () => sizeOf(dir) > limits.size || sizeOf(scratch) > limits.scratch, limits.seconds, over);
+    return take(dir, printed);
   } finally {
     away(around);
   }
 }
 
-function listen(child: ReturnType<typeof spawn>, name: string, tooMuch: () => boolean, over?: AbortSignal): Promise<string> {
+function listen(child: ReturnType<typeof spawn>, name: string, tooMuch: () => boolean, seconds: number, over?: AbortSignal): Promise<string> {
   return new Promise((done, fail) => {
     const parts: Buffer[] = [];
     let size = 0;
@@ -79,7 +99,7 @@ function listen(child: ReturnType<typeof spawn>, name: string, tooMuch: () => bo
       kill();
       problem === undefined ? done(Buffer.concat(parts).toString("utf8")) : fail(new UserError(problem));
     };
-    const late = setTimeout(() => end(`${name} took too long.`), PROGRAM.seconds * 1000);
+    const late = setTimeout(() => end(`${name} took too long.`), seconds * 1000);
     const watch = setInterval(() => { if (tooMuch()) end(`${name} wrote too much.`); }, 200);
     process.on("exit", kill);
     const stop = () => end(`${name} was stopped.`);

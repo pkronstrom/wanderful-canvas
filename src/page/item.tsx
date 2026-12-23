@@ -17,6 +17,7 @@ import { LockMark, MoreButton, RemoveButton } from "./menu.tsx";
 import { useSlash } from "./skills.tsx";
 import { TallHandle, whole } from "./tall.tsx";
 import { AskButton, useAsking, useDraft } from "./exchange.tsx";
+import { Sound } from "./sound.tsx";
 import { canOpen, Found, isPdf, LinkState, textRef, WholeText } from "./found.tsx";
 import { videoOf } from "../video.ts";
 import { TOUCH } from "./look.ts";
@@ -48,6 +49,7 @@ function FileBody({ item }: { item: Item }) {
     <><p className="what">
       {item.file!.mime} · {sizeOf(item.file!.size)} <button className="lk" onClick={() => act.saveFile(item)}>Save a copy</button>
     </p>
+    <Sound item={item} />
     {(isPdf(item) || textRef(item)) && <Found item={item} />}</>
   );
 }
@@ -65,6 +67,7 @@ function LinkBody({ item }: { item: Item }) {
           ? <button className="play poster" onClick={() => setPlaying(true)} aria-label="Play from YouTube" title="Play from YouTube"><img src={address} alt="" draggable={false} /><span><Icon name="play" /></span></button>
           : <button className="play" onClick={() => setPlaying(true)}><Icon name="play" />Play from YouTube</button>)}
       <p className="what"><Address address={item.text} /></p>
+      <Sound item={item} />
       <Found item={item} />
     </>
   );

@@ -8,11 +8,13 @@ import type { Projects } from "./projects.ts";
 import { Changed, UserError } from "./errors.ts";
 import { imageType } from "./items.ts";
 import { type AlwaysOffer, type ItemKind, type LiveEvent, type Mode, type ModelRef, type NodeLayout, type Place, THINKING, type Thinking } from "./shared.ts";
+import type { Jobs } from "./services/jobs.ts";
+import type { Services } from "./services/services.ts";
 import type { AppDb } from "./store/app-db.ts";
 import { allowByHand, listAllowed, offersByHand, removeAllowed } from "./tools/allowed.ts";
 
 export type Page = { html: string; js: string; css: string };
-type Options = { port: number; secret: string; page: Page; projects: Projects; access: ModelAccess; db: AppDb; also?: string };
+type Options = { port: number; secret: string; page: Page; projects: Projects; access: ModelAccess; db: AppDb; services: Services; jobs: Jobs; also?: string };
 type Body = Record<string, unknown>;
 
 const SAFE = {
@@ -84,7 +86,7 @@ const provider = (value: string) => {
  * `also`: one more address that is let in, for a private HTTPS proxy on this computer such as Tailscale Serve.
  * Listens on this computer only. Every call needs the secret of this copy, and other websites are refused.
  */
-export function serve({ port, secret, page, projects, access, db, also }: Options) {
+export function serve({ port, secret, page, projects, access, db, services, jobs, also }: Options) {
   const fileOf = (text: string, type: string) => ({ text, type, zipped: Bun.gzipSync(text), version: createHash("sha256").update(text).digest("hex").slice(0, 16) });
   const [js, css] = [fileOf(page.js, "text/javascript; charset=utf-8"), fileOf(page.css, "text/css; charset=utf-8")];
   // The page names the exact version of its two large files, so a phone loads each of them only once.
@@ -171,6 +173,23 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
         return { url };
       }
     }
+    if (area === "services") {
+      if (method === "GET") return services.state(id === "look");
+      const [which, words] = [optional(body, "id") ?? "", async (work: Promise<unknown>) => {
+        await work.catch((error) => {
+          throw error instanceof UserError ? error : new UserError(error instanceof Error ? error.message : String(error));
+        });
+      }];
+      if (id === "try") return services.try(which);
+      if (id === "use") await words(services.use(which, text(body, "asks"), optional(body, "key")));
+      else if (id === "trust") await services.trust(which);
+      else if (id === "forget") await services.forget(which);
+      else if (id === "limit") services.limit(which, Number(body.hours));
+      else if (id === "add") services.add(text(body, "text").slice(0, 20_000));
+      else if (id === "remove") await services.remove(which);
+      else return NOT_FOUND;
+      return services.state(true);
+    }
     if (area === "plugins") {
       if (!id) return plugins.list();
       if (id === "add" && method === "POST") return plugins.add(resolve(text(body, "folder").trim().replace(/^~(?=\/)/, homedir())));
@@ -230,6 +249,13 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
           }
           case "read":
             return project.readItem(item);
+          case "sound": {
+            const wanted = text(body, "what");
+            if (wanted === "stop") return jobs.stop(id, item);
+            if (wanted === "drop") return jobs.drop(id, item);
+            const { title, from } = project.soundOf(item);
+            return jobs.start(id, item, title, from, text(body, "service"), body.own === true);
+          }
           case "recover":
             return project.recoverItem(item);
           case "attach":
@@ -333,6 +359,8 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
           const bytes = request.method === "GET" ? await project.file(path[3] ?? "") : undefined;
           return bytes ? new Response(bytes as Uint8Array<ArrayBuffer>, { headers: { ...SAFE, "content-type": "application/octet-stream" } }) : json({ error: "Not found" }, 404);
         }
+        // A server may have to be started and load its model for this.
+        if (path[0] === "services" && path[1] === "try") server.timeout(request, 0);
         if (request.method !== "GET" && request.method !== "POST") return json({ error: "Not found" }, 404);
         // Read first: an answer to a request that was not read leaves the connection stuck.
         const raw = request.method === "POST" ? await request.text() : "";
