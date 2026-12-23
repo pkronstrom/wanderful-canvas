@@ -1,47 +1,29 @@
 import L from "leaflet";
-import type { Heard, Init, WebAnswer } from "../../../src/plugin-api.ts";
+import type { Heard, Init } from "../../../src/plugin-api.ts";
+import { answered, ask, dress, el, mapOn, remember, resumed, say, talkThrough } from "./frame.ts";
 import { hitsOf, isPoint, kmText, newId, type Place, placeOf, type Plan, type Proposal, readPlan, readProposal, readSpot, stepsOf, suggest, totalOf, wayOf, withOrder, without, withPlace, wordsFor, writePlan } from "./plan.ts";
+import { startTrack } from "./track.ts";
 
-/** Makes an element. Words go in as text, never as HTML: names come from searches, files and agents. */
-function el<K extends keyof HTMLElementTagNameMap>(name: K, more: Partial<Omit<HTMLElementTagNameMap[K], "style">> & Record<string, unknown> = {}, ...inside: (Node | string | false | undefined)[]): HTMLElementTagNameMap[K] {
-  const made = document.createElement(name);
-  for (const [key, value] of Object.entries(more)) if (value !== undefined) key in made ? ((made as unknown as Record<string, unknown>)[key] = value) : made.setAttribute(key, String(value));
-  made.append(...inside.filter((one): one is Node | string => !!one || one === ""));
-  return made;
-}
-
-type Got = { json?: unknown; mime?: string; data?: string };
-let port: MessagePort;
-let asks = 0;
-const waiting = new Map<number, { done: (answer: Got) => void; fail: (error: Error) => void }>();
-const ask = (what: string, values: Record<string, unknown>) =>
-  new Promise<Got>((done, fail) => {
-    waiting.set(++asks, { done, fail });
-    port.postMessage({ type: "ask", id: asks, what, values });
-  });
-
+let begun = false;
 addEventListener("message", (event) => {
-  if (event.source !== parent || event.data?.type !== "init" || port) return;
-  port = event.ports[0]!;
-  const card = start(event.data as Init);
+  if (event.source !== parent || event.data?.type !== "init" || begun) return;
+  begun = true;
+  const port = event.ports[0]!;
+  talkThrough(port);
+  const init = event.data as Init;
+  dress(init);
+  const card = init.title.toLowerCase().endsWith(".gpx") ? startTrack(init) : start(init);
   port.onmessage = ({ data }: MessageEvent<Heard>) => {
-    if (data.type === "answer") {
-      const one = waiting.get(data.id);
-      waiting.delete(data.id);
-      if (data.error !== undefined) one?.fail(new Error(data.error));
-      else one?.done(data.answer as WebAnswer);
-    } else if (data.type === "data") card.data(data.text, data.rev);
+    if (data.type === "answer") answered(data.id, data.answer, data.error);
+    else if (data.type === "data") card.data(data.text, data.rev);
     else if (data.type === "proposal") card.propose(data.proposal);
   };
 });
 parent.postMessage("ready", "*");
 
-function start({ large, text, rev, view, may, look: style, proposal: given }: Init) {
-  for (const [name, colour] of Object.entries(style.colours)) document.documentElement.style.setProperty(`--${name}`, colour);
-  Object.assign(document.documentElement.style, { fontFamily: style.font, fontSize: `${13 * style.text}px`, colorScheme: style.dark ? "dark" : "light" });
-  document.body.classList.toggle("dark", style.dark);
-  document.body.classList.toggle("large", large);
-
+function start(init: Init) {
+  const { large, text, view, may, look: style, proposal: given } = init;
+  let { rev } = init;
   let plan: Plan | undefined;
   let problem = "";
   const undone: Plan[] = [];
@@ -52,23 +34,7 @@ function start({ large, text, rev, view, may, look: style, proposal: given }: In
   const paper = el("div", { id: "map" });
   const side = el("aside", { ariaLabel: "Places and route" });
   document.body.append(paper, ...(large ? [side] : [el("p", { id: "sum" })]));
-  const map = L.map(paper, { zoomControl: false, attributionControl: large, dragging: large, scrollWheelZoom: large, doubleClickZoom: large, boxZoom: large, keyboard: large, touchZoom: large, fadeAnimation: false, zoomAnimation: large, maxZoom: 19, minZoom: 1, worldCopyJump: true });
-  map.attributionControl?.setPrefix("Leaflet");
-  if (large) L.control.zoom({ position: "topright" }).addTo(map), L.control.scale({ imperial: false }).addTo(map);
-  if (may.tiles) {
-    const Tiles = L.GridLayer.extend({
-      createTile({ x, y, z }: L.Coords, done: L.DoneCallback) {
-        const tile = el("img", { alt: "" });
-        ask("tiles", { x, y, z }).then(({ mime, data }) => { if (!mime || !data) throw new Error("no picture"); tile.src = `data:${mime};base64,${data}`; done(undefined, tile); }, (error) => done(error, tile));
-        return tile;
-      },
-    });
-    new (Tiles as unknown as new (options: L.GridLayerOptions) => L.GridLayer)({ attribution: may.tiles === "tile.openstreetmap.org" ? "© OpenStreetMap contributors" : `Map: ${may.tiles}`, noWrap: false }).addTo(map);
-  } else {
-    // Without map pictures: a plain grid, so that moving and zooming can be seen.
-    const Grid = L.GridLayer.extend({ createTile: () => el("div", { className: "cell" }) });
-    new (Grid as unknown as new () => L.GridLayer)().addTo(map);
-  }
+  const map = mapOn(paper, init);
   const drawn = L.layerGroup().addTo(map);
   /** What else is in the file. One that is broken is left out, and stays in the file. */
   const foreign = () =>
@@ -113,7 +79,7 @@ function start({ large, text, rev, view, may, look: style, proposal: given }: In
     if (large) panel();
     else document.getElementById("sum")!.textContent = problem || (plan ? [`${plan.places.length} ${plan.places.length === 1 ? "place" : "places"}`, totalOf(plan)].filter(Boolean).join(" · ") : "");
     const words = plan && wordsFor(plan, chosen);
-    if (large) port.postMessage({ type: "selection", label: words?.label ?? "", text: words?.text ?? "" });
+    if (large) say({ type: "selection", label: words?.label ?? "", text: words?.text ?? "" });
   };
   const change = (next: Plan) => {
     if (plan) undone.push(plan);
@@ -123,7 +89,7 @@ function start({ large, text, rev, view, may, look: style, proposal: given }: In
   };
   const save = () => {
     chosen = new Set([...chosen].filter((id) => plan!.places.some((one) => one.id === id)));
-    port.postMessage({ type: "save", text: writePlan(plan!), rev });
+    say({ type: "save", text: writePlan(plan!), rev });
     show();
   };
   const choose = (id: string) => {
@@ -259,7 +225,7 @@ function start({ large, text, rev, view, may, look: style, proposal: given }: In
       const { plan: next, why, unknown, id, text } = proposal;
       const end = (take: boolean) => {
         proposal = undefined;
-        port.postMessage({ type: "done", proposal: id });
+        say({ type: "done", proposal: id });
         // Made again, because places may have been added while it was shown.
         take ? change(readProposal(plan!, text, id)?.plan ?? next) : show();
       };
@@ -306,13 +272,8 @@ function start({ large, text, rev, view, may, look: style, proposal: given }: In
     show();
   };
   read(text);
-  let last: { lat: number; lng: number; zoom: number } | undefined;
-  try {
-    last = JSON.parse(view);
-  } catch {}
-  if (large && last && isPoint(last.lat, last.lng) && Number.isFinite(last.zoom)) map.setView([last.lat, last.lng], last.zoom);
-  else fit();
-  if (large) map.on("moveend", () => { const { lat, lng } = map.getCenter(); port.postMessage({ type: "state", text: JSON.stringify({ lat, lng, zoom: map.getZoom() }) }); });
+  if (!large || !resumed(map, view)) fit();
+  if (large) remember(map);
   new ResizeObserver(() => { map.invalidateSize({ animate: false }); if (!large) fit(); }).observe(paper);
   if (given) propose(given);
   else show();
