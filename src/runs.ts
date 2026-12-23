@@ -531,15 +531,21 @@ export class Project {
     this.tellInfo(row);
   }
 
+  /** These, and everything that branched from them, as far as `counts` says so. */
+  private withBranches(ids: string[], counts: (row: ConversationRow) => boolean): Set<string> {
+    const all = new Set(ids);
+    // Oldest first, so a branch is always reached after its parent.
+    for (const row of this.conversations.values()) {
+      const parent = row.from && this.find(row.from.exchange)?.conversationId;
+      if (counts(row) && parent && all.has(parent)) all.add(row.id);
+    }
+    return all;
+  }
+
   /** Moves a conversation and everything that branched from it to the bin. Returns what was moved. */
   async remove(conversationId: string): Promise<string[]> {
     return this.inLine(async () => {
-      const gone = new Set([this.get(conversationId).id]);
-      // Oldest first, so a branch is always reached after its parent.
-      for (const row of this.conversations.values()) {
-        const parent = row.from && this.find(row.from.exchange)?.conversationId;
-        if (!row.removed && parent && gone.has(parent)) gone.add(row.id);
-      }
+      const gone = this.withBranches([this.get(conversationId).id], (row) => !row.removed);
       for (const id of gone)
         if (this.exchanges.get(id)!.some((item) => !item.closed && item.state !== "failed"))
           throw new UserError("An agent is still working there. Stop it first.");
@@ -563,11 +569,28 @@ export class Project {
     });
   }
 
+  /**
+   * Takes conversations out of the bin for good, with the branches of them that are there: those could not come back without them. The engine
+   * cannot erase what was said, so it stays in the project's database, where nothing shows it.
+   */
+  async trash(ids: string[]): Promise<void> {
+    await this.inLine(async () => {
+      const gone = [...this.withBranches(ids.filter((id) => this.conversations.get(id)?.removed), (row) => row.removed)];
+      await this.db.setTrashed(gone);
+      for (const id of gone) {
+        const row = this.conversations.get(id)!;
+        row.trashed = true;
+        this.tellInfo(row);
+      }
+    });
+  }
+
   private async setRemoved(ids: string[], removed: boolean): Promise<void> {
     await this.db.setRemoved(ids, removed);
     for (const id of ids) {
       const row = this.conversations.get(id)!;
       row.removed = removed;
+      row.trashed = undefined;
       this.tellInfo(row);
     }
   }
@@ -1855,6 +1878,7 @@ export class Project {
       model: row.model,
       unread: row.unread,
       removed: row.removed,
+      trashed: row.trashed,
       private: row.private,
       pinned: row.pinned,
       summary: row.summary,

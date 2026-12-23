@@ -127,6 +127,28 @@ test("removing takes the branches along, refuses while one works, and can be und
   expect(p.map().conversations.some((item) => item.removed)).toBe(false);
 });
 
+test("what is taken out of the bin takes its branches along, stays away after a restart, and leaves the rest", async () => {
+  const one = await ask("one");
+  const a = await branch(one.id, "a");
+  const b = await branch((await done(a)).id, "b");
+  await done(b);
+  const c = await branch(one.id, "c");
+  await done(c);
+  const trashed = () => p.map().conversations.filter((item) => item.trashed).map(({ id }) => id).sort();
+  await p.project.trash([a]); // it is not in the bin
+  expect(trashed()).toEqual([]);
+  await p.project.remove(b);
+  await p.project.remove(a);
+  await p.project.remove(c);
+  await p.project.trash([a]);
+  expect(trashed()).toEqual([a, b].sort());
+  await p.project.close();
+  p = await openProject(base);
+  expect(trashed()).toEqual([a, b].sort());
+  await p.project.restore([c]);
+  expect([p.view(c).conversation.removed, p.view().conversation.removed, trashed()]).toEqual([false, false, [a, b].sort()]);
+});
+
 test("branches, names, places and unread marks are there after a restart", async () => {
   const one = await ask("one");
   const a = await branch(one.id, "a");

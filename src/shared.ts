@@ -278,6 +278,8 @@ export type ConversationInfo = {
   unread: boolean;
   /** In the bin. Restoring brings it back. */
   removed: boolean;
+  /** Taken out of the bin for good. */
+  trashed?: boolean;
   /** Agents of other conversations do not see it. */
   private: boolean;
   /** Every other conversation is told that it is there. */

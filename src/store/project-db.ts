@@ -215,6 +215,8 @@ const UPGRADES: Upgrade[] = [
   (tx) => tx.exec("ALTER TABLE item_version ADD COLUMN card TEXT"),
   // Where a plugin can get the sound behind a link.
   (tx) => tx.exec("ALTER TABLE item_version ADD COLUMN sound TEXT"),
+  // Conversations that were taken out of the bin for good.
+  (tx) => tx.exec("ALTER TABLE conversation ADD COLUMN trashed INTEGER NOT NULL DEFAULT 0"),
 ];
 
 /** As stored in allow_changes, which began as a yes or no. */
@@ -238,6 +240,8 @@ export type ConversationRow = {
   mode: Mode;
   unread: boolean;
   removed: boolean;
+  /** Not in the bin any more either. */
+  trashed?: boolean;
   private: boolean;
   pinned: boolean;
   summary?: { title?: string; text: string; upTo: string; words?: string };
@@ -395,6 +399,7 @@ export class ProjectDb {
       mode: MODES[row.allow_changes as number] ?? "ask",
       unread: row.unread === 1,
       removed: row.removed_at !== null,
+      trashed: row.trashed === 1 || undefined,
       private: row.private === 1,
       pinned: row.pinned === 1,
       summary: row.summary ? JSON.parse(row.summary as string) : undefined,
@@ -436,7 +441,12 @@ export class ProjectDb {
   }
   async setRemoved(ids: string[], removed: boolean): Promise<void> {
     await this.db.transaction(async (tx) => {
-      for (const id of ids) await tx.run("UPDATE conversation SET removed_at = ? WHERE id = ?", removed ? Date.now() : null, id);
+      for (const id of ids) await tx.run("UPDATE conversation SET removed_at = ?, trashed = 0 WHERE id = ?", removed ? Date.now() : null, id);
+    });
+  }
+  async setTrashed(ids: string[]): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      for (const id of ids) await tx.run("UPDATE conversation SET trashed = 1 WHERE id = ?", id);
     });
   }
 
