@@ -1,0 +1,67 @@
+{
+  "api": 2,
+  "id": "link-cards",
+  "name": "Link cards",
+  "version": "0.1.0",
+  "description": "Shows links to Wikipedia, books and scientific papers as small cards, and gives agents the facts as text.",
+  "attaches": [
+    {
+      "to": "link.read", "run": "dist/read.js", "for": ["wikipedia.org", "openlibrary.org", "goodreads.com", "arxiv.org", "doi.org"],
+      "types": [
+        { "id": "wikipedia", "name": "Wikipedia", "shows": "What it is, a picture and the article, in English and Finnish", "uses": ["english", "finnish", "photo"] },
+        { "id": "book", "name": "Books", "shows": "Writer, year, pages, cover and rating from Open Library, also for links to Goodreads, which is not read itself", "uses": ["book", "about", "cover"] },
+        { "id": "paper", "name": "Scientific papers", "shows": "Authors, date, journal and abstract, for links to arXiv and doi.org", "uses": ["preprint", "article"] }
+      ]
+    }
+  ],
+  "wants": {
+    "english": {
+      "web": "https://en.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&redirects=1&prop=extracts%7Cpageimages%7Cdescription&explaintext=1&exsectionformat=wiki&piprop=thumbnail&pithumbsize=330&titles={title}",
+      "why": "Get articles of the English Wikipedia",
+      "learns": "which article you linked to",
+      "every": 500
+    },
+    "finnish": {
+      "web": "https://fi.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&redirects=1&prop=extracts%7Cpageimages%7Cdescription&explaintext=1&exsectionformat=wiki&piprop=thumbnail&pithumbsize=330&titles={title}",
+      "why": "Get articles of the Finnish Wikipedia",
+      "learns": "which article you linked to",
+      "every": 500
+    },
+    "photo": {
+      "web": "https://thumb.wikimedia.org/wikipedia/{project}/thumb/{a}/{ab}/{file}/{size}",
+      "why": "Get the picture of an article",
+      "learns": "which picture it is",
+      "every": 500
+    },
+    "book": {
+      "web": "https://openlibrary.org/search.json?limit=5&fields=key,title,subtitle,author_name,first_publish_year,cover_i,ratings_average,ratings_count,number_of_pages_median&q={question}",
+      "why": "Find a book, with its writer and its rating by readers of Open Library",
+      "learns": "the number of the book, or its title as it stands in the link",
+      "every": 1000
+    },
+    "about": {
+      "web": "https://openlibrary.org/works/{work}.json",
+      "why": "Get what a book is about",
+      "learns": "which book it is",
+      "every": 1000
+    },
+    "cover": {
+      "web": "https://covers.openlibrary.org/b/id/{cover}-M.jpg?default=false",
+      "why": "Get the cover of a book",
+      "learns": "which cover it is",
+      "every": 1000
+    },
+    "preprint": {
+      "web": "https://api.datacite.org/dois/{doi}",
+      "why": "Get the facts and the abstract of papers on arXiv, and of others that are registered with DataCite",
+      "learns": "which paper you linked to",
+      "every": 500
+    },
+    "article": {
+      "web": "https://api.crossref.org/works/{doi}",
+      "why": "Get the facts of papers behind links to doi.org, and the abstract where the publisher gives it",
+      "learns": "which paper you linked to",
+      "every": 500
+    }
+  }
+}
