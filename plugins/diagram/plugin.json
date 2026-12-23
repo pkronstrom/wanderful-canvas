@@ -1,0 +1,13 @@
+{
+  "api": 2,
+  "id": "diagram",
+  "name": "Diagram",
+  "version": "0.1.0",
+  "description": "Draws Mermaid files, such as flowcharts and sequences, with the source beside the drawing in full screen.",
+  "attaches": [
+    {
+      "to": "file.view", "run": "dist/view.js", "style": "dist/view.css", "for": [".mmd", ".mermaid"],
+      "new": { "label": "New diagram", "name": "Diagram.mmd", "text": "flowchart LR\n  idea[Idea] --> try{Does it work?}\n  try -->|yes| done[Done]\n  try -->|not yet| idea\n" }
+    }
+  ]
+}
