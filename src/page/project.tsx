@@ -427,6 +427,7 @@ export function ProjectView({ id }: { id: string }) {
       },
       again: (conversation) => void to(conversation, "again"),
       decide: (conversation, action, key, allow, forConversation, always) => void to(conversation, "decide", { action, key, allow, forConversation, always }),
+      answer: (conversation, action, key, answer) => to(conversation, "answer", { action, key, ...answer }),
       goOn: (conversation, go) => void to(conversation, "go-on", { go }),
       stop: (conversation) => void to(conversation, "stop"),
       setMode: (conversation, mode) => void to(conversation, "mode", { mode }),

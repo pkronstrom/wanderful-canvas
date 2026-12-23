@@ -50,7 +50,8 @@ export const ExchangeView = memo(function ExchangeView({ item, open, toggle, bra
           {item.skill && <div className="att"><span className="ac" title={`The skill “${item.skill.name}” went along, ${item.skill.from === "project" ? "from this project" : "one of your own"}`}><Icon name="agent" /><span>{item.skill.name}</span><small>skill</small></span></div>}
           {(item.used || item.told) && <Used used={item.used} told={item.told} />}
           <Parts parts={item.parts} marks={stable.current.marks} busy={false}
-            decide={(tool, allow, all, always) => act.decide(id, tool.ask!.action, tool.ask!.key, allow, all, always)} />
+            decide={(tool, allow, all, always) => act.decide(id, tool.ask!.action, tool.ask!.key, allow, all, always)}
+            reply={(tool, answer) => act.answer(id, tool.question!.action!, tool.question!.key!, answer)} />
           {item.state === "queued" && <p className="st">Waiting for its turn</p>}
           {item.state === "running" && <p className="st" role="status"><i className="spin" />Working</p>}
           {item.state === "stopped" && <p className="st">{item.error ?? "Stopped"}</p>}

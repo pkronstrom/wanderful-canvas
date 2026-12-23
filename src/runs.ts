@@ -21,7 +21,7 @@ import { type BoxChange, type Passed, type Put, type WebPicture, REFUSED, type W
 import { markOf, MAX_GONE, MAX_MARKS } from "./marks.ts";
 import { compose, Files, give, giveName, type Given, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf, isHtml, isPdf, pageWidth } from "./items.ts";
 import { lockedSays, withLock } from "./lock.ts";
-import { MAX_DATA, type ConversationInfo, type Exchange, type FileRef, type Frame, type Item, type LiveEvent, type MapState, type Mark, type Mode, type ModelRef, type NewItem, type NodeLayout, type Place, type ProjectInfo, type RunningCommand, type SeenItem, type Helpers, type Tab, type SkillsState } from "./shared.ts";
+import { type UserAnswer, MAX_DATA, type ConversationInfo, type Exchange, type FileRef, type Frame, type Item, type LiveEvent, type MapState, type Mark, type Mode, type ModelRef, type NewItem, type NodeLayout, type Place, type ProjectInfo, type RunningCommand, type SeenItem, type Helpers, type Tab, type SkillsState } from "./shared.ts";
 import { type Canvas, open as openBox, overview, search, type Seen } from "./overview.ts";
 import { readApart } from "./parse.ts";
 import { Plugins } from "./plugins.ts";
@@ -1534,6 +1534,22 @@ export class Project {
       throw new UserError("This was already answered.");
     }
     this.answered.add(`${action} ${key}`);
+  }
+
+  /** Answers a question that the agent asked with ask_user. */
+  answerAgent(conversationId: string, action: string, key: string, { chosen, words, skip }: UserAnswer): Promise<void> {
+    return this.inLine(async () => {
+      const item = this.waiting.get(Number(action));
+      const question = item?.question;
+      if (!question || question.key !== key || item.conversationId !== this.get(conversationId).engineId) throw new UserError("This question was already answered or has ended.");
+      const own = words.trim();
+      const picked = [...new Set(chosen)].sort((a, b) => a - b).map((at) => question.options[at]?.name);
+      if (picked.includes(undefined) || (picked.length > 1 && !question.several)) throw new UserError("This cannot be picked.");
+      if (own.length > 10_000) throw new UserError("This answer is too long.");
+      if (!skip && !picked.length && !own) throw new UserError("Pick an option or write an answer.");
+      const answer = skip ? "You decide. Take what you think is best and say what you took." : [picked.join(", "), own].filter(Boolean).join("\n");
+      if (!(await this.engine.answer(action, key, answer))) throw new UserError("This was already answered.");
+    });
   }
 
   async goOn(conversationId: string, go: boolean): Promise<void> {

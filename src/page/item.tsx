@@ -313,9 +313,11 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, z, hidden, 
     }
     setSending(false);
   };
+  /** Words take no more room than they need. What is drawn fills the height that it was given. */
+  const words = item.kind === "note" && !plugin && !isPage(item) && !isSketch(item);
   return (
     <section className={`node item is-${isSketch(item) ? "sketch" : isPage(item) ? "page" : item.kind} ${open ? "" : "low"} ${active ? "on" : ""} ${lit ? "lit" : ""} ${layout?.locked ? "locked" : ""}`} data-node={id} tabIndex={-1} aria-label={title} aria-current={active || undefined}
-      style={{ left: x, top: y, zIndex: zIndexOf(z), width: (open ? layout?.w : layout?.lowW) ?? (open && isPage(item) ? pageWidth(item) : ITEM_WIDTH), height: open ? layout?.h : undefined, visibility: hidden ? "hidden" : undefined }}>
+      style={{ left: x, top: y, zIndex: zIndexOf(z), width: (open ? layout?.w : layout?.lowW) ?? (open && isPage(item) ? pageWidth(item) : ITEM_WIDTH), [words ? "maxHeight" : "height"]: open ? layout?.h : undefined, visibility: hidden ? "hidden" : undefined }}>
       <header className="hd" data-drag={id} onDoubleClick={() => canOpen(item) && act.openReader(id)}>
         <Icon name={videoOf(item.text) && item.kind === "link" ? "play" : isSketch(item) ? "sketch" : isPage(item) ? "page" : ICON[item.kind]} />
         <button className="nt" data-node-title={id} title={item.path ?? title} onClick={() => act.select(id)}>{!open && item.card ? <><span>{title}</span><small>{hostOf(item.text)}</small></> : title}</button>
@@ -392,6 +394,8 @@ export function Attached({ ids, changed, fixed, named, turn, detach }: { ids: st
 export function Used({ used = [], told = [] }: { used?: UsedItem[]; told?: Told[] }) {
   const act = useCommands();
   const items = useItems();
+  // Both are told, but "not any more" may not look like a pin.
+  const [pinned, gone] = [told.filter((one) => !one.gone), told.filter((one) => one.gone)];
   const list = (say: string, some: Told[]) => (some.length ? `${say}:\n${some.map((one) => one.title).join("\n")}` : "");
   return (
     <div className="att">
@@ -400,7 +404,8 @@ export function Used({ used = [], told = [] }: { used?: UsedItem[]; told?: Told[
         const note = !now || now.removed ? ", removed from the map" : now.version !== version ? ", changed since" : "";
         return <button className="ac" key={id} disabled={!now || now.removed} title={`${title}${note}`} onClick={() => act.select(id)}><Icon name={ICON[kind]} /><span>{title}</span>{named && <small>only the name</small>}{note && <small>{note.slice(2)}</small>}</button>;
       })}
-      {told.length > 0 && <small className="told" title={[list("Told that these are pinned", told.filter((one) => !one.gone && !one.changed)), list("Told that these pinned boxes changed", told.filter((one) => one.changed)), list("Told that these are not pinned any more", told.filter((one) => one.gone))].filter(Boolean).join("\n\n")}><Icon name="pin" />{told.length}</small>}
+      {pinned.length > 0 && <small className="told" title={[list("Told that these are pinned", pinned.filter((one) => !one.changed)), list("Told that these pinned boxes changed", pinned.filter((one) => one.changed))].filter(Boolean).join("\n\n")}><Icon name="pin" />{pinned.length}</small>}
+      {gone.length > 0 && <small className="told" title={list("Told that these are not pinned any more", gone)}>{gone.length} unpinned</small>}
     </div>
   );
 }

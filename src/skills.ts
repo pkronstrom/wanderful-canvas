@@ -1,7 +1,7 @@
 import { closeSync, constants, fstatSync, openSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
 import { textOf } from "./items.ts";
-import type { SkillInfo, SkillsState, UsedSkill } from "./shared.ts";
+import type { SkillInfo, SkillsState, SwitchSkill, UsedSkill } from "./shared.ts";
 import { appDir } from "./store/paths.ts";
 import { type Hidden, holdsSecrets, isInside, realPath } from "./tools/rules.ts";
 
@@ -101,7 +101,7 @@ function readIn(folder: string, file: string, max: number, hidden?: Hidden): str
 }
 
 function bodyOf(folder: string, hidden?: Hidden) {
-  if (!statSync(join(folder, "SKILL.md"), { throwIfNoEntry: false })) throw new Unusable("There is no SKILL.md in it.");
+  if (!statSync(join(folder, "SKILL.md"), { throwIfNoEntry: false })) throw new Unusable("There is no SKILL.md in it, nor in the folders in it.");
   const parsed = parse(readIn(folder, "SKILL.md", MAX_SKILL, hidden));
   if (!parsed) throw new Unusable("SKILL.md does not begin with a name and a description between two lines of ---.");
   if (!parsed.text) throw new Unusable("SKILL.md says nothing after its name and description.");
@@ -125,28 +125,64 @@ function filesOf(folder: string): string {
   return `Its other files, for the skill tool: ${found.slice(0, MAX_LISTED).join(", ")}${found.length > MAX_LISTED ? " and more" : ""}.`;
 }
 
-/** The skills in one place, and why others there cannot be used. */
-function lookIn(base: string, place: string, from: From): Skill[] {
+const foldersIn = (path: string): string[] =>
+  readdirSync(path, { withFileTypes: true }).flatMap((one) => (!one.name.startsWith(".") && one.name !== "node_modules" && (one.isDirectory() || one.isSymbolicLink()) ? [one.name] : [])).sort();
+const isSkill = (path: string) => !!statSync(join(path, "SKILL.md"), { throwIfNoEntry: false });
+
+/** What stands in one folder, or why it cannot be used. */
+function skillIn(path: string, folder: string, { base, from, place }: Pick<Skill, "base" | "from" | "place">): Skill {
+  const skill = { name: plain(folder), description: "", from, place, on: false, path, base };
+  try {
+    const { name = folder, description } = bodyOf(folderOf(skill));
+    if (!NAME.test(name)) throw new Unusable("Its name may have only letters, digits, - and _, and at most 64 of them.");
+    if (!description) throw new Unusable("It has no description.");
+    return { ...skill, name, description: description.slice(0, MAX_DESCRIPTION).toWellFormed() };
+  } catch (error) {
+    return { ...skill, problem: error instanceof Unusable ? error.message : "It cannot be read." };
+  }
+}
+
+/**
+ * The skills in a folder that is none itself but holds some, such as those of one maker. Two levels, because a program that keeps
+ * copies may put one more folder between. The folder has to be one that may be read, and so has each skill in it.
+ */
+function collection(path: string, about: Pick<Skill, "base" | "from" | "place">): Skill[] {
+  try {
+    folderOf({ ...about, path });
+    const inside = foldersIn(path).slice(0, MAX_FOLDERS).flatMap((one) => {
+      const at = join(path, one);
+      if (isSkill(at)) return [[at, one] as const];
+      try {
+        folderOf({ ...about, path: at });
+        return foldersIn(at).filter((two) => isSkill(join(at, two))).map((two) => [join(at, two), two] as const);
+      } catch {
+        return [];
+      }
+    });
+    return inside.slice(0, MAX_FOLDERS).map(([at, folder]) => skillIn(at, folder, about));
+  } catch {
+    return []; // why is said about the folder itself
+  }
+}
+
+/** The skills in one place, those in collections there, and why others cannot be used. */
+function lookIn(base: string, place: string, from: From): { own: Skill[]; collected: Skill[] } {
   const shown = from === "project" ? place : `~/${place}`;
   let names: string[];
   try {
-    names = readdirSync(join(base, place), { withFileTypes: true }).flatMap((one) => (!one.name.startsWith(".") && (one.isDirectory() || one.isSymbolicLink()) ? [one.name] : [])).sort();
+    names = foldersIn(join(base, place));
   } catch {
-    return [];
+    return { own: [], collected: [] };
   }
-  const found = names.slice(0, MAX_FOLDERS).map((folder): Skill => {
-    const skill = { name: plain(folder), description: "", from, place: shown, on: false, path: join(base, place, folder), base };
-    try {
-      const { name = folder, description } = bodyOf(folderOf(skill));
-      if (!NAME.test(name)) throw new Unusable("Its name may have only letters, digits, - and _, and at most 64 of them.");
-      if (!description) throw new Unusable("It has no description.");
-      return { ...skill, name, description: description.slice(0, MAX_DESCRIPTION).toWellFormed() };
-    } catch (error) {
-      return { ...skill, problem: error instanceof Unusable ? error.message : "It cannot be read." };
-    }
-  });
-  if (names.length > MAX_FOLDERS) found.push({ name: `${names.length - MAX_FOLDERS} more`, description: "", from, place: shown, on: false, path: "", base, problem: `Only the first ${MAX_FOLDERS} in a folder are looked at.` });
-  return found;
+  const [own, collected]: [Skill[], Skill[]] = [[], []];
+  for (const folder of names.slice(0, MAX_FOLDERS)) {
+    const path = join(base, place, folder);
+    const some = isSkill(path) ? [] : collection(path, { base, from, place: `${shown}/${plain(folder)}` });
+    if (some.length) collected.push(...some);
+    else own.push(skillIn(path, folder, { base, from, place: shown }));
+  }
+  if (names.length > MAX_FOLDERS) own.push({ name: `${names.length - MAX_FOLDERS} more`, description: "", from, place: shown, on: false, path: "", base, problem: `Only the first ${MAX_FOLDERS} in a folder are looked at.` });
+  return { own, collected };
 }
 
 const partOf = (text: string, from: number, most: number) => {
@@ -176,7 +212,12 @@ export class Skills {
 
   /** All of them, each name once: those of the project first. Those that cannot be used come last. */
   list(at?: At): Skill[] {
-    const found = [at?.root, this.home].flatMap((base, own) => (base === undefined ? [] : PLACES.flatMap((place) => lookIn(base, place, own ? "personal" : "project"))));
+    const found = [at?.root, this.home].flatMap((base, own) => {
+      if (base === undefined) return [];
+      const places = PLACES.map((place) => lookIn(base, place, own ? "personal" : "project"));
+      // One that stands by itself goes before one of the same name in a collection.
+      return [...places.flatMap(({ own }) => own), ...places.flatMap(({ collected }) => collected)];
+    });
     const names = new Set<string>();
     const good = found.filter(({ name, problem }) => !problem && !names.has(name.toLowerCase()) && names.add(name.toLowerCase()));
     return [...good.map((one) => ({ ...one, on: this.isOn(one, at) })), ...found.filter((one) => one.problem)];
@@ -190,10 +231,10 @@ export class Skills {
   }
 
   /** Switches one on or off. The user's own are the same in all projects. */
-  async set({ name, from, on }: UsedSkill & { on: boolean }, project?: string): Promise<void> {
+  async set({ name, from, on }: SwitchSkill, project?: string): Promise<void> {
     await this.load();
-    const key = name.toLowerCase();
-    const turn = (list: string[] = [], there: boolean) => [...list.filter((one) => one !== key), ...(there ? [key] : [])];
+    const keys = new Set([name].flat().map((one) => one.toLowerCase()));
+    const turn = (list: string[] = [], there: boolean) => [...list.filter((one) => !keys.has(one)), ...(there ? keys : [])];
     this.chosen = from === "personal"
       ? { ...this.chosen, personal: turn(this.chosen.personal, on) }
       : { ...this.chosen, off: { ...this.chosen.off, [project!]: turn(this.chosen.off[project!], !on) } };

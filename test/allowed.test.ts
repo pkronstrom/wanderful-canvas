@@ -56,7 +56,10 @@ test("the reader finds the same words as bash", () => {
   const read = lines.flatMap((line) => { const found = programs(line); return found?.length === 1 && found[0]![0] === "pr" ? [[line, found[0]!.slice(1)] as const] : []; });
   expect(read.length).toBeGreaterThan(300);
   const script = `pr(){ printf '%s\\0' "$#" "$@"; }\n${read.map(([line]) => `${line}\nprintf '\\1'`).join("\n")}`;
-  const heard = Bun.spawnSync(["/bin/bash", "-c", script], { cwd: root }).stdout.toString().split("\x01");
+  // Through a file: Bun 1.3.8 now and then loses the end of what comes through a pipe here.
+  const out = join(base, "heard");
+  expect(Bun.spawnSync(["/bin/bash", "-c", script], { cwd: root, stdout: Bun.file(out) }).exitCode).toBe(0);
+  const heard = readFileSync(out, "utf8").split("\x01");
   read.forEach(([line, words], at) => expect([line, heard[at]]).toEqual([line, [String(words.length), ...words].map((word) => `${word}\0`).join("")]));
 });
 

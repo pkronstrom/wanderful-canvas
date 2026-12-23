@@ -25,6 +25,11 @@ export type AllowedCommand = { id: string; project: string; says: string; added:
 /** `trouble`: why none of them counts. */
 export type AllowedCommands = { file: string; rules: AllowedCommand[]; trouble?: string };
 
+/** What an agent asks the user, and what can be picked. `several`: more than one. */
+export type Question = { text: string; options: { name: string; about?: string }[]; several: boolean };
+/** The user's answer: which options, by their place, and words of their own. `skip`: the agent decides. */
+export type UserAnswer = { chosen: number[]; words: string; skip?: boolean };
+
 export type ToolState = "waiting" | "running" | "done" | "failed" | "refused" | "interrupted" | "stopped";
 
 export type Part =
@@ -43,6 +48,8 @@ export type Part =
       action?: string;
       output: string;
       ask?: Ask;
+      /** A question of the agent to the user. With `action` and `key` while it waits, with `answer` after that. */
+      question?: Question & { action?: string; key?: string; answer?: string };
       /** The box on the canvas that it read. */
       box?: { id: string; title: string };
       /** It ran without a question, and why: Auto mode let it, or a rule of the user. */
@@ -143,6 +150,8 @@ export type SkillInfo = { name: string; description: string; from: "project" | "
 export type SkillsState = { skills: SkillInfo[]; told: number; most: number };
 /** The skill that a question was started with. */
 export type UsedSkill = Pick<SkillInfo, "name" | "from">;
+/** One skill, or several of the same place at once, to switch on or off. */
+export type SwitchSkill = { name: string | string[]; from: SkillInfo["from"]; on: boolean };
 
 /** What a question said about a pinned box. `gone`: it is not pinned any more. `changed`: the agent knew it before, and it is different now. */
 export type Told = { id: string; what: string; title: string; gone?: boolean; version?: number; changed?: boolean };

@@ -151,7 +151,7 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
       if (method === "GET") return projects.skillsIn(id);
       const from = text(body, "from");
       if (from !== "project" && from !== "personal") throw new UserError("Unknown kind of skill.");
-      return projects.setSkill({ name: text(body, "name").slice(0, 100), from, on: body.on === true }, id);
+      return projects.setSkill({ name: Array.isArray(body.name) ? body.name.slice(0, 2000).map((one) => String(one).slice(0, 100)) : text(body, "name").slice(0, 100), from, on: body.on === true }, id);
     }
     if (area === "sign-in" && method === "POST" && id) {
       const who = provider(id);
@@ -255,6 +255,8 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
             return project.again(item);
           case "decide":
             return project.decide(item, text(body, "action"), text(body, "key"), body.allow === true, body.forConversation === true, optional(body, "always"));
+          case "answer":
+            return project.answerAgent(item, text(body, "action"), text(body, "key"), { chosen: Array.isArray(body.chosen) ? body.chosen.slice(0, 20).map(Number) : [], words: optional(body, "words") ?? "", skip: body.skip === true });
           case "go-on":
             return project.goOn(item, body.go === true);
           case "name":

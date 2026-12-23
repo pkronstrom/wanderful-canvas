@@ -3,6 +3,7 @@ import { marked } from "marked";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useCommands, useViewing } from "./commands.ts";
 import { type AlwaysOffer, BY_RULE, type Part } from "../shared.ts";
+import { Answered, AskUser, type Reply } from "./question.tsx";
 import { dropPictures, type Pictures, showPictures } from "./pictures.ts";
 
 const ICONS = {
@@ -125,17 +126,19 @@ export const Markdown = memo(({ text, marks = NO_MARKS, breaks = false }: { text
 type Tool = Extract<Part, { type: "tool" }>;
 export type Decide = (tool: Tool, allow: boolean, forConversation: boolean, always?: AlwaysOffer["id"]) => void;
 
-const VERBS: Record<string, string> = { bash: "Run", read: "Read", find: "Find", grep: "Search", web_search: "Search the web:", canvas: "Look at", canvas_open: "Read", skill: "Read the skill", canvas_put: "Put on the canvas", write: "Write", edit: "Edit" };
+const VERBS: Record<string, string> = { bash: "Run", read: "Read", find: "Find", grep: "Search", web_search: "Search the web:", ask_user: "Ask you:", canvas: "Look at", canvas_open: "Read", skill: "Read the skill", canvas_put: "Put on the canvas", write: "Write", edit: "Edit" };
 const STATES: Record<Tool["state"], string> = {
   waiting: "Waiting", running: "Working", done: "Done", failed: "Failed", refused: "Not done", interrupted: "Cut off", stopped: "Stopped",
 };
 
-export function ToolCall({ tool, decide, busy }: { tool: Tool; decide: Decide; busy: boolean }) {
+export function ToolCall({ tool, decide, reply, busy }: { tool: Tool; decide: Decide; reply: Reply; busy: boolean }) {
   const act = useCommands();
   const viewing = useViewing();
   const [choosing, setChoosing] = useState(false);
   const { box } = tool;
   const label = <><b>{VERBS[tool.name] ?? tool.name}</b> {box ? <button className="lk" title="Show it on the canvas" onClick={(event) => { event.preventDefault(); act.select(box.id); }}>{box.title}</button> : <code>{tool.subject.split("\n")[0]}</code>}</>;
+  if (tool.question?.key) return <AskUser id={tool.id} question={tool.question} send={(answer) => reply(tool, answer)} />;
+  if (tool.question?.answer !== undefined) return <Answered question={tool.question} />;
   if (tool.ask)
     return (
       <section className="askbox" aria-label={tool.ask.reason}>
@@ -210,7 +213,7 @@ function Thought({ text }: { text: string }) {
   return <details className="tool"><summary className="tl"><Icon name="chev" />{headline ?? "Thinking"}</summary><Markdown text={rest!} /></details>;
 }
 
-export const Parts = ({ parts, marks, ...rest }: { parts: Part[]; marks?: Mark[]; decide: Decide; busy: boolean }) => {
+export const Parts = ({ parts, marks, ...rest }: { parts: Part[]; marks?: Mark[]; decide: Decide; reply: Reply; busy: boolean }) => {
   const shown: ReactNode[] = [];
   let quiet: { part: Exclude<Part, { type: "text" }>; view: ReactNode }[] = [];
   const flush = (key: number) => {
@@ -229,7 +232,7 @@ export const Parts = ({ parts, marks, ...rest }: { parts: Part[]; marks?: Mark[]
       quiet.push({ part, view: <Thought key={index} text={part.text} /> });
     } else {
       const view = <ToolCall key={part.id} tool={part} {...rest} />;
-      if (part.ask || part.note || part.state === "waiting" || part.state === "interrupted") {
+      if (part.ask || part.question || part.note || part.state === "waiting" || part.state === "interrupted") {
         flush(first);
         shown.push(view);
       } else {

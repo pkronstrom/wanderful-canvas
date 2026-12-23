@@ -103,7 +103,7 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
   return (
     <section ref={root}
       className={`node ${open ? "" : "low"} ${active ? "on" : ""} ${lit ? "lit" : ""} ${layout?.locked ? "locked" : ""}`} data-node={id} data-branch={conversation.from ? "" : undefined} tabIndex={-1} aria-label={`${title}. ${status.label}`} aria-current={active || undefined}
-      style={{ left: x, top: y, zIndex: status.kind === "asking" ? WAITS : zIndexOf(z), width: (open ? layout?.w : layout?.lowW) ?? WIDTH, height: open ? layout?.h : lowH, maxHeight: open && !layout?.h ? USUAL : undefined, visibility: hidden ? "hidden" : undefined, ["--bc" as string]: hue }}
+      style={{ left: x, top: y, zIndex: status.kind === "asking" ? WAITS : zIndexOf(z), width: (open ? layout?.w : layout?.lowW) ?? WIDTH, height: open ? undefined : lowH, maxHeight: open ? (layout?.h ?? USUAL) : undefined, visibility: hidden ? "hidden" : undefined, ["--bc" as string]: hue }}
     >
       <header className="hd" data-drag={id} onDoubleClick={() => !renaming && act.openReader(id)}>
         <Icon name={conversation.from ? "branch" : "agent"} />
@@ -141,7 +141,7 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
               );
             })}
           </div>
-          <Notes conversation={conversation} known />
+          {active && <Notes conversation={conversation} known />}
           {asking && composer()}
           <TallHandle id={id} title={title} layout={layout} />
           <div className="rz" data-size={id} />
@@ -164,7 +164,7 @@ export function Notes({ conversation, known }: { conversation: ConversationInfo;
   if (useViewing()) return null;
   return (
     <>
-      {conversation.instructionsChanged && <div className="note"><span>The project's instruction file or its skills have changed since this conversation started.</span><button className="chip" onClick={() => act.useNewInstructions(conversation.id)}>Use what is there now</button></div>}
+      {conversation.instructionsChanged && <div className="note calm" title="Nothing breaks if you leave it. The new ones count from your next question, and what was said here stays. New conversations have them already."><span>Skills or the project's instructions changed. This conversation still uses the earlier ones.</span><button className="chip" onClick={() => act.useNewInstructions(conversation.id)}>Use the new ones</button></div>}
       {!known && conversation.mode !== "ask" && <div className="note calm"><span>{MODE_SAYS[conversation.mode]}</span><button className="chip" onClick={() => act.setMode(conversation.id, "ask")}>Ask me again</button></div>}
     </>
   );
