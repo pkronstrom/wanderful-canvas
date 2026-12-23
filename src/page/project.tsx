@@ -585,7 +585,7 @@ export function ProjectView({ id }: { id: string }) {
     setToast({ text: `Removed “${tabs[at]!.name}”. Its files stay in the folder`, label: "Undo", run: () => void tabCall(gone, "restore").then((done) => done && goTab(gone)) });
   };
   const removedTabs = whole.tabs.filter((one) => one.removed);
-  const removed = state.conversations.filter((item) => item.removed);
+  const removed = state.conversations.filter((item) => item.removed && !item.trashed);
   const removedItems = state.items.filter((item) => item.removed && !item.trashed);
   const binned = removedTabs.length + removed.length + removedItems.length;
   const setPlace = (place: Place) => post(`projects/${id}/place`, { place }).catch(fail);
@@ -647,7 +647,7 @@ export function ProjectView({ id }: { id: string }) {
         {settings && <Settings preferences={preferences} sound={settings === "sound"} close={() => setSettings(false)} project={!viewing && <ProjectSettings id={id} place={state.project.place} folder={state.folder} />} />}
         {bin && <Bin tabs={removedTabs} conversations={removed} items={removedItems} close={() => setBin(false)}
           restoreTab={(one) => void tabCall(one, "restore").then((done) => done && goTab(one))} restoreItem={(one) => void post(`projects/${id}/item/${one}/restore`).catch(fail)}
-          empty={async (ids) => { for (const one of ids) await post(`projects/${id}/item/${one}/trash`); }} />}
+          empty={async (boxes, talks) => { for (const one of boxes) await post(`projects/${id}/item/${one}/trash`); if (talks.length) await post(`projects/${id}/trash`, { ids: talks }); }} />}
         {jump && <Jump state={whole} tab={tab} close={() => setJump(false)} go={(to) => { setJump(false); act.select(to); }} />}
         {!viewing && <PassageAsk conversations={visible} current={current?.id} conversationOf={(exchange) => state.exchanges.find((one) => one.id === exchange)?.conversationId} />}
         <GoTo select={act.select} />

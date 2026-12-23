@@ -232,6 +232,7 @@ export function serve({ port, secret, page, projects, access, db, services, jobs
       if (what === "marks" && method === "POST") return project.setMarks(Array.isArray(body.marks) ? body.marks : []);
       if (what === "layout" && method === "POST") return project.setLayout(nodes(body), text(body, "by"));
       if (what === "restore" && method === "POST") return project.restore(list(body.ids));
+      if (what === "trash" && method === "POST") return project.trash(list(body.ids));
       if (what === "item" && method === "POST") {
         if (!item) {
           const kind = text(body, "kind") as ItemKind;
