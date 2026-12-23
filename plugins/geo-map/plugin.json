@@ -1,24 +1,38 @@
 {
-  "api": 1,
+  "api": 2,
   "id": "geo-map",
   "name": "Map",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Places and routes on a map, kept in a GeoJSON file.",
-  "opens": [".geojson"],
-  "create": { "label": "New map", "name": "Map.geojson", "text": "{\n  \"type\": \"FeatureCollection\",\n  \"features\": []\n}\n" },
+  "attaches": [
+    {
+      "to": "file.view",
+      "run": "dist/view.js",
+      "style": "dist/view.css",
+      "for": [
+        ".geojson"
+      ],
+      "new": {
+        "label": "New map",
+        "name": "Map.geojson",
+        "text": "{\n  \"type\": \"FeatureCollection\",\n  \"features\": []\n}\n"
+      }
+    }
+  ],
   "wants": {
     "places": {
+      "web": "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&q={q}",
       "why": "Find places by name",
       "learns": "the words you search for",
-      "address": "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&q={q}",
       "every": 1100
     },
     "tiles": {
+      "web": "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
       "why": "Show streets under the places",
-      "learns": "which area you look at",
-      "address": "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+      "learns": "which area you look at"
     },
     "route": {
+      "web": true,
       "why": "Get directions between stops",
       "learns": "where your stops are",
       "every": 250

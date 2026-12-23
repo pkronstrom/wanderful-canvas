@@ -3,54 +3,65 @@
 A plugin is a folder. It adds one thing to Wanderful without a change to Wanderful's own code, and Wanderful works without it.
 Someone who does not install it needs none of its tools.
 
-This describes what works today (`"api": 1`). What is planned is at the end, and marked as planned.
+This describes what works today (`"api": 2`). The types of everything below are in `src/plugin-api.ts`, and that file counts.
 
-## What works today
+## What a plugin can do
 
-A plugin can show and change **one kind of file**, by the end of its name. `geo-map` does so for `.geojson`.
+It attaches to one or both of these places, called seams:
+
+| Seam | Does | Runs | Example |
+|---|---|---|---|
+| `file.view` | Shows and changes one kind of file, by the end of its name | in a sealed frame on the page | `geo-map`, `diff` |
+| `link.read` | Gives the text behind links to some sites | in a sealed process on the server | `video-transcript` |
 
 ```text
-┌ Wanderful's page ───────────────┐       ┌ sealed frame ─────────────┐
-│ holds the file, saves it,       │ port  │ your main.js and main.css │
-│ sends questions to agents       │◀─────▶│ no web, no files, no keys │
-└───────────────┬─────────────────┘       └───────────────────────────┘
-                │ "ask": a name from `wants`, and values for its gaps
-┌ Wanderful's server ─────────────┐       ┌ web service ──────────────┐
-│ allowed by the user? then it    │──────▶│ only the address in the   │
-│ fills in the address and key    │       │ manifest                  │
-└─────────────────────────────────┘       └───────────────────────────┘
+┌ Wanderful ───────────────────────────┐     ┌ your script, sealed ───┐
+│ holds files, boxes, keys             │◀───▶│ no web, no files,      │
+│ allowed by the user? then it         │     │ no programs, no keys   │
+│ fills the gaps in what you named     │     └────────────────────────┘
+└──────┬────────────────────┬──────────┘       asks with a name from
+       ▼                    ▼                  `wants`, and values
+  a web address        a program on this
+  (both seams)         computer (link.read)
 ```
 
 ## The folder
 
 ```text
 plugins/my-plugin/
-  plugin.json     what it is, what it opens, what it wants
-  README.md       what it does and how to build it
+  plugin.json     what it is, where it attaches, what it wants
+  README.md       shown in Settings, as plain text
+  dist/           the files that run, ready built, in git
   build.ts        makes dist/
-  src/            your code
-  dist/           what is installed: plugin.json, main.js, main.css
+  src/            your code, never read by Wanderful
 ```
 
-Wanderful copies `plugin.json`, `main.js` and `main.css` from the folder you install, and nothing else. It never builds anything.
-Put everything in one script: nothing can be loaded later. Each file can be 3 MB. `geo-map/build.ts` is a good start.
+The folder has the name of the id. Wanderful copies `plugin.json`, `README.md` and the files that the manifest names, and nothing else.
+It never builds anything. Put everything in one script: nothing can be loaded later. Each file can be 3 MB, and none may be a link.
+
+`dist/` is in git, so that a plugin can be installed right from this folder. A test in each plugin builds it again and compares. The built
+script depends on the version of Bun, so build with the one that the project uses.
 
 ## plugin.json
 
 ```json
 {
-  "api": 1,
+  "api": 2,
   "id": "counter",
   "name": "Counter",
   "version": "0.1.0",
   "description": "Counts something, and keeps the number in a file.",
-  "opens": [".count"],
-  "create": { "label": "New counter", "name": "Counter.count", "text": "0" },
+  "attaches": [
+    {
+      "to": "file.view", "run": "dist/view.js", "for": [".count"],
+      "new": { "label": "New counter", "name": "Counter.count", "text": "0" }
+    }
+  ],
   "wants": {
     "facts": {
+      "web": "https://example.com/facts?n={number}",
       "why": "Show a fact about the number",
       "learns": "the number",
-      "address": "https://example.com/facts?n={number}",
       "every": 1000
     }
   }
@@ -60,14 +71,22 @@ Put everything in one script: nothing can be loaded later. Each file can be 3 MB
 | Field | What it is |
 |---|---|
 | `id` | Small letters, digits and `-`, starts with a letter. Never change it |
-| `opens` | Ends of file names. Not those that Wanderful shows itself, such as `.md`, `.html`, `.csv`, `.pdf` and pictures |
-| `create` | Optional. An entry in the menu for a new file, whose name has to end as `opens` says |
-| `wants` | Optional, at most 10. Everything the plugin asks for from the web. The user allows each by itself |
-| `wants.….why`, `learns` | Shown to the user: what it is for, and what the service gets to know. Say it plainly |
-| `wants.….address` | Starts with `https://` and a fixed name. `{gaps}` are filled by the plugin, `{key}` only by Wanderful. Without an address the user gives one |
-| `wants.….every` | Least time between two requests, in milliseconds. Follow the service's rules |
+| `version` | Raise it with every change: a page that is open keeps the script of a version |
+| `attaches` | Each seam at most once: `to`, the script `run`, and what it is `for` |
+| `for` of `file.view` | Ends of file names. Not those that Wanderful shows itself, such as `.md`, `.html`, `.csv`, `.pdf` and pictures |
+| `style`, `new` | Only `file.view`, both optional: a style sheet, and an entry in the menu for a new file |
+| `for` of `link.read` | Sites, such as `youtube.com`, which also means `www.youtube.com` |
+| `wants` | Optional, at most 10. Everything the plugin asks for. The user allows each by itself |
 
-## The script
+Each want has `why` and `learns`, which the user sees: what it is for, and what the service gets to know. Say it plainly. It is either
+
+- **a web address**, `web`: starts with `https://` and a fixed name. `{gaps}` are filled by the plugin, `{key}` only by Wanderful. `true` means that
+  the user gives an address. `every` is the least time between two requests, in milliseconds. The answer is JSON or a picture.
+- **a program**, `program` and `words`, only with `link.read`. See below.
+
+A manifest that names something unknown is not installed, and Settings says why.
+
+## file.view: the script
 
 When it is ready, the script says so. Wanderful answers with `init` and a port, and everything after that goes through the port.
 
@@ -113,31 +132,62 @@ parent.postMessage("ready", "*");
 An agent proposes with a code block in its answer that is marked with the plugin's id. Tell it the form in `selection`.
 Show the proposal, and change the file only when the user says so.
 
+## link.read: the script
+
+One module, whose default export gets a link and gives a title and Markdown. Build it with `target: "bun"` and `format: "esm"`.
+
+```ts
+import type { LinkReader } from "../../../src/plugin-api.ts";
+
+const read: LinkReader = async ({ address, may, ask }) => {
+  if (!may.includes("about")) throw new Error("Allow it in Settings, Plugins.");
+  const answer = await ask("about", { id: new URL(address).pathname.slice(1) });
+  if (!("json" in answer)) throw new Error("There is nothing to read here.");
+  return { title: "A page", text: String(answer.json) };
+};
+export default read;
+```
+
+- It is called when the user adds a link, or asks for the text again. A link from an agent waits for the user's click.
+- When it throws, the box shows the message, and Wanderful reads the link as it does without the plugin. A plugin that asks for something
+  and may do nothing of it is not called at all.
+- When two plugins read the same site, the first one that is on does it, in the order of Settings, which is by id.
+- Limits: 150 seconds with everything it waits for, 500 MB of memory, 20 questions, two links at a time. Only on a Mac for now.
+
+**Programs.** The user sees the program and its whole line before allowing it. It then runs with the user's own rights, which no seal limits.
+
+```json
+"ytdlp": { "program": "yt-dlp", "words": ["--skip-download", "--sub-langs", "{language}", "--", "{address}"], "why": "…", "learns": "…" }
+```
+
+- No shell, and no program that runs whatever it is given, such as `sh`, `env` or `python`.
+- `{address}` is the link that is being read. Only Wanderful fills it. Every other gap takes letters, digits, `_`, `.` and `-`, and never begins with
+  a dash or a dot. Put `--` before `{address}`, and switch off the program's own settings file.
+- It starts in an empty folder that is removed afterwards. The answer is `{ printed, files }`: what it printed, and the text files it left there.
+- Limits: 90 seconds, 20 MB, 20 files, one program at a time.
+- A program that is not there cannot be allowed, and has to be allowed again when it moves. Say in the README what works without it.
+
 ## Rules
 
 - **The file is the truth.** Keep all work in it, in an ordinary format that can be read without the plugin.
 - **It works with nothing allowed.** Each want makes it better, and none is needed to open a file.
 - **Everything from outside is data.** Files, answers and proposals can hold anything: show them as text, never as HTML.
-- **No local tools.** A plugin cannot run programs today.
+- **No local tools needed.** Wanderful and every plugin open without them. A program only adds something.
 - Works by keyboard and finger, in both light and dark, and uses the colours in `look`.
 - Words in the app are plain and short.
 
 ## Building and trying it
 
 ```bash
-cd plugins/geo-map && bun install && bun build.ts && bun test
+cd plugins/geo-map && bun install --frozen-lockfile && bun build.ts && bun test
 ```
 
-Install the `dist` folder in Settings, Plugins. A plugin starts switched off, and so does each thing it wants.
+`bun run check` in the project runs the tests of the plugins too, and says which it left out because their packages are not installed.
 
-## Planned, not built
+Settings, Plugins shows what is in this folder. Install it there. A plugin starts switched off, and so does each thing it wants. When the
+files here are different from the installed ones, Settings offers an update and says what is new. What a plugin asks for in a new way
+is off again, and one that attaches to something new is off as a whole.
 
-`docs/plans/2026-12-23-plugin-packages-design.md` replaces `opens` with a list, `attaches`, that names the seams a plugin uses:
+## Only ideas so far
 
-| Seam | For |
-|---|---|
-| `file.view` | Showing a kind of file: what `opens` does today |
-| `link.read` | The text behind a link, such as the transcript of a video |
-| `look`, `sound.read`, `picture.make`, `web.search` | Only ideas so far |
-
-With it come programs in `wants`, and a manager that installs from this folder. Do not write plugins for these before they exist.
+`look`, `sound.read`, `picture.make` and `web.search`, see `docs/plans/2026-12-23-plugin-packages-design.md`. Do not write plugins for these before they exist.

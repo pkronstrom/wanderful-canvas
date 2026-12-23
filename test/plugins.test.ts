@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { checkAddress, Plugins } from "../src/plugins.ts";
+import { checkAddress } from "../src/manifest.ts";
+import { Plugins } from "../src/plugins.ts";
 import { titleOf } from "../src/items.ts";
 import { quoted, sourced } from "../src/page/quote.ts";
 import { proposalOf } from "../src/page/proposal.ts";
@@ -13,16 +14,16 @@ let base: string, root: string, from: string, plugins: Plugins;
 const real = Plugins.load;
 const asked: string[] = [];
 const manifest = (more: object = {}) => ({
-  api: 1, id: "demo", name: "Demo", version: "1.0", description: "Shows things", opens: [".demo.json"],
-  wants: { find: { why: "Finds", learns: "The words", address: "https://find.example/s?q={q}&k={key}" }, tile: { why: "Draws", learns: "The place", address: "https://tile.example/{z}/{x}.png" }, way: { why: "Goes", learns: "Both ends" } }, ...more,
+  api: 2, id: "demo", name: "Demo", version: "1.0", description: "Shows things", attaches: [{ to: "file.view", run: "dist/view.js", for: [".demo.json"] }],
+  wants: { find: { why: "Finds", learns: "The words", web: "https://find.example/s?q={q}&k={key}" }, tile: { why: "Draws", learns: "The place", web: "https://tile.example/{z}/{x}.png" }, way: { why: "Goes", learns: "Both ends", web: true } }, ...more,
 });
 const write = (more?: object) => writeFileSync(join(from, "plugin.json"), JSON.stringify(manifest(more)));
 beforeEach(() => {
   ({ base, root } = folders());
   from = join(base, "demo-src");
-  mkdirSync(from);
+  mkdirSync(join(from, "dist"), { recursive: true });
   write();
-  writeFileSync(join(from, "main.js"), "let a = '</script><script>x'");
+  writeFileSync(join(from, "dist/view.js"), "let a = '</script><script>x'");
   writeFileSync(join(from, "secret.txt"), "not part of it");
   plugins = new Plugins();
   asked.length = 0;
@@ -38,7 +39,7 @@ const one = () => plugins.list()[0]!;
 test("a plugin is copied, starts off, and is gone when it is removed", () => {
   expect(plugins.list()).toEqual([]);
   expect(plugins.add(from)).toMatchObject({ id: "demo", enabled: false, opens: [".demo.json"] });
-  expect(existsSync(join(home(), "plugins/demo/secret.txt"))).toBe(false);
+  expect(readdirSync(join(home(), "plugins/demo"), { recursive: true }).sort()).toEqual(["dist", "dist/view.js", "plugin.json"]);
   expect(() => plugins.page("demo")).toThrow("switched off");
   plugins.choose("demo", { enabled: true });
   expect(plugins.page("demo").match(/<\/script>/g)).toHaveLength(1);
@@ -48,17 +49,26 @@ test("a plugin is copied, starts off, and is gone when it is removed", () => {
 });
 
 test("a folder that is no proper plugin is refused", () => {
-  for (const more of [{ api: 2 }, { id: "../x" }, { opens: [".md"] }, { opens: ["json"] }, { name: "" }, { opens: [".csv"] }, { opens: [".env.local"] }, { create: { label: "New", name: "a\nDelete all\n.demo.json", text: "x" } }, { create: { label: "New", name: "CLAUDE.md", text: "x" } }, { wants: { find: { why: "x", learns: "x", address: "http://find.example/{q}" } } }, { wants: { find: { why: "x", learns: "x", address: "https://{q}.example/" } } }]) {
+  const view = (more: object) => ({ attaches: [{ to: "file.view", run: "dist/view.js", for: [".demo.json"], ...more }] });
+  for (const more of [{ id: "../x" }, { name: "" }, view({ for: [".md"] }), view({ for: ["json"] }), view({ for: [".csv"] }), view({ for: [".env.local"] }), view({ new: { label: "New", name: "a\nDelete all\n.demo.json", text: "x" } }), view({ new: { label: "New", name: "CLAUDE.md", text: "x" } })]) {
     write(more);
     expect(() => plugins.add(from)).toThrow();
   }
   write();
-  rmSync(join(from, "main.js"));
-  symlinkSync("/etc/hosts", join(from, "main.js"));
-  expect(() => plugins.add(from)).toThrow("main.js");
-  rmSync(join(from, "main.js"));
-  Bun.spawnSync(["mkfifo", join(from, "main.js")]);
+  const script = join(from, "dist/view.js");
+  rmSync(script);
+  symlinkSync("/etc/hosts", script);
+  expect(() => plugins.add(from)).toThrow("dist/view.js");
+  rmSync(script);
+  Bun.spawnSync(["mkfifo", script]);
   expect(() => plugins.add(from)).toThrow("no file");
+  // A folder on the way that leads elsewhere.
+  rmSync(join(from, "dist"), { recursive: true });
+  mkdirSync(join(base, "elsewhere"));
+  writeFileSync(join(base, "elsewhere/view.js"), "x");
+  symlinkSync(join(base, "elsewhere"), join(from, "dist"));
+  expect(() => plugins.add(from)).toThrow("dist/view.js");
+  expect(plugins.list()).toEqual([]);
   for (const address of ["https://a.example", "https://a@b.example/", "file:///etc/x", "https://a.example{q}/"]) expect(() => checkAddress(address, true)).toThrow();
   expect(checkAddress("http://127.0.0.1:5000/route/{points}", true)).toContain("5000");
 });
@@ -106,7 +116,7 @@ test("a newer version keeps what was allowed, except where it asks for something
   plugins.add(from);
   plugins.choose("demo", { enabled: true, want: { name: "find", on: true } });
   plugins.choose("demo", { want: { name: "tile", on: true } });
-  write({ version: "2.0", wants: { ...manifest().wants, tile: { why: "Draws", learns: "The place", address: "https://elsewhere.example/{z}/{x}.png" } } });
+  write({ version: "2.0", wants: { ...manifest().wants, tile: { why: "Draws", learns: "The place", web: "https://elsewhere.example/{z}/{x}.png" } } });
   expect(plugins.add(from)).toMatchObject({ version: "2.0", enabled: true });
   expect(one().wants.map(({ name, on }) => [name, on])).toEqual([["find", true], ["tile", false], ["way", false]]);
 });
@@ -155,7 +165,7 @@ test("a file's name never adds a line of the user's own", () => {
 test("a newer version that opens other files is off until it is allowed again", () => {
   plugins.add(from);
   plugins.choose("demo", { enabled: true, want: { name: "find", on: true } });
-  write({ version: "2.0", opens: [".demo.json", ".json"] });
+  write({ version: "2.0", attaches: [{ to: "file.view", run: "dist/view.js", for: [".demo.json", ".json"] }] });
   expect(plugins.add(from).enabled).toBe(false);
 });
 
@@ -183,7 +193,7 @@ test("the example in the guide for plugins can be installed and shown", () => {
   const guide = readFileSync(join(import.meta.dir, "../plugins/README.md"), "utf8");
   const [json, js] = ["json", "js"].map((kind) => new RegExp("```" + kind + "\\n([\\s\\S]*?)```").exec(guide)![1]!);
   writeFileSync(join(from, "plugin.json"), json!);
-  writeFileSync(join(from, "main.js"), js!);
+  writeFileSync(join(from, "dist/view.js"), js!);
   expect(plugins.add(from)).toMatchObject({ id: "counter", opens: [".count"], wants: [{ name: "facts", on: false }] });
   plugins.choose("counter", { enabled: true });
   expect(plugins.page("counter")).toContain("parent.postMessage");

@@ -1,8 +1,13 @@
-// Types and every test file at the same time, each in its own process. Prints only what failed.
-import { readdirSync } from "node:fs";
+// Types and every test file at the same time, each in its own process, and the plugins. Prints only what failed.
+import { existsSync, readdirSync } from "node:fs";
 
 const files = readdirSync("test").filter((name) => name.endsWith(".test.ts"));
 const jobs: [string, string[]][] = [["types", ["bunx", "tsc", "-p", "."]], ...files.map((name): [string, string[]] => [name, ["bun", "test", `test/${name}`]])];
+for (const name of readdirSync("plugins").filter((name) => existsSync(`plugins/${name}/plugin.json`))) {
+  const { dependencies } = await Bun.file(`plugins/${name}/package.json`).json();
+  if (dependencies && !existsSync(`plugins/${name}/node_modules`)) console.log(`left out: plugins/${name}. Run bun install in it first`);
+  else jobs.push([`plugins/${name}`, ["bun", "test", "--cwd", `plugins/${name}`]], [`plugins/${name} types`, ["bunx", "tsc", "-p", `plugins/${name}`]]);
+}
 const results = await Promise.all(
   jobs.map(async ([name, command]) => {
     const child = Bun.spawn(command, { stdout: "pipe", stderr: "pipe" });

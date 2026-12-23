@@ -1,5 +1,6 @@
 node_modules/
 dist/
+!plugins/*/dist/
 *.log
 .DS_Store
 docs/spikes/*/node_modules/

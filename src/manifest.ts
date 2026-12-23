@@ -1,0 +1,125 @@
+import { UserError } from "./errors.ts";
+import type { Attach, FileView, LinkRead, Manifest, ProgramWant, Want } from "./plugin-api.ts";
+
+/** One that was read and checked. */
+export type Checked = Omit<Manifest, "wants"> & { wants: Record<string, Want> };
+type Raw = Record<string, unknown>;
+
+export const PLUGIN_ID = /^[a-z][a-z0-9-]{1,40}$/;
+const NEWER = "Needs a newer Wanderful.";
+/** Steps of a path that stay in the folder: none is empty, or starts with a dot. */
+const PATH = /^(?:[A-Za-z0-9_-][A-Za-z0-9._-]*\/){0,4}[A-Za-z0-9_-][A-Za-z0-9._-]*$/;
+/** Those have a meaning of their own here. */
+const OURS = /\.(md|markdown|html?|svg|pdf|png|jpe?g|gif|webp|csv|tsv|tab|txt)$|\.env(\.|$)/;
+/** They run whatever they are given, so fixed words would say nothing about what happens. */
+const RUNS_ANYTHING = /^(ba|z|fi|da|k|c|tc)?sh$|^(env|sudo|su|doas|xargs|osascript|open|node|bun|bunx|npx|deno|ruby|php|eval|exec)$|^(python|perl|pypy)[\d.]*$/;
+
+const isObject = (value: unknown): value is Raw => typeof value === "object" && value !== null && !Array.isArray(value);
+const words = (value: unknown, what: string, most = 300): string => {
+  // Signs that cannot be seen could turn around what the user is asked.
+  if (typeof value !== "string" || !value.trim() || value.length > most || /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(value)) throw new UserError(`This plugin's ${what} is missing, too long or has signs that cannot be shown.`);
+  return value.trim();
+};
+const pathIn = (value: unknown, end: string): string => {
+  const path = words(value, "file to run", 200);
+  if (!PATH.test(path) || !path.endsWith(end)) throw new UserError(`This plugin names a file that is not a ${end} file in its own folder.`);
+  return path;
+};
+const names = (value: unknown, form: RegExp, most: number, problem: string): string[] => {
+  if (!Array.isArray(value) || !value.length || value.length > most || !value.every((one) => typeof one === "string" && one.length < 100 && form.test(one))) throw new UserError(problem);
+  return [...new Set(value as string[])];
+};
+
+/** The computer in an address stands before any gap, so nothing that is filled in can change it. */
+export function checkAddress(address: string, open = false): string {
+  const start = /^https?:\/\/[^/{}\s?#@\\]+\//.exec(address)?.[0];
+  if (!start || !URL.canParse(address.replace(/\{\w+\}/g, "x"))) throw new UserError("This address does not work. It starts with https://, a name and a slash.");
+  if (!open && !start.startsWith("https://")) throw new UserError("A plugin's own addresses start with https://.");
+  return address;
+}
+
+function fileView(raw: Raw): FileView {
+  const ends = names(raw.for, /^(\.[a-z0-9-]{1,20}){1,3}$/, 20, "This plugin does not say which files it opens.");
+  if (ends.some((one) => OURS.test(one))) throw new UserError("This plugin takes files that Wanderful opens itself.");
+  const fresh = raw.new;
+  if (fresh !== undefined && !isObject(fresh)) throw new UserError("This plugin's new file could not be read.");
+  if (fresh && !ends.some((one) => String(fresh.name).toLowerCase().endsWith(one) && !String(fresh.name).includes("/"))) throw new UserError("This plugin makes files that it does not open.");
+  if (fresh && (typeof fresh.text !== "string" || fresh.text.length > 5000)) throw new UserError("This plugin's first text is missing or too long.");
+  return {
+    to: "file.view", run: pathIn(raw.run, ".js"), for: ends,
+    ...(raw.style !== undefined && { style: pathIn(raw.style, ".css") }),
+    ...(fresh && { new: { label: words(fresh.label, "label", 40), name: words(fresh.name, "file name", 80), text: fresh.text as string } }),
+  };
+}
+const linkRead = (raw: Raw): LinkRead => ({
+  to: "link.read", run: pathIn(raw.run, ".js"),
+  for: names(raw.for, /^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/, 20, "This plugin does not say which sites it reads, as in youtube.com."),
+});
+/** The places where a plugin can attach. A new one is one entry here, its types in plugin-api.ts, and where it is called. */
+const SEAMS: Record<string, (raw: Raw) => Attach> = { "file.view": fileView, "link.read": linkRead };
+
+function attaches(raw: unknown): Attach[] {
+  if (!Array.isArray(raw) || !raw.length || !raw.every(isObject)) throw new UserError("This plugin does not say where it attaches.");
+  const all = raw.map((one) => {
+    if (typeof one.to !== "string" || !Object.hasOwn(SEAMS, one.to)) throw new UserError(NEWER);
+    return SEAMS[one.to]!(one);
+  });
+  if (new Set(all.map(({ to }) => to)).size < all.length) throw new UserError("This plugin attaches to the same place twice.");
+  return all;
+}
+
+function program(raw: Raw, about: { why: string; learns: string }): ProgramWant {
+  const name = words(raw.program, "program", 40);
+  if (!/^[A-Za-z0-9][\w.+-]*$/.test(name) || RUNS_ANYTHING.test(name.toLowerCase())) throw new UserError("This plugin asks for a program that cannot be allowed.");
+  if (!Array.isArray(raw.words) || raw.words.length > 40) throw new UserError("This plugin does not say with which words its program runs.");
+  const line = raw.words.map((one) => words(one, "words for a program"));
+  // What is left after the gaps are taken out has no brackets, so none is overlooked.
+  if (line.some((one) => /[{}]/.test(one.replace(/\{\w+\}/g, "")))) throw new UserError("This plugin has a broken gap in the words for a program.");
+  return { program: name, words: line, ...about };
+}
+
+function wants(raw: unknown): Record<string, Want> {
+  if (raw === undefined) return {};
+  if (!isObject(raw) || Object.keys(raw).length > 10) throw new UserError("What this plugin asks for could not be read, or is too much.");
+  return Object.fromEntries(Object.entries(raw).map(([name, want]): [string, Want] => {
+    if (!/^[a-z]{1,20}$/.test(name) || !isObject(want)) throw new UserError("This plugin asks for something without a proper name.");
+    if ((want.web === undefined) === (want.program === undefined)) throw new UserError("Each thing that a plugin asks for is one web address or one program.");
+    const about = { why: words(want.why, "reason"), learns: words(want.learns, "privacy note") };
+    if (want.program !== undefined) return [name, program(want, about)];
+    return [name, { web: want.web === true ? true : checkAddress(words(want.web, "address", 500)), ...about, every: Math.min(60_000, Math.max(0, Number(want.every) || 0)) }];
+  }));
+}
+
+/** The first form of a manifest, that only the map had. One that is installed goes on working, and none is installed any more. */
+function fromFirst(raw: Raw): Raw {
+  const asked = isObject(raw.wants) ? raw.wants : {};
+  return {
+    ...raw, api: 2, attaches: [{ to: "file.view", run: "main.js", style: "main.css", for: raw.opens, new: raw.create }],
+    wants: Object.fromEntries(Object.entries(asked).map(([name, want]) => [name, isObject(want) ? { why: want.why, learns: want.learns, every: want.every, web: want.address ?? true } : want])),
+  };
+}
+
+/** `installed`: it is here already, so it may be of the first form. */
+export function readManifest(text: string, installed = false): Checked {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {}
+  if (!isObject(raw)) throw new UserError("plugin.json could not be read.");
+  if (raw.api === 1) {
+    if (!installed) throw new UserError("This plugin is made for an older Wanderful.");
+    raw = fromFirst(raw);
+  }
+  const from = raw as Raw;
+  if (from.api !== 2) throw new UserError(typeof from.api === "number" && from.api > 2 ? NEWER : "plugin.json does not say for which Wanderful it is made.");
+  if (typeof from.id !== "string" || !PLUGIN_ID.test(from.id)) throw new UserError("This plugin's id does not work.");
+  const made: Checked = { api: 2, id: from.id, name: words(from.name, "name", 60), version: words(from.version, "version", 30), description: words(from.description, "description"), attaches: attaches(from.attaches), wants: wants(from.wants) };
+  if (Object.values(made.wants).some((want) => "program" in want) && !seam(made, "link.read")) throw new UserError("Only a plugin that reads links can ask for a program.");
+  return made;
+}
+
+export const seam = <To extends Attach["to"]>({ attaches }: Checked, to: To) => attaches.find((one): one is Extract<Attach, { to: To }> => one.to === to);
+/** The files that a plugin is made of, besides plugin.json and its README. */
+export const filesOf = ({ attaches }: Checked): string[] => [...new Set(attaches.flatMap((one) => [one.run, ...("style" in one && one.style ? [one.style] : [])]))];
+/** Where it attaches, in plain words. */
+export const doesOf = ({ attaches }: Checked): string[] => attaches.map((one) => (one.to === "file.view" ? `Opens every box whose name ends in ${one.for.join(", ")}` : `Reads links to ${one.for.join(", ")}`));

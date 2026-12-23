@@ -1,13 +1,12 @@
-// Makes dist/, which is what gets installed: plugin.json, main.js and main.css.
-import { cpSync, mkdirSync } from "node:fs";
+// Makes dist/, which is in git: what is there is what gets installed. `bun test` says when it is older than src/.
 import { join } from "node:path";
 
 const here = import.meta.dir;
-const built = await Bun.build({ entrypoints: [join(here, "src/main.ts")], target: "browser", format: "iife", minify: true });
-if (!built.success) throw new AggregateError(built.logs);
-mkdirSync(join(here, "dist"), { recursive: true });
-await Bun.write(join(here, "dist/main.js"), built.outputs.find((one) => one.path.endsWith(".js"))!);
-// Its pictures are for controls we do not use, and nothing can be loaded here.
-const leaflet = (await Bun.file(join(here, "node_modules/leaflet/dist/leaflet.css")).text()).replace(/url\([^)]*\)/g, "none");
-await Bun.write(join(here, "dist/main.css"), `${leaflet}\n${await Bun.file(join(here, "src/main.css")).text()}`);
-cpSync(join(here, "plugin.json"), join(here, "dist/plugin.json"));
+export async function files(): Promise<Record<string, string>> {
+  const built = await Bun.build({ entrypoints: [join(here, "src/main.ts")], target: "browser", format: "iife", minify: true });
+  if (!built.success) throw new AggregateError(built.logs);
+  // Its pictures are for controls we do not use, and nothing can be loaded here.
+  const leaflet = (await Bun.file(join(here, "node_modules/leaflet/dist/leaflet.css")).text()).replace(/url\([^)]*\)/g, "none");
+  return { "dist/view.js": await built.outputs[0]!.text(), "dist/view.css": `${leaflet}\n${await Bun.file(join(here, "src/main.css")).text()}` };
+}
+if (import.meta.main) for (const [name, text] of Object.entries(await files())) await Bun.write(join(here, name), text);

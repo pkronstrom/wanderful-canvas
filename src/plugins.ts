@@ -1,63 +1,27 @@
-import { closeSync, constants, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { UserError } from "./errors.ts";
 import { imageType } from "./items.ts";
-import type { PluginInfo } from "./shared.ts";
+import { type Checked, checkAddress, doesOf, filesOf, PLUGIN_ID as ID, readManifest, seam } from "./manifest.ts";
+import type { Want, WebAnswer } from "./plugin-api.ts";
+import { findProgram } from "./programs.ts";
+import type { PluginInfo, PluginOffer, PluginShelf, PluginWant } from "./shared.ts";
 import { appDir, privateDir } from "./store/paths.ts";
 
-/** One thing a plugin may ask for from the web. `address` has {gaps} that the plugin fills, and {key}, which only we fill. */
-type Want = { why: string; learns: string; address?: string; /** Least time between two, in milliseconds. */ every: number };
-type Manifest = { id: string; name: string; version: string; description: string; opens: string[]; create?: { label: string; name: string; text: string }; wants: Record<string, Want> };
-/** What the user chose. Kept outside the plugin, which can be replaced. */
-type Choice = { enabled: boolean; wants: Record<string, { on: boolean; address?: string; key?: string }> };
+/** What the user chose. Kept outside the plugin, which can be replaced. `at`: the program that was allowed. */
+type Choice = { enabled: boolean; wants: Record<string, { on: boolean; address?: string; key?: string; at?: string }> };
 
-const ID = /^[a-z][a-z0-9-]{1,40}$/;
 const MAX_CODE = 3_000_000;
 const MAX_ANSWER = 3_000_000;
 const MAX_KEPT = 300;
 /** Bigger answers are not remembered. */
 const MAX_KEEP = 200_000;
 
-const words = (value: unknown, what: string, most = 300): string => {
-  if (typeof value !== "string" || !value.trim() || value.length > most) throw new UserError(`This plugin's ${what} is missing or too long.`);
-  return value.trim();
-};
-/** The computer in an address stands before any gap, so nothing that is filled in can change it. */
-export function checkAddress(address: string, open = false): string {
-  const start = /^https?:\/\/[^/{}\s?#@\\]+\//.exec(address)?.[0];
-  if (!start || !URL.canParse(address.replace(/\{\w+\}/g, "x"))) throw new UserError("This address does not work. It starts with https://, a name and a slash.");
-  if (!open && !start.startsWith("https://")) throw new UserError("A plugin's own addresses start with https://.");
-  return address;
-}
-
-function readManifest(text: string): Manifest {
-  let raw: Record<string, unknown>;
-  try {
-    raw = JSON.parse(text);
-  } catch {
-    throw new UserError("plugin.json could not be read.");
-  }
-  if (raw.api !== 1) throw new UserError("This plugin is made for another version of Wanderful.");
-  if (typeof raw.id !== "string" || !ID.test(raw.id)) throw new UserError("This plugin's id does not work.");
-  const opens = Array.isArray(raw.opens) ? raw.opens.filter((one): one is string => typeof one === "string" && /^(\.[a-z0-9-]{1,20}){1,3}$/.test(one)) : [];
-  // Those have a meaning of their own here.
-  if (!opens.length || opens.some((one) => /\.(md|markdown|html?|svg|pdf|png|jpe?g|gif|webp|csv|tsv|tab|txt)$|\.env(\.|$)/.test(one))) throw new UserError("This plugin does not say which files it opens, or takes files that Wanderful opens itself.");
-  const create = raw.create as Record<string, unknown> | undefined;
-  if (create && !opens.some((one) => String(create.name).toLowerCase().endsWith(one) && !/[/\p{Cc}\u2028\u2029]/u.test(String(create.name)))) throw new UserError("This plugin makes files that it does not open.");
-  return {
-    id: raw.id, name: words(raw.name, "name", 60), version: words(raw.version, "version", 30), description: words(raw.description, "description"), opens,
-    create: create && { label: words(create.label, "label", 40), name: words(create.name, "file name", 80), text: words(create.text, "first text", 5000) },
-    wants: Object.fromEntries(Object.entries((raw.wants ?? {}) as Record<string, Record<string, unknown>>).slice(0, 10).map(([name, want]) => {
-      if (!/^[a-z]{1,20}$/.test(name)) throw new UserError("This plugin asks for something without a proper name.");
-      return [name, { why: words(want.why, "reason"), learns: words(want.learns, "privacy note"), address: want.address === undefined ? undefined : checkAddress(words(want.address, "address", 500)), every: Math.min(60_000, Math.max(0, Number(want.every) || 0)) }];
-    })),
-  };
-}
-
-/** A file of a plugin, not by way of a link to somewhere else. */
+/** A file of a plugin. Neither it nor a folder on the way to it may be a link to somewhere else. */
 function readPart(dir: string, name: string): string | undefined {
   let file: number;
   try {
+    for (let at = dirname(name); at !== "."; at = dirname(at)) if (!lstatSync(join(dir, at)).isDirectory()) return undefined;
     file = openSync(join(dir, name), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   } catch {
     return undefined;
@@ -70,6 +34,48 @@ function readPart(dir: string, name: string): string | undefined {
     closeSync(file);
   }
 }
+/** A plugin in a folder: its manifest and the words of all its files, which is all that is ever copied. */
+type Package = { manifest: Checked; files: Record<string, string> };
+function readPackage(dir: string, installed = false): Package {
+  const text = readPart(dir, "plugin.json");
+  if (text === undefined) throw new UserError("There is no plugin.json in this folder.");
+  const manifest = readManifest(text, installed);
+  const files: Record<string, string> = { "plugin.json": text };
+  for (const name of filesOf(manifest)) {
+    const words = readPart(dir, name);
+    // The first form may leave out its style.
+    if (words === undefined && !(installed && name.endsWith(".css"))) throw new UserError(`${name} is not there. The plugin may have to be built first.`);
+    files[name] = words ?? "";
+  }
+  const readme = readPart(dir, "README.md");
+  return { manifest, files: readme === undefined ? files : { ...files, "README.md": readme } };
+}
+/** The folder that comes with Wanderful. Beside the program when it is one file. */
+const ownShelf = () => join(import.meta.dir.startsWith("/$bunfs") ? dirname(process.execPath) : join(import.meta.dir, ".."), "plugins");
+const idsIn = (dir: string) => (existsSync(dir) ? readdirSync(dir, { withFileTypes: true }).filter((one) => ID.test(one.name) && one.isDirectory()).map(({ name }) => name).sort() : []);
+const whyOf = (error: unknown) => {
+  if (error instanceof UserError) return error.message;
+  throw error;
+};
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+/** What it is for decides where it attaches. The names of its files say nothing to the user. */
+const placesOf = ({ attaches }: Checked) => attaches.map((one) => ({ to: one.to, for: one.for.toSorted() })).sort((a, b) => (a.to < b.to ? -1 : 1));
+
+/** What a want means, in words for the user. */
+function saysOf({ why, learns, ...want }: Want): string {
+  if ("program" in want) return `${why}. Runs a program on this computer with your own rights: ${[want.program, ...want.words].join(" ")}. The web learns ${learns}`;
+  return want.web === true ? `${why}. Needs the address of a service, which learns ${learns}` : `${why}. ${hostOf(want.web)} learns ${learns}`;
+}
+/** What a newer version asks for that the installed one does not. */
+function newsOf(before: Checked | undefined, next: Checked): string[] {
+  if (!before) return [];
+  const moved = !same(placesOf(before), placesOf(next));
+  return [
+    ...(moved ? [...doesOf(next).filter((one) => !doesOf(before).includes(one)).map((one) => `New: ${one}.`), "It is switched off until you switch it on again."] : []),
+    ...Object.entries(next.wants).flatMap(([name, want]) => (!before.wants[name] ? [`New: ${saysOf(want)}. Off until you allow it.`] : same(before.wants[name], want) ? [] : [`Changed: ${saysOf(want)}. Off until you allow it again.`])),
+    ...Object.entries(before.wants).flatMap(([name, want]) => (next.wants[name] ? [] : [`No longer asks for: ${want.why}.`])),
+  ];
+}
 
 export type Load = (url: string, stop: AbortSignal) => Promise<Response>;
 const load: Load = (url, signal) => fetch(url, { signal, redirect: "error", headers: { "user-agent": "Wanderful", accept: "application/json, image/*" } });
@@ -77,10 +83,13 @@ const load: Load = (url, signal) => fetch(url, { signal, redirect: "error", head
 /** Plugins that the user installed. They are copied, start switched off, and reach only what was allowed, through `ask`. */
 export class Plugins {
   static load = load;
+  /** The folder that plugins can be installed from. Tests put their own here. */
+  static shelf = ownShelf();
   private dir = join(appDir(), "plugins");
   private file = join(appDir(), "plugins.json");
-  private kept = new Map<string, Answer>();
-  private queues = new Map<string, { last: Promise<void>; waiting: number }>();
+  private kept = new Map<string, WebAnswer>();
+  /** For all copies of this class, so the pause that a provider asks for is kept. */
+  private static queues = new Map<string, { last: Promise<void>; waiting: number }>();
 
   private choices(): Record<string, Choice> {
     try {
@@ -96,56 +105,111 @@ export class Plugins {
     writeFileSync(`${this.file}.new`, JSON.stringify(all, null, 2), { mode: 0o600 });
     renameSync(`${this.file}.new`, this.file);
   }
-  private manifest(id: string): Manifest {
+  private manifest(id: string): Checked {
     const text = ID.test(id) ? readPart(join(this.dir, id), "plugin.json") : undefined;
     if (text === undefined) throw new UserError("This plugin is not installed.");
-    return readManifest(text);
+    const manifest = readManifest(text, true);
+    if (manifest.id !== id) throw new UserError("Its folder has another name than its id.");
+    return manifest;
   }
 
+  private info(id: string, choice: Choice | undefined): PluginInfo {
+    const manifest = this.manifest(id);
+    const { name, version, description, wants } = manifest;
+    const view = seam(manifest, "file.view");
+    return {
+      id, name, version, description, enabled: choice?.enabled === true, opens: view?.for ?? [], create: view?.new, does: doesOf(manifest),
+      readme: (readPart(join(this.dir, id), "README.md") ?? "").slice(0, 20_000),
+      wants: Object.entries(wants).map(([name, want]): PluginWant => {
+        const mine = choice?.wants[name];
+        const { why, learns } = want;
+        if ("program" in want) {
+          const found = findProgram(want.program);
+          return { name, why, learns, needsKey: false, hasKey: false, on: !!found && mine?.on === true && mine.at === found, program: { name: want.program, line: want.words.join(" "), found } };
+        }
+        const at = mine?.address ?? (want.web === true ? undefined : want.web);
+        return { name, why, learns, address: at, needsKey: !!at?.includes("{key}"), hasKey: !!mine?.key, on: mine?.on === true };
+      }),
+    };
+  }
+  /** Those that work, in the order in which they are asked. */
   list(): PluginInfo[] {
     const choices = this.choices();
-    const ids = existsSync(this.dir) ? readdirSync(this.dir).filter((name) => ID.test(name)).sort() : [];
-    return ids.flatMap((id) => {
+    return idsIn(this.dir).flatMap((id) => {
       try {
-        const { wants, ...rest } = this.manifest(id);
-        const choice = choices[id];
-        return [{ ...rest, id, enabled: choice?.enabled === true, wants: Object.entries(wants).map(([name, { why, learns, address }]) => {
-          const mine = choice?.wants[name];
-          const at = mine?.address ?? address;
-          return { name, why, learns, address: at, needsKey: !!at?.includes("{key}"), hasKey: !!mine?.key, on: mine?.on === true };
-        }) }];
+        return [this.info(id, choices[id])];
       } catch (error) {
-        if (error instanceof UserError) return [];
-        throw error;
+        return whyOf(error), [];
       }
     });
   }
 
-  /** Copies a plugin from a folder. A newer version keeps what was allowed, as long as it asks for the same and opens the same files. */
-  add(folder: string): PluginInfo {
-    const text = readPart(folder, "plugin.json");
-    if (text === undefined) throw new UserError("There is no plugin.json in this folder.");
-    const manifest = readManifest(text);
-    const script = readPart(folder, "main.js");
-    if (!script) throw new UserError("There is no main.js in this folder. It may have to be built first.");
-    const style = readPart(folder, "main.css") ?? "";
-    const before = this.list().some((one) => one.id === manifest.id) ? this.manifest(manifest.id) : undefined;
-    const to = join(privateDir(this.dir), manifest.id);
-    const fresh = join(this.dir, `.${manifest.id}.new`);
+  /** What there is to install or to update, and what is broken, with the reason. */
+  shelf(): PluginShelf {
+    const broken: PluginShelf["broken"] = [];
+    const here = new Map<string, Package | undefined>();
+    for (const id of idsIn(this.dir)) {
+      here.set(id, undefined);
+      try {
+        this.manifest(id);
+        here.set(id, readPackage(join(this.dir, id), true));
+      } catch (error) {
+        broken.push({ id, why: whyOf(error), installed: true });
+      }
+    }
+    const offers = idsIn(Plugins.shelf).flatMap((id): PluginOffer[] => {
+      try {
+        const next = readPackage(join(Plugins.shelf, id));
+        const { name, version, description, wants } = next.manifest;
+        if (next.manifest.id !== id) throw new UserError("Its folder has another name than its id.");
+        const now = here.get(id);
+        if (now && same(now.files, next.files)) return [];
+        return [{ id, name, version, description, does: doesOf(next.manifest), asks: Object.values(wants).map(saysOf), readme: (next.files["README.md"] ?? "").slice(0, 20_000), installed: here.has(id), before: now?.manifest.version, news: newsOf(now?.manifest, next.manifest) }];
+      } catch (error) {
+        broken.push({ id, why: whyOf(error), installed: false });
+        return [];
+      }
+    });
+    return { folder: Plugins.shelf, offers, broken };
+  }
+  /** Installs one from the shelf, or puts it in the place of an older one. */
+  install(id: string): PluginInfo {
+    if (!idsIn(Plugins.shelf).includes(id)) throw new UserError("This plugin is not in the folder any more.");
+    return this.add(join(Plugins.shelf, id), id);
+  }
+
+  /** Copies a plugin from a folder. A newer version keeps what was allowed, as long as it asks for the same and attaches to the same. */
+  add(folder: string, wanted?: string): PluginInfo {
+    const { manifest, files } = readPackage(folder);
+    const { id } = manifest;
+    if (wanted !== undefined && id !== wanted) throw new UserError("Its folder has another name than its id.");
+    let before: Checked | undefined;
+    try {
+      before = this.manifest(id);
+    } catch (error) {
+      whyOf(error);
+    }
+    const to = join(privateDir(this.dir), id);
+    const fresh = join(this.dir, `.${id}.new`);
     rmSync(fresh, { recursive: true, force: true });
-    mkdirSync(fresh, { mode: 0o700 });
-    for (const [name, words] of [["plugin.json", text], ["main.js", script], ["main.css", style]] as const) writeFileSync(join(fresh, name), words, { mode: 0o600 });
-    const old = this.choices()[manifest.id];
-    const same = (name: string) => JSON.stringify(before?.wants[name]) === JSON.stringify(manifest.wants[name]);
-    this.keep(manifest.id, { enabled: !!before && old?.enabled === true && JSON.stringify(before.opens) === JSON.stringify(manifest.opens), wants: Object.fromEntries(Object.entries(old?.wants ?? {}).filter(([name]) => before && manifest.wants[name] && same(name))) });
+    for (const [name, words] of Object.entries(files)) {
+      mkdirSync(dirname(join(fresh, name)), { recursive: true, mode: 0o700 });
+      writeFileSync(join(fresh, name), words, { mode: 0o600 });
+    }
+    const old = before && this.choices()[id];
+    this.keep(id, {
+      enabled: old?.enabled === true && same(placesOf(before!), placesOf(manifest)),
+      wants: Object.fromEntries(Object.entries(old?.wants ?? {}).filter(([name]) => manifest.wants[name] && same(before!.wants[name], manifest.wants[name]))),
+    });
     // What is allowed goes first, so newer code never runs with what was allowed to the older.
     rmSync(to, { recursive: true, force: true });
     renameSync(fresh, to);
-    return this.list().find((one) => one.id === manifest.id)!;
+    return this.info(id, this.choices()[id]);
   }
 
+  /** Also one that is broken. What it made stays on the canvases. */
   remove(id: string): void {
-    this.manifest(id);
+    if (!idsIn(this.dir).includes(id)) throw new UserError("This plugin is not installed.");
     rmSync(join(this.dir, id), { recursive: true, force: true });
     this.keep(id, undefined);
   }
@@ -160,15 +224,22 @@ export class Plugins {
       const known = Object.hasOwn(manifest.wants, name) ? manifest.wants[name]! : undefined;
       if (!known) throw new UserError("This plugin does not ask for that.");
       const mine = choice.wants[name] ?? { on: false };
-      if (address !== undefined) {
-        const next = !address.trim() || address.trim() === known.address ? undefined : checkAddress(address.trim(), true);
-        // A key is for the provider it was given for.
-        if (hostOf(next ?? known.address) !== hostOf(mine.address ?? known.address)) mine.key = undefined;
-        mine.address = next;
+      if ("program" in known) {
+        const at = findProgram(known.program);
+        if (on && !at) throw new UserError(`${known.program} is not installed on this computer.`);
+        if (on !== undefined) Object.assign(mine, { on, at: on ? at : undefined });
+      } else {
+        const own = known.web === true ? undefined : known.web;
+        if (address !== undefined) {
+          const next = !address.trim() || address.trim() === own ? undefined : checkAddress(address.trim(), true);
+          // A key is for the provider it was given for.
+          if (hostOf(next ?? own) !== hostOf(mine.address ?? own)) mine.key = undefined;
+          mine.address = next;
+        }
+        if (key !== undefined) mine.key = key.trim() || undefined;
+        if (on !== undefined) mine.on = on;
+        if (mine.on && !(mine.address ?? own)) throw new UserError("This needs the address of a service first.");
       }
-      if (key !== undefined) mine.key = key.trim() || undefined;
-      if (on !== undefined) mine.on = on;
-      if (mine.on && !(mine.address ?? known.address)) throw new UserError("This needs the address of a service first.");
       choice.wants[name] = mine;
     }
     this.keep(id, choice);
@@ -177,13 +248,15 @@ export class Plugins {
   /** The page that goes into the sealed frame. */
   page(id: string): string {
     if (!this.list().find((one) => one.id === id)?.enabled) throw new UserError("This plugin is switched off.");
-    const [script, style] = [readPart(join(this.dir, id), "main.js") ?? "", readPart(join(this.dir, id), "main.css") ?? ""];
+    const view = seam(this.manifest(id), "file.view");
+    if (!view) throw new UserError("This plugin shows no files.");
+    const [script, style] = [readPart(join(this.dir, id), view.run) ?? "", (view.style && readPart(join(this.dir, id), view.style)) ?? ""];
     // Neither may end its own element early.
     return `<!doctype html><meta charset="utf-8"><style>${style.replace(/<\/style/gi, "<\\/style")}</style><body><script>${script.replace(/<\/script/gi, "<\\/script").replace(/<!--/g, "<\\!--")}</script>`;
   }
 
   /** Gets one thing for a plugin: only from an address that the user allowed, with these values in its gaps. */
-  async ask(id: string, name: string, values: Record<string, unknown>): Promise<Answer> {
+  async ask(id: string, name: string, values: Record<string, unknown>): Promise<WebAnswer> {
     const { url, every } = this.allowed(id, name, values);
     const at = `${id} ${url}`;
     const had = this.kept.get(at);
@@ -203,7 +276,8 @@ export class Plugins {
     const choice = this.choices()[id];
     const want = Object.hasOwn(manifest.wants, name) ? manifest.wants[name]! : undefined;
     const mine = choice?.wants[name];
-    const template = mine?.address ?? want?.address;
+    if (want && "program" in want) throw new UserError("This plugin may not do that here.");
+    const template = mine?.address ?? (want?.web === true ? undefined : want?.web);
     if (!want || !choice?.enabled || !mine?.on || !template) throw new UserError("This plugin may not do that. See Settings, Plugins.");
     const url = template.replace(/\{(\w+)\}/g, (_, gap: string) => {
       const value = gap === "key" ? (mine.key ?? "") : Object.hasOwn(values, gap) ? String(values[gap]) : "";
@@ -212,14 +286,14 @@ export class Plugins {
       if (value.length > 2000 || /^\.+$/.test(value)) throw new UserError(`“${gap}” does not work.`);
       return encodeURIComponent(value);
     });
-    return { url, every: want.every };
+    return { url, every: want.every ?? 0 };
   }
 
   /** Keeps the pause that a provider asks for. */
   private async turn(who: string, every: number): Promise<void> {
     if (!every) return;
-    const queue = this.queues.get(who) ?? { last: Promise.resolve(), waiting: 0 };
-    this.queues.set(who, queue);
+    const queue = Plugins.queues.get(who) ?? { last: Promise.resolve(), waiting: 0 };
+    Plugins.queues.set(who, queue);
     if (queue.waiting >= 100) throw new UserError("Too much at once. Try again in a moment.");
     queue.waiting++;
     const mine = queue.last;
@@ -231,8 +305,7 @@ export class Plugins {
 
 const hostOf = (address: string | undefined) => (address && URL.canParse(address.replace(/\{\w+\}/g, "x")) ? new URL(address.replace(/\{\w+\}/g, "x")).host : undefined);
 
-type Answer = { json: unknown } | { mime: string; data: string };
-async function get(url: string): Promise<Answer> {
+async function get(url: string): Promise<WebAnswer> {
   const from = new URL(url).hostname;
   // The address can hold a key, so it is in no message.
   let response: Response;
