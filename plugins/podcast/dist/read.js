@@ -98,6 +98,22 @@ function quoted(notes) {
 
 `);
 }
+var firstOf = (notes) => oneLine(visible(notes).replace(ALWAYS_THERE, "")).slice(0, 1000);
+function cardOf({ title, show, by, date, length, notes }, { start, cover, page }) {
+  const maker = by && by !== show ? by : "";
+  return {
+    title,
+    subtitle: [show, maker && `by ${maker}`].filter(Boolean).join(", "),
+    facts: [
+      ...date ? [{ label: "Published", value: date }] : [],
+      ...length ? [{ label: "Length", value: clock(length) }] : [],
+      ...start ? [{ label: "The link leads to", value: clock(start) }] : []
+    ],
+    summary: firstOf(notes),
+    links: [{ label: "Open the episode", address: page }],
+    ...cover && { picture: { want: "cover", values: { show: cover } } }
+  };
+}
 function textOf(address, episode, more) {
   const { title, show, by, date, length, notes } = episode;
   const facts = [
@@ -115,7 +131,7 @@ function textOf(address, episode, more) {
 `), ...parts].join(`
 
 `)}
-` };
+`, card: cardOf(episode, { ...more, page: address }) };
 }
 
 // src/read.ts
@@ -162,7 +178,7 @@ async function pocketCasts(link, place) {
       missing.push("The show notes were not found.");
   } else
     missing.push("The show notes were not looked for, because that is not allowed in Settings.");
-  return textOf(show && id ? `https://pca.st/episode/${id}` : link.address, found, { start: place.start, missing });
+  return textOf(show && id ? `https://pca.st/episode/${id}` : link.address, found, { start: place.start, missing, ...show && may.includes("cover") && { cover: show } });
 }
 async function apple({ ask, address }, start) {
   const answer = await ask("apple");

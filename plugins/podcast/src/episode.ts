@@ -1,3 +1,5 @@
+import type { Card, LinkText } from "../../../src/plugin-api.ts";
+
 // What an episode is, as Pocket Casts and Apple tell it, and the text that is made of it.
 
 export type Episode = {
@@ -107,8 +109,26 @@ function quoted(notes: string): string {
   ].join("\n\n");
 }
 
+/** Its first words are enough for a card. Wanderful cuts them to fit. */
+const firstOf = (notes: string) => oneLine(visible(notes).replace(ALWAYS_THERE, "")).slice(0, 1000);
+
+/** What the user sees in the box. */
+function cardOf({ title, show, by, date, length, notes }: Episode, { start, cover, page }: { start: number; cover?: string; page: string }): Card {
+  const maker = by && by !== show ? by : "";
+  return {
+    title, subtitle: [show, maker && `by ${maker}`].filter(Boolean).join(", "),
+    facts: [
+      ...(date ? [{ label: "Published", value: date }] : []),
+      ...(length ? [{ label: "Length", value: clock(length) }] : []),
+      ...(start ? [{ label: "The link leads to", value: clock(start) }] : []),
+    ],
+    summary: firstOf(notes), links: [{ label: "Open the episode", address: page }],
+    ...(cover && { picture: { want: "cover", values: { show: cover } } }),
+  };
+}
+
 /** The facts first, because an agent gets the start of a text and its headings before the rest. */
-export function textOf(address: string, episode: Episode, more: { start: number; missing: string[] }): { title: string; text: string } {
+export function textOf(address: string, episode: Episode, more: { start: number; missing: string[]; /** The show whose cover can be asked for. */ cover?: string }): LinkText {
   const { title, show, by, date, length, notes } = episode;
   const facts = [
     `Podcast episode${show ? ` of ${short(show)}` : ""}${by && by !== show ? `, by ${short(by)}` : ""}`,
@@ -122,5 +142,5 @@ export function textOf(address: string, episode: Episode, more: { start: number;
   const parts = [
     ...(notes.trim() ? ["## Show notes", quoted(notes)] : []),
   ];
-  return { title: show ? `${title} (${show})` : title, text: `${[`# ${short(title)}`, facts.join("\n"), ...parts].join("\n\n")}\n` };
+  return { title: show ? `${title} (${show})` : title, text: `${[`# ${short(title)}`, facts.join("\n"), ...parts].join("\n\n")}\n`, card: cardOf(episode, { ...more, page: address }) };
 }

@@ -41,7 +41,7 @@ async function pocketCasts(link: Link, place: Extract<Place, { from: "pocketcast
     if (same) found = { ...found, notes: same.notes, date: found.date || same.date, length: found.length || same.length };
     else if (!missing.length) missing.push("The show notes were not found.");
   } else missing.push("The show notes were not looked for, because that is not allowed in Settings.");
-  return textOf(show && id ? `https://pca.st/episode/${id}` : link.address, found, { start: place.start, missing });
+  return textOf(show && id ? `https://pca.st/episode/${id}` : link.address, found, { start: place.start, missing, ...(show && may.includes("cover") && { cover: show }) });
 }
 
 async function apple({ ask, address }: Link, start: number) {

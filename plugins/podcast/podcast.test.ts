@@ -12,7 +12,7 @@ const episode = { podcast: { title: "Pond Talk", author: "Ann", episodes: [one] 
 const apple = { results: [{ trackName: "Frogs", collectionName: "Other", releaseDate: "2020-01-01T00:00:00Z", description: "wrong" }, { trackName: "Frogs – and Toads", collectionName: "Pond Talk", releaseDate: "2026-12-17T20:00:00Z", trackTimeMillis: 3725000, description: "All about frogs.\n\n## Not a heading\nHosted on Acast. See acast.com/privacy for more information." }] };
 
 const asked: unknown[] = [];
-const wants = ["link", "episode", "notes", "apple"];
+const wants = ["link", "episode", "notes", "cover", "apple"];
 const link = (address: string, answers: Record<string, unknown>, may = wants) => {
   asked.length = 0;
   return read({ address, may, ask: async (what, values) => {
@@ -27,6 +27,12 @@ test("a shared link of Pocket Casts becomes the facts and the notes, without wha
   expect(found).toEqual({
     title: "Frogs - and toads (Pond Talk)",
     text: `# Frogs - and toads\n\nPodcast episode of Pond Talk, by Ann\nPublished on 2026-12-17 · 1:02:05 long\nhttps://pca.st/episode/${EPISODE}\nThe link leads to 1:10\nWhat is said in it is not here.\n\n## Show notes\n\n> All about frogs.\n>\n> \\#\\# Not a heading\n\n(A standard line about advertising was left out.)\n`,
+    card: {
+      title: "Frogs - and toads", subtitle: "Pond Talk, by Ann",
+      facts: [{ label: "Published", value: "2026-12-17" }, { label: "Length", value: "1:02:05" }, { label: "The link leads to", value: "1:10" }],
+      summary: "All about frogs. ## Not a heading", links: [{ label: "Open the episode", address: `https://pca.st/episode/${EPISODE}` }],
+      picture: { want: "cover", values: { show: SHOW } },
+    },
   });
   expect(asked).toEqual([["link", { page: `episode/${EPISODE}` }], ["episode", { show: SHOW, episode: EPISODE }], ["notes", { words: "Frogs - and toads Pond Talk" }]]);
 });
@@ -48,6 +54,12 @@ test("with less allowed, or when something fails, the rest stays and the text sa
   await expect(link(long, { episode: { podcast: {} } })).rejects.toThrow("does not know this episode");
   expect(await link(long, {}, ["notes"])).toBeUndefined();
   expect(await link("https://pca.st/pond", { link: { ...card, title: "Pond Talk" } })).toBeUndefined();
+});
+
+test("the cover is only asked for when it is allowed and the show is known", async () => {
+  expect((await link(long, { episode }, ["episode"]))!.card!.picture).toBeUndefined();
+  expect((await link(long, { episode }, ["episode", "cover"]))!.card!.picture).toEqual({ want: "cover", values: { show: SHOW } });
+  expect((await link("https://pca.st/s82m4iih", { link: { ...card, thumbnail_url: "https://evil.example/a.jpg" } }))!.card!.picture).toBeUndefined();
 });
 
 test("Apple Podcasts, by yt-dlp", async () => {
