@@ -100,7 +100,7 @@ test("a project from before there were tabs opens with all of it on Main", async
   const db = new Database(join(base, "home/projects/p/project.db"));
   const { value } = db.query("SELECT value FROM meta WHERE key = 'schema'").get() as { value: string };
   db.exec("DROP TABLE frame; ALTER TABLE exchange DROP COLUMN skill; ALTER TABLE used DROP COLUMN named; ALTER TABLE item DROP COLUMN trashed; ALTER TABLE conversation DROP COLUMN summary; ALTER TABLE map DROP COLUMN position; ALTER TABLE map DROP COLUMN removed_at; UPDATE map SET name = 'Map'");
-  db.query("UPDATE meta SET value = ? WHERE key = 'schema'").run(String(Number(value) - 5));
+  db.query("UPDATE meta SET value = ? WHERE key = 'schema'").run(String(Number(value) - 6));
   db.close();
   p = await openProject(base);
   expect(p.map().tabs.map((one) => one.name)).toEqual(["Main"]);

@@ -1,7 +1,10 @@
 import type { SkillInfo } from "../shared.ts";
 
-/** What has been typed of a name, when the cursor is in the word after a "/" at the very start. */
-export const typedName = (text: string, caret: number): string | undefined => /^\/([A-Za-z0-9_-]*)$/.exec(text.slice(0, caret))?.[1];
+/** The name that is being typed: the word after a "/" at the very start, while the cursor is in it. */
+export function typedName(text: string, caret: number): string | undefined {
+  const name = /^\/([A-Za-z0-9_-]*)(?=\s|$)/.exec(text)?.[1];
+  return name !== undefined && caret > 0 && caret <= name.length + 1 ? name : undefined;
+}
 
 /** Skills with these letters in their name. Those that begin with them come first. */
 export function matching(skills: readonly SkillInfo[], typed: string): SkillInfo[] {

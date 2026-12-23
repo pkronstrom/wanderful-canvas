@@ -327,7 +327,7 @@ test("a skill gives no right to run or change anything", async () => {
 });
 
 test("the list opens only for a name at the very start, and what stands behind it stays", () => {
-  for (const [text, caret, name] of [["/", 1, ""], ["/de", 3, "de"], ["/deploy now", 3, "de"], ["/deploy", 0, undefined], ["/usr/bin", 5, undefined], ["/usr/bin", 4, "usr"], ["a /x", 4, undefined], ["/x y", 4, undefined], ["", 0, undefined]] as const) expect([text, caret, typedName(text, caret)]).toEqual([text, caret, name]);
+  for (const [text, caret, name] of [["/", 1, ""], ["/de", 3, "de"], ["/deploy now", 3, "deploy"], ["/deploy now", 8, undefined], ["/deploy", 0, undefined], ["/usr/bin", 5, undefined], ["/usr/bin", 4, undefined], ["a /x", 4, undefined], ["/x y", 4, undefined], ["", 0, undefined]] as const) expect([text, caret, typedName(text, caret)]).toEqual([text, caret, name]);
   expect(withName("/de", "deploy")).toEqual({ text: "/deploy ", caret: 8 });
   expect(withName("/de the site", "deploy")).toEqual({ text: "/deploy the site", caret: 8 });
   const some = ["undeploy", "Deploy", "other"].map((name) => ({ name, description: "", from: "personal" as const, place: "", on: false }));

@@ -49,7 +49,7 @@ export function useSlash(text: string, set: (text: string) => void, box: RefObje
     if (next.current === undefined) return;
     box.current?.setSelectionRange(next.current, next.current);
     next.current = undefined;
-  }, [text]);
+  });
   const pick = (skill: SkillInfo) => {
     const made = withName(text, skill.name);
     next.current = made.caret;
@@ -61,7 +61,7 @@ export function useSlash(text: string, set: (text: string) => void, box: RefObje
     if (!open || event.nativeEvent.isComposing) return false;
     const take = () => { event.preventDefault(); event.stopPropagation(); return true; };
     if (event.key === "Escape") return setShut(true), take();
-    if (event.key === "Enter" && !event.shiftKey && !skills) return take();
+    if ((event.key === "Enter" || event.key === "Tab") && !event.shiftKey && !skills) return take(); // they are here in a moment
     if (!found.length) return false;
     if (event.key === "ArrowDown") return setAt((on + 1) % found.length), take();
     if (event.key === "ArrowUp") return setAt((on - 1 + found.length) % found.length), take();
@@ -153,8 +153,8 @@ export function SkillSettings() {
         <section key={title} aria-label={title}>
           <h3>{title}</h3>
           {list.map((one) => one.problem
-            ? <p key={`${one.place}/${one.name}`} className="bad"><b>{one.name}</b><small>{one.problem}</small><small className="from">{one.place}</small></p>
-            : <label key={one.name}><input type="checkbox" checked={one.on} onChange={() => void take(post(here, { name: one.name, from: one.from, on: !one.on }))} /><span><b>{one.name}</b><small className="says" title={one.description}>{one.description}</small><small className="from">{one.place}</small></span></label>)}
+            ? <p key={`${one.place}/${one.name}`} className="bad"><b>{one.name}</b><small>{one.problem}</small><small className="whence">{one.place}</small></p>
+            : <label key={one.name}><input type="checkbox" checked={one.on} onChange={() => void take(post(here, { name: one.name, from: one.from, on: !one.on }))} /><span><b>{one.name}</b><small className="says" title={one.description}>{one.description}</small><small className="whence">{one.place}</small></span></label>)}
         </section>
       ))}
       {all.length > 0 && !seen.length && <p>None with these words.</p>}
