@@ -64,14 +64,13 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
     if (name.trim() && name.trim() !== conversation.name) act.rename(id, name);
   };
   const busy = status.kind === "working" || status.kind === "asking";
-  const { slim, asked, setAsked, toggle } = useAsking(active);
+  const { asked, setAsked, toggle } = useAsking(active);
   const waits = useDue(id).length > 0;
   const [draft] = useDraft(id);
-  /** In the slim look it shows without a tap only when it holds something: words, what goes along, or Stop. */
-  const needed = (active && (waits || !!draft || !!localStorage.getItem(`draft:${id}`))) || ((open || active) && (busy || !exchanges.length));
-  /** Otherwise a collapsed box takes a question while it is the current one, in place of its last line. */
-  const asking = !covered && (slim ? asked || needed : open || active);
-  const composer = (sent?: () => void) => <Composer conversation={conversation} working={busy} focus={focus && (!slim || !exchanges.length)} asked={asked} sent={() => { setAsked(true); sent?.(); }} close={slim ? () => setAsked(false) : undefined} />;
+  /** The question row shows without a tap only when it holds something: words, what goes along, or Stop. */
+  const needed = (active && (waits || !exchanges.length || !!draft || !!localStorage.getItem(`draft:${id}`))) || ((open || active) && busy);
+  const asking = !covered && (asked || needed);
+  const composer = (sent?: () => void) => <Composer conversation={conversation} working={busy} focus={focus && !exchanges.length} asked={asked} sent={() => { setAsked(true); sent?.(); }} close={() => setAsked(false)} />;
   const expand = () => act.arrange([{ ...layout, id, open: true }]);
   const statusLine = <span className={`ns ${status.kind}`}>{status.kind === "working" && <i className="spin" />}{status.label}</span>;
   return (
@@ -91,12 +90,12 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
         {conversation.pinned && <Pin id={id} />}
         {conversation.private && <Private />}
         {open && statusLine}
-        {slim && conversation.mode !== "ask" && <button className="md" onClick={() => setSetting(true)} title={`${MODE_SAYS[conversation.mode]} Click to change`} aria-label={`${MODE_SAYS[conversation.mode]} Change`}>{conversation.mode}</button>}
+        {conversation.mode !== "ask" && <button className="md" onClick={() => setSetting(true)} title={`${MODE_SAYS[conversation.mode]} Click to change`} aria-label={`${MODE_SAYS[conversation.mode]} Change`}>{conversation.mode}</button>}
         <button className={`ib pen gear ${setting ? "act" : ""}`} onClick={() => setSetting(!setting)} aria-expanded={setting} aria-label={`Model and permissions of ${title}`} title="Model, thinking and permissions"><Icon name="cog" /></button>
         <button className="ib pen" onClick={() => setRenaming(true)} aria-label={`Rename ${title}`} title="Rename"><Icon name="edit" /></button>
         <button className="ib pen" onClick={() => act.remove(id)} aria-label={`Remove ${title}`} title="Remove from the map"><Icon name="trash" /></button>
         {(open ? layout?.w || layout?.h : layout?.lowW || layout?.lowH) && <button className="ib pen" onClick={() => act.arrange([{ ...layout, id, ...(open ? { w: undefined, h: undefined } : { lowW: undefined, lowH: undefined }) }])} aria-label="Reset size" title="Reset size"><Icon name="undo" /></button>}
-        {slim && <AskButton title={title} on={asking} toggle={() => { toggle(); if (!active) act.select(id); }} />}
+        <AskButton title={title} on={asking} toggle={() => { toggle(); if (!active) act.select(id); }} />
         <button className={`ib ${open ? "op" : ""}`} onClick={() => act.arrange([{ ...layout, id, open: !open }])} aria-expanded={open} aria-label={open ? "Collapse" : "Expand"} title={open ? "Collapse" : "Expand"}><Icon name="chev" /></button>
         <button className="ib" onClick={() => act.openReader(id)} aria-label={`Open ${title} full screen`} title="Open full screen"><Icon name="full" /></button>
       </header>
@@ -114,7 +113,7 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
               );
             })}
           </div>
-          <Notes conversation={conversation} slim={slim} />
+          <Notes conversation={conversation} known />
           {asking && composer()}
           <div className="rz" data-size={id} />
         </>
@@ -130,13 +129,13 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
 });
 
 const MODE_SAYS = { edits: "File changes are allowed here.", auto: "Auto: file changes run, and a checker decides about commands." };
-/** What to know before asking more in a conversation. `slim`: the header says already what is allowed. */
-export function Notes({ conversation, slim }: { conversation: ConversationInfo; slim?: boolean }) {
+/** What to know before asking more in a conversation. `known`: the header says already what is allowed. */
+export function Notes({ conversation, known }: { conversation: ConversationInfo; known?: boolean }) {
   const act = useCommands();
   return (
     <>
       {conversation.instructionsChanged && <div className="note"><span>The project's instruction file has changed since this conversation started.</span><button className="chip" onClick={() => act.useNewInstructions(conversation.id)}>Use the new one</button></div>}
-      {!slim && conversation.mode !== "ask" && <div className="note calm"><span>{MODE_SAYS[conversation.mode]}</span><button className="chip" onClick={() => act.setMode(conversation.id, "ask")}>Ask me again</button></div>}
+      {!known && conversation.mode !== "ask" && <div className="note calm"><span>{MODE_SAYS[conversation.mode]}</span><button className="chip" onClick={() => act.setMode(conversation.id, "ask")}>Ask me again</button></div>}
     </>
   );
 }

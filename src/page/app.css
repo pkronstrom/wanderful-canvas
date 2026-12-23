@@ -138,6 +138,8 @@ mark{background:color-mix(in srgb,var(--bc,var(--mag)) 9%,transparent);color:inh
 [data-theme=minimal] .port{background:var(--paper);color:var(--mut);border-color:var(--lit)}[data-theme=minimal] .port:is(:hover,:focus-visible){background:var(--mag);border-color:var(--mag);color:var(--paper)}
 [data-theme=minimal] .tools{background:none;border-color:transparent;color:var(--mut)}[data-theme=minimal] .tools button span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 @media(hover:hover){[data-theme=minimal] .node:not(:hover,.on,:focus-within) :is(.ib,.rz){opacity:0}}
+/* Asking comes forward with the box that is pointed at or chosen. */
+@media(hover:hover){.node:not(:hover,.on,:focus-within) .ask{opacity:0}}@media(hover:none){.node:not(.on) .ask{visibility:hidden}}
 [data-theme=minimal] .reader .op>.row{padding:7px 0}[data-theme=minimal] .reader .bd{padding:2px 0 18px}[data-theme=minimal] .reader .row{padding-left:0}[data-theme=minimal] .reader .ans{font-size:calc(16px*var(--text));line-height:1.6}
 
 /* Fingers and small screens */

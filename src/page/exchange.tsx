@@ -167,18 +167,15 @@ export function addToDraft(key: string, words: string): void {
   }, 60);
 }
 
-/** Whether boxes keep their question row out of the way, as in the minimal theme. */
-export const SlimContext = createContext(true);
-/** The question row of a box that is only there once it was asked for. It goes again when another box is chosen. */
+/** The question row of a box. It comes when the box is chosen, on a phone only with a tap on the bubble, and goes with the choice. */
 export function useAsking(active: boolean) {
-  const slim = useContext(SlimContext);
   const [asked, setAsked] = useState(false);
   useEffect(() => {
-    if (!active) setAsked(false);
+    setAsked(active && !TOUCH);
   }, [active]);
   // At once, inside the tap: a phone opens its keyboard only then.
   const toggle = (on = !asked) => flushSync(() => setAsked(on));
-  return { slim, asked: slim && asked, setAsked, toggle };
+  return { asked, setAsked, toggle };
 }
 export const AskButton = ({ title, on, toggle }: { title: string; on: boolean; toggle: () => void }) => (
   <button className={`ib ask ${on ? "act" : ""}`} onClick={toggle} aria-expanded={on} aria-label={`Ask in ${title}`} title="Ask"><Icon name="chat" /></button>
@@ -205,7 +202,8 @@ export function Composer({ conversation, working, focus, asked, sent, close }: {
     if (text) box.current.style.height = `${Math.min(box.current.scrollHeight + 2, 180)}px`;
   }, [text]);
   useLayoutEffect(() => {
-    if (asked || (focus && !TOUCH)) box.current?.focus({ preventScroll: true });
+    // Words that were just marked stay so.
+    if ((asked || (focus && !TOUCH)) && getSelection()?.isCollapsed !== false) box.current?.focus({ preventScroll: true });
   }, [focus, asked]);
   const send = async (event?: FormEvent) => {
     event?.preventDefault();

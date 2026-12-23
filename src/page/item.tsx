@@ -294,11 +294,17 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, act
   const pending = useRef<{ text: string; id: string }>(undefined);
   const { picked, pick, row: modelRow } = useFirstModel();
   const field = useRef<HTMLTextAreaElement>(null);
-  const { slim, asked, setAsked, toggle } = useAsking(active);
+  const { asked, setAsked, toggle } = useAsking(active);
   // What was just added takes a question right away, except on a phone, where that would open the keyboard.
-  const asking = !slim || asked || !!text || (focus && !TOUCH);
+  const asking = asked || !!text || (focus && !TOUCH);
   useLayoutEffect(() => {
-    if (asked && open) field.current?.focus({ preventScroll: true });
+    if (!asked || !open || !field.current || getSelection()?.isCollapsed === false) return;
+    // A click in a note, a drawing or a page is for that.
+    const now = document.activeElement;
+    if (now !== field.current && now?.closest("[data-node]")?.getAttribute("data-node") === id && now.matches("input, textarea, iframe, svg")) return;
+    field.current.focus({ preventScroll: true });
+    // Until the user types or clicks here, a paste makes another box, and Delete takes this one away.
+    if (!TOUCH && !text) field.current.dataset.fresh = "";
   }, [asked, open]);
   useLayoutEffect(() => {
     if (!focus || hidden || !field.current || TOUCH || (item.kind === "note" && !item.text)) return;
@@ -327,11 +333,11 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, act
         {item.private && <Private />}
         {unsent && <span className="un" role="img" title="Changed. The agent hears of it with your next question" aria-label="Changed, not sent yet" />}
         <button className="ib pen" onClick={() => act.removeItem(id)} aria-label={`Remove ${title}`} title="Remove from the map"><Icon name="trash" /></button>
-        {slim && <AskButton title={title} on={open && asking} toggle={() => {
+        <AskButton title={title} on={open && asking} toggle={() => {
           if (!open) act.arrange([{ ...layout, id, open: true }]);
           toggle(open ? undefined : true);
           if (!active) act.select(id);
-        }} />}
+        }} />
         <button className={`ib ${open ? "op" : ""}`} onClick={() => act.arrange([{ ...layout, id, open: !open }])} aria-expanded={open} aria-label={open ? "Collapse" : "Expand"} title={open ? "Collapse" : "Expand"}><Icon name="chev" /></button>
         {canOpen(item) && <button className="ib" onClick={() => act.openReader(id)} aria-label={`Open ${title} full screen`} title="Open full screen"><Icon name="full" /></button>}
       </header>
@@ -344,7 +350,8 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, act
           {asking && <div className={`qa ${text || picked ? "has" : ""}`}><form className="cp" onSubmit={(event) => { event.preventDefault(); void send(); }}>
             <textarea ref={field} rows={1} name="question" value={text} aria-label={`Ask about ${title}`} placeholder="Ask about this" onChange={(event) => { delete event.target.dataset.fresh; setText(event.target.value); }}
               onPointerDown={(event) => delete event.currentTarget.dataset.fresh} onBlur={(event) => delete event.target.dataset.fresh}
-              onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } if (event.key === "Escape" && asked && !text) { event.stopPropagation(); setAsked(false); } }} />
+              onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } if (event.key === "Escape" && asked && !text) { event.stopPropagation(); setAsked(false); }
+                if ((event.key === "Delete" || event.key === "Backspace") && event.currentTarget.dataset.fresh !== undefined && !text) { event.preventDefault(); act.removeItem(id); } }} />
             <button className="go" aria-label="Send" title="Send" disabled={!text.trim() || sending}><Icon name="send" /></button>
           </form>{modelRow}</div>}
         </>

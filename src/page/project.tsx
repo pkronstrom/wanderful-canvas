@@ -4,7 +4,6 @@ import { bytesOf, Conflict, follow, get, messageOf, post, postAgain, SignedOut, 
 import { type Commands, CommandsContext } from "./commands.ts";
 import { copy } from "./copy.ts";
 import { dueOf, newsOf } from "../path.ts";
-import { SlimContext } from "./exchange.tsx";
 import { canOpen } from "./found.tsx";
 import { DueContext, ItemsContext, NoteReader, ReaderContext } from "./item.tsx";
 import { Jump } from "./jump.tsx";
@@ -490,7 +489,7 @@ export function ProjectView({ id }: { id: string }) {
   const setPlace = (place: Place) => post(`projects/${id}/place`, { place }).catch(fail);
   const asking = whole.conversations.filter((item) => !item.removed && item.id !== active && tabs.some((one) => one.id === item.tab) && statusOf(item, whole.exchanges.filter((one) => one.conversationId === item.id)).kind === "asking");
   return (
-    <CommandsContext value={act}><ModelsContext value={firstModels}><SlimContext value={look.theme === "minimal"}>
+    <CommandsContext value={act}><ModelsContext value={firstModels}>
       <ItemsContext value={items}>
       <PluginsContext value={plugins}><DueContext value={due}><ReaderContext value={shownNote?.id}>
       <div className="page">
@@ -558,7 +557,7 @@ export function ProjectView({ id }: { id: string }) {
       </div>
       </ReaderContext></DueContext></PluginsContext>
       </ItemsContext>
-    </SlimContext></ModelsContext></CommandsContext>
+    </ModelsContext></CommandsContext>
   );
 }
 
