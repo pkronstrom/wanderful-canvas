@@ -1,0 +1,10 @@
+{
+  "api": 2,
+  "id": "diff",
+  "name": "Changes",
+  "version": "0.1.0",
+  "description": "Shows a patch file by file, with what was taken out and put in, so that you can ask an agent about some of it.",
+  "attaches": [
+    { "to": "file.view", "run": "dist/view.js", "style": "dist/view.css", "for": [".diff", ".patch"] }
+  ]
+}
