@@ -1,6 +1,6 @@
 import { createContext, type FormEvent, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Init, Look, Said } from "../plugin-api.ts";
-import { type Exchange, type Item, MAX_DATA, type PluginInfo } from "../shared.ts";
+import { type Exchange, type Item, MAX_DATA, type PluginInfo, viewOf } from "../shared.ts";
 import { bytesOf, get, messageOf, post } from "./api.ts";
 import { useCommands, useViewing } from "./commands.ts";
 import { Keeper, type Told } from "./keeper.ts";
@@ -9,12 +9,10 @@ import { MOST, proposalOf } from "./proposal.ts";
 import { quoted, sourced } from "./quote.ts";
 
 export const PluginsContext = createContext<readonly PluginInfo[]>([]);
-/** The plugin that shows this box, when there is one and it is on. A file too big to save again is shown as text. */
-export function usePlugin(item: Item): PluginInfo | undefined {
-  const all = useContext(PluginsContext);
-  const name = item.title.toLowerCase();
-  return item.kind === "file" && item.gives !== "name" && !item.problem && item.file!.size <= MAX_DATA ? all.find((one) => one.enabled && one.opens.some((end) => name.endsWith(end))) : undefined;
-}
+/** The plugin that shows this box, when there is one and it is on. A file too big to save again is shown as text, unless the plugin only reads it. */
+export const pluginFor = (item: Item, all: readonly PluginInfo[]): PluginInfo | undefined =>
+  item.kind === "file" && item.gives !== "name" && !item.problem ? all.find((one) => one.enabled && item.file!.size <= (viewOf(one, item.title)?.most ?? -1)) : undefined;
+export const usePlugin = (item: Item) => pluginFor(item, useContext(PluginsContext));
 
 const pages = new Map<string, Promise<string>>();
 const pageOf = ({ id, version }: PluginInfo) => {
@@ -31,11 +29,43 @@ const lookOf = (at: Element): Look => {
   const style = getComputedStyle(at);
   return { dark: document.documentElement.hasAttribute("data-dark"), font: getComputedStyle(document.body).fontFamily, text: Number(style.getPropertyValue("--text")) || 1, colours: Object.fromEntries(COLOURS.map((name) => [name, style.getPropertyValue(`--${name}`).trim()])) };
 };
+type Shown = { item: Item; plugin: PluginInfo; large?: boolean; exchanges?: readonly Exchange[] };
+/** Whether a large file waits out of sight, or behind itself in full. Other files are always there. */
+const isBig = (item: Item) => item.file!.size > MAX_DATA;
+/**
+ * A box with a large file holds it only while it can be seen, because a canvas may have many of them. `covered`: it is open in full
+ * just now, so the box under it needs no second copy.
+ */
+export function PluginCard({ covered, ...shown }: Shown & { covered?: boolean }) {
+  const waits = isBig(shown.item) && !shown.large;
+  const place = useRef<HTMLDivElement>(null);
+  const inSight = useInSight(place, waits, covered);
+  return waits && (covered || !inSight) ? <div className="pl" ref={place}><div className="far" /></div> : <PluginFrame {...shown} place={place} />;
+}
+/** Leaving counts after a while, so moving the canvas to and fro does not load everything again. */
+const LEFT_AFTER = 5000;
+function useInSight(place: { current: HTMLElement | null }, waits: boolean, covered?: boolean): boolean {
+  const [inSight, setInSight] = useState(false);
+  // The empty box and the one with the file are different elements, so each change looks at the other one.
+  useEffect(() => {
+    if (!waits || !place.current) return;
+    let leaving: ReturnType<typeof setTimeout> | undefined;
+    const observer = new IntersectionObserver((seen) => {
+      clearTimeout(leaving);
+      if (seen.at(-1)!.isIntersecting) setInSight(true);
+      else leaving = setTimeout(() => setInSight(false), LEFT_AFTER);
+    });
+    observer.observe(place.current);
+    return () => { clearTimeout(leaving); observer.disconnect(); };
+  }, [waits, covered, inSight]);
+  return inSight;
+}
 /**
  * A file that a plugin shows. The plugin runs in a sealed frame and talks to us through one port: we hold the file, ask
  * the web for it where the user allowed that, and send questions to agents only when the user presses our button.
  */
-export function PluginCard({ item, plugin, large, exchanges = [] }: { item: Item; plugin: PluginInfo; large?: boolean; exchanges?: readonly Exchange[] }) {
+function PluginFrame({ item, plugin, large, exchanges = [], place }: Shown & { place: { current: HTMLDivElement | null } }) {
+  const readOnly = viewOf(plugin, item.title)?.readOnly === true;
   const act = useCommands();
   const frame = useRef<HTMLIFrameElement>(null);
   const port = useRef<MessagePort>(undefined);
@@ -47,7 +77,7 @@ export function PluginCard({ item, plugin, large, exchanges = [] }: { item: Item
   commands.current = act;
   const [keeper] = useState(() => new Keeper({
     read: async (hash) => new TextDecoder().decode(await bytesOf(hash)),
-    save: (text, based) => commands.current.saveData(item.id, text, based),
+    save: (text, based) => commands.current.saveData(item.id, text, based, plugin.id),
     copy: (text) => {
       const end = plugin.opens.find((one) => item.title.toLowerCase().endsWith(one)) ?? "";
       return commands.current.keepCopy(item.id, `${item.title.slice(0, item.title.length - end.length)} (yours)${end}`, text);
@@ -58,7 +88,7 @@ export function PluginCard({ item, plugin, large, exchanges = [] }: { item: Item
     store: (slot, kept) => { try { kept ? localStorage.setItem(`${slot}:${item.id}`, JSON.stringify(kept)) : localStorage.removeItem(`${slot}:${item.id}`); } catch {} },
   }));
   // Only the large one can be changed.
-  useEffect(() => { if (large) keeper.resume(); }, []);
+  useEffect(() => { if (large && !readOnly) keeper.resume(); }, []);
   const { hash } = item.file!;
   useEffect(() => void keeper.arrived(hash), [hash]);
   useEffect(() => {
@@ -72,6 +102,7 @@ export function PluginCard({ item, plugin, large, exchanges = [] }: { item: Item
   const isNew = proposal && !viewing && localStorage.getItem(`proposal:${item.id}`) !== proposal.id;
   // Everything it sends is only data, and may be anything.
   const hear = (said: Said) => {
+    if (said.type === "save" && readOnly) { if (large) setTold({ problem: `${plugin.name} only reads this kind of file, so this change was not saved.` }); return; }
     // In view mode it gets back what there is, so it does not show a change that is not kept.
     if (viewing && (said.type === "save" || said.type === "done")) { if (said.type === "save") port.current?.postMessage({ type: "data", text: keeper.text, rev: keeper.rev }); }
     else if (said.type === "save" && large && typeof said.text === "string") keeper.edited(said.text, said.rev);
@@ -91,7 +122,7 @@ export function PluginCard({ item, plugin, large, exchanges = [] }: { item: Item
     port.current = channel.port1;
     channel.port1.onmessage = ({ data }) => { if (data && typeof data === "object") latest.current(data as Said); };
     const may = Object.fromEntries(plugin.wants.filter((want) => want.on && want.address).map((want) => [want.name, hostOf(want.address!)]));
-    const init: Init = { type: "init", large: !!large, title: item.title, text: keeper.text, rev: keeper.rev, view: localStorage.getItem(`view:${item.id}`) ?? "", may, look: lookOf(frame.current!), proposal: isNew ? proposal : undefined };
+    const init: Init = { type: "init", large: !!large, readOnly, title: item.title, text: keeper.text, rev: keeper.rev, view: localStorage.getItem(`view:${item.id}`) ?? "", may, look: lookOf(frame.current!), proposal: isNew ? proposal : undefined };
     frame.current!.contentWindow!.postMessage(init, "*", [channel.port2]);
   };
   useEffect(() => {
@@ -103,10 +134,10 @@ export function PluginCard({ item, plugin, large, exchanges = [] }: { item: Item
   useEffect(() => { if (isNew) port.current?.postMessage({ type: "proposal", proposal }); }, [proposal?.id, viewing]);
 
   return (
-    <div className={`pl ${large ? "large" : ""}`} onDoubleClick={() => !large && act.openReader(item.id)}>
+    <div ref={place} className={`pl ${large ? "large" : ""}`} onDoubleClick={() => !large && act.openReader(item.id)}>
       {problem && <p className="what" role="alert">{problem}</p>}
       {unsaved && <p className="what" role="alert">Your last change is not saved. <button className="lk" onClick={() => keeper.again()}>Try again</button></p>}
-      {html === undefined || !ready ? !problem && <p className="what">Loading…</p>
+      {html === undefined || !ready ? !problem && (isBig(item) ? <div className="far"><p className="what">Loading…</p></div> : <p className="what">Loading…</p>)
         // What is allowed is told at the start, so a change starts it again. So does a newer version.
         : <iframe key={`${html.version} ${JSON.stringify(plugin.wants)}`} ref={frame} src="/frame" title={`${item.title}, ${plugin.name}`} sandbox="allow-scripts" tabIndex={large ? 0 : -1} onLoad={() => frame.current?.contentWindow?.postMessage(html.text, "*")} />}
       {large && <AskAgent item={item} selection={selection} />}
@@ -146,7 +177,7 @@ function AskAgent({ item, selection }: { item: Item; selection?: { label: string
       {look && selection && <pre>{selection.text}</pre>}
       <div><input name="ask" value={text} autoComplete="off" onChange={(event) => setText(event.target.value)} placeholder="Ask an agent about this" aria-label={`Ask an agent about ${item.title}`} />
         <button className="chip" disabled={!text.trim() || busy}><Icon name="send" />Send to agent</button></div>
-      <p>Goes along: {selection ? <><button type="button" className="lk" aria-expanded={look} onClick={() => setLook(!look)}>{selection.label}</button></> : "the whole file"}{selection && `, ${selection.text.length.toLocaleString("en")} characters`}</p>
+      <p>Goes along: {selection ? <><button type="button" className="lk" aria-expanded={look} onClick={() => setLook(!look)}>{selection.label}</button></> : item.gives === "part" ? "the first 60,000 characters of the file" : "the whole file"}{selection && `, ${selection.text.length.toLocaleString("en")} characters`}</p>
       {changed && <p role="alert">What goes along has just changed. Look at it, then send again.</p>}
     </form>
   );

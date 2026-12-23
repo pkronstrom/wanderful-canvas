@@ -8,7 +8,7 @@ import type { Answer, Want, WebAnswer } from "./plugin-api.ts";
 import { fillWords, findProgram, runProgram } from "./programs.ts";
 import type { LinkFound } from "./readable.ts";
 import { runSealed } from "./sealed.ts";
-import type { PluginInfo, PluginOffer, PluginShelf, PluginWant } from "./shared.ts";
+import { type PluginInfo, type PluginOffer, type PluginShelf, type PluginWant, viewOf } from "./shared.ts";
 import { appDir, privateDir } from "./store/paths.ts";
 
 /** What the user chose. `types`: only those that were switched, because all others are on. Kept outside the plugin, which can be replaced. `at`: the program that was allowed. `from`: the folder it came from, unless that is the one that comes with Wanderful. */
@@ -61,8 +61,12 @@ const whyOf = (error: unknown) => {
   throw error;
 };
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-/** What it is for decides where it attaches. The names of its files say nothing to the user. */
-const placesOf = ({ attaches }: Checked) => attaches.map((one) => ({ to: one.to, for: one.for.toSorted() })).sort((a, b) => (a.to < b.to ? -1 : 1));
+/**
+ * What it is for decides where it attaches. The names of its files say nothing to the user. What it only reads counts too: to change
+ * files is more than to read them, and larger files are more than it was given before.
+ */
+const onlyReads = (manifest: Checked) => seam(manifest, "file.view")?.readOnly ?? [];
+const placesOf = ({ attaches }: Checked) => attaches.map((one) => ({ to: one.to, for: one.for.toSorted(), readOnly: "readOnly" in one ? one.readOnly!.toSorted() : [] })).sort((a, b) => (a.to < b.to ? -1 : 1));
 const isTypeOn = (choice: Choice | undefined, id: string) => choice?.types?.[id] !== false;
 /** Whether something is asked for by a type of link that is on. What no type names belongs to the whole plugin. */
 const isUsed = (manifest: Checked, choice: Choice | undefined, name: string) => {
@@ -80,8 +84,9 @@ function saysOf({ why, learns, ...want }: Want): string {
 function newsOf(before: Checked | undefined, next: Checked): string[] {
   if (!before) return [];
   const moved = !same(placesOf(before), placesOf(next));
+  const changes = onlyReads(before).filter((one) => seam(next, "file.view")?.for.includes(one) && !onlyReads(next).includes(one));
   return [
-    ...(moved ? [...doesOf(next).filter((one) => !doesOf(before).includes(one)).map((one) => `New: ${one}.`), "It is switched off until you switch it on again."] : []),
+    ...(moved ? [...doesOf(next).filter((one) => !doesOf(before).includes(one)).map((one) => `New: ${one}.`), ...(changes.length ? [`New: Can change files that end in ${changes.join(", ")}. Until now it only read them.`] : []), "It is switched off until you switch it on again."] : []),
     ...typesOf(next).filter(({ id }) => typesOf(before).length && !typesOf(before).some((one) => one.id === id)).map(({ name, shows }) => `New type of link: ${name}. ${shows}.`),
     ...Object.entries(next.wants).flatMap(([name, want]) => (!before.wants[name] ? [`New: ${saysOf(want)}. Off until you allow it.`] : same(before.wants[name], want) ? [] : [`Changed: ${saysOf(want)}. Off until you allow it again.`])),
     ...Object.entries(before.wants).flatMap(([name, want]) => (next.wants[name] ? [] : [`No longer asks for: ${want.why}.`])),
@@ -130,7 +135,7 @@ export class Plugins {
     const { name, version, description, wants } = manifest;
     const view = seam(manifest, "file.view");
     return {
-      id, name, version, description, enabled: choice?.enabled === true, opens: view?.for ?? [], create: view?.new, does: doesOf(manifest), details: detailsOf(manifest),
+      id, name, version, description, enabled: choice?.enabled === true, opens: view?.for ?? [], readOnly: onlyReads(manifest), create: view?.new, does: doesOf(manifest), details: detailsOf(manifest),
       readme: (readPart(join(this.dir, id), "README.md") ?? "").slice(0, 20_000),
       types: typesOf(manifest).map((one) => ({ ...one, on: isTypeOn(choice, one.id) })),
       wants: Object.entries(wants).map(([name, want]): PluginWant => {
@@ -268,6 +273,15 @@ export class Plugins {
       choice.wants[name] = mine;
     }
     this.keep(id, choice);
+  }
+
+  /**
+   * Refuses a change of a file that this plugin only reads. The page refuses it already. This is for a page that is still open
+   * from before, and for mistakes there.
+   */
+  checkChange(id: string, name: string): void {
+    const manifest = this.manifest(id);
+    if (viewOf({ opens: seam(manifest, "file.view")?.for ?? [], readOnly: onlyReads(manifest) }, name)?.readOnly) throw new UserError(`${manifest.name} only reads this kind of file, so nothing was saved.`);
   }
 
   /** The page that goes into the sealed frame. */

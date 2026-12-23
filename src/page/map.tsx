@@ -620,7 +620,8 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
       fail(error);
     }
   };
-  const makers = useContext(PluginsContext).filter((one) => one.enabled && one.create);
+  const plugins = useContext(PluginsContext);
+  const makers = plugins.filter((one) => one.enabled && one.create);
   const addSketch = async (from: { clientX: number; clientY: number }) => {
     const id = crypto.randomUUID();
     const w = 480;
@@ -728,7 +729,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     if (item) {
       const to = conversations.find((one) => one.id === lastConversation.current);
       return choose(item.title, [
-        canOpen(item) && { label: "Open full screen", icon: "full", reads: true, run: () => act.openReader(id) },
+        canOpen(item, plugins) && { label: "Open full screen", icon: "full", reads: true, run: () => act.openReader(id) },
         item.kind === "link" && { label: "Open link", icon: "full", reads: true, run: () => void window.open(item.text, "_blank", "noopener,noreferrer") },
         fold, size,
       ], [

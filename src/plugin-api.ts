@@ -28,6 +28,8 @@ export type FileView = {
   style?: string;
   /** Ends of file names, such as ".geojson". */
   for: string[];
+  /** Those from `for` that it only shows. Wanderful saves nothing from it there, and gives it files of up to 20 MB instead of 1.5 MB. */
+  readOnly?: string[];
   /** An entry in the menu for a new file. */
   new?: { label: string; name: string; text: string; /** The `d` of one SVG path, drawn as a line of 1.3 in a square of 16. */ icon?: string };
 };
@@ -93,8 +95,8 @@ export type ProgramAnswer = { printed: string; files: { name: string; text: stri
 
 export type Look = { dark: boolean; font: string; text: number; colours: Record<string, string> };
 export type Proposal = { id: string; text: string };
-/** `large`: open in full, and can be changed. `may`: what is allowed, with the name of each service. `view`: what `state` kept. */
-export type Init = { type: "init"; large: boolean; title: string; text: string; rev: number; view: string; may: Record<string, string>; look: Look; proposal?: Proposal };
+/** `large`: open in full, and can be changed, unless `readOnly`: plugin.json says that files of this kind are only read, so nothing is saved. `may`: what is allowed, with the name of each service. `view`: what `state` kept. */
+export type Init = { type: "init"; large: boolean; readOnly: boolean; title: string; text: string; rev: number; view: string; may: Record<string, string>; look: Look; proposal?: Proposal };
 /** What the plugin hears after that. */
 export type Heard = { type: "data"; text: string; rev: number } | { type: "proposal"; proposal: Proposal } | { type: "answer"; id: number; answer?: WebAnswer; error?: string };
 /** What the plugin says. */

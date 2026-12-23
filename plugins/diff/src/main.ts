@@ -1,5 +1,11 @@
 import type { Heard, Init } from "../../../src/plugin-api.ts";
-import { type Change, type Hunk, readDiff, sumOf, wordsFor } from "./diff.ts";
+import { type Change, firstLines, type Hunk, linesIn, readDiff, sumOf, wordsFor } from "./diff.ts";
+
+/** A patch can have hundreds of thousands of lines, and each is an element. More are made when they are asked for. */
+const LINES = 3000;
+const FILES = 1000;
+/** A box on the canvas does not scroll. */
+const FILES_IN_BOX = 100;
 
 /** Makes an element. Words go in as text, never as HTML: a patch can hold anything. */
 function el<K extends keyof HTMLElementTagNameMap>(name: K, className = "", ...inside: (Node | string)[]): HTMLElementTagNameMap[K] {
@@ -37,7 +43,26 @@ function show(text: string, large: boolean) {
   if (large) port!.postMessage({ type: "selection", label: "", text: "" });
   if (!changes.length) return document.body.replaceChildren(el("p", "sum", text.trim() ? "No changes were found in this file. Its text is:" : "This file is empty."), el("pre", "", text.slice(0, 100_000)));
   const sum = el("p", "sum", sumOf(changes), ...(large ? [el("span", "", "Tick files to ask only about them")] : []));
-  document.body.replaceChildren(sum, ...changes.map((one) => (large ? whole(one, changes.length === 1 || one.added + one.removed <= 60, choose) : title(one))));
+  document.body.replaceChildren(sum);
+  if (!large) return document.body.append(...changes.slice(0, FILES_IN_BOX).map(title));
+  // Small changes are open at the start, as long as they are not too many together.
+  let left = LINES;
+  const some = (from: number) => {
+    for (const one of changes.slice(from, from + FILES)) {
+      const open = changes.length === 1 || (one.added + one.removed <= 60 && linesIn(one.hunks) <= left);
+      if (open) left -= linesIn(one.hunks);
+      document.body.append(whole(one, open, choose));
+    }
+    const more = changes.length - from - FILES;
+    if (more > 0) document.body.append(moreButton(more, "file", () => some(from + FILES)));
+  };
+  some(0);
+}
+
+function moreButton(count: number, what: string, run: () => void) {
+  const button = el("button", "more", `Show more. ${count.toLocaleString("en")} ${what}${count === 1 ? "" : "s"} left`);
+  button.onclick = () => { button.remove(); run(); };
+  return button;
 }
 
 function title(one: Change) {
@@ -50,10 +75,21 @@ function whole(one: Change, open: boolean, choose: (one: Change, on: boolean) =>
   const tick = el("input");
   Object.assign(tick, { type: "checkbox", ariaLabel: `Ask about ${one.name}`, onchange: () => choose(one, tick.checked) });
   const box = el("details", "", el("summary", "", title(one)));
-  const fill = () => { if (box.open && box.childElementCount === 1) box.append(one.hunks.length ? el("div", "code", ...one.hunks.map(part)) : el("p", "", one.kind === "binary" ? "Not text, so there is nothing to show." : "No lines are different.")); };
+  const fill = () => { if (box.open && box.childElementCount === 1) box.append(one.hunks.length ? code(one.hunks) : el("p", "", one.kind === "binary" ? "Not text, so there is nothing to show." : "No lines are different.")); };
   box.ontoggle = fill;
   box.open = open;
   return el("section", "", tick, box);
+}
+
+function code(hunks: readonly Hunk[]) {
+  const box = el("div", "code");
+  const add = (hunks: readonly Hunk[]) => {
+    const { first, rest } = firstLines(hunks, LINES);
+    box.append(...first.map(part));
+    if (rest.length) box.append(moreButton(linesIn(rest), "line", () => add(rest)));
+  };
+  add(hunks);
+  return box;
 }
 
 function part({ about, lines }: Hunk) {

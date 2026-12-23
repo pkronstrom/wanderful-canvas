@@ -164,7 +164,7 @@ export function ProjectView({ id }: { id: string }) {
       fail(error);
     });
   }, [first, ready, id, fail]);
-  const shownNote = reader && items.has(reader.id) && canOpen(items.get(reader.id)!) && !items.get(reader.id)!.removed ? items.get(reader.id) : undefined;
+  const shownNote = reader && items.has(reader.id) && canOpen(items.get(reader.id)!, plugins ?? []) && !items.get(reader.id)!.removed ? items.get(reader.id) : undefined;
   const shownReader = reader && visible.some((item) => item.id === reader.id) ? reader : undefined;
   useEffect(() => {
     if (active && tab) localStorage.setItem(`active:${tab}`, active);
@@ -314,9 +314,9 @@ export function ProjectView({ id }: { id: string }) {
           return undefined;
         }
       },
-      saveData: async (item, text, based) => {
+      saveData: async (item, text, based, plugin) => {
         try {
-          return await post<{ hash: string }>(`projects/${id}/item/${item}/data`, { text, stamp: based });
+          return await post<{ hash: string }>(`projects/${id}/item/${item}/data`, { text, stamp: based, plugin });
         } catch (error) {
           if (error instanceof Conflict) return "conflict";
           fail(error);

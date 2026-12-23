@@ -1,10 +1,11 @@
 import { isSketch } from "./sketch.tsx";
 import { isPage } from "./web.tsx";
 import { useEffect, useState } from "react";
-import type { FileRef, Item } from "../shared.ts";
+import type { FileRef, Item, PluginInfo } from "../shared.ts";
 import { bytesOf } from "./api.ts";
 import { useCommands, useViewing } from "./commands.ts";
 import { Markdown } from "./parts.tsx";
+import { pluginFor } from "./plugin.tsx";
 import { beginning, factsInLines, withoutHead } from "./preview.ts";
 import { FewRows, useTable, WholeTable } from "./table.tsx";
 
@@ -18,8 +19,8 @@ export const textRef = (item: Item) => (item.kind === "link" || isText(item) ? i
 /** Code, tables of data and the like are shown letter by letter. */
 const isPlain = (item: Item) => isText(item) && !/\.(md|markdown)$/i.test(item.title) && !/markdown/i.test(item.file!.mime);
 const Words = ({ item, text }: { item: Item; text: string }) => <div className="nv still" data-passage={item.id}>{isPlain(item) ? <pre className="ft">{text}</pre> : <Markdown text={item.kind === "link" ? factsInLines(text) : text} />}</div>;
-/** Boxes that open over the whole page. */
-export const canOpen = (item: Item) => item.kind === "note" || isSketch(item) || isPage(item) || !!textRef(item);
+/** Boxes that open over the whole page. A plugin may show a file that is too large as text. */
+export const canOpen = (item: Item, plugins: readonly PluginInfo[]) => item.kind === "note" || isSketch(item) || isPage(item) || !!textRef(item) || !!pluginFor(item, plugins);
 /** What the menu offers for the text of a link or a PDF: to get it, or a newer one of a link. */
 export const textChoice = (item: Item) => (item.reading ? undefined : item.kind === "link" ? (item.file ? "Get the text again" : "Get the text") : isPdf(item) && !item.small ? "Get the text" : undefined);
 

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { readDiff, sumOf, wordsFor } from "./src/diff.ts";
+import { firstLines, type Hunk, linesIn, readDiff, sumOf, wordsFor } from "./src/diff.ts";
 
 const PATCH = `diff --git a/src/a.ts b/src/a.ts
 index 1..2 100644
@@ -57,4 +57,20 @@ test("only what is chosen goes along, and a cut is said", () => {
   expect(wordsFor([all[3]!])).toEqual({ label: "changes in gone.md", text: all[3]!.raw });
   const cut = wordsFor(all, 100);
   expect([cut.label, cut.text.endsWith("\n(cut here)"), cut.text.length < 120]).toEqual(["the first part of the changes in 4 files", true, true]);
+});
+
+test("long changes are shown in steps, with no line lost or shown twice", () => {
+  const line = (text: string) => ({ sign: "+" as const, text });
+  const hunks: Hunk[] = [{ about: "a", lines: ["1", "2", "3"].map(line) }, { about: "b", lines: ["4", "5"].map(line) }];
+  for (const most of [1, 2, 3, 4, 5, 9]) {
+    const seen: string[] = [];
+    for (let rest = hunks; rest.length; ) {
+      const step = firstLines(rest, most);
+      expect(linesIn(step.first)).toBeGreaterThan(0);
+      expect(linesIn(step.first)).toBeLessThanOrEqual(most);
+      seen.push(...step.first.flatMap((one) => one.lines.map(({ text }) => text)));
+      rest = step.rest;
+    }
+    expect(seen).toEqual(["1", "2", "3", "4", "5"]);
+  }
 });

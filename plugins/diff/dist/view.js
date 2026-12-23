@@ -89,6 +89,20 @@
     change.hunks.push({ about, lines });
     return at;
   }
+  function firstLines(hunks, most) {
+    const first = [];
+    let left = most;
+    for (const [at, one] of hunks.entries()) {
+      if (one.lines.length > left) {
+        const cut = left ? [{ ...one, lines: one.lines.slice(0, left) }] : [];
+        return { first: [...first, ...cut], rest: [{ ...one, lines: one.lines.slice(left) }, ...hunks.slice(at + 1)] };
+      }
+      first.push(one);
+      left -= one.lines.length;
+    }
+    return { first, rest: [] };
+  }
+  var linesIn = (hunks) => hunks.reduce((sum, one) => sum + one.lines.length, 0);
   var files = (count) => count === 1 ? "1 file" : `${count.toLocaleString("en")} files`;
   var sumOf = (changes) => `${files(changes.length)}, ${changes.reduce((sum, one) => sum + one.added, 0).toLocaleString("en")} lines in, ${changes.reduce((sum, one) => sum + one.removed, 0).toLocaleString("en")} out`;
   function wordsFor(chosen, most = 19000) {
@@ -105,6 +119,9 @@
   }
 
   // src/main.ts
+  var LINES = 3000;
+  var FILES = 1000;
+  var FILES_IN_BOX = 100;
   function el(name, className = "", ...inside) {
     const made = document.createElement(name);
     made.className = className;
@@ -144,7 +161,30 @@
     if (!changes.length)
       return document.body.replaceChildren(el("p", "sum", text.trim() ? "No changes were found in this file. Its text is:" : "This file is empty."), el("pre", "", text.slice(0, 1e5)));
     const sum = el("p", "sum", sumOf(changes), ...large ? [el("span", "", "Tick files to ask only about them")] : []);
-    document.body.replaceChildren(sum, ...changes.map((one) => large ? whole(one, changes.length === 1 || one.added + one.removed <= 60, choose) : title(one)));
+    document.body.replaceChildren(sum);
+    if (!large)
+      return document.body.append(...changes.slice(0, FILES_IN_BOX).map(title));
+    let left = LINES;
+    const some = (from) => {
+      for (const one of changes.slice(from, from + FILES)) {
+        const open = changes.length === 1 || one.added + one.removed <= 60 && linesIn(one.hunks) <= left;
+        if (open)
+          left -= linesIn(one.hunks);
+        document.body.append(whole(one, open, choose));
+      }
+      const more = changes.length - from - FILES;
+      if (more > 0)
+        document.body.append(moreButton(more, "file", () => some(from + FILES)));
+    };
+    some(0);
+  }
+  function moreButton(count, what, run) {
+    const button = el("button", "more", `Show more. ${count.toLocaleString("en")} ${what}${count === 1 ? "" : "s"} left`);
+    button.onclick = () => {
+      button.remove();
+      run();
+    };
+    return button;
   }
   function title(one) {
     const name = el("b", "", one.from ? `${one.from} → ${one.name}` : one.name);
@@ -156,11 +196,22 @@
     const box = el("details", "", el("summary", "", title(one)));
     const fill = () => {
       if (box.open && box.childElementCount === 1)
-        box.append(one.hunks.length ? el("div", "code", ...one.hunks.map(part)) : el("p", "", one.kind === "binary" ? "Not text, so there is nothing to show." : "No lines are different."));
+        box.append(one.hunks.length ? code(one.hunks) : el("p", "", one.kind === "binary" ? "Not text, so there is nothing to show." : "No lines are different."));
     };
     box.ontoggle = fill;
     box.open = open;
     return el("section", "", tick, box);
+  }
+  function code(hunks) {
+    const box = el("div", "code");
+    const add = (hunks2) => {
+      const { first, rest } = firstLines(hunks2, LINES);
+      box.append(...first.map(part));
+      if (rest.length)
+        box.append(moreButton(linesIn(rest), "line", () => add(rest)));
+    };
+    add(hunks);
+    return box;
   }
   function part({ about, lines }) {
     const rows = lines.map(({ sign, text, before, after }) => el("tr", sign === "+" ? "in" : sign === "-" ? "out" : "", el("td", "at", String(before ?? "")), el("td", "at", String(after ?? "")), el("td", "sign", sign === "-" ? "−" : sign), el("td", "", text)));

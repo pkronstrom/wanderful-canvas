@@ -1,5 +1,5 @@
 import { UserError } from "./errors.ts";
-import type { PluginDetail as Detail } from "./shared.ts";
+import { MAX_READ_ONLY, type PluginDetail as Detail } from "./shared.ts";
 import type { Attach, FileView, LinkRead, LinkType, Manifest, ProgramWant, Want } from "./plugin-api.ts";
 
 /** One that was read and checked. */
@@ -51,13 +51,17 @@ const ICON = /^[Mm][MmLlHhVvCcSsQqTtAaZz0-9\s,.-]{1,600}$/;
 function fileView(raw: Raw): FileView {
   const ends = names(raw.for, /^(\.[a-z0-9-]{1,20}){1,3}$/, 20, "This plugin does not say which files it opens.");
   if (ends.some((one) => OURS.test(one))) throw new UserError("This plugin takes files that Wanderful opens itself.");
+  const readOnly = raw.readOnly === undefined ? [] : names(raw.readOnly, /^\./, 20, "This plugin does not say properly which files it only reads.");
+  if (readOnly.some((one) => !ends.includes(one))) throw new UserError("This plugin says that it only reads files that it does not open.");
   const fresh = raw.new;
   if (fresh !== undefined && !isObject(fresh)) throw new UserError("This plugin's new file could not be read.");
   if (fresh && !ends.some((one) => String(fresh.name).toLowerCase().endsWith(one) && !String(fresh.name).includes("/"))) throw new UserError("This plugin makes files that it does not open.");
+  if (fresh && readOnly.some((one) => String(fresh.name).toLowerCase().endsWith(one))) throw new UserError("This plugin makes files that it only reads, so nobody could fill them.");
   if (fresh && (typeof fresh.text !== "string" || fresh.text.length > 5000)) throw new UserError("This plugin's first text is missing or too long.");
   if (fresh?.icon !== undefined && (typeof fresh.icon !== "string" || !ICON.test(fresh.icon))) throw new UserError("This plugin's icon could not be read.");
   return {
     to: "file.view", run: pathIn(raw.run, ".js"), for: ends,
+    ...(readOnly.length && { readOnly }),
     ...(raw.style !== undefined && { style: pathIn(raw.style, ".css") }),
     ...(fresh && { new: { label: words(fresh.label, "label", 40), name: words(fresh.name, "file name", 80), text: fresh.text as string, ...(fresh.icon !== undefined && { icon: fresh.icon as string }) } }),
   };
@@ -149,7 +153,15 @@ export const typesOf = (manifest: Checked): LinkType[] => seam(manifest, "link.r
 /** The files that a plugin is made of, besides plugin.json and its README. */
 export const filesOf = ({ attaches }: Checked): string[] => [...new Set(attaches.flatMap((one) => [one.run, ...("style" in one && one.style ? [one.style] : [])]))];
 /** Where it attaches, in plain words. */
-export const doesOf = ({ attaches }: Checked): string[] => attaches.map((one) => (one.to === "file.view" ? `Opens every box whose name ends in ${one.for.join(", ")}` : `Reads links to ${one.for.join(", ")}`));
+export const doesOf = ({ attaches }: Checked): string[] => attaches.flatMap((one) => (one.to === "file.view"
+  ? [`Opens every box whose name ends in ${one.for.join(", ")}`, ...(one.readOnly ? [`Only reads ${one.readOnly.join(", ")}, and never changes these files. Gets them up to ${MAX_READ_ONLY / 1e6} MB`] : [])]
+  : [`Reads links to ${one.for.join(", ")}`]));
+/** The first half of a line about a file viewer. An end that also fits one that is only read is never changed. */
+function showsOf({ for: ends, readOnly = [] }: FileView): string {
+  if (!readOnly.length) return `Shows and changes files that end in ${ends.join(", ")}, in a sealed frame`;
+  const changes = ends.filter((one) => !readOnly.some((end) => one.endsWith(end)));
+  return `Shows files that end in ${ends.join(", ")}, in a sealed frame. ${changes.length ? `Changes ${changes.join(", ")}, and only` : "Only"} reads ${readOnly.join(", ")}`;
+}
 /**
  * What it is tied to, by the names that plugin.json uses: the hooks it is called at, what agents get by it, and what it can reach once
  * that is allowed. It is made from what was checked, so a plugin cannot say less than it does.
@@ -157,7 +169,7 @@ export const doesOf = ({ attaches }: Checked): string[] => attaches.map((one) =>
 export function detailsOf({ attaches, wants }: Checked): Detail[] {
   return [
     ...attaches.map((one): Detail => one.to === "file.view"
-      ? { name: "Hook file.view", says: `Shows and changes files that end in ${one.for.join(", ")}, in a sealed frame${one.new ? `. Adds “${one.new.label}” to the menu` : ""}` }
+      ? { name: "Hook file.view", says: `${showsOf(one)}${one.new ? `. Adds “${one.new.label}” to the menu` : ""}` }
       : { name: "Hook link.read", says: `Gets the text behind a link to ${one.for.join(", ")}, in a sealed process` }),
     ...attaches.flatMap((one) => ("types" in one ? (one.types ?? []) : [])).map(({ name, shows, uses }): Detail => ({ name: `Type ${name}`, says: `${shows}. Uses ${uses.join(", ") || "nothing"}` })),
     { name: "Tools for agents", says: `None. ${attaches.map((one) => (one.to === "file.view" ? "Agents work on the file itself, with the tools they have" : "Agents read the text it got, with the tools they have")).join(". ")}` },
