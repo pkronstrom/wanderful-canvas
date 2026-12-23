@@ -13,6 +13,7 @@ import { nameOf, statusOf, useStable } from "./model.ts";
 import { ModelPicker, ModelsContext, ModePicker, HelperModels } from "./picker.tsx";
 import { Icon } from "./parts.tsx";
 import { PassageAsk } from "./passage.tsx";
+import { Allowed } from "./allowed.tsx";
 import { Bin } from "./bin.tsx";
 import { PluginsContext, PluginSettings } from "./plugin.tsx";
 import { PlaceChoice } from "./place.tsx";
@@ -87,7 +88,7 @@ export function ProjectView({ id }: { id: string }) {
   const [jump, setJump] = useState(false);
   const [plugins, setPlugins] = useState<PluginInfo[]>([]);
   const [choosing, setChoosing] = useState(false);
-  const [sheet, setSheet] = useState<"helpers" | "bin">();
+  const [sheet, setSheet] = useState<"helpers" | "bin" | "allowed">();
   /** Undo is for the canvas that is open. */
   const [pasts, setPasts] = useState<Record<string, Past>>({});
   const past = pasts[tab] ?? NO_PAST;
@@ -376,7 +377,7 @@ export function ProjectView({ id }: { id: string }) {
         }
       },
       again: (conversation) => void to(conversation, "again"),
-      decide: (conversation, action, key, allow, forConversation) => void to(conversation, "decide", { action, key, allow, forConversation }),
+      decide: (conversation, action, key, allow, forConversation, always) => void to(conversation, "decide", { action, key, allow, forConversation, always }),
       goOn: (conversation, go) => void to(conversation, "go-on", { go }),
       stop: (conversation) => void to(conversation, "stop"),
       setMode: (conversation, mode) => void to(conversation, "mode", { mode }),
@@ -555,6 +556,7 @@ export function ProjectView({ id }: { id: string }) {
             <button className="chip" onClick={() => { setMenu(false); setSettings(!settings); }}>Sign-ins…</button>
             <button className="chip" onClick={() => { setMenu(false); setChoosing(true); }}>Plugins…</button>
             {models && models.models.length > 0 && <button className="chip" onClick={() => { setMenu(false); setSheet("helpers"); }}>Helper models…</button>}
+            <button className="chip" onClick={() => { setMenu(false); setSheet("allowed"); }}>Allowed commands…</button>
             {!viewing && <PlaceChoice place={state.project.place} git={state.folder.git} pick={setPlace} />}
             <p className="path" title={state.folder.path}>{state.folder.path}</p>
             {ON_THIS_MAC && <button className="chip" title={state.project.path} onClick={() => { setMenu(false); post(`projects/${id}/show-folder`).catch(fail); }}><Icon name="folder" />Open project in Finder</button>}
@@ -590,6 +592,7 @@ export function ProjectView({ id }: { id: string }) {
         </main>
         {choosing && <PluginSettings plugins={plugins} set={setPlugins} close={() => setChoosing(false)} />}
         {sheet === "helpers" && models && <HelperModels state={models} pick={(helpers) => void post<ModelsState>("helpers", helpers).then(setModels, fail)} close={() => setSheet(undefined)} />}
+        {sheet === "allowed" && <Allowed close={() => setSheet(undefined)} />}
         {sheet === "bin" && <Bin tabs={removedTabs} conversations={removed} items={removedItems} close={() => setSheet(undefined)}
           restoreTab={(one) => void tabCall(one, "restore").then((done) => done && goTab(one))} restoreItem={(one) => void post(`projects/${id}/item/${one}/restore`).catch(fail)}
           empty={async (ids) => { for (const one of ids) await post(`projects/${id}/item/${one}/trash`); }} />}
