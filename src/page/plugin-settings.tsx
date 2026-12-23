@@ -85,7 +85,7 @@ function Want({ id, want, on, call }: { id: string; want: PluginWant; on: boolea
     <div className="want">
       <label><input type="checkbox" checked={want.on} disabled={!on || !(program ? program.found : address)} onChange={() => void call(`${id}/set`, { want: { name, on: !want.on } })} />
         <span>{why}<small>{says}</small></span></label>
-      {program && <details className="line"><summary title="The whole command"><code>{program.found ?? program.name} {program.line}</code></summary></details>}
+      {program && <details className="cmdline"><summary title="The whole command"><code>{program.found ?? program.name} {program.line}</code></summary></details>}
       {!program && <Service id={id} want={want} call={call} />}
     </div>
   );
