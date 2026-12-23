@@ -28,6 +28,7 @@ import { pinsFor, pinText } from "./pins.ts";
 import { dueOf, newsOf, pathOf } from "./path.ts";
 import { Skills } from "./skills.ts";
 import { type ConversationRow, type ExchangeRow, ProjectDb } from "./store/project-db.ts";
+import { addAllowed } from "./tools/allowed.ts";
 import { Leftovers } from "./tools/leftovers.ts";
 import { type Hidden, hiddenFiles, holdsSecrets, reading, realPath } from "./tools/rules.ts";
 import { Turn } from "./tools/turn.ts";
@@ -1467,11 +1468,12 @@ export class Project {
   }
 
   /** Answers a question about one action. */
-  decide(conversationId: string, action: string, key: string, allow: boolean, forConversation: boolean): Promise<void> {
-    return this.inLine(() => this.decideNow(conversationId, action, key, allow, forConversation));
+  decide(conversationId: string, action: string, key: string, allow: boolean, forConversation: boolean, always?: string): Promise<void> {
+    return this.inLine(() => this.decideNow(conversationId, action, key, allow, forConversation, always));
   }
 
-  private async decideNow(conversationId: string, action: string, key: string, allow: boolean, forConversation: boolean): Promise<void> {
+  /** `always`: which of the offers was taken. What it allows was worked out here, for this command, when the question was asked. */
+  private async decideNow(conversationId: string, action: string, key: string, allow: boolean, forConversation: boolean, always?: string): Promise<void> {
     const row = this.get(conversationId);
     const item = this.waiting.get(Number(action));
     if (!item?.ask || item.ask.key !== key || item.conversationId !== row.engineId || this.answered.has(`${action} ${key}`))
@@ -1480,6 +1482,14 @@ export class Project {
     if (all && !item.ask.canAllowAll) throw new UserError("This can only be allowed once.");
     const exchange = this.exchanges.get(conversationId)!.find((one) => !one.closed && one.state !== "failed");
     if (!exchange) throw new UserError("This question is no longer open.");
+    if (always !== undefined) {
+      const offer = item.offers?.find((one) => one.id === always);
+      if (!allow || !offer) throw new UserError("This cannot be allowed always.");
+      addAllowed(offer.rules);
+      await this.db.addApproval({ action, key, exchangeId: exchange.id, what: item.what, allowed: true, all: false, person: this.person });
+      // Not a yes for this one time, which would run without limits: the gate looks again and finds the rule.
+      return this.lookAgain(() => true);
+    }
     const before = row.mode;
     await this.db.addApproval({ action, key, exchangeId: exchange.id, what: item.what, allowed: allow, all, person: this.person });
     if (all && before === "ask") await this.setMode(row, "edits");
@@ -1524,9 +1534,12 @@ export class Project {
     conversation.mode = mode;
     this.tellInfo(conversation);
     // A question that is on the screen already may not need the user any more.
-    if (mode !== "ask")
-      for (const [task, item] of [...this.waiting])
-        if (item.conversationId === conversation.engineId && item.ask && item.look !== undefined) await this.engine.look(task, item.look);
+    if (mode !== "ask") await this.lookAgain((item) => item.conversationId === conversation.engineId);
+  }
+
+  /** Lets the gate decide again about questions that are on the screen. */
+  private async lookAgain(which: (item: Waiting) => boolean): Promise<void> {
+    for (const [task, item] of [...this.waiting]) if (which(item) && item.ask && item.look !== undefined) await this.engine.look(task, item.look);
   }
 
   private where = () => ({ id: this.info.id, root: realPath(this.info.path) });

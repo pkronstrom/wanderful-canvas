@@ -26,7 +26,7 @@ export class Leftovers {
   }
 
   /** `runs`, which is `command` or a limited form of it, with a first line that records the shell running it. The engine makes that shell a group leader. */
-  wrap(id: string, command: string, runs = command): string {
+  wrap(id: string, command: string, runs: string): string {
     const file = join(this.dir, id);
     writeFileSync(`${file}.cmd`, command, { mode: 0o600 });
     // Written aside and renamed, so a half-written record is never read. If it cannot be written, nothing runs.

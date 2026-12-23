@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { reading, realPath } from "./rules.ts";
+import { programs } from "./shell.ts";
 
 /** What the fixed rules of Auto mode say about a command. `check`: the checker decides. */
 export type Rule = { say: "run"; why: string } | { say: "ask"; why: string } | { say: "check" };
@@ -84,20 +85,43 @@ const noSuchPlace = (line: string, piece: string) => {
 /** The "anything" of a pattern, as in "<b>(.*?)</b>", which is not a list of hidden files. */
 const isPattern = (line: string, piece: string) => /^\.[*+]\??$/.test(piece) && around(line, piece).every(([before]) => /[^=\s$]\($/.test(before));
 
+/** Letters that a Mac's disk takes for ordinary ones, so that \u017fudo there is sudo. */
+const looksPlain = (line: string) => [...line].some((one) => one > "\x7f" && [one.toLowerCase(), one.toUpperCase().toLowerCase()].some((other) => /^[a-z]+$/.test(other)));
+
+/** What can stand glued to one letter options: for -uf.env that is f.env and .env. */
+export const glued = (word: string): string[] => {
+  const letters = /^-([A-Za-z]+)/.exec(word)?.[1]?.length ?? 0;
+  return Array.from({ length: letters }, (_, at) => word.slice(at + 2)).filter(Boolean);
+};
+
+export const ADDRESS = /^[a-z][a-z+.-]*:\/\//i;
+/** An address is also the path of a file, once there is a folder named "https:". */
+export const isPathToo = (root: string, word: string) => ADDRESS.test(word) && (word.split("/").includes("..") || existsSync(resolve(root, word.slice(0, word.indexOf(":") + 1))));
+
 /** Applies the fixed rules. This reads the text of a command, so it is a floor under the checker and not a wall. */
 export function commandRule(root: string, command: string): Rule {
   const line = command.trim();
   if (LOOKS.some((rule) => rule.test(line))) return { say: "run", why: "It only looks." };
   if (line.length > 4000) return { say: "ask", why: "It is too long to check." };
   if (/[^\t\n\x20-\x7e\u00a0-\u{10ffff}]|[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/u.test(line)) return { say: "ask", why: "It holds hidden characters." };
+  // Where the reader understands the line, it has seen that the names of programs are plain. Elsewhere, what is in quotes counts too.
+  if (looksPlain(line) || (/(?:^|[;&|({\n`])\s*[^\s;&|]*[^\x00-\x7f]/.test(line) && !programs(line))) return { say: "ask", why: "It holds letters that can stand for others in the name of a program." };
   for (const [rule, why] of ASKS) if (rule.test(line) && !(why === PIPED && onlyReads(line))) return { say: "ask", why };
   // Every word that could be a path, also inside --option=path and "HEAD:path".
   // Two quotes with nothing between them only hide a name.
   for (const word of [line, line.replace(/""|''/g, "")].flatMap((one) => one.split(/[\s'"`;&|<>(){}=,]+/))) {
+    for (const [at, rest] of glued(word).entries()) {
+      const place = reading(root, realPath(resolve(root, rest)));
+      // Further on, a / is only the middle of a name, as in -Isrc/a.
+      if (place === "secret") return { say: "ask", why: `${word} may hold secrets.` };
+      if (at === 0 && place !== "allowed" && !rest.startsWith("/")) return { say: "ask", why: `${word} is outside the project.` };
+      if (at === 0 && rest.split("/").includes(".git")) return { say: "ask", why: "It uses Git's own folder, and Git runs programs named there." };
+    }
     // -f/etc/x and -d@/etc/x hold a path, and \/etc is /etc.
     const raw = word.replace(/^-[A-Za-z]@?(?=[~/])/, "").replace(/^\\+(?=[~/.])/, (slashes) => (existsSync(`/${/^\\+\/([\w.-]+)/.exec(word)?.[1] ?? "nowhere-at-all"}`) || !word.startsWith("\\/") ? "" : slashes));
     if (/^file:/i.test(raw)) return { say: "ask", why: "It opens a file by its address." };
-    if (/^[a-z][a-z+.-]*:\/\//i.test(raw)) continue;
+    if (isPathToo(root, raw)) return { say: "ask", why: `${raw} can also be a path to somewhere else.` };
+    if (ADDRESS.test(raw)) continue;
     for (const piece of raw.includes(":") ? [raw, ...raw.split(":")] : [raw]) {
       if (!piece || SYSTEM.test(piece) || noSuchPlace(line, piece) || isPattern(line, piece)) continue;
       if (/^~|^\$\{?HOME\b/.test(piece)) return { say: "ask", why: `It uses ${piece}, which is outside the project.` };

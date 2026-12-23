@@ -24,6 +24,7 @@ import { AUTO, BOX, change, subject } from "./parts.ts";
 import type { Leftovers } from "../tools/leftovers.ts";
 import { type Hidden, holdsSecrets, isInside, reading, realPath } from "../tools/rules.ts";
 import { debug } from "../debug.ts";
+import { judge as judgeCommand, type Offer } from "../tools/allowed.ts";
 import { commandRule } from "../tools/commands.ts";
 import { confined, wasLimited } from "../tools/sandbox.ts";
 import { findFiles, grepFiles } from "../tools/search.ts";
@@ -75,6 +76,8 @@ export type Waiting = { /** Which signal makes it look at the permissions again.
   what: string;
   shows: { subject: string; change?: { before?: string; after: string }[] };
   ask?: Ask;
+  /** What "Always allow" would add. Only here: the page gets the words of it, in `ask`. */
+  offers?: Offer[];
   note?: string;
 };
 
@@ -297,10 +300,12 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
     { ...inGuard(createEditTool()), executionMode: "sequential" as const },
     {
       ...createBashTool({
-        prepare: (execution, api) => {
+        prepare: async (execution, api, context) => {
           const { command } = execution;
-          // What the user did not see runs with limits. The bookkeeping before it needs none.
-          const runs = host.autos.has(api.taskId) ? confined(root, command, host.hidden(api.conversationId).paths, undefined, host.boxFiles()) : undefined;
+          // What the user did not see runs with limits, also when we were restarted in between. The bookkeeping before it needs none.
+          const byItself = host.autos.has(api.taskId) || (await api.memo<string>(AUTO, context)) !== undefined;
+          const runs = byItself ? confined(root, command, host.hidden(api.conversationId).paths, undefined, host.boxFiles()) : command;
+          if (runs === undefined) throw new Error("Not run, because it could not be limited to the project folder.");
           execution.command = host.leftovers.wrap(String(api.taskId), command, runs);
         },
       }),
@@ -450,11 +455,40 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
       if (verdict.canAllowAll && host.mode(conversationId) !== "ask") return go();
       const answer = await api.readSignal(Decision, key, context);
       let why: string | undefined;
+      let offers: Offer[] = [];
+      const command = String(args.command);
+      const wasStopped = limited.has(`${conversationId} ${command}`);
+      const stopped = "It did not work while limited to the project folder. Allowed by you, it runs without that limit.";
+      /** For tuning Auto. */
+      const log = (by: string, allow: boolean, why: string) => {
+        if (host.mode(conversationId) !== "auto" || logged.has(api.taskId)) return;
+        logged.add(api.taskId);
+        debug("auto", { task: String(api.taskId), conversation: conversationId, command, by, allow, why });
+      };
+      /** Runs it with limits and without a question. `by`: what the user sees as the reason. */
+      const runLimited = async (by: string) => {
+        const wait = await go();
+        if (!wait) {
+          await api.memo(AUTO, by, context);
+          host.autos.set(api.taskId, by);
+          changed(conversationId);
+        }
+        return wait;
+      };
+      // The user's own rules count in every mode. Where nothing can limit a command there are none.
+      if (!answer && call.name === "bash") {
+        if (wasStopped) why = stopped;
+        else if (confined(root, "")) {
+          const judged = judgeCommand(root, command, host.mode(conversationId) === "auto");
+          if ("run" in judged) {
+            log("rule", true, judged.run);
+            return runLimited(judged.run);
+          }
+          ({ offers, trouble: why } = judged);
+        }
+      }
       if (!answer && call.name === "bash" && host.mode(conversationId) === "auto") {
-        const command = String(args.command);
-        const rule = limited.has(`${conversationId} ${command}`)
-          ? { say: "ask" as const, why: "It did not work while limited to the project folder. Allowed by you, it runs without that limit." }
-          : commandRule(root, command);
+        const rule = wasStopped ? { say: "ask" as const, why: stopped } : commandRule(root, command);
         let checked: Checked = { allow: rule.say === "run", why: rule.say === "check" ? "" : rule.why };
         if (rule.say === "check") {
           // Kept with the call, so waiting for a turn or a restart does not ask the checker again.
@@ -465,27 +499,17 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
           }
           checked = known ?? (await api.memo<Checked>("wanderful.check", await host.check(conversationId, command, context.abortSignal), context));
         }
-        if (!logged.has(api.taskId)) {
-          logged.add(api.taskId);
-          debug("auto", { task: String(api.taskId), conversation: conversationId, command, by: rule.say === "check" ? "checker" : "rule", allow: checked.allow, why: checked.why });
-        }
+        log(rule.say === "check" ? "checker" : "rule", checked.allow, checked.why);
         // The user may have gone back to asking while the checker was thinking.
-        if (checked.allow && host.mode(conversationId) === "auto") {
-          const wait = await go();
-          if (!wait) {
-            await api.memo(AUTO, checked.why, context);
-            host.autos.set(api.taskId, checked.why);
-            changed(conversationId);
-          }
-          return wait;
-        }
+        if (checked.allow && host.mode(conversationId) === "auto") return runLimited(checked.why);
         if (!checked.allow) why = checked.why;
       }
       if (!answer) {
-        const ask = { action: String(api.taskId), key, reason: verdict.reason, target, canAllowAll: verdict.canAllowAll, why };
+        const always = offers.length ? offers.map(({ rules, ...offer }) => offer) : undefined;
+        const ask = { action: String(api.taskId), key, reason: verdict.reason, target, canAllowAll: verdict.canAllowAll, why, always };
         let looks = 0;
         while (await api.readSignal(Look, String(looks), context)) looks++;
-        waiting.set(api.taskId, { conversationId, what, shows, ask, look: String(looks) });
+        waiting.set(api.taskId, { conversationId, what, shows, ask, offers, look: String(looks) });
         changed(conversationId);
         return { sleep: { signals: [Decision.key(key), Look.key(String(looks))] } };
       }

@@ -78,7 +78,7 @@ test("a project cannot start a program through its git settings", async () => {
 
 test("a command that is still running is found, and can be ended with what it started", async () => {
   const left = new Leftovers(join(base, "commands"));
-  const run = (id: string, command: string) => spawn("/bin/bash", ["-c", left.wrap(id, command)], { detached: true, stdio: "ignore" });
+  const run = (id: string, command: string) => spawn("/bin/bash", ["-c", left.wrap(id, command, command)], { detached: true, stdio: "ignore" });
   const quick = new Promise((done) => run("quick", "true").on("exit", done));
   await quick;
   run("slow", "sleep 30 & sleep 30");

@@ -1,15 +1,17 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { type App, start } from "../src/app.ts";
-import type { LiveEvent, ModelsState, ProjectInfo, SkillsState } from "../src/shared.ts";
+import type { LiveEvent, ModelsState, ProjectInfo, SkillsState, AllowedCommands } from "../src/shared.ts";
 import { fakeModels } from "./fake.ts";
 import { folders } from "./helpers.ts";
+import { ownPorts } from "../src/tools/sandbox.ts";
 
 let base: string, root: string, app: App, origin: string, key: string;
 const page = { html: "<p>page", js: "", css: "" };
 beforeAll(async () => {
   ({ base, root } = folders());
   process.env.WANDERFUL_PORT = "0";
+  process.env.WANDERFUL_ALSO = "mac.example:8447";
   app = await start(page, async (access) => access.models.setProvider(fakeModels().models.getProvider("faux")!));
   const address = new URL(app.address());
   origin = address.origin;
@@ -20,6 +22,7 @@ afterAll(async () => {
   rmSync(base, { recursive: true, force: true });
   delete process.env.WANDERFUL_HOME;
   delete process.env.WANDERFUL_PORT;
+  delete process.env.WANDERFUL_ALSO;
 });
 const call = (path: string, body?: unknown, headers: Record<string, string> = {}) =>
   fetch(`${origin}/api/${path}`, { method: body ? "POST" : "GET", body: body ? JSON.stringify(body) : undefined, headers: { authorization: `Bearer ${key}`, ...headers } });
@@ -114,6 +117,21 @@ test("open a folder, pick a model, ask, and follow the answer", async () => {
   stop.abort();
   expect(events[0]!.type).toBe("snapshot");
   expect(events.findLast((event) => event.type === "exchange")).toMatchObject({ exchange: { parts: [{ type: "text", text: "Seen: hi" }] } });
+});
+
+test("the list of allowed commands can only be read and shortened from the page", async () => {
+  expect((await fetch(`${origin}/api/allowed`)).status).toBe(401);
+  writeFileSync(`${process.env.WANDERFUL_HOME}/allowed.toml`, `[[allow]]\nproject = "/x"\ncommand = ["bun", "test"]\n`, { mode: 0o600 });
+  const { rules } = (await (await call("allowed")).json()) as AllowedCommands;
+  expect(rules).toEqual([{ id: expect.any(String), project: "/x", says: "bun test", added: "" }]);
+  expect((await call("allowed/remove", { id: "other" })).status).toBe(400);
+  // There is no way to send a rule.
+  expect(((await (await call("allowed", { project: "/x", command: ["rm"], rules: [{ project: "/x", command: ["rm"] }] })).json()) as AllowedCommands).rules).toEqual(rules);
+  expect(await (await call("allowed/remove", { id: rules[0]!.id })).json()).toMatchObject({ rules: [] });
+});
+
+test("limited commands are kept from both ports of the app", () => {
+  expect([...ownPorts]).toEqual([Number(new URL(origin).port), 8447]);
 });
 
 test("starting it twice finds the first one", async () => {
