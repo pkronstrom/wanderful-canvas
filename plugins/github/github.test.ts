@@ -79,6 +79,7 @@ test("it says why nothing was read, and leaves alone what is not its own", async
   await expect(link(`${at}/issues/7`, {}, web)).rejects.toThrow("If it is private, allow gh");
   await expect(link(`${at}/discussions/7`, {})).rejects.toThrow("Private discussions cannot be read");
   await expect(link(`${at}/issues/7`, { issues: new Error("api.github.com did not answer that (403).") }, web)).rejects.toThrow("some questions an hour");
+  await expect(link(`${at}/issues/7`, {})).rejects.toThrow("gh could not read it either");
   await expect(link(`${at}/issues/7`, { issues: [] }, web)).rejects.toThrow("something else than expected");
   await expect(link(`${at}/issues/7`, { issue: {} }, ["issue"])).rejects.toThrow("gh could not read this");
   expect(await link(`${at}/issues/7`, {}, ["parts", "pull"])).toBeUndefined();

@@ -79,9 +79,19 @@ const read: LinkReader = async (link) => {
   } catch (error) {
     problem = error;
   }
-  // GitHub says of a private one that it is not there.
-  if (program) return fromProgram(link, place);
   const why = problem instanceof Error ? problem.message : "It did not work.";
-  throw new Error(/\(404\)/.test(why) ? `GitHub has no such page for everyone. ${place.kind === "discussions" ? "Private discussions cannot be read." : "If it is private, allow gh for this plugin in Settings."}` : /\((403|429)\)/.test(why) ? "GitHub answers only some questions an hour without a sign-in. Try again later, or allow gh for this plugin in Settings." : why);
+  // GitHub says of a private one that it is not there.
+  const hidden = /\((404|410)\)/.test(why);
+  if (program) {
+    try {
+      return await fromProgram(link, place);
+    } catch (error) {
+      if (hidden) throw new Error("GitHub has no such page for everyone, and gh could not read it either. It may be gone, or gh is not signed in to an account that may see it.");
+      throw error;
+    }
+  }
+  if (hidden) throw new Error(`GitHub has no such page for everyone. ${place.kind === "discussions" ? "Private discussions cannot be read." : "If it is private, allow gh for this plugin in Settings."}`);
+  if (/\((403|429)\)/.test(why)) throw new Error(`GitHub answers only some questions an hour without a sign-in. Try again later${place.kind === "discussions" ? "." : ", or allow gh for this plugin in Settings."}`);
+  throw new Error(why);
 };
 export default read;
