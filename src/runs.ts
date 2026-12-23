@@ -551,19 +551,24 @@ export class Project {
     const [row, list] = [this.conversations.get(id), this.exchanges.get(id)];
     const last = list?.at(-1);
     if (!wanted?.on || this.closing || !row?.model || row.removed || !last?.closed || last.state !== "finished") return;
-    if (row.summary?.upTo === last.id || this.summing.get(id) === last.id) return;
+    if ((row.summary?.upTo === last.id && row.summary.title !== undefined) || this.summing.get(id) === last.id) return;
     const said = list!.filter((one) => one.closed).map((one) => ({ question: one.question, answer: one.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n\n").trim() }));
     // A short answer says it best itself.
     if (said.reduce((sum, one) => sum + one.answer.length, 0) < SHORT) return;
     this.summing.set(id, last.id);
     try {
-      const text = await summarise(this.models, row.model, wanted.models[row.model.provider], row.name, said, this.left.signal);
-      const summary = { text, upTo: last.id };
+      const written = await summarise(this.models, row.model, wanted.models[row.model.provider], row.name, said, this.left.signal);
+      const summary = { ...written, upTo: last.id };
       await this.inLine(async () => {
         // It went on, or back to an earlier question, in the meantime.
         if (this.closing || this.exchanges.get(id)?.at(-1)?.id !== last.id) return;
         await this.db.setSummary(id, summary);
         row.summary = summary;
+        // Until now it was called after its first question. A name that the user gave stays, and so does this one from now on.
+        if (summary.title && row.name === shortName(list![0]!.question)) {
+          await this.db.setName(id, summary.title);
+          row.name = summary.title;
+        }
         this.tellInfo(row);
       });
     } catch (error) {

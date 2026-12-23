@@ -41,10 +41,15 @@ function rowOf(block: Element): Row | undefined {
   return { block, left: Math.min(last.right + 3, frame.right - size), top: middle - size / 2 };
 }
 
+/** So many conversations are offered at once. */
+const FEW = 3;
+/** Room for the window with all of them. */
+const TALL = 290;
+
 /** Where a passage is from: an answer, or a note, file or link. */
 type Source = { exchange?: string; item?: string; /** Rows of a table: they go without the rest of the file. */ rows?: true };
 /** `writing`: it was selected in a note that is being changed, so the cursor stays there. */
-type Pick = Source & { quote: string; left: number; top: number; id: string; writing?: boolean };
+type Pick = Source & { quote: string; place: { left: number; top?: number; bottom?: number }; id: string; writing?: boolean };
 
 /**
  * Highlight a passage, and ask about it in a new conversation, or add it to what is being written in one that is there.
@@ -55,6 +60,7 @@ export function PassageAsk({ conversations, current, conversationOf }: { convers
   const act = useCommands();
   const [pick, setPick] = useState<Pick>();
   const [busy, setBusy] = useState(false);
+  const [all, setAll] = useState(false);
   const [row, setRow] = useState<Row>();
   const pop = useRef<HTMLFormElement>(null);
   const open = (range: Range | undefined, quote: string, source: Source, box = range!.getBoundingClientRect()) => {
@@ -62,9 +68,13 @@ export function PassageAsk({ conversations, current, conversationOf }: { convers
     setRow(undefined);
     setPick({
       id: crypto.randomUUID(), ...source, quote, writing: !range,
-      left: Math.max(8, Math.min(innerWidth - 338, box.left + box.width / 2 - 165)),
-      top: box.bottom + 100 < innerHeight ? box.bottom + 8 : Math.max(44, box.top - 92),
+      place: {
+        left: Math.max(8, Math.min(innerWidth - 338, box.left + box.width / 2 - 165)),
+        // Below the words, or above them and then growing upwards.
+        ...(box.bottom + TALL < innerHeight ? { top: box.bottom + 8 } : box.top > TALL ? { bottom: innerHeight - box.top + 8 } : { top: Math.max(44, innerHeight - TALL) }),
+      },
     });
+    setAll(false);
   };
   useEffect(() => {
     const asked = (event: Event) => {
@@ -185,7 +195,10 @@ export function PassageAsk({ conversations, current, conversationOf }: { convers
   }
   const own = pick.exchange && conversationOf(pick.exchange);
   const connected = pick.item ? items.get(pick.item)?.attached ?? [] : [];
-  const first = [own, ...connected, current].find((id) => conversations.some((one) => one.id === id)) ?? conversations[0]?.id;
+  // Where it most likely belongs comes first.
+  const likely = [own, ...connected, current];
+  const rank = (id: string) => (likely.includes(id) ? likely.indexOf(id) : likely.length);
+  const targets = [...conversations].sort((a, b) => rank(a.id) - rank(b.id));
   const title = pick.item && items.get(pick.item)?.title;
   const add = (to: string) => {
     addToDraft(to, `${quoted(pick.quote)}${title ? `\n${sourced(title)}` : ""}`);
@@ -193,7 +206,7 @@ export function PassageAsk({ conversations, current, conversationOf }: { convers
     setPick(undefined);
   };
   return (
-    <form className="pop" ref={pop} key={pick.id} style={{ left: pick.left, top: pick.top }} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); setPick(undefined); } }}
+    <form className="pop" ref={pop} key={pick.id} style={pick.place} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); setPick(undefined); } }}
       onSubmit={async (event) => {
         event.preventDefault();
         const question = String(new FormData(event.currentTarget).get("question")).trim();
@@ -209,10 +222,12 @@ export function PassageAsk({ conversations, current, conversationOf }: { convers
       }}>
       <input name="question" autoFocus={!TOUCH && !pick.writing} aria-label="Question about the passage, in a new conversation" placeholder={pick.item ? "Ask in a new conversation" : "Ask about this in a new branch"} autoComplete="off" />
       <button disabled={busy}><Icon name={pick.item ? "chat" : "branch"} />{pick.item ? "Ask" : "Branch"}</button>
-      {first && (
-        <div className="to"><span>or add to</span>
-          <select name="to" aria-label="Conversation to add the passage to" defaultValue={first}>{conversations.map((one) => <option key={one.id} value={one.id}>{one.name || "New conversation"}{one.id === own ? " (this one)" : ""}</option>)}</select>
-          <button type="button" onClick={(event) => add((event.currentTarget.form!.elements.namedItem("to") as HTMLSelectElement).value)}>Add</button>
+      {targets.length > 0 && (
+        <div className="to" role="group" aria-label="Add the passage to a conversation"><span>or add to</span>
+          {(all ? targets : targets.slice(0, FEW)).map((one) => (
+            <button key={one.id} type="button" title={one.name} onClick={() => add(one.id)}><Icon name="chat" /><span>{one.id === own ? "This conversation" : one.name || "New conversation"}</span></button>
+          ))}
+          {!all && targets.length > FEW && <button type="button" className="rest" onClick={() => setAll(true)}>{targets.length - FEW} more…</button>}
         </div>
       )}
     </form>

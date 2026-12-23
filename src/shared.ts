@@ -166,8 +166,8 @@ export type ConversationInfo = {
   private: boolean;
   /** Every other conversation is told that it is there. */
   pinned: boolean;
-  /** What came out of it, in a few words, and up to which question. Older than the last answer, it is not shown. */
-  summary?: { text: string; upTo: string };
+  /** What came out of it, in a few words of Markdown, and up to which question. Older than the last answer, it is not shown. `title`: missing in those from before there were titles. */
+  summary?: { title?: string; text: string; upTo: string };
   mode: Mode;
   /** AGENTS.md or CLAUDE.md is different from what this conversation was started with. */
   instructionsChanged: boolean;

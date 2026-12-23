@@ -19,7 +19,7 @@ const Glimpse = memo(function Glimpse({ last, title, summary }: { last?: Exchang
   const start = text.length > 3000 ? text.slice(0, Math.max(text.lastIndexOf("\n", 3000), 0) || 3000) : text;
   // An unnamed conversation is called after its first question.
   const repeats = last?.question.replace(/\s+/g, " ").trim().startsWith(title.replace(/…$/, "").trim());
-  if (summary && summary.upTo === last?.id) return <p className="sum">{summary.text}</p>;
+  if (summary && summary.upTo === last?.id) return <div className="sum" inert><Markdown text={summary.text} /></div>;
   return (
     <div className="look" inert>
       {last && !repeats && <p className="q">{last.question}</p>}

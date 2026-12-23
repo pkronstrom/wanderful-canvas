@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { rmSync } from "node:fs";
-import { partOf } from "../src/engine/summary.ts";
+import { join } from "node:path";
+import { partOf, readSummary } from "../src/engine/summary.ts";
 import { smallOf } from "../src/engine/models.ts";
 import { folders, openProject } from "./helpers.ts";
 
@@ -21,7 +23,9 @@ test("collapsing writes a summary once, and an answer that ends while it is coll
   const first = await p.ended();
   await fold(true);
   await p.until("a summary", summary);
-  expect(summary()).toEqual({ text: "Summary 1 of it.", upTo: first.id });
+  expect(summary()).toEqual({ title: "Title 1", text: "Summary 1 of it.", upTo: first.id });
+  // It was called after its question.
+  expect(p.view().conversation.name).toBe("Title 1");
   await fold(false);
   await fold(true);
   await p.project.setLayout([{ id: p.id, x: 50, y: 0, open: false }], "page");
@@ -33,7 +37,7 @@ test("collapsing writes a summary once, and an answer that ends while it is coll
   expect(p.fake.summed[1]!.conversation.map((one) => one.question)).toEqual([LONG, "LONG two"]);
   await p.project.close();
   await open();
-  expect(summary()!.text).toBe("Summary 2 of it.");
+  expect([summary()!.text, p.view().conversation.name]).toEqual(["Summary 2 of it.", "Title 1"]);
 });
 
 test("none is written when it is off, the answer is short, or the model fails", async () => {
@@ -58,6 +62,31 @@ test("none is written when it is off, the answer is short, or the model fails", 
   await p.project.setLayout([{ id: short, x: 0, y: 900, open: false }], "page");
   await Bun.sleep(60);
   expect(p.fake.summed.length).toBe(1);
+});
+
+test("a name that the user gave stays, and a summary from before there were titles is written again", async () => {
+  await open();
+  await p.ask(LONG);
+  const { id } = await p.ended();
+  await p.project.rename(p.id, "Mine");
+  await fold(true);
+  await p.until("a summary", summary);
+  expect(p.view().conversation.name).toBe("Mine");
+  await p.project.close();
+  const db = new Database(join(base, "home/projects/p/project.db"));
+  db.run("UPDATE conversation SET summary = ? WHERE id = ?", [JSON.stringify({ text: "Old", upTo: id }), p.id]);
+  db.close();
+  await open();
+  await fold(false);
+  await fold(true);
+  await p.until("a new one", () => summary()?.title);
+  expect(summary()!.text).toBe("Summary 1 of it.");
+});
+
+test("a title is read with or without marks, and a missing or endless one is left out", () => {
+  expect(readSummary("# Coast route.\n\nIt is `40 km` shorter.\n**Open:** Which hut?")).toEqual({ title: "Coast route", text: "It is `40 km` shorter. **Open:** Which hut?" });
+  expect(readSummary("Only words")).toEqual({ title: "", text: "Only words" });
+  expect(readSummary(`# ${"long ".repeat(20)}\nWords`)).toEqual({ title: "", text: "Words" });
 });
 
 test("a long conversation is cut to its newest part, and only known providers have a small model", async () => {
