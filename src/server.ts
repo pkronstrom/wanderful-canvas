@@ -63,9 +63,11 @@ const optional = (body: Body, key: string) => (body[key] === undefined ? undefin
 const nodes = (body: Body): NodeLayout[] => {
   if (!Array.isArray(body.nodes) || body.nodes.length > 5000) throw new UserError("Nothing to place.");
   const number = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : undefined);
+  // Far less than what lies over all boxes on the page.
+  const layer = (value: unknown) => (number(value) === undefined ? undefined : Math.max(-100_000, Math.min(100_000, Math.round(value as number))));
   return body.nodes.map((node: Body) => ({
     id: text(node, "id"), x: number(node.x), y: number(node.y), w: number(node.w), h: number(node.h), lowW: number(node.lowW), lowH: number(node.lowH),
-    open: typeof node.open === "boolean" ? node.open : undefined,
+    open: typeof node.open === "boolean" ? node.open : undefined, z: layer(node.z), locked: typeof node.locked === "boolean" ? node.locked : undefined,
   }));
 };
 const placeOf = (value: string): Place => {

@@ -234,7 +234,12 @@ export type Frame = { id: string; tab: string; title: string; removed: boolean }
 
 /** Where a conversation is on the map. Without a place or size, the page decides. */
 /** `lowW` and `lowH`: its size while it is collapsed. */
-export type NodeLayout = { id: string; x?: number; y?: number; w?: number; h?: number; open?: boolean; lowW?: number; lowH?: number };
+/**
+ * `z`: its layer. Without one it is an ordinary box, which gives way when another grows. With one, the user put it over or
+ * under others, so it stays. Less than nothing is the background, where new boxes may lie on it.
+ * `locked`: it cannot be moved, resized or removed. False takes the lock off, and left out changes nothing.
+ */
+export type NodeLayout = { id: string; x?: number; y?: number; w?: number; h?: number; open?: boolean; lowW?: number; lowH?: number; z?: number; locked?: boolean };
 
 /** Where a canvas keeps its files: right in the project's folder, or apart in `.wanderful` inside it. */
 export type Place = "expanded" | "contained";

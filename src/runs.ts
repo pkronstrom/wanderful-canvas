@@ -20,6 +20,7 @@ import type { Models } from "./engine/models.ts";
 import { type BoxChange, type Passed, type Put, type WebPicture, REFUSED, type Waiting } from "./engine/tools.ts";
 import { markOf, MAX_GONE, MAX_MARKS } from "./marks.ts";
 import { compose, Files, give, giveName, type Given, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf, isHtml, isPdf, pageWidth } from "./items.ts";
+import { lockedSays, withLock } from "./lock.ts";
 import { MAX_DATA, type ConversationInfo, type Exchange, type FileRef, type Frame, type Item, type LiveEvent, type MapState, type Mark, type Mode, type ModelRef, type NewItem, type NodeLayout, type Place, type ProjectInfo, type RunningCommand, type SeenItem, type Helpers, type Tab, type SkillsState } from "./shared.ts";
 import { type Canvas, open as openBox, overview, search, type Seen } from "./overview.ts";
 import { readApart } from "./parse.ts";
@@ -526,6 +527,7 @@ export class Project {
       for (const id of gone)
         if (this.exchanges.get(id)!.some((item) => !item.closed && item.state !== "failed"))
           throw new UserError("An agent is still working there. Stop it first.");
+      for (const id of gone) this.mustBeFree(id, this.conversations.get(id)!.name || "New conversation");
       await this.setRemoved([...gone], true);
       return [...gone];
     });
@@ -624,9 +626,14 @@ export class Project {
     });
   }
 
+  /** A locked box is not removed, whoever asks. */
+  private mustBeFree(id: string, title: string): void {
+    if (this.layout.get(id)?.locked) throw new UserError(lockedSays(title));
+  }
+
   /** Stores where things are on the map. `by` is the page that moved them. */
   async setLayout(nodes: NodeLayout[], by: string): Promise<void> {
-    const known = nodes.filter((node) => this.conversations.has(node.id) || this.items.has(node.id) || this.frames.has(node.id));
+    const known = nodes.filter((node) => this.conversations.has(node.id) || this.items.has(node.id) || this.frames.has(node.id)).map((node) => withLock(this.layout.get(node.id), node));
     await this.db.setLayout(known, this.person);
     const folded = known.filter((node) => node.open === false && (this.layout.get(node.id)?.open ?? true) && this.conversations.has(node.id));
     for (const node of known) this.layout.set(node.id, node);
@@ -1051,6 +1058,7 @@ export class Project {
       const item = this.items.get(id);
       if (!item) throw new UserError("This is not here.");
       if (item.removed === removed) return;
+      if (removed) this.mustBeFree(id, item.title);
       if (item.trashed) {
         const { own, path } = this.boxes.described(item);
         if (own && path) throw new UserError("Its file is in the Trash of this computer. Put it back from there, and add it to the canvas.");

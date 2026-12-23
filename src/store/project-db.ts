@@ -208,6 +208,8 @@ const UPGRADES: Upgrade[] = [
     `),
   // The skill that a question was started with, in the exact words that went along.
   (tx) => tx.exec("ALTER TABLE exchange ADD COLUMN skill TEXT"),
+  // Which box lies over another, and which the user locked in its place.
+  (tx) => tx.exec("ALTER TABLE layout ADD COLUMN z INTEGER; ALTER TABLE layout ADD COLUMN locked INTEGER NOT NULL DEFAULT 0;"),
 ];
 
 /** As stored in allow_changes, which began as a yes or no. */
@@ -431,23 +433,23 @@ export class ProjectDb {
 
   async layout(person: string): Promise<NodeLayout[]> {
     const rows = await this.db.all<Record<string, string | number | null>>(
-      "SELECT node_id AS id, x, y, w, h, open, low_w, low_h FROM layout WHERE person_id = ? AND layout = ?",
+      "SELECT node_id AS id, x, y, w, h, open, low_w, low_h, z, locked FROM layout WHERE person_id = ? AND layout = ?",
       person,
       LAYOUT,
     );
     const number = (value: unknown) => (value as number | null) ?? undefined;
     return rows.map((row) => ({
       id: row.id as string, x: number(row.x), y: number(row.y), w: number(row.w), h: number(row.h), lowW: number(row.low_w), lowH: number(row.low_h),
-      open: row.open === null ? undefined : row.open === 1,
+      open: row.open === null ? undefined : row.open === 1, z: number(row.z), locked: row.locked === 1 || undefined,
     }));
   }
 
   async setLayout(nodes: NodeLayout[], person: string): Promise<void> {
     await this.db.transaction(async (tx) => {
-      for (const { id, x, y, w, h, open, lowW, lowH } of nodes)
+      for (const { id, x, y, w, h, open, lowW, lowH, z, locked } of nodes)
         await tx.run(
-          "INSERT OR REPLACE INTO layout (person_id, layout, node_id, x, y, w, h, open, low_w, low_h) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-          person, LAYOUT, id, x ?? null, y ?? null, w ?? null, h ?? null, open === undefined ? null : open ? 1 : 0, lowW ?? null, lowH ?? null,
+          "INSERT OR REPLACE INTO layout (person_id, layout, node_id, x, y, w, h, open, low_w, low_h, z, locked) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          person, LAYOUT, id, x ?? null, y ?? null, w ?? null, h ?? null, open === undefined ? null : open ? 1 : 0, lowW ?? null, lowH ?? null, z ?? null, locked ? 1 : 0,
         );
     });
   }
