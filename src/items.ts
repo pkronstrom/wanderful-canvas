@@ -65,7 +65,8 @@ export class Files {
 }
 
 export const titleOf = (kind: ItemKind, text: string, name?: string): string => {
-  if (name) return name.slice(0, 200);
+  // A file's name can hold line ends. After one, the rest could pass for words of somebody else.
+  if (name) return name.replace(/[\r\n\v\f\x85\u2028\u2029]+/g, " ").slice(0, 200);
   if (kind === "link") return text.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "").slice(0, 200);
   const line = text.trim().split("\n")[0]!.replace(/^(#{1,6}|[-*+>])\s+/, "").replace(/\s+/g, " ").trim();
   return line.length > 60 ? `${line.slice(0, 60)}…` : line || "Empty note";

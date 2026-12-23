@@ -268,6 +268,21 @@ export function ProjectView({ id }: { id: string }) {
           return undefined;
         }
       },
+      keepCopy: async (item, name, text) => {
+        const { state, tab } = now.current;
+        const at = state?.layout.find((one) => one.id === item);
+        const old = state?.items.find((one) => one.id === item);
+        const copy = crypto.randomUUID();
+        try {
+          await act.addItem({ kind: "file", name, file: new File([text], name) }, { ...at, id: copy, x: (at?.x ?? 0) + (at?.w ?? 360) + 40, y: (at?.y ?? 0) + 40, open: true }, undefined, old?.tab ?? tab);
+          if (old?.private) act.setPrivate(copy, true);
+          setToast({ text: `This was changed somewhere else at the same time. What you had is in a box beside it, “${name}”` });
+          return true;
+        } catch (error) {
+          fail(error);
+          return false;
+        }
+      },
       readItem: (item) => void send(`item/${item}/read`),
       recoverItem: (item) => void send(`item/${item}/recover`),
       saveAsNote: async (conversation, layout) => {

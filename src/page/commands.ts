@@ -34,6 +34,8 @@ export type Commands = {
   saveSketch(id: string, files: { file: Blob; small: Blob }, based: string): Promise<string | undefined>;
   /** New words for a text file, from a plugin. `based`: the content that was changed. */
   saveData(id: string, text: string, based: string): Promise<{ hash: string } | "conflict" | undefined>;
+  /** Puts what could not be saved over somebody else's change in a box beside it. */
+  keepCopy(id: string, name: string, text: string): Promise<boolean>;
   /** Writes the last saved version of a file that is gone. */
   recoverItem(id: string): void;
   /** Gets the text of a link or a PDF, again when it is there already. */

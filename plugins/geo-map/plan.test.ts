@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { readPlan, readProposal, readSpot, stepsOf, suggest, totalOf, withOrder, without, withPlace, wordsFor, writePlan } from "./src/plan.ts";
+import { hitsOf, readPlan, readProposal, readSpot, stepsOf, suggest, totalOf, withOrder, without, withPlace, wayOf, wordsFor, writePlan } from "./src/plan.ts";
 
 const empty = () => readPlan('{"type":"FeatureCollection","features":[]}');
 const place = (id: string, lat: number, lng: number) => ({ id, name: id.toUpperCase(), lat, lng });
@@ -37,6 +37,7 @@ test("distances are estimates until there are directions, and directions go when
 test("coordinates are read the ways people paste them", () => {
   expect(readSpot("60.1675, 24.9525")).toEqual({ lat: 60.1675, lng: 24.9525 });
   expect(readSpot("(33.9° S, 18.4° E)")).toEqual({ lat: -33.9, lng: 18.4 });
+  expect(readSpot("-33.9 S, -70.6 W")).toEqual({ lat: -33.9, lng: -70.6 });
   for (const none of ["Pier 7, Helsinki", "95, 10", "60", ""]) expect(readSpot(none)).toBeUndefined();
 });
 
@@ -60,4 +61,47 @@ test("broken legs count as no directions, and broken places are kept but not use
   }
   expect(totalOf(file(leg({ km: 1, min: 2 }, good)))).toContain("1.00 km, 2 min");
   expect(file({ type: "Feature", geometry: { type: "Point", coordinates: ["a", 1] }, properties: {} }).rest).toHaveLength(1);
+});
+
+const point = (lat: number, lng: number, more: object = {}) => ({ type: "Feature", geometry: { type: "Point", coordinates: [lng, lat] }, properties: {}, ...more });
+const collection = (...features: object[]) => JSON.stringify({ type: "FeatureCollection", features });
+
+test("places without an id get the same one each time, and never one that is in the file", () => {
+  const text = collection(point(60, 24), point(60, 25), point(60, 26, { id: "p1" }), point(60, 27, { id: "x" }), point(60, 28, { id: "x" }));
+  const ids = readPlan(text).places.map((one) => one.id);
+  expect(readPlan(text).places.map((one) => one.id)).toEqual(ids);
+  expect([new Set(ids).size, ids[2], ids[3]]).toEqual([5, "p1", "x"]);
+  expect(readProposal(readPlan(text), JSON.stringify({ order: [ids[1], ids[0]] }))!.unknown).toEqual([]);
+});
+
+test("a new name stays, also one that looks like a made-up one", () => {
+  const plan = readPlan(collection(point(60, 24)));
+  expect(plan.places[0]!.name).toBe("Place 1");
+  expect(JSON.parse(writePlan(plan)).features[0].properties).toEqual({});
+  const named = { ...plan, places: plan.places.map((one) => ({ ...one, name: "Place 42" })) };
+  expect(readPlan(writePlan(named)).places[0]!.name).toBe("Place 42");
+});
+
+test("somebody else's lines are kept, whatever is written on them", () => {
+  const line = { type: "Feature", id: 5, geometry: { type: "LineString", coordinates: [[24, 60], [25, 60]] }, properties: { leg: { from: "a", to: "b", mode: "foot", by: "survey" } } };
+  expect(JSON.parse(writePlan(withPlace(readPlan(collection(line)), place("n", 60, 24)))).features[0]).toEqual(line);
+});
+
+test("the same proposal applied twice adds its places once", () => {
+  const text = '{"order":["a","Pier"],"add":[{"name":"Pier","lat":60.1,"lng":24.5}]}';
+  const once = readProposal(three(), text, "answer-1")!.plan;
+  const twice = readProposal(readPlan(writePlan(once)), text, "answer-1")!.plan;
+  expect([twice.places.length, twice.order]).toEqual([4, once.order]);
+});
+
+test("a total names every way of travel in it", () => {
+  const leg = (from: string, to: string, mode: string) => ({ from, to, mode, by: "x", km: 1, min: 1, line: [[24, 60], [26, 60]] as [number, number][] });
+  expect(totalOf({ ...three(), legs: [leg("a", "b", "foot"), leg("b", "c", "driving")] })).toContain("by foot and driving, from x");
+});
+
+test("what a service sends is used only when it is a place or an amount", () => {
+  expect(hitsOf([null, { name: "X", lat: "", lon: null }, { name: "Y", lat: 999, lon: 0 }, { name: "Z", lat: "60.1", lon: "24.9" }]).map((one) => one.name)).toEqual(["Z"]);
+  const way = (distance: unknown) => ({ routes: [{ distance, duration: 60, geometry: { coordinates: [[24, 60], [25, 60]] } }] });
+  expect(wayOf(way(1500))).toMatchObject({ km: 1.5, min: 1 });
+  for (const bad of [null, {}, way(null), way(""), way(-1)]) expect(wayOf(bad)).toBeUndefined();
 });

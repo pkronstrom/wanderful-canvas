@@ -17,7 +17,7 @@ import { summarise } from "./engine/summary.ts";
 import type { Models } from "./engine/models.ts";
 import { type BoxChange, type Passed, type Put, type WebPicture, REFUSED, type Waiting } from "./engine/tools.ts";
 import { compose, Files, give, giveName, type Given, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf, isHtml, isPdf, pageWidth } from "./items.ts";
-import type { ConversationInfo, Exchange, FileRef, Frame, Item, LiveEvent, MapState, Mode, ModelRef, NewItem, NodeLayout, Place, ProjectInfo, RunningCommand, SeenItem, Summaries, Tab } from "./shared.ts";
+import { MAX_DATA, type ConversationInfo, type Exchange, type FileRef, type Frame, type Item, type LiveEvent, type MapState, type Mode, type ModelRef, type NewItem, type NodeLayout, type Place, type ProjectInfo, type RunningCommand, type SeenItem, type Summaries, type Tab } from "./shared.ts";
 import { type Canvas, open as openBox, overview, search, type Seen } from "./overview.ts";
 import { type Readable, readApart } from "./parse.ts";
 import { readLink } from "./readable.ts";
@@ -50,8 +50,6 @@ const toExchange = (row: ExchangeRow): Exchange => ({
 });
 
 const MAX_QUOTE = 4000;
-/** Characters of a file that a plugin changes. */
-const MAX_DATA = 1_500_000;
 const GIT = "git";
 /** Whether there may be text to fetch for a box. */
 const canRead = (item: Item) => item.kind === "link" || isPdf(item);

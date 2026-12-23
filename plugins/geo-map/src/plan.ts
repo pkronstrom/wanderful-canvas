@@ -1,6 +1,6 @@
 import distance from "@turf/distance";
 
-export type Place = { id: string; name: string; lat: number; lng: number; /** Where it is from, such as the search it was found with. */ from?: string; /** As it stands in the file, when it came from there. */ was?: Feature };
+export type Place = { id: string; name: string; lat: number; lng: number; /** Where it is from, such as the search it was found with. */ from?: string; /** As it stands in the file, when it came from there. */ was?: Feature; /** The name it got here, because the file has none. */ unnamed?: string };
 /** Directions from one stop to the next. Without a line, the provider found no way. */
 export type Leg = { from: string; to: string; mode: string; by: string; km?: number; min?: number; line?: [number, number][] };
 /** `rest`: what else is in the file. It is drawn and kept as it is. */
@@ -8,7 +8,7 @@ export type Plan = { places: Place[]; order: string[]; legs: Leg[]; rest: Featur
 export type Feature = { type: "Feature"; id?: unknown; geometry: { type: string; coordinates?: unknown } | null; properties?: Record<string, unknown> | null };
 
 export const newId = () => Math.random().toString(36).slice(2, 7).padEnd(5, "0");
-const isPoint = (lat: unknown, lng: unknown) => Number.isFinite(lat) && Number.isFinite(lng) && typeof lat === "number" && typeof lng === "number" && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+export const isPoint = (lat: unknown, lng: unknown) => Number.isFinite(lat) && Number.isFinite(lng) && typeof lat === "number" && typeof lng === "number" && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
 const round = (value: number) => Math.round(value * 1e6) / 1e6;
 
 const isAmount = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0;
@@ -24,16 +24,21 @@ export function readPlan(text: string): Plan {
   if (raw?.type === "Feature" || (raw && typeof raw.type === "string" && "coordinates" in raw)) return readPlan(JSON.stringify({ type: "FeatureCollection", features: [raw.type === "Feature" ? raw : { type: "Feature", geometry: raw, properties: {} }] }));
   if (raw?.type !== "FeatureCollection" || !Array.isArray(raw.features)) throw new Error("This is not GeoJSON.");
   const plan: Plan = { places: [], order: [], legs: [], rest: [], raw };
+  const own = (one: Feature | null) => (typeof one?.id === "string" || typeof one?.id === "number" ? String(one.id) : undefined);
+  // The same file gives the same ids each time: an agent may answer after it was opened again.
+  const taken = new Set((raw.features as Feature[]).map(own));
   const ids = new Set<string>();
+  const freeId = () => { let at = plan.places.length + 1; while (taken.has(`p${at}`) || ids.has(`p${at}`)) at++; return `p${at}`; };
   for (const one of raw.features as Feature[]) {
     const [lng, lat] = one?.geometry?.type === "Point" && Array.isArray(one.geometry.coordinates) ? one.geometry.coordinates : [];
     const { name, title, from, leg } = (one?.properties ?? {}) as Record<string, unknown>;
     if (isPoint(lat, lng)) {
-      let id = typeof one.id === "string" || typeof one.id === "number" ? String(one.id) : newId();
-      while (ids.has(id)) id = newId();
+      let id = own(one) ?? freeId();
+      if (ids.has(id)) id = freeId();
       ids.add(id);
-      plan.places.push({ id, name: String(name ?? title ?? `Place ${plan.places.length + 1}`).slice(0, 200), lat, lng, from: typeof from === "string" ? from : undefined, was: one });
-    } else if (isLeg(leg)) {
+      const unnamed = `Place ${plan.places.length + 1}`;
+      plan.places.push({ id, name: String(name ?? title ?? unnamed).slice(0, 200), lat, lng, from: typeof from === "string" ? from : undefined, was: one, unnamed: name === undefined && title === undefined ? unnamed : undefined });
+    } else if (raw.wanderful && isLeg(leg)) {
       const line = one.geometry?.type === "LineString" ? lineOf(one.geometry.coordinates) : undefined;
       const known = line && isAmount(leg.km) && isAmount(leg.min);
       plan.legs.push({ from: leg.from, to: leg.to, mode: leg.mode, by: leg.by, ...(known ? { km: leg.km, min: leg.min, line } : {}) });
@@ -68,9 +73,9 @@ export function totalOf(plan: Plan): string {
   const known = steps.filter(({ leg }) => leg?.line);
   if (!known.length) return `${kmText(steps.reduce((sum, step) => sum + step.straight, 0))} in straight lines`;
   const km = kmText(known.reduce((sum, { leg }) => sum + leg!.km!, 0));
-  const { mode, by } = known[0]!.leg!;
+  const all = (what: "mode" | "by") => [...new Set(known.map(({ leg }) => leg![what]))].join(" and ");
   const missing = steps.length - known.length;
-  return `${km}, ${Math.round(known.reduce((sum, { leg }) => sum + leg!.min!, 0))} min by ${mode}, from ${by}${missing ? `. ${missing} of ${steps.length} legs have no directions and are left out` : ""}`;
+  return `${km}, ${Math.round(known.reduce((sum, { leg }) => sum + leg!.min!, 0))} min by ${all("mode")}, from ${all("by")}${missing ? `. ${missing} of ${steps.length} legs have no directions and are left out` : ""}`;
 }
 
 /** The nearest one next, from the first stop on. A guess that is often good, not the shortest way. */
@@ -97,10 +102,10 @@ export function writePlan(plan: Plan): string {
   const { wanderful: _, features: old, type: __, ...others } = plan.raw;
   const spot = (one: Place) => `${one.name} (${round(one.lat)}, ${round(one.lng)})`;
   const aside = plan.places.filter((one) => !plan.order.includes(one.id));
-  const point = ({ id, name, lat, lng, from, was }: Place): Feature => {
+  const point = ({ id, name, lat, lng, from, was, unnamed }: Place): Feature => {
     if (!was) return { type: "Feature", id, geometry: { type: "Point", coordinates: [round(lng), round(lat)] }, properties: { name, ...(from ? { from } : {}) } };
     const had = was.properties?.name ?? was.properties?.title;
-    const same = had === undefined ? /^Place \d+$/.test(name) : String(had).slice(0, 200) === name;
+    const same = unnamed !== undefined ? name === unnamed : String(had).slice(0, 200) === name;
     return { ...was, ...(String(was.id) === id ? {} : { id }), ...(same ? {} : { properties: { ...was.properties, name } }) };
   };
   // In the order of the file, and what is new at the end.
@@ -126,9 +131,26 @@ export function writePlan(plan: Plan): string {
 export function readSpot(text: string): { lat: number; lng: number } | undefined {
   const found = /^\s*\(?\s*([-+]?\d{1,2}(?:\.\d+)?)\s*°?\s*([NS])?\s*[,;\s]\s*([-+]?\d{1,3}(?:\.\d+)?)\s*°?\s*([EW])?\s*\)?\s*$/i.exec(text);
   if (!found) return undefined;
-  const lat = Number(found[1]) * (/s/i.test(found[2] ?? "") ? -1 : 1);
-  const lng = Number(found[3]) * (/w/i.test(found[4] ?? "") ? -1 : 1);
+  // "-33.9 S" is south too.
+  const lat = /s/i.test(found[2] ?? "") ? -Math.abs(Number(found[1])) : Number(found[1]);
+  const lng = /w/i.test(found[4] ?? "") ? -Math.abs(Number(found[3])) : Number(found[3]);
   return isPoint(lat, lng) ? { lat, lng } : undefined;
+}
+
+export type Hit = { name: string; whole: string; lat: number; lng: number; kind: string };
+/** What a search answered, without what is no place on earth. */
+export const hitsOf = (json: unknown): Hit[] =>
+  (Array.isArray(json) ? json : []).flatMap((one: Record<string, unknown> | null) => {
+    if (!one || typeof one !== "object") return [];
+    const [lat, lng, whole] = [parseFloat(String(one.lat)), parseFloat(String(one.lon ?? one.lng)), String(one.display_name ?? one.name ?? "")];
+    const name = String(one.name || whole.split(",")[0]);
+    return isPoint(lat, lng) && name ? [{ name, whole, lat, lng, kind: String(one.type ?? "").replaceAll("_", " ") }] : [];
+  });
+/** The first way that a directions service answered. */
+export function wayOf(json: unknown): Required<Pick<Leg, "km" | "min" | "line">> | undefined {
+  const way = (json as { routes?: { distance?: unknown; duration?: unknown; geometry?: { coordinates?: unknown } }[] } | null)?.routes?.[0];
+  const line = lineOf(way?.geometry?.coordinates);
+  return way && line && isAmount(way.distance) && isAmount(way.duration) ? { km: way.distance / 1000, min: way.duration / 60, line } : undefined;
 }
 
 /** What an agent is given about the map, and how it can answer with a new order. */
@@ -153,8 +175,8 @@ export function wordsFor(plan: Plan, chosen: ReadonlySet<string>): { label: stri
 }
 
 export type Proposal = { plan: Plan; why: string; /** Of the names in it, those that are not on this map. */ unknown: string[] };
-/** What an agent proposed, on top of the map as it is now. Nothing when it makes no sense. */
-export function readProposal(plan: Plan, text: string): Proposal | undefined {
+/** What an agent proposed, on top of the map as it is now. Nothing when it makes no sense. `from`: its answer, so that the same places are added only once. */
+export function readProposal(plan: Plan, text: string, from: string = newId()): Proposal | undefined {
   let raw: { order?: unknown; add?: unknown; why?: unknown };
   try {
     raw = JSON.parse(text);
@@ -162,9 +184,9 @@ export function readProposal(plan: Plan, text: string): Proposal | undefined {
     return undefined;
   }
   if (!raw || !Array.isArray(raw.order)) return undefined;
-  const added = (Array.isArray(raw.add) ? raw.add.slice(0, 50) : []).flatMap((one: Record<string, unknown>) => (one && isPoint(one.lat, one.lng) ? [{ id: newId(), name: String(one.name ?? "New stop").slice(0, 200), lat: one.lat as number, lng: one.lng as number, from: "proposed by an agent" }] : []));
+  const added = (Array.isArray(raw.add) ? raw.add.slice(0, 50) : []).flatMap((one: Record<string, unknown>, at) => (one && isPoint(one.lat, one.lng) ? [{ id: `${from.slice(0, 8)}-${at + 1}`, name: String(one.name ?? "New stop").slice(0, 200), lat: one.lat as number, lng: one.lng as number, from: "proposed by an agent" }] : []));
   const unknown: string[] = [];
-  const places = [...plan.places, ...added];
+  const places = [...plan.places, ...added.filter((one) => !plan.places.some((it) => it.id === one.id))];
   const order = raw.order.flatMap((said) => {
     const found = places.find((one) => one.id === String(said)) ?? added.find((one) => one.name === String(said)) ?? plan.places.find((one) => one.name === String(said));
     if (!found) unknown.push(String(said));

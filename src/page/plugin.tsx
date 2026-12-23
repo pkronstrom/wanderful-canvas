@@ -1,17 +1,19 @@
-import { createContext, type FormEvent, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { Exchange, Item, PluginInfo } from "../shared.ts";
+import { createContext, type FormEvent, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type Exchange, type Item, MAX_DATA, type PluginInfo } from "../shared.ts";
 import { bytesOf, get, messageOf, post } from "./api.ts";
 import { useCommands } from "./commands.ts";
-import { quoted } from "./exchange.tsx";
+import { Keeper, type Told } from "./keeper.ts";
 import { HERE } from "./look.ts";
 import { Icon } from "./parts.tsx";
+import { MOST, proposalOf } from "./proposal.ts";
+import { quoted, sourced } from "./quote.ts";
 
 export const PluginsContext = createContext<readonly PluginInfo[]>([]);
-/** The plugin that shows this box, when there is one and it is on. */
+/** The plugin that shows this box, when there is one and it is on. A file too big to save again is shown as text. */
 export function usePlugin(item: Item): PluginInfo | undefined {
   const all = useContext(PluginsContext);
   const name = item.title.toLowerCase();
-  return item.kind === "file" && item.gives !== "name" && !item.problem ? all.find((one) => one.enabled && one.opens.some((end) => name.endsWith(end))) : undefined;
+  return item.kind === "file" && item.gives !== "name" && !item.problem && item.file!.size <= MAX_DATA ? all.find((one) => one.enabled && one.opens.some((end) => name.endsWith(end))) : undefined;
 }
 
 const pages = new Map<string, Promise<string>>();
@@ -28,27 +30,14 @@ const lookOf = () => {
   const style = getComputedStyle(document.documentElement);
   return { dark: document.documentElement.hasAttribute("data-dark"), font: getComputedStyle(document.body).fontFamily, text: Number(style.getPropertyValue("--text")) || 1, colours: Object.fromEntries(COLOURS.map((name) => [name, style.getPropertyValue(`--${name}`).trim()])) };
 };
-/** Characters of what a plugin remembers about its view, and of what it gives along with a question. */
-const MOST = 20_000;
-
 /** What the plugin says to us. Everything it sends is only data. */
 type Said =
-  | { type: "save"; text: string }
+  /** `rev`: which content it was made on, from `init` or `data`. */
+  | { type: "save"; text: string; rev: number }
   | { type: "state"; text: string }
   | { type: "selection"; label: string; text: string }
   | { type: "done"; proposal: string }
   | { type: "ask"; id: number; what: string; values: Record<string, unknown> };
-
-/** The newest thing an agent proposed for this box: a block in its answer that is marked with the plugin's id. */
-function proposalOf(plugin: PluginInfo, item: Item, exchanges: readonly Exchange[]): { id: string; text: string } | undefined {
-  for (const one of [...exchanges].sort((a, b) => b.createdAt - a.createdAt)) {
-    if (!one.closed || !one.used?.some((used) => used.id === item.id)) continue;
-    const words = one.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
-    const block = [...words.matchAll(/^```([\w-]+)[ \t]*\n([\s\S]*?)^```/gm)].findLast(([, mark]) => mark === plugin.id)?.[2];
-    if (block) return { id: one.id, text: block.slice(0, MOST) };
-  }
-  return undefined;
-}
 
 /**
  * A file that a plugin shows. The plugin runs in a sealed frame and talks to us through one port: we hold the file, ask
@@ -58,77 +47,41 @@ export function PluginCard({ item, plugin, large, exchanges = [] }: { item: Item
   const act = useCommands();
   const frame = useRef<HTMLIFrameElement>(null);
   const port = useRef<MessagePort>(undefined);
-  const [html, setHtml] = useState<string>();
-  const [first, setFirst] = useState<string>();
-  const [problem, setProblem] = useState<string>();
-  const [unsaved, setUnsaved] = useState(false);
+  const [html, setHtml] = useState<{ version: string; text: string }>();
+  const [ready, setReady] = useState(false);
+  const [{ problem, unsaved }, setTold] = useState<Told>({});
   const [selection, setSelection] = useState<{ label: string; text: string }>();
-  const hash = item.file!.hash;
-  /** `base`: the content that the plugin has. */
-  const file = useRef({ now: hash, base: "", busy: false, next: undefined as string | undefined, skip: "" });
-  file.current.now = hash;
-
-  /** What the plugin has now. A frame that starts again gets this. */
-  const latestText = useRef("");
-  const sync = useCallback(async () => {
-    const { now, base, busy, next, skip } = file.current;
-    // Our own change has arrived, so whatever comes after it is news, also when it is what was there before.
-    if (now === base) file.current.skip = "";
-    if (busy || next !== undefined || now === base || now === skip) return;
-    try {
-      const text = new TextDecoder().decode(await bytesOf(now));
-      if (file.current.now !== now || file.current.busy || file.current.next !== undefined) return;
-      file.current.base = now;
-      latestText.current = text;
-      setFirst((had) => had ?? text);
-      port.current?.postMessage({ type: "data", text });
-    } catch (error) {
-      setProblem(messageOf(error));
-    }
-  }, []);
-  useEffect(() => void sync(), [hash, sync]);
+  const commands = useRef(act);
+  commands.current = act;
+  const [keeper] = useState(() => new Keeper({
+    read: async (hash) => new TextDecoder().decode(await bytesOf(hash)),
+    save: (text, based) => commands.current.saveData(item.id, text, based),
+    copy: (text) => {
+      const end = plugin.opens.find((one) => item.title.toLowerCase().endsWith(one)) ?? "";
+      return commands.current.keepCopy(item.id, `${item.title.slice(0, item.title.length - end.length)} (yours)${end}`, text);
+    },
+    show: (text, rev) => { setReady(true); port.current?.postMessage({ type: "data", text, rev }); },
+    tell: (what) => setTold((old) => ({ ...old, ...what })),
+    load: (slot) => { try { return JSON.parse(localStorage.getItem(`${slot}:${item.id}`) ?? "null") ?? undefined; } catch { return undefined; } },
+    store: (slot, kept) => { try { kept ? localStorage.setItem(`${slot}:${item.id}`, JSON.stringify(kept)) : localStorage.removeItem(`${slot}:${item.id}`); } catch {} },
+  }));
+  // Only the large one can be changed.
+  useEffect(() => { if (large) keeper.resume(); }, []);
+  const { hash } = item.file!;
+  useEffect(() => void keeper.arrived(hash), [hash]);
   useEffect(() => {
     let gone = false;
-    pageOf(plugin).then((text) => !gone && setHtml(text), (error) => !gone && setProblem(messageOf(error)));
+    pageOf(plugin).then((text) => !gone && setHtml({ version: plugin.version, text }), (error) => !gone && setTold({ problem: messageOf(error) }));
     return () => void (gone = true);
   }, [plugin.id, plugin.version]);
 
-  const save = async () => {
-    const { current: it } = file;
-    if (it.busy || it.next === undefined) return;
-    const text = it.next;
-    it.next = undefined;
-    it.busy = true;
-    // Until we hear of our own change, the older content is no news.
-    const was = it.now;
-    const done = await act.saveData(item.id, text, it.base);
-    it.busy = false;
-    if (done === "conflict") {
-      it.next = undefined;
-      it.skip = "";
-      it.base = "";
-      setProblem("This was changed somewhere else at the same time. Your last change here was not kept.");
-    } else if (done) {
-      it.base = done.hash;
-      it.skip = it.now === done.hash ? "" : was;
-      latestText.current = text;
-      setProblem(undefined);
-      setUnsaved(false);
-    } else if (it.next === undefined) {
-      it.next = text;
-      return setUnsaved(true);
-    }
-    // A pause, so a plugin cannot keep the disk busy.
-    if (it.next !== undefined) setTimeout(() => void save(), 300);
-    else void sync();
-  };
-  const proposal = useMemo(() => (large ? proposalOf(plugin, item, exchanges) : undefined), [large, plugin, item.id, exchanges]);
+  const proposal = useMemo(() => (large ? proposalOf(plugin.id, item.id, exchanges) : undefined), [large, plugin.id, item.id, exchanges]);
   const isNew = proposal && localStorage.getItem(`proposal:${item.id}`) !== proposal.id;
   const hear = (said: Said) => {
-    if (said.type === "save" && large && typeof said.text === "string") { file.current.next = said.text; void save(); }
+    if (said.type === "save" && large && typeof said.text === "string") keeper.edited(said.text, said.rev);
     else if (said.type === "state" && large && typeof said.text === "string" && said.text.length <= MOST) { try { localStorage.setItem(`view:${item.id}`, said.text); } catch {} }
-    else if (said.type === "selection" && typeof said.text === "string" && typeof said.label === "string") setSelection(said.text ? { label: said.label.slice(0, 200), text: said.text.slice(0, MOST) } : undefined);
-    else if (said.type === "done") { try { if (proposal) localStorage.setItem(`proposal:${item.id}`, proposal.id); } catch {} }
+    else if (said.type === "selection" && typeof said.text === "string" && typeof said.label === "string") setSelection(said.text ? { label: said.label.slice(0, 200), text: tight(said.text.slice(0, MOST)) } : undefined);
+    else if (said.type === "done") { try { localStorage.setItem(`proposal:${item.id}`, String(said.proposal).slice(0, 100)); } catch {} }
     else if (said.type === "ask" && typeof said.what === "string") {
       const { id } = said;
       post(`plugins/${plugin.id}/ask/${encodeURIComponent(said.what)}`, { values: said.values }).then((answer) => port.current?.postMessage({ type: "answer", id, answer }), (error) => port.current?.postMessage({ type: "answer", id, error: messageOf(error) }));
@@ -142,9 +95,7 @@ export function PluginCard({ item, plugin, large, exchanges = [] }: { item: Item
     port.current = channel.port1;
     channel.port1.onmessage = ({ data }) => { if (data && typeof data === "object") latest.current(data as Said); };
     const may = Object.fromEntries(plugin.wants.filter((want) => want.on && want.address).map((want) => [want.name, hostOf(want.address!)]));
-    frame.current!.contentWindow!.postMessage({ type: "init", large: !!large, title: item.title, text: latestText.current, view: localStorage.getItem(`view:${item.id}`) ?? "", may, look: lookOf(), proposal: isNew ? proposal : undefined }, "*", [channel.port2]);
-    // What came while the frame was starting.
-    file.current.base === file.current.now || void sync();
+    frame.current!.contentWindow!.postMessage({ type: "init", large: !!large, title: item.title, text: keeper.text, rev: keeper.rev, view: localStorage.getItem(`view:${item.id}`) ?? "", may, look: lookOf(), proposal: isNew ? proposal : undefined }, "*", [channel.port2]);
   };
   useEffect(() => {
     const ready = (event: MessageEvent) => { if (event.source && event.source === frame.current?.contentWindow && event.data === "ready") start(); };
@@ -157,14 +108,16 @@ export function PluginCard({ item, plugin, large, exchanges = [] }: { item: Item
   return (
     <div className={`pl ${large ? "large" : ""}`} onDoubleClick={() => !large && act.openReader(item.id)}>
       {problem && <p className="what" role="alert">{problem}</p>}
-      {unsaved && <p className="what" role="alert">Your last change is not saved. <button className="lk" onClick={() => void save()}>Try again</button></p>}
-      {html === undefined || first === undefined ? !problem && <p className="what">Loading…</p>
-        // What is allowed is told at the start, so a change starts it again.
-        : <iframe key={JSON.stringify(plugin.wants)} ref={frame} src="/frame" title={`${item.title}, ${plugin.name}`} sandbox="allow-scripts" tabIndex={large ? 0 : -1} onLoad={() => frame.current?.contentWindow?.postMessage(html, "*")} />}
+      {unsaved && <p className="what" role="alert">Your last change is not saved. <button className="lk" onClick={() => keeper.again()}>Try again</button></p>}
+      {html === undefined || !ready ? !problem && <p className="what">Loading…</p>
+        // What is allowed is told at the start, so a change starts it again. So does a newer version.
+        : <iframe key={`${html.version} ${JSON.stringify(plugin.wants)}`} ref={frame} src="/frame" title={`${item.title}, ${plugin.name}`} sandbox="allow-scripts" tabIndex={large ? 0 : -1} onLoad={() => frame.current?.contentWindow?.postMessage(html.text, "*")} />}
       {large && <AskAgent item={item} selection={selection} />}
     </div>
   );
 }
+/** No empty stretches, behind which something could go unseen. */
+const tight = (text: string) => text.split("\n").filter((line, at, all) => line.trim() || (at > 0 && all[at - 1]!.trim())).join("\n");
 const hostOf = (address: string) => { try { return new URL(address.replace(/\{\w+\}/g, "x")).host; } catch { return ""; } };
 
 /** Drawn by us, outside the frame: only the user's press here sends something to an agent. */
@@ -173,11 +126,19 @@ function AskAgent({ item, selection }: { item: Item; selection?: { label: string
   const [text, setText] = useState("");
   const [look, setLook] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [changed, setChanged] = useState(false);
   const pending = useRef<{ words: string; id: string }>(undefined);
+  /** Since when the user can see what goes along. */
+  const since = useRef(0);
+  useLayoutEffect(() => { since.current = Date.now(); setLook(true); }, [selection?.text]);
   const send = async (event: FormEvent) => {
     event.preventDefault();
     if (!text.trim() || busy) return;
-    const question = selection ? `${quoted(selection.text)}\n> (from “${item.title}”)\n\n${text.trim()}` : text.trim();
+    // The plugin could change it just before the press.
+    const early = Date.now() - since.current < 1000;
+    setChanged(early);
+    if (early) return;
+    const question = selection ? `${quoted(selection.text)}\n${sourced(item.title)}\n\n${text.trim()}` : text.trim();
     if (pending.current?.words !== question) pending.current = { words: question, id: crypto.randomUUID() };
     setBusy(true);
     const { id } = pending.current;
@@ -188,7 +149,8 @@ function AskAgent({ item, selection }: { item: Item; selection?: { label: string
       {look && selection && <pre>{selection.text}</pre>}
       <div><input name="ask" value={text} autoComplete="off" onChange={(event) => setText(event.target.value)} placeholder="Ask an agent about this" aria-label={`Ask an agent about ${item.title}`} />
         <button className="chip" disabled={!text.trim() || busy}><Icon name="send" />Send to agent</button></div>
-      <p>Goes along: {selection ? <><button type="button" className="lk" aria-expanded={look} onClick={() => setLook(!look)}>{selection.label}</button></> : "the whole file"}</p>
+      <p>Goes along: {selection ? <><button type="button" className="lk" aria-expanded={look} onClick={() => setLook(!look)}>{selection.label}</button></> : "the whole file"}{selection && `, ${selection.text.length.toLocaleString("en")} characters`}</p>
+      {changed && <p role="alert">What goes along has just changed. Look at it, then send again.</p>}
     </form>
   );
 }

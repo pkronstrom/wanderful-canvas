@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useCommands } from "./commands.ts";
-import { addToDraft, quoted } from "./exchange.tsx";
+import { addToDraft } from "./exchange.tsx";
+import { quoted, sourced } from "./quote.ts";
 import { useItems } from "./item.tsx";
 import { TOUCH } from "./look.ts";
 import { Icon } from "./parts.tsx";
@@ -187,7 +188,7 @@ export function PassageAsk({ conversations, current, conversationOf }: { convers
   const first = [own, ...connected, current].find((id) => conversations.some((one) => one.id === id)) ?? conversations[0]?.id;
   const title = pick.item && items.get(pick.item)?.title;
   const add = (to: string) => {
-    addToDraft(to, `${quoted(pick.quote)}${title ? `\n> (from “${title}”)` : ""}`);
+    addToDraft(to, `${quoted(pick.quote)}${title ? `\n${sourced(title)}` : ""}`);
     act.select(to);
     setPick(undefined);
   };

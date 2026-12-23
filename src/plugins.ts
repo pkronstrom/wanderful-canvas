@@ -41,9 +41,9 @@ function readManifest(text: string): Manifest {
   if (typeof raw.id !== "string" || !ID.test(raw.id)) throw new UserError("This plugin's id does not work.");
   const opens = Array.isArray(raw.opens) ? raw.opens.filter((one): one is string => typeof one === "string" && /^(\.[a-z0-9-]{1,20}){1,3}$/.test(one)) : [];
   // Those have a meaning of their own here.
-  if (!opens.length || opens.some((one) => /\.(md|markdown|html?|svg|pdf|png|jpe?g|gif|webp|csv|tsv|tab|txt|env)$/.test(one))) throw new UserError("This plugin does not say which files it opens, or takes files that Wanderful opens itself.");
+  if (!opens.length || opens.some((one) => /\.(md|markdown|html?|svg|pdf|png|jpe?g|gif|webp|csv|tsv|tab|txt)$|\.env(\.|$)/.test(one))) throw new UserError("This plugin does not say which files it opens, or takes files that Wanderful opens itself.");
   const create = raw.create as Record<string, unknown> | undefined;
-  if (create && !opens.some((one) => String(create.name).toLowerCase().endsWith(one) && !String(create.name).includes("/"))) throw new UserError("This plugin makes files that it does not open.");
+  if (create && !opens.some((one) => String(create.name).toLowerCase().endsWith(one) && !/[/\p{Cc}\u2028\u2029]/u.test(String(create.name)))) throw new UserError("This plugin makes files that it does not open.");
   return {
     id: raw.id, name: words(raw.name, "name", 60), version: words(raw.version, "version", 30), description: words(raw.description, "description"), opens,
     create: create && { label: words(create.label, "label", 40), name: words(create.name, "file name", 80), text: words(create.text, "first text", 5000) },
@@ -121,7 +121,7 @@ export class Plugins {
     });
   }
 
-  /** Copies a plugin from a folder. A newer version keeps what was allowed, as long as it asks for the same. */
+  /** Copies a plugin from a folder. A newer version keeps what was allowed, as long as it asks for the same and opens the same files. */
   add(folder: string): PluginInfo {
     const text = readPart(folder, "plugin.json");
     if (text === undefined) throw new UserError("There is no plugin.json in this folder.");
@@ -137,7 +137,7 @@ export class Plugins {
     for (const [name, words] of [["plugin.json", text], ["main.js", script], ["main.css", style]] as const) writeFileSync(join(fresh, name), words, { mode: 0o600 });
     const old = this.choices()[manifest.id];
     const same = (name: string) => JSON.stringify(before?.wants[name]) === JSON.stringify(manifest.wants[name]);
-    this.keep(manifest.id, { enabled: !!before && old?.enabled === true, wants: Object.fromEntries(Object.entries(old?.wants ?? {}).filter(([name]) => before && manifest.wants[name] && same(name))) });
+    this.keep(manifest.id, { enabled: !!before && old?.enabled === true && JSON.stringify(before.opens) === JSON.stringify(manifest.opens), wants: Object.fromEntries(Object.entries(old?.wants ?? {}).filter(([name]) => before && manifest.wants[name] && same(name))) });
     // What is allowed goes first, so newer code never runs with what was allowed to the older.
     rmSync(to, { recursive: true, force: true });
     renameSync(fresh, to);
@@ -184,6 +184,21 @@ export class Plugins {
 
   /** Gets one thing for a plugin: only from an address that the user allowed, with these values in its gaps. */
   async ask(id: string, name: string, values: Record<string, unknown>): Promise<Answer> {
+    const { url, every } = this.allowed(id, name, values);
+    const at = `${id} ${url}`;
+    const had = this.kept.get(at);
+    if (had) return had;
+    await this.turn(`${id} ${name}`, every);
+    // The user may have forbidden it, or changed the service, while it waited.
+    if (this.allowed(id, name, values).url !== url) throw new UserError("The service was changed. Try again.");
+    const answer = await get(url);
+    if ("json" in answer ? JSON.stringify(answer.json).length > MAX_KEEP : answer.data.length > MAX_KEEP) return answer;
+    this.kept.set(at, answer);
+    if (this.kept.size > MAX_KEPT) this.kept.delete(this.kept.keys().next().value!);
+    return answer;
+  }
+
+  private allowed(id: string, name: string, values: Record<string, unknown>): { url: string; every: number } {
     const manifest = this.manifest(id);
     const choice = this.choices()[id];
     const want = Object.hasOwn(manifest.wants, name) ? manifest.wants[name]! : undefined;
@@ -197,15 +212,7 @@ export class Plugins {
       if (value.length > 2000 || /^\.+$/.test(value)) throw new UserError(`“${gap}” does not work.`);
       return encodeURIComponent(value);
     });
-    const at = `${id} ${url}`;
-    const had = this.kept.get(at);
-    if (had) return had;
-    await this.turn(`${id} ${name}`, want.every);
-    const answer = await get(url);
-    if ("json" in answer ? JSON.stringify(answer.json).length > MAX_KEEP : answer.data.length > MAX_KEEP) return answer;
-    this.kept.set(at, answer);
-    if (this.kept.size > MAX_KEPT) this.kept.delete(this.kept.keys().next().value!);
-    return answer;
+    return { url, every: want.every };
   }
 
   /** Keeps the pause that a provider asks for. */

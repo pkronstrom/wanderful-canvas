@@ -1,8 +1,8 @@
 import L from "leaflet";
-import { kmText, newId, type Place, lineOf, placeOf, type Plan, type Proposal, readPlan, readProposal, readSpot, stepsOf, suggest, totalOf, withOrder, without, withPlace, wordsFor, writePlan } from "./plan.ts";
+import { hitsOf, isPoint, kmText, newId, type Place, placeOf, type Plan, type Proposal, readPlan, readProposal, readSpot, stepsOf, suggest, totalOf, wayOf, withOrder, without, withPlace, wordsFor, writePlan } from "./plan.ts";
 
-type Init = { type: "init"; large: boolean; title: string; text: string; view: string; may: Record<string, string>; look: { dark: boolean; font: string; text: number; colours: Record<string, string> }; proposal?: { id: string; text: string } };
-type Heard = Init | { type: "data"; text: string } | { type: "proposal"; proposal: { id: string; text: string } } | { type: "answer"; id: number; answer?: { json?: unknown; mime?: string; data?: string }; error?: string };
+type Init = { type: "init"; large: boolean; title: string; text: string; rev: number; view: string; may: Record<string, string>; look: { dark: boolean; font: string; text: number; colours: Record<string, string> }; proposal?: { id: string; text: string } };
+type Heard = Init | { type: "data"; text: string; rev: number } | { type: "proposal"; proposal: { id: string; text: string } } | { type: "answer"; id: number; answer?: { json?: unknown; mime?: string; data?: string }; error?: string };
 
 /** Makes an element. Words go in as text, never as HTML: names come from searches, files and agents. */
 function el<K extends keyof HTMLElementTagNameMap>(name: K, more: Partial<Omit<HTMLElementTagNameMap[K], "style">> & Record<string, unknown> = {}, ...inside: (Node | string | false | undefined)[]): HTMLElementTagNameMap[K] {
@@ -31,13 +31,13 @@ addEventListener("message", (event) => {
       waiting.delete(data.id);
       if (data.error !== undefined) one?.fail(new Error(data.error));
       else one?.done(data.answer!);
-    } else if (data.type === "data") card.data(data.text);
+    } else if (data.type === "data") card.data(data.text, data.rev);
     else if (data.type === "proposal") card.propose(data.proposal);
   };
 });
 parent.postMessage("ready", "*");
 
-function start({ large, text, view, may, look: style, proposal: given }: Init) {
+function start({ large, text, rev, view, may, look: style, proposal: given }: Init) {
   for (const [name, colour] of Object.entries(style.colours)) document.documentElement.style.setProperty(`--${name}`, colour);
   Object.assign(document.documentElement.style, { fontFamily: style.font, fontSize: `${13 * style.text}px`, colorScheme: style.dark ? "dark" : "light" });
   document.body.classList.toggle("dark", style.dark);
@@ -60,7 +60,7 @@ function start({ large, text, view, may, look: style, proposal: given }: Init) {
     const Tiles = L.GridLayer.extend({
       createTile({ x, y, z }: L.Coords, done: L.DoneCallback) {
         const tile = el("img", { alt: "" });
-        ask("tiles", { x, y, z }).then(({ mime, data }) => { tile.src = `data:${mime};base64,${data}`; done(undefined, tile); }, (error) => done(error, tile));
+        ask("tiles", { x, y, z }).then(({ mime, data }) => { if (!mime || !data) throw new Error("no picture"); tile.src = `data:${mime};base64,${data}`; done(undefined, tile); }, (error) => done(error, tile));
         return tile;
       },
     });
@@ -124,7 +124,7 @@ function start({ large, text, view, may, look: style, proposal: given }: Init) {
   };
   const save = () => {
     chosen = new Set([...chosen].filter((id) => plan!.places.some((one) => one.id === id)));
-    port.postMessage({ type: "save", text: writePlan(plan!) });
+    port.postMessage({ type: "save", text: writePlan(plan!), rev });
     show();
   };
   const choose = (id: string) => {
@@ -171,11 +171,7 @@ function start({ large, text, view, may, look: style, proposal: given }: Init) {
     try {
       const { json } = await ask("places", { q: words });
       if (mine !== searching) return;
-      const found = (Array.isArray(json) ? json : []).flatMap((one: Record<string, unknown>) => {
-        const [lat, lng, whole] = [Number(one.lat), Number(one.lon ?? one.lng), String(one.display_name ?? one.name ?? "")];
-        const name = String(one.name || whole.split(",")[0]);
-        return Number.isFinite(lat) && Number.isFinite(lng) && name ? [{ name, whole, lat, lng, kind: String(one.type ?? "").replaceAll("_", " ") }] : [];
-      });
+      const found = hitsOf(json);
       results.replaceChildren(...(found.length ? [el("p", {}, "Which one?"), ...found.map((one) => el("button", { className: "hit", onclick: () => {
         change(withPlace(plan!, { id: newId(), name: one.name, lat: one.lat, lng: one.lng, from: `search at ${may.places}` }));
         go(one);
@@ -198,7 +194,7 @@ function start({ large, text, view, may, look: style, proposal: given }: Init) {
         const at = latlng.wrap();
         const id = newId();
         change(withPlace(plan, { id, name: `Place ${plan.places.length + 1}`, lat: at.lat, lng: at.lng, from: "put on the map" }));
-        const name = body.querySelector<HTMLInputElement>(`[data-id="${id}"] input[type=text]`);
+        const name = body.querySelector<HTMLInputElement>(`[data-id="${CSS.escape(id)}"] input[type=text]`);
         name?.focus();
         name?.select();
       }, 280);
@@ -210,26 +206,29 @@ function start({ large, text, view, may, look: style, proposal: given }: Init) {
   let directing = "";
   const direct = async () => {
     const steps = stepsOf(plan!).filter(({ leg }) => !leg?.line || leg.mode !== mode);
+    const by = mode;
+    const got: Plan["legs"] = [];
     let [failed, why] = [0, ""];
-    for (const [at, { from, to }] of steps.entries()) {
+    for (const [at, { from, to, leg: had }] of steps.entries()) {
       directing = `Asking for leg ${at + 1} of ${steps.length}…`;
       panel();
-      let leg = { from: from.id, to: to.id, mode, by: may.route! } as Plan["legs"][number];
+      const leg = { from: from.id, to: to.id, mode: by, by: may.route! };
       try {
-        const { json } = await ask("route", { mode, from: `${from.lng},${from.lat}`, to: `${to.lng},${to.lat}` });
-        const way = (json as { routes?: { distance: number; duration: number; geometry: { coordinates: [number, number][] } }[] }).routes?.[0];
-        const line = lineOf(way?.geometry?.coordinates);
-        if (!way || !line || !(way.distance >= 0) || !(way.duration >= 0)) throw new Error("no way was found");
-        leg = { ...leg, km: Number(way.distance) / 1000, min: Number(way.duration) / 60, line };
+        const { json } = await ask("route", { mode: by, from: `${from.lng},${from.lat}`, to: `${to.lng},${to.lat}` });
+        const way = wayOf(json);
+        if (!way) throw new Error("no way was found");
+        got.push({ ...leg, ...way });
       } catch (error) {
         failed++;
         why = (error as Error).message;
+        // Directions for another way to travel are better than none.
+        if (!had?.line) got.push(leg);
       }
-      // The user may have changed the order meanwhile.
-      plan = withOrder({ ...plan!, legs: [...plan!.legs.filter((one) => one.from !== leg.from || one.to !== leg.to), leg] }, plan!.order);
     }
-    directing = failed ? `${failed} of ${steps.length} legs have no directions: ${why}` : "";
-    save();
+    directing = failed ? `${failed} of ${steps.length} legs have no new directions: ${why}` : "";
+    // The user may have changed the order meanwhile, or somebody else the file.
+    if (!plan || !got.length) return show();
+    change(withOrder({ ...plan, legs: [...plan.legs.filter((one) => !got.some((it) => it.from === one.from && it.to === one.to)), ...got] }, plan.order));
   };
 
   let dragged = "";
@@ -240,7 +239,7 @@ function start({ large, text, view, may, look: style, proposal: given }: Init) {
   };
   const row = (one: Place, at: number) => {
     const name = el("input", { type: "text", value: one.name, ariaLabel: "Name of this place", maxLength: 200, onchange: () => change({ ...plan!, places: plan!.places.map((it) => (it.id === one.id ? { ...it, name: name.value.trim() || it.name } : it)) }), onkeydown: (event: KeyboardEvent) => { if (event.key === "Enter") name.blur(); } });
-    const small = (label: string, sign: string, run: () => void, off = false) => el("button", { className: "sm", ariaLabel: `${label}: ${one.name}`, title: label, disabled: off, onclick: () => { run(); body.querySelector<HTMLButtonElement>(`[data-id="${one.id}"] [title="${label}"]`)?.focus(); } }, sign);
+    const small = (label: string, sign: string, run: () => void, off = false) => el("button", { className: "sm", ariaLabel: `${label}: ${one.name}`, title: label, disabled: off, onclick: () => { run(); body.querySelector<HTMLButtonElement>(`[data-id="${CSS.escape(one.id)}"] [title="${label}"]`)?.focus(); } }, sign);
     const last = plan!.order.length - 1;
     const line = el("li", { className: chosen.has(one.id) ? "chosen" : "", draggable: at >= 0 },
       el("input", { type: "checkbox", checked: chosen.has(one.id), ariaLabel: `Choose ${one.name} for a question`, title: "Choose for a question to an agent", onchange: () => choose(one.id) }),
@@ -263,7 +262,7 @@ function start({ large, text, view, may, look: style, proposal: given }: Init) {
         proposal = undefined;
         port.postMessage({ type: "done", proposal: id });
         // Made again, because places may have been added while it was shown.
-        take ? change(readProposal(plan!, text)?.plan ?? next) : show();
+        take ? change(readProposal(plan!, text, id)?.plan ?? next) : show();
       };
       const fresh = next.places.length - plan.places.length;
       return body.replaceChildren(el("section", { className: "maybe", ariaLabel: "Proposed by the agent" },
@@ -279,7 +278,7 @@ function start({ large, text, view, may, look: style, proposal: given }: Init) {
       const step = steps[at];
       if (step) list.append(el("li", { className: "leg" }, step.leg?.line ? `${kmText(step.leg.km!)}, ${Math.round(step.leg.min!)} min by ${step.leg.mode}` : `${kmText(step.straight)} in a straight line${step.leg ? ". No directions were found" : ""}`));
     }
-    const modes = el("select", { ariaLabel: "How to travel", onchange: () => { mode = modes.value; } }, ...[["foot", "Walk"], ["bike", "Cycle"], ["driving", "Drive"]].map(([value, label]) => el("option", { value, selected: value === mode }, label!)));
+    const modes = el("select", { ariaLabel: "How to travel", disabled: directing.endsWith("…"), onchange: () => { mode = modes.value; } }, ...[["foot", "Walk"], ["bike", "Cycle"], ["driving", "Drive"]].map(([value, label]) => el("option", { value, selected: value === mode }, label!)));
     const busy = directing.endsWith("…");
     body.replaceChildren(
       ...(plan.places.length ? [] : [el("p", {}, "Click the map to put a place on it.")]),
@@ -302,7 +301,7 @@ function start({ large, text, view, may, look: style, proposal: given }: Init) {
     }
   };
   const propose = ({ id, text }: { id: string; text: string }) => {
-    const made = plan && readProposal(plan, text);
+    const made = plan && readProposal(plan, text, id);
     proposal = made && { ...made, id, text };
     if (made) fit();
     show();
@@ -312,7 +311,7 @@ function start({ large, text, view, may, look: style, proposal: given }: Init) {
   try {
     last = JSON.parse(view);
   } catch {}
-  if (large && last && Number.isFinite(last.zoom)) map.setView([last.lat, last.lng], last.zoom);
+  if (large && last && isPoint(last.lat, last.lng) && Number.isFinite(last.zoom)) map.setView([last.lat, last.lng], last.zoom);
   else fit();
   if (large) map.on("moveend", () => { const { lat, lng } = map.getCenter(); port.postMessage({ type: "state", text: JSON.stringify({ lat, lng, zoom: map.getZoom() }) }); });
   new ResizeObserver(() => { map.invalidateSize({ animate: false }); if (!large) fit(); }).observe(paper);
@@ -321,7 +320,8 @@ function start({ large, text, view, may, look: style, proposal: given }: Init) {
 
   return {
     propose,
-    data: (text: string) => {
+    data: (text: string, now: number) => {
+      rev = now;
       read(text);
       undone.length = 0;
       const open = proposal;

@@ -89,6 +89,9 @@ export type Item = {
   suggested?: boolean;
 };
 
+/** Bytes of a file that a plugin can change. */
+export const MAX_DATA = 1_500_000;
+
 /** An installed plugin, as the settings show it and the page uses it. */
 export type PluginInfo = {
   id: string; name: string; version: string; description: string; enabled: boolean;
