@@ -1,5 +1,6 @@
 import type { LinkReader } from "../../../src/plugin-api.ts";
 import { type Comment, type File, type Place, placeOf, readComments, readFiles, readPrinted, readThing } from "./github.ts";
+import { readReadme, readRepo, repoOf, textOfRepo } from "./repo.ts";
 import { textOf } from "./text.ts";
 
 type Link = Parameters<LinkReader>[0];
@@ -68,9 +69,32 @@ async function fromProgram({ ask }: Link, place: Place): Promise<{ title: string
   return textOf(place, got.thing, got.comments, got.files, place.kind === "pulls" ? ["notes on single lines of code, which gh does not give"] : []);
 }
 
+async function fromRepo({ ask }: Link, may: string[], where: { owner: string; repo: string }) {
+  const get = async (what: string) => {
+    const answer = await ask(what, where);
+    return "json" in answer ? answer.json : undefined;
+  };
+  let raw: unknown;
+  try {
+    raw = await get("repo");
+  } catch (error) {
+    const why = error instanceof Error ? error.message : "It did not work.";
+    if (/\((404|410)\)/.test(why)) throw new Error("GitHub has no such repository for everyone. Private ones cannot be read.");
+    throw new Error(/\((403|429)\)/.test(why) ? "GitHub answers only some questions an hour without a sign-in. Try again later." : why);
+  }
+  const repo = readRepo(raw);
+  if (!repo) throw new Error("GitHub sent something else than expected.");
+  if (!may.includes("readme")) return textOfRepo(repo, { missing: "The README was not looked for, because that is not allowed in Settings." });
+  const readme = await get("readme").then(readReadme, (error) => ({ missing: /\(404\)/.test(String(error)) ? "There is no README." : "The README could not be fetched." }));
+  return textOfRepo(repo, readme);
+}
+
 const read: LinkReader = async (link) => {
+  const { may, types = [] } = link;
+  const repo = repoOf(link.address);
+  if (repo) return types.includes("repo") && may.includes("repo") ? fromRepo(link, may, repo) : undefined;
   const place = placeOf(link.address);
-  if (!place) return undefined;
+  if (!place || !types.includes("talk")) return undefined;
   const program = place.kind !== "discussions" && link.may.includes(place.kind === "pulls" ? "pull" : "issue");
   if (!link.may.includes("item")) return program ? fromProgram(link, place) : undefined;
   let problem: unknown;

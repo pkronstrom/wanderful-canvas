@@ -38,7 +38,7 @@ export function placeOf(address: string): Place | undefined {
 }
 
 type Raw = Record<string, unknown>;
-const isObject = (value: unknown): value is Raw => typeof value === "object" && value !== null && !Array.isArray(value);
+export const isObject = (value: unknown): value is Raw => typeof value === "object" && value !== null && !Array.isArray(value);
 const object = (value: unknown): Raw => (isObject(value) ? value : {});
 export const list = (value: unknown): Raw[] => (Array.isArray(value) ? value.filter(isObject) : []);
 const words = (value: unknown) => (typeof value === "string" ? value : "");

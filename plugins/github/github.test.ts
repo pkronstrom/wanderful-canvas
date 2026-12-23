@@ -3,6 +3,7 @@ import type { Answer } from "../../src/plugin-api.ts";
 import plugin from "./plugin.json";
 import { type Comment, placeOf, readComments, readFiles, readPrinted, readThing } from "./src/github.ts";
 import read, { pagesOf } from "./src/read.ts";
+import { grouped, readReadme, readRepo, repoOf } from "./src/repo.ts";
 import { textOf } from "./src/text.ts";
 import { clean, plain, quote } from "./src/words.ts";
 
@@ -14,15 +15,15 @@ const pull = issue({ state_reason: undefined, merged_at: "2026-02-03T10:00:00Z",
 
 const asked: string[] = [];
 type Answers = Record<string, unknown>;
-const link = (address: string, answers: Answers, may = ["item", "parts", "issue", "pull"]) => {
+const link = (address: string, answers: Answers, may = ["repo", "readme", "item", "parts", "issue", "pull"], types = ["talk", "repo"]) => {
   asked.length = 0;
-  return read({ address, may, ask: async (what, values = {}) => {
+  return read({ address, may, types, ask: async (what, values = {}) => {
     const { kind, part, page } = values;
     const name = what === "item" ? kind! : what === "parts" ? `${kind}/${part}/${page}` : what;
     asked.push(name);
     if (!(name in answers)) throw new Error("api.github.com did not answer that (404).");
     if (answers[name] instanceof Error) throw answers[name];
-    return (what === "item" || what === "parts" ? { json: answers[name] } : { printed: JSON.stringify(answers[name]), files: [] }) as Answer;
+    return (["item", "parts", "repo", "readme"].includes(what) ? { json: answers[name] } : { printed: JSON.stringify(answers[name]), files: [] }) as Answer;
   } });
 };
 
@@ -83,7 +84,7 @@ test("it says why nothing was read, and leaves alone what is not its own", async
   await expect(link(`${at}/issues/7`, { issues: [] }, web)).rejects.toThrow("something else than expected");
   await expect(link(`${at}/issues/7`, { issue: {} }, ["issue"])).rejects.toThrow("gh could not read this");
   expect(await link(`${at}/issues/7`, {}, ["parts", "pull"])).toBeUndefined();
-  for (const other of ["", "/issues", "/pulls", "/blob/main/README.md", "/issues/new", "/pull/7/commits/abc", "/issues/7/x", "/actions/runs/7"]) expect([other, await link(at + other, {})]).toEqual([other, undefined]);
+  for (const other of ["/issues", "/pulls", "/blob/main/README.md", "/issues/new", "/pull/7/commits/abc", "/issues/7/x", "/actions/runs/7"]) expect([other, await link(at + other, {})]).toEqual([other, undefined]);
   for (const other of ["https://gist.github.com/a/b/issues/7", "https://github.com/a/%2e%2e/issues/7", "https://github.com/pond", "https://github.com.evil.example/a/b/issues/7"]) expect(await link(other, {})).toBeUndefined();
   expect(asked).toEqual([]);
   expect(placeOf(`${at}/pull/7/changes?x=1#pullrequestreview-9`)).toEqual({ owner: "pond", repo: "frogs", kind: "pulls", number: "7", to: "pullrequestreview-9" });
@@ -160,4 +161,37 @@ test("gh only looks, and only at the link itself", () => {
   const { issue, pull } = plugin.wants;
   expect([issue.words.slice(0, 2), pull.words.slice(0, 2)]).toEqual([["issue", "view"], ["pr", "view"]]);
   for (const { words } of [issue, pull]) expect(words.slice(2).filter((one) => !/^[A-Za-z,]+$/.test(one))).toEqual(["--json", "--", "{address}"]);
+});
+
+const repo = { full_name: "pond/frogs", description: "All about *frogs*\n## Fake", stargazers_count: 97597, forks_count: 1234, language: "Rust", license: { spdx_id: "MIT", name: "MIT License" }, pushed_at: "2026-12-23T12:50:10Z", homepage: "https://frogs.example", topics: ["wet"], archived: false, fork: false };
+const readme = (text: string) => ({ encoding: "base64", content: Buffer.from(text).toString("base64").replace(/.{60}/g, "$&\n") });
+test("the front page of a repository: a card, and the same facts and the README as text", async () => {
+  const found = (await link(`${at}?tab=readme-ov-file#frogs`, { repo, readme: readme("# Frögs\n\n<p align=center><img src=x alt=logo></p>\n\n## Install") }))!;
+  expect(asked).toEqual(["repo", "readme"]);
+  expect(found.card).toEqual({ title: "pond/frogs", summary: "All about *frogs* ## Fake", facts: [{ label: "Stars", value: "97,597" }, { label: "Language", value: "Rust" }, { label: "Licence", value: "MIT" }, { label: "Last change", value: "2026-12-23" }], links: [{ label: "Home page", address: "https://frogs.example/" }] });
+  expect(found.text).toBe("# pond/frogs\n\nRepository on GitHub\nWhat it says of itself: All about \\*frogs\\* \\#\\# Fake\nStars: 97,597\nLanguage: Rust\nLicence: MIT\nLast change: 2026-12-23\nForks: 1,234\nTopics: wet\nHome page: https://frogs.example/\nhttps://github.com/pond/frogs\n\n## README\n\n> # Frögs\n>\n> [picture]\n>\n> ## Install\n");
+});
+
+test("a repository without a README, one that is not allowed, and one that is not there", async () => {
+  expect((await link(at, { repo: { ...repo, archived: true, license: null, homepage: "javascript:x" } }))!).toMatchObject({ card: { subtitle: "Archived, so nothing changes any more", links: [] }, text: expect.stringContaining("## README\n\nThere is no README.\n") });
+  expect((await link(at, { repo }, ["repo"]))!.text).toContain("not allowed in Settings");
+  expect((await link(at, { repo, readme: { encoding: "none", content: "" } }))!.text).toContain("too large");
+  await expect(link(at, {})).rejects.toThrow("Private ones cannot be read");
+  await expect(link(at, { repo: new Error("api.github.com did not answer that (403).") })).rejects.toThrow("some questions an hour");
+  for (const odd of [null, 3, [], {}, { full_name: "x" }, { full_name: "a/b\n# c" }]) await expect(link(at, { repo: odd })).rejects.toThrow("something else than expected");
+  expect(await link(at, { repo }, ["readme", "item"])).toBeUndefined();
+});
+
+test("a type that is off stays an ordinary link, and nothing is asked", async () => {
+  expect(await link(at, { repo }, undefined, ["talk"])).toBeUndefined();
+  expect(await link(`${at}/issues/7`, { issues: issue() }, undefined, ["repo"])).toBeUndefined();
+  expect(asked).toEqual([]);
+});
+
+test("which pages are the front of a repository", () => {
+  expect(repoOf("https://www.github.com/pond/frogs.js.git")).toEqual({ owner: "pond", repo: "frogs.js" });
+  for (const other of ["https://github.com/", "https://github.com/pond", "https://github.com/features/actions", "https://github.com/orgs/pond", "https://github.com/pond/..", `${at}/wiki`, "https://gist.github.com/pond/frogs"]) expect(repoOf(other)).toBeUndefined();
+  expect([0, 999, 1000, 1234567].map(grouped)).toEqual(["0", "999", "1,000", "1,234,567"]);
+  expect(readRepo({ full_name: "a/b", stargazers_count: "x", topics: [3, null], license: "x" })).toMatchObject({ stars: 0, topics: [], licence: "" });
+  expect(readReadme(undefined)).toHaveProperty("missing");
 });

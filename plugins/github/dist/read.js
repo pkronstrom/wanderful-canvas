@@ -117,6 +117,73 @@ function readPrinted(printed, kind) {
   };
 }
 
+// src/repo.ts
+var NOT_PEOPLE = new Set("about account apps codespaces collections contact customer-stories dashboard enterprise events explore features issues join login logout marketplace new notifications orgs organizations pricing pulls readme resources search security sessions settings signup site solutions sponsors stars team topics trending users watching".split(" "));
+function repoOf(address) {
+  const { hostname, pathname } = new URL(address);
+  if (!/^(www\.)?github\.com$/.test(hostname))
+    return;
+  const [, owner, name] = /^\/([\w-]+)\/([\w.-]+)\/?$/.exec(pathname) ?? [];
+  const repo = name?.replace(/\.git$/, "");
+  return owner && repo && !/^\.+$/.test(repo) && !NOT_PEOPLE.has(owner.toLowerCase()) ? { owner, repo } : undefined;
+}
+var words2 = (value) => typeof value === "string" ? oneLine(visible(value)) : "";
+var count2 = (value) => typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
+function readRepo(raw) {
+  if (!isObject(raw) || !/^[\w-]+\/[\w.-]+$/.test(words2(raw.full_name)))
+    return;
+  const [licence] = list([raw.license]);
+  const home = URL.parse(words2(raw.homepage));
+  return {
+    name: words2(raw.full_name),
+    about: words2(raw.description),
+    stars: count2(raw.stargazers_count),
+    forks: count2(raw.forks_count),
+    language: words2(raw.language),
+    licence: licence ? words2(licence.spdx_id) === "NOASSERTION" ? "Not a standard one" : words2(licence.spdx_id) || words2(licence.name) : "",
+    changed: day(raw.pushed_at),
+    home: home && /^https?:$/.test(home.protocol) ? home.href : "",
+    topics: Array.isArray(raw.topics) ? raw.topics.map(words2).filter(Boolean).slice(0, 20) : [],
+    state: [raw.archived === true && "archived, so nothing changes any more", raw.fork === true && "a copy of another repository"].filter(Boolean).join(", ")
+  };
+}
+function readReadme(raw) {
+  if (!isObject(raw) || raw.encoding !== "base64" || typeof raw.content !== "string")
+    return { missing: "The README is too large to be read here." };
+  return { text: new TextDecoder().decode(Buffer.from(raw.content, "base64")) };
+}
+var grouped = (value) => String(value).replace(/\B(?=(\d{3})+$)/g, ",");
+var MOST_README = 1e5;
+function textOfRepo(repo, readme) {
+  const { name, about, stars, forks, language, licence, changed, home, topics, state } = repo;
+  const address = `https://github.com/${name}`;
+  const facts = [
+    { label: "Stars", value: grouped(stars) },
+    { label: "Language", value: language },
+    { label: "Licence", value: licence || "None named" },
+    { label: "Last change", value: changed }
+  ].filter(({ value }) => value);
+  const lines = [
+    `Repository on GitHub${state && `, ${state}`}`,
+    about && `What it says of itself: ${plain(about, 1000)}`,
+    ...facts.map(({ label, value }) => `${label}: ${plain(value, 100)}`),
+    `Forks: ${grouped(forks)}`,
+    topics.length && `Topics: ${topics.map((one) => plain(one, 60)).join(", ")}`,
+    home && `Home page: ${home}`,
+    address
+  ].filter(Boolean);
+  const words3 = "missing" in readme ? readme.missing : quote(readme.text, MOST_README, address);
+  return {
+    title: name,
+    text: `${[`# ${plain(name)}`, lines.join(`
+`), "## README", words3].join(`
+
+`)}
+`,
+    card: { title: name, ...state && { subtitle: state[0].toUpperCase() + state.slice(1) }, summary: about, facts, links: home ? [{ label: "Home page", address: home }] : [] }
+  };
+}
+
 // src/text.ts
 var MOST = { body: 20000, comment: 8000, files: 300, names: 15, all: 800000 };
 var KINDS = { issues: "Issue", pulls: "Pull request", discussions: "Discussion" };
@@ -208,8 +275,8 @@ function textOf(place, thing, all, files, missing) {
 // src/read.ts
 var EACH = 100;
 var MOST_PAGES = 5;
-function pagesOf(count2) {
-  const last = Math.ceil(count2 / EACH);
+function pagesOf(count3) {
+  const last = Math.ceil(count3 / EACH);
   return last <= MOST_PAGES ? Array.from({ length: last }, (_, at) => at + 1) : [1, 2, last - 2, last - 1, last];
 }
 async function fromWeb({ ask, may }, place) {
@@ -228,12 +295,12 @@ async function fromWeb({ ask, may }, place) {
   if (!thing)
     throw new Error("GitHub sent something else than expected.");
   const missing = [];
-  const part = async (name, kind, part2, count2, most = MOST_PAGES) => {
-    if (!count2)
+  const part = async (name, kind, part2, count3, most = MOST_PAGES) => {
+    if (!count3)
       return [];
     if (!may.includes("parts"))
       return missing.push(`${name}, which are not allowed in Settings`), [];
-    const pages = pagesOf(count2).slice(0, most);
+    const pages = pagesOf(count3).slice(0, most);
     const found = [];
     let failed = 0;
     for (const page of pages) {
@@ -247,7 +314,7 @@ async function fromWeb({ ask, may }, place) {
         failed++;
       }
     }
-    const last = Math.ceil(count2 / EACH);
+    const last = Math.ceil(count3 / EACH);
     if (failed)
       missing.push(`some of ${name}, which GitHub did not give`);
     if (last > pages.length)
@@ -273,9 +340,35 @@ async function fromProgram({ ask }, place) {
     throw new Error("gh could not read this. You may not have access to it, or gh may be too old.");
   return textOf(place, got.thing, got.comments, got.files, place.kind === "pulls" ? ["notes on single lines of code, which gh does not give"] : []);
 }
+async function fromRepo({ ask }, may, where) {
+  const get = async (what) => {
+    const answer = await ask(what, where);
+    return "json" in answer ? answer.json : undefined;
+  };
+  let raw;
+  try {
+    raw = await get("repo");
+  } catch (error) {
+    const why = error instanceof Error ? error.message : "It did not work.";
+    if (/\((404|410)\)/.test(why))
+      throw new Error("GitHub has no such repository for everyone. Private ones cannot be read.");
+    throw new Error(/\((403|429)\)/.test(why) ? "GitHub answers only some questions an hour without a sign-in. Try again later." : why);
+  }
+  const repo = readRepo(raw);
+  if (!repo)
+    throw new Error("GitHub sent something else than expected.");
+  if (!may.includes("readme"))
+    return textOfRepo(repo, { missing: "The README was not looked for, because that is not allowed in Settings." });
+  const readme = await get("readme").then(readReadme, (error) => ({ missing: /\(404\)/.test(String(error)) ? "There is no README." : "The README could not be fetched." }));
+  return textOfRepo(repo, readme);
+}
 var read = async (link) => {
+  const { may, types = [] } = link;
+  const repo = repoOf(link.address);
+  if (repo)
+    return types.includes("repo") && may.includes("repo") ? fromRepo(link, may, repo) : undefined;
   const place = placeOf(link.address);
-  if (!place)
+  if (!place || !types.includes("talk"))
     return;
   const program = place.kind !== "discussions" && link.may.includes(place.kind === "pulls" ? "pull" : "issue");
   if (!link.may.includes("item"))
