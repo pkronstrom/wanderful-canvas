@@ -184,7 +184,7 @@ button,.stage{-webkit-tap-highlight-color:transparent}button{touch-action:manipu
 [data-theme=minimal] .node .hd{min-height:26px;padding-top:0;padding-bottom:0}[data-theme=minimal] .node .hd .ib{height:22px}[data-theme=minimal] .ib.ask.act{color:var(--mag)}
 @media(pointer:coarse){[data-theme=minimal] .node .hd{min-height:34px}[data-theme=minimal] .node .hd .ib{height:34px;width:34px}}
 .ft{padding:0;background:none;max-height:none;overflow:visible}
-.md{flex:none;padding:0 4px;color:var(--mag);font:calc(11px*var(--text)) var(--mono)}.md:hover{text-decoration:underline}
+.md{flex:none;padding:0 4px;color:var(--mag);font:calc(11px*var(--text)) var(--mono)}.md:hover{text-decoration:underline}.node:not(:hover,.on,:focus-within) :is(.md,.may){opacity:0}
 [data-theme=minimal]{--grid:color-mix(in srgb,var(--line) 32%,transparent)}
 [data-theme=minimal] .stage{background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px)}
 [data-theme=minimal] .note{background:none;border-top-color:var(--hair);color:var(--mut)}[data-theme=minimal] .note .chip{min-height:0;padding:0;border:0;background:none;color:var(--mag)}[data-theme=minimal] .node .note{padding-right:24px}

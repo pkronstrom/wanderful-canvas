@@ -136,7 +136,7 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
         </>
       ) : (
         <>
-          <div className={`med ${layout?.lowH ? "sized" : ""}`} data-drag={id} onDoubleClick={expand}><Glimpse last={exchanges.at(-1)} title={title} summary={conversation.summary} />{(hiddenTheme || !asking || busy) && <>{statusLine}{conversation.mode !== "ask" && <span className="ns" title={MODE_SAYS[conversation.mode]}> · {conversation.mode}</span>}</>}</div>
+          <div className={`med ${layout?.lowH ? "sized" : ""}`} data-drag={id} onDoubleClick={expand}><Glimpse last={exchanges.at(-1)} title={title} summary={conversation.summary} />{(hiddenTheme || !asking || busy) && <>{statusLine}{conversation.mode !== "ask" && <span className="ns may" title={MODE_SAYS[conversation.mode]}> · {conversation.mode}</span>}</>}</div>
           {asking && composer(expand)}
           <div className="rz" data-size={id} />
         </>
