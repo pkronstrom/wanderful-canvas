@@ -33,12 +33,12 @@ test("a link reader names whole sites on the public web", () => {
 test("each want is one address or one program, with nothing hidden in it", () => {
   for (const more of [{}, { web: "https://a.example/", program: "get-it", words: [] }, { web: "http://a.example/" }, { web: "https://{x}.example/" }, { web: "https://a.example{x}/" }, { web: "file:///etc/passwd" }, { web: false }, { web: "" }, { web: true, why: "" }, { web: true, learns: "nothing\u202Egnihtyreve" }, { web: true, why: "a\nb" }])
     expect([more, tried(() => want(more))]).toEqual([more, "refused"]);
-  for (const wants of [[], "x", { constructor2: {} }, { "a b": { ...asks, web: true } }, { it: null }, Object.fromEntries([..."abcdefghijk"].map((name) => [name, { ...asks, web: true }]))]) expect(tried(() => read({ wants }))).toBe("refused");
+  for (const wants of [[], "x", { constructor2: {} }, { constructor: { ...asks, web: true } }, { valueOf: { ...asks, web: true } }, { "a b": { ...asks, web: true } }, { it: null }, Object.fromEntries([..."abcdefghijk"].map((name) => [name, { ...asks, web: true }]))]) expect(tried(() => read({ wants }))).toBe("refused");
 });
 
 test("a program is a plain name with fixed words, and never one that runs anything it is given", () => {
   expect(tried(() => program())).toBe("fine");
-  for (const name of ["/bin/ls", "../get", "./get", "get it", "get;it", "$(get)", "-get", "sh", "bash", "zsh", "Bash", "env", "sudo", "python3", "python3.12", "node", "bun", "osascript", "", 3]) expect([name, tried(() => program({ program: name }))]).toEqual([name, "refused"]);
+  for (const name of ["/bin/ls", "../get", "./get", "get it", "get;it", "$(get)", "-get", "sh", "bash", "zsh", "Bash", "env", "sudo", "python3", "python3.12", "node", "bun", "osascript", "awk", "git", "make", "node22", "bash3", "ruby3.3", "lua-5.4", "nohup", "", 3]) expect([name, tried(() => program({ program: name }))]).toEqual([name, "refused"]);
   for (const words of [undefined, "-J", [1], ["{"], ["{a b}"], ["{{address}"], ["a\nb"], [""], Array(41).fill("x")]) expect([words, tried(() => program({ words }))]).toEqual([words, "refused"]);
   // A frame on the page never gets one.
   expect(() => read({ attaches: [view], wants: { it: { ...asks, program: "get-it", words: [] } } })).toThrow("reads links");

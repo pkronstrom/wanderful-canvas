@@ -1,4 +1,4 @@
-import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { UserError } from "./errors.ts";
 import { imageType } from "./items.ts";
@@ -9,8 +9,8 @@ import { runSealed } from "./sealed.ts";
 import type { PluginInfo, PluginOffer, PluginShelf, PluginWant } from "./shared.ts";
 import { appDir, privateDir } from "./store/paths.ts";
 
-/** What the user chose. Kept outside the plugin, which can be replaced. `at`: the program that was allowed. */
-type Choice = { enabled: boolean; wants: Record<string, { on: boolean; address?: string; key?: string; at?: string }> };
+/** What the user chose. Kept outside the plugin, which can be replaced. `at`: the program that was allowed. `from`: the folder it came from, unless that is the one that comes with Wanderful. */
+type Choice = { enabled: boolean; from?: string; wants: Record<string, { on: boolean; address?: string; key?: string; at?: string }> };
 
 const MAX_CODE = 3_000_000;
 const MAX_ANSWER = 3_000_000;
@@ -95,9 +95,10 @@ export class Plugins {
 
   private choices(): Record<string, Choice> {
     try {
-      return JSON.parse(readFileSync(this.file, "utf8"));
+      // Without anything that JavaScript itself has in an object, so nothing is found that the user did not choose.
+      return JSON.parse(readFileSync(this.file, "utf8"), (_, value) => (value && typeof value === "object" && !Array.isArray(value) ? Object.assign(Object.create(null), value) : value));
     } catch {
-      return {};
+      return Object.create(null);
     }
   }
   private keep(id: string, choice: Choice | undefined): void {
@@ -180,7 +181,10 @@ export class Plugins {
     return this.add(join(Plugins.shelf, id), id);
   }
 
-  /** Copies a plugin from a folder. A newer version keeps what was allowed, as long as it asks for the same and attaches to the same. */
+  /**
+   * Copies a plugin from a folder. A newer version keeps what was allowed, as long as it asks for the same and attaches to the same.
+   * From another folder it is another plugin, whatever it calls itself, and starts with nothing. `wanted`: it is from the shelf.
+   */
   add(folder: string, wanted?: string): PluginInfo {
     const { manifest, files } = readPackage(folder);
     const { id } = manifest;
@@ -198,8 +202,11 @@ export class Plugins {
       mkdirSync(dirname(join(fresh, name)), { recursive: true, mode: 0o700 });
       writeFileSync(join(fresh, name), words, { mode: 0o600 });
     }
-    const old = before && this.choices()[id];
+    const from = wanted === undefined ? realpathSync(folder) : undefined;
+    const known = before && this.choices()[id];
+    const old = from === undefined || known?.from === from ? known : undefined;
     this.keep(id, {
+      from,
       enabled: old?.enabled === true && same(placesOf(before!), placesOf(manifest)),
       wants: Object.fromEntries(Object.entries(old?.wants ?? {}).filter(([name]) => manifest.wants[name] && same(before!.wants[name], manifest.wants[name]))),
     });
@@ -263,18 +270,19 @@ export class Plugins {
    */
   reader(address: string): { name: string; read(): Promise<LinkText | undefined> } | undefined {
     const url = URL.parse(address);
-    if (!url || !/^https?:$/.test(url.protocol)) return undefined;
+    // A public page needs no port and no name to sign in with, and a program should not be led to something else with them.
+    if (!url || !/^https?:$/.test(url.protocol) || url.port || url.username || url.password) return undefined;
     const one = this.list().find(({ id, enabled, wants }) => enabled && siteIs(url.hostname, seam(this.manifest(id), "link.read")?.for ?? []) && (!wants.length || wants.some(({ on }) => on)));
     if (!one) return undefined;
     const { id, name, wants } = one;
     return { name, read: () => {
       const code = readPart(join(this.dir, id), seam(this.manifest(id), "link.read")!.run);
       if (!code) throw new UserError("Its script is not there any more.");
-      return runSealed({ code, address: url.href, may: wants.filter(({ on }) => on).map(({ name }) => name) }, (what, values) => this.answer(id, what, values, url.href));
+      return runSealed({ code, address: url.href, may: wants.filter(({ on }) => on).map(({ name }) => name) }, (what, values, over) => this.answer(id, what, values, url.href, over));
     } };
   }
   /** What the script of a link reader asks for: a program that the user allowed, or an address as in `ask`. */
-  private async answer(id: string, name: string, values: Record<string, unknown>, address: string): Promise<Answer> {
+  private async answer(id: string, name: string, values: Record<string, unknown>, address: string, over: AbortSignal): Promise<Answer> {
     const { wants } = this.manifest(id);
     const want = Object.hasOwn(wants, name) ? wants[name]! : undefined;
     if (!want || !("program" in want)) return this.ask(id, name, values);
@@ -284,10 +292,11 @@ export class Plugins {
     Plugins.programs = new Promise((go) => (done = go));
     try {
       await wait; // one after the other
+      if (over.aborted) throw new UserError("Nobody waits for this any more.");
       // Only now, because the user may have forbidden it while it waited.
       const mine = this.list().find((one) => one.id === id && one.enabled)?.wants.find((one) => one.name === name);
       if (!mine?.on || !mine.program?.found || !same(this.manifest(id).wants[name], want)) throw new UserError("This plugin may not do that. See Settings, Plugins.");
-      return await runProgram(mine.program.found, words);
+      return await runProgram(mine.program.found, words, over);
     } finally {
       done();
     }

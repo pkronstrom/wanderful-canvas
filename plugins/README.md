@@ -160,10 +160,12 @@ export default read;
 "ytdlp": { "program": "yt-dlp", "words": ["--skip-download", "--sub-langs", "{language}", "--", "{address}"], "why": "…", "learns": "…" }
 ```
 
-- No shell, and no program that runs whatever it is given, such as `sh`, `env` or `python`.
+- No shell, and none of the well-known programs that run whatever they are given, such as `env`, `python` or `git`. That list is never whole:
+  what protects the user is that they see the program and all its words.
 - `{address}` is the link that is being read. Only Wanderful fills it. Every other gap takes letters, digits, `_`, `.` and `-`, and never begins with
   a dash or a dot. Put `--` before `{address}`, and switch off the program's own settings file.
-- It starts in an empty folder that is removed afterwards. The answer is `{ printed, files }`: what it printed, and the text files it left there.
+- It starts in an empty folder that is removed afterwards, and is stopped when your script ends. Something it started and let go of can go on.
+  The answer is `{ printed, files }`: what it printed, and the text files it left there.
 - Limits: 90 seconds, 20 MB, 20 files, one program at a time.
 - A program that is not there cannot be allowed, and has to be allowed again when it moves. Say in the README what works without it.
 

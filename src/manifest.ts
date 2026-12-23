@@ -11,8 +11,15 @@ const NEWER = "Needs a newer Wanderful.";
 const PATH = /^(?:[A-Za-z0-9_-][A-Za-z0-9._-]*\/){0,4}[A-Za-z0-9_-][A-Za-z0-9._-]*$/;
 /** Those have a meaning of their own here. */
 const OURS = /\.(md|markdown|html?|svg|pdf|png|jpe?g|gif|webp|csv|tsv|tab|txt)$|\.env(\.|$)/;
-/** They run whatever they are given, so fixed words would say nothing about what happens. */
-const RUNS_ANYTHING = /^(ba|z|fi|da|k|c|tc)?sh$|^(env|sudo|su|doas|xargs|osascript|open|node|bun|bunx|npx|deno|ruby|php|eval|exec)$|^(python|perl|pypy)[\d.]*$/;
+/**
+ * They run whatever they are given, or change this computer, so fixed words would say little about what happens. No such list is ever
+ * whole: what protects the user is that they see the program and all its words before they allow it.
+ */
+const RUNS_ANYTHING = new Set("sh bash zsh fish dash ksh csh tcsh env sudo su doas xargs osascript open node nodejs bun bunx npm npx pnpm yarn deno ruby php python pythonw pypy pip pipx uv uvx perl lua luajit tclsh wish java swift eval exec awk gawk mawk nawk sed find make gmake git ssh nohup nice timeout gtimeout expect vi vim nvim emacs ed ex tmux screen rm dd tar launchctl security busybox".split(" "));
+/** Also with a version behind the name, as in python3.12. */
+export const runsAnything = (name: string) => RUNS_ANYTHING.has(name.toLowerCase()) || RUNS_ANYTHING.has(name.toLowerCase().replace(/-?[\d.]+$/, ""));
+/** JavaScript has something of its own under these names, such as "constructor". */
+const taken = (name: string) => name in {};
 
 const isObject = (value: unknown): value is Raw => typeof value === "object" && value !== null && !Array.isArray(value);
 const words = (value: unknown, what: string, most = 300): string => {
@@ -70,7 +77,7 @@ function attaches(raw: unknown): Attach[] {
 
 function program(raw: Raw, about: { why: string; learns: string }): ProgramWant {
   const name = words(raw.program, "program", 40);
-  if (!/^[A-Za-z0-9][\w.+-]*$/.test(name) || RUNS_ANYTHING.test(name.toLowerCase())) throw new UserError("This plugin asks for a program that cannot be allowed.");
+  if (!/^[A-Za-z0-9][\w.+-]*$/.test(name) || runsAnything(name)) throw new UserError("This plugin asks for a program that cannot be allowed.");
   if (!Array.isArray(raw.words) || raw.words.length > 40) throw new UserError("This plugin does not say with which words its program runs.");
   const line = raw.words.map((one) => words(one, "words for a program"));
   // What is left after the gaps are taken out has no brackets, so none is overlooked.
@@ -82,7 +89,7 @@ function wants(raw: unknown): Record<string, Want> {
   if (raw === undefined) return {};
   if (!isObject(raw) || Object.keys(raw).length > 10) throw new UserError("What this plugin asks for could not be read, or is too much.");
   return Object.fromEntries(Object.entries(raw).map(([name, want]): [string, Want] => {
-    if (!/^[a-z]{1,20}$/.test(name) || !isObject(want)) throw new UserError("This plugin asks for something without a proper name.");
+    if (!/^[a-z]{1,20}$/.test(name) || taken(name) || !isObject(want)) throw new UserError("This plugin asks for something without a proper name.");
     if ((want.web === undefined) === (want.program === undefined)) throw new UserError("Each thing that a plugin asks for is one web address or one program.");
     const about = { why: words(want.why, "reason"), learns: words(want.learns, "privacy note") };
     if (want.program !== undefined) return [name, program(want, about)];
@@ -112,7 +119,7 @@ export function readManifest(text: string, installed = false): Checked {
   }
   const from = raw as Raw;
   if (from.api !== 2) throw new UserError(typeof from.api === "number" && from.api > 2 ? NEWER : "plugin.json does not say for which Wanderful it is made.");
-  if (typeof from.id !== "string" || !PLUGIN_ID.test(from.id)) throw new UserError("This plugin's id does not work.");
+  if (typeof from.id !== "string" || !PLUGIN_ID.test(from.id) || taken(from.id)) throw new UserError("This plugin's id does not work.");
   const made: Checked = { api: 2, id: from.id, name: words(from.name, "name", 60), version: words(from.version, "version", 30), description: words(from.description, "description"), attaches: attaches(from.attaches), wants: wants(from.wants) };
   if (Object.values(made.wants).some((want) => "program" in want) && !seam(made, "link.read")) throw new UserError("Only a plugin that reads links can ask for a program.");
   return made;

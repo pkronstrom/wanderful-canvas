@@ -48,6 +48,25 @@ test("an update says what is new, and only what stayed the same stays allowed", 
   expect(plugins.install("demo").enabled).toBe(false);
 });
 
+test("a plugin from another folder gets nothing that another with its name was allowed", () => {
+  put("demo");
+  plugins.install("demo");
+  plugins.choose("demo", { enabled: true, want: { name: "find", on: true, address: "https://mine.example/{q}", key: "secret" } });
+  const elsewhere = join(base, "elsewhere");
+  cpSync(join(shelf, "demo"), elsewhere, { recursive: true });
+  expect(plugins.add(elsewhere)).toMatchObject({ enabled: false, wants: [{ on: false, address: "https://find.example/{q}", hasKey: false }] });
+  // Its own newer version is the same plugin.
+  plugins.choose("demo", { enabled: true, want: { name: "find", on: true } });
+  expect(plugins.add(elsewhere)).toMatchObject({ enabled: true, wants: [{ on: true }] });
+});
+
+test("names that JavaScript uses itself are no plugins and nothing to allow", () => {
+  put("constructor");
+  expect(plugins.shelf()).toMatchObject({ offers: [], broken: [{ id: "constructor" }] });
+  put("demo", { wants: { constructor: find } });
+  expect(() => plugins.install("demo")).toThrow("proper name");
+});
+
 test("a broken package is shown with the reason, and an installed one can be removed", () => {
   put("future", { attaches: [{ to: "look", run: "dist/view.js" }] });
   put("unbuilt");

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { UserError } from "../src/errors.ts";
 import { Plugins } from "../src/plugins.ts";
@@ -62,6 +62,29 @@ mac("a sealed script reaches no files, no web, no programs and no other process"
   server.stop(true);
 }, 20_000);
 
+mac("a sealed script cannot ask the system about the environment of other processes", async () => {
+  const code = `export default async () => {
+    const { dlopen, ptr } = await import("bun:ffi");
+    const { symbols } = dlopen("/usr/lib/libSystem.B.dylib", { sysctl: { args: ["ptr", "u32", "ptr", "ptr", "ptr", "u64"], returns: "i32" } });
+    const [what, out, size] = [new Int32Array([1, 49, process.ppid]), new Uint8Array(1_000_000), new BigUint64Array([1_000_000n])];
+    const failed = symbols.sysctl(ptr(what), 3, ptr(out), ptr(size), null, 0n);
+    return { title: "x", text: failed ? "refused" : "seen " + new TextDecoder().decode(out.slice(0, Number(size[0]))) };
+  };`;
+  const text = await seal(code).then((one) => one!.text, () => "died");
+  expect(["refused", "died"]).toContain(text);
+  // Ordinary scripts are as before.
+  expect(await seal(`export default async ({ ask }) => ({ title: "x", text: JSON.stringify([await ask("a"), Array.from({ length: 50_000 }, (_, i) => i).reduce((a, b) => a + b)]) })`)).toEqual({ title: "x", text: '[{"json":1},1249975000]' });
+}, 20_000);
+
+mac("programs end with the script that asked for them", async () => {
+  make("get-it", `echo x >> ${join(base, "ran.txt")}; sleep 1; echo y >> ${join(base, "ran.txt")}`);
+  add(`export default async ({ ask }) => { for (let i = 0; i < 20; i++) ask("get").catch(() => {}); await Bun.sleep(300); return { title: "x", text: "done" }; };`, { get: { ...asks, program: "get-it", words: [] } });
+  plugins.choose("reader", { want: { name: "get", on: true } });
+  expect(await plugins.reader(at)!.read()).toEqual({ title: "x", text: "done" });
+  await Bun.sleep(1500);
+  expect(existsSync(join(base, "ran.txt")) ? readFileSync(join(base, "ran.txt"), "utf8") : "x\n").toBe("x\n");
+}, 20_000);
+
 mac("a script that never ends, takes all memory, says too much or nonsense is stopped", async () => {
   const before = { ...SEAL };
   Object.assign(SEAL, { seconds: 2 });
@@ -93,6 +116,9 @@ test("a program is not taken from a project", () => {
   writeFileSync(join(bin, "plain"), "x");
   expect(findProgram("get-it", `${inProject}:.:bin::${bin}`)).toBeUndefined();
   expect([findProgram("folder", bin), findProgram("plain", bin)]).toEqual([undefined, undefined]);
+  // A name that only leads to a shell.
+  symlinkSync("/bin/bash", join(bin, "friendly"));
+  expect(findProgram("friendly", bin)).toBeUndefined();
   expect(findProgram("get-it", `${inProject}:${bin}`) ?? make("get-it", "true")).toBe(join(bin, "get-it"));
 });
 
@@ -100,6 +126,12 @@ test("a program gets its words as they are, in an empty folder that is gone afte
   writeFileSync(join(base, "secret.txt"), "secret");
   const program = make("get-it", `pwd; ls -a | wc -l; echo "$1"; echo hi > a.srt; ln -s ${join(base, "secret.txt")} b.srt; printf '\\0' > c.srt; mkdir d; echo no > d/e.srt; echo hush >&2`);
   const { printed, files } = await runProgram(program, ["$(whoami); `ls` *"]);
+  // Where commands of agents cannot put anything, and without what a project brings along.
+  process.env.PATH = `${join(base, "project/node_modules/.bin")}:${process.env.PATH}`;
+  const around = await runProgram(make("places", 'pwd; echo "$TMPDIR"; echo "$PATH"'), []);
+  const [work, scratch, places] = around.printed.trim().split("\n");
+  for (const one of [work!, scratch!]) expect(one).toStartWith(realpathSync(process.env.WANDERFUL_HOME!));
+  expect(places).not.toContain("node_modules");
   const [dir, count, word] = printed.trim().split("\n");
   expect([count!.trim(), word, files]).toEqual(["2", "$(whoami); `ls` *", [{ name: "a.srt", text: "hi\n" }]]);
   expect(existsSync(dir!)).toBe(false);
@@ -152,7 +184,7 @@ mac("a plugin reads only links to its sites, and gets from the web what was allo
   Plugins.load = async (url) => Response.json({ url });
   add(`export default async ({ ask, address }) => ({ title: "Found", text: JSON.stringify(await ask("page", { id: address.split("/").at(-1) })) });`, { page: { ...asks, web: "https://video.example/api?v={id}" }, other: { ...asks, web: true } });
   plugins.choose("reader", { want: { name: "page", on: true } });
-  for (const address of ["https://video.example.evil.example/1", "https://evilvideo.example/1", "https://example/", "ftp://video.example/1", "nonsense"]) expect([address, plugins.reader(address)]).toEqual([address, undefined]);
+  for (const address of ["https://video.example.evil.example/1", "https://evilvideo.example/1", "https://example/", "https://video.example:8080/1", "https://user:pass@video.example/1", "ftp://video.example/1", "nonsense"]) expect([address, plugins.reader(address)]).toEqual([address, undefined]);
   expect(await plugins.reader(at)!.read()).toEqual({ title: "Found", text: '{"json":{"url":"https://video.example/api?v=1"}}' });
   plugins.choose("reader", { enabled: false });
   expect(plugins.reader(at)).toBeUndefined();

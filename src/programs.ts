@@ -1,22 +1,24 @@
 import { spawn } from "node:child_process";
-import { accessSync, closeSync, constants, fstatSync, lstatSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { delimiter, isAbsolute, join } from "node:path";
+import { accessSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
+import { basename, delimiter, isAbsolute, join } from "node:path";
 import { UserError } from "./errors.ts";
 import { textOf } from "./items.ts";
+import { runsAnything } from "./manifest.ts";
 import type { ProgramAnswer } from "./plugin-api.ts";
+import { appDir, privateDir } from "./store/paths.ts";
 
-/** What a program may use. `size`: of what it prints and writes. */
-export const PROGRAM = { seconds: 90, size: 20_000_000, files: 20 };
+/** What a program may use. `size`: of what it prints and writes. `scratch`: with what it puts among its temporary files, where some unpack themselves. */
+export const PROGRAM = { seconds: 90, size: 20_000_000, files: 20, scratch: 500_000_000 };
 
-/** Where a program is on this computer. Not one that a project brings along: `bun run` and the like put those first. */
+/** Where programs are looked for. Not in what a project brings along: `bun run` and the like put that first. */
+const placesIn = (path: string) => path.split(delimiter).filter((dir) => isAbsolute(dir) && !/(^|\/)node_modules(\/|$)/.test(dir));
+/** Where a program is on this computer, unless its name only leads to one that runs whatever it is given. */
 export function findProgram(name: string, path = process.env.PATH ?? ""): string | undefined {
-  for (const dir of path.split(delimiter)) {
-    if (!isAbsolute(dir) || /(^|\/)node_modules(\/|$)/.test(dir)) continue;
+  for (const dir of placesIn(path)) {
     const at = join(dir, name);
     try {
       accessSync(at, constants.X_OK);
-      if (statSync(at).isFile()) return at;
+      if (statSync(at).isFile()) return runsAnything(basename(realpathSync(at))) ? undefined : at;
     } catch {}
   }
   return undefined;
@@ -37,23 +39,29 @@ export function fillWords(words: string[], values: Record<string, unknown>, addr
 }
 
 /** Runs a program without a shell, in an empty folder that is removed afterwards. Gives what it printed and the text files it left there. */
-export async function runProgram(program: string, words: string[]): Promise<ProgramAnswer> {
+export async function runProgram(program: string, words: string[], over?: AbortSignal): Promise<ProgramAnswer> {
   const name = program.split("/").at(-1)!;
-  const dir = mkdtempSync(join(tmpdir(), "wanderful-program-"));
+  // In Wanderful's own folder, where the commands of agents cannot reach. Among temporary files, one could put a link in the way of what the program writes.
+  const all = privateDir(join(appDir(), "running"));
+  // From when the app was stopped in the middle.
+  for (const one of readdirSync(all)) if (Date.now() - statSync(join(all, one)).mtimeMs > 3600_000) rmSync(join(all, one), { recursive: true, force: true });
+  const around = mkdtempSync(join(all, "p-"));
+  const [dir, scratch] = [join(around, "work"), join(around, "scratch")];
   try {
-    const env = Object.fromEntries(["PATH", "HOME", "LANG", "TMPDIR"].flatMap((one) => (process.env[one] ? [[one, process.env[one]!]] : [])));
+    for (const one of [dir, scratch]) mkdirSync(one);
+    const env = { ...Object.fromEntries(["HOME", "LANG"].flatMap((one) => (process.env[one] ? [[one, process.env[one]!]] : []))), PATH: placesIn(process.env.PATH ?? "").join(delimiter), TMPDIR: scratch };
     // A group of its own, so that what it starts is ended with it.
     const child = spawn(program, words, { cwd: dir, env, shell: false, detached: true, stdio: ["ignore", "pipe", "ignore"] });
-    const printed = await listen(child, name, () => sizeOf(dir));
+    const printed = await listen(child, name, () => sizeOf(dir) > PROGRAM.size || sizeOf(scratch) > PROGRAM.scratch, over);
     const files = filesIn(dir, name);
     if (!printed.trim() && !files.length) throw new UserError(`${name} found nothing, or did not work.`);
     return { printed, files };
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(around, { recursive: true, force: true });
   }
 }
 
-function listen(child: ReturnType<typeof spawn>, name: string, written: () => number): Promise<string> {
+function listen(child: ReturnType<typeof spawn>, name: string, tooMuch: () => boolean, over?: AbortSignal): Promise<string> {
   return new Promise((done, fail) => {
     const parts: Buffer[] = [];
     let size = 0;
@@ -66,13 +74,17 @@ function listen(child: ReturnType<typeof spawn>, name: string, written: () => nu
       clearTimeout(late);
       clearInterval(watch);
       process.off("exit", kill);
+      over?.removeEventListener("abort", stop);
       // Also when it ended well: something it started may go on.
       kill();
       problem === undefined ? done(Buffer.concat(parts).toString("utf8")) : fail(new UserError(problem));
     };
     const late = setTimeout(() => end(`${name} took too long.`), PROGRAM.seconds * 1000);
-    const watch = setInterval(() => { if (written() > PROGRAM.size) end(`${name} wrote too much.`); }, 200);
+    const watch = setInterval(() => { if (tooMuch()) end(`${name} wrote too much.`); }, 200);
     process.on("exit", kill);
+    const stop = () => end(`${name} was stopped.`);
+    over?.addEventListener("abort", stop);
+    if (over?.aborted) return stop();
     child.on("error", () => end(`${name} could not be started.`));
     child.stdout!.on("data", (part: Buffer) => {
       size += part.length;

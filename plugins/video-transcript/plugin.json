@@ -11,7 +11,7 @@
     "youtube": {
       "program": "yt-dlp",
       "words": [
-        "--ignore-config", "--no-playlist", "--no-warnings", "--ignore-errors", "--ignore-no-formats-error", "--skip-download", "--no-simulate",
+        "--ignore-config", "--no-plugin-dirs", "--no-playlist", "--no-warnings", "--ignore-errors", "--ignore-no-formats-error", "--skip-download", "--no-simulate",
         "--dump-single-json", "--write-subs", "--write-auto-subs", "--sub-format", "json3", "--extractor-args", "youtube:skip=translated_subs",
         "--sub-langs", ".*-orig,{language}", "--output", "video.%(ext)s", "--", "{address}"
       ],
