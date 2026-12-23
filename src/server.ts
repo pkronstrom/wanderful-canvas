@@ -16,7 +16,7 @@ type Body = Record<string, unknown>;
 const SAFE = {
   // The page may load nothing from elsewhere, so an answer cannot send text out through a picture address.
   "content-security-policy":
-    "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src 'self' https://www.youtube-nocookie.com; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   "x-content-type-options": "nosniff",
   "referrer-policy": "no-referrer",
   "cache-control": "no-store",
@@ -33,6 +33,17 @@ const FRAMED = {
   "content-security-policy":
     "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; webrtc 'block'; sandbox allow-scripts",
   "x-dns-prefetch-control": "off",
+  "content-type": "text/html; charset=utf-8",
+};
+
+/**
+ * A video, in a page of its own. Only this page may show YouTube: were it our main page, any sealed frame in it could go
+ * there by itself with what it holds in the address. A sealed frame that comes here has no origin, and gets nothing.
+ */
+const VIDEO = `<!doctype html><meta charset="utf-8"><style>html,body,iframe{margin:0;width:100%;height:100%;border:0;display:block;overflow:hidden;background:#000}</style><body><script>const [, id, start] = /^#([\\w-]{5,20}),(\\d{1,6})$/.exec(location.hash) ?? []; if (id && origin !== "null") { const frame = document.createElement("iframe"); frame.allow = "autoplay; encrypted-media; fullscreen; picture-in-picture"; frame.referrerPolicy = "strict-origin-when-cross-origin"; frame.title = "Video"; frame.src = "https://www.youtube-nocookie.com/embed/" + id + "?autoplay=1&start=" + start; document.body.append(frame); }</script>`;
+const VIDEOS = {
+  ...SAFE,
+  "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src https://www.youtube-nocookie.com; base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
   "content-type": "text/html; charset=utf-8",
 };
 
@@ -258,6 +269,7 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
         if (url.searchParams.get("v") === file.version) headers["cache-control"] = "private, max-age=31536000, immutable";
         return new Response(zip ? file.zipped : file.text, { headers });
       }
+      if (request.method === "GET" && url.pathname === "/video") return new Response(VIDEO, { headers: VIDEOS });
       if (request.method === "GET" && url.pathname === "/frame") return new Response(FRAME, { headers: FRAMED });
       if (!url.pathname.startsWith("/api/")) return json({ error: "Not found" }, 404);
       if (!same(request.headers.get("authorization") ?? "", `Bearer ${secret}`)) return json({ error: "Not signed in" }, 401);

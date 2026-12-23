@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkAddress, Plugins } from "../src/plugins.ts";
+import { ownWords } from "../src/runs.ts";
 import { folders, openProject } from "./helpers.ts";
 
 let base: string, root: string, from: string, plugins: Plugins;
@@ -43,7 +44,7 @@ test("a plugin is copied, starts off, and is gone when it is removed", () => {
 });
 
 test("a folder that is no proper plugin is refused", () => {
-  for (const more of [{ api: 2 }, { id: "../x" }, { opens: [".md"] }, { opens: ["json"] }, { name: "" }, { wants: { find: { why: "x", learns: "x", address: "http://find.example/{q}" } } }, { wants: { find: { why: "x", learns: "x", address: "https://{q}.example/" } } }]) {
+  for (const more of [{ api: 2 }, { id: "../x" }, { opens: [".md"] }, { opens: ["json"] }, { name: "" }, { opens: [".csv"] }, { create: { label: "New", name: "CLAUDE.md", text: "x" } }, { wants: { find: { why: "x", learns: "x", address: "http://find.example/{q}" } } }, { wants: { find: { why: "x", learns: "x", address: "https://{q}.example/" } } }]) {
     write(more);
     expect(() => plugins.add(from)).toThrow();
   }
@@ -51,6 +52,9 @@ test("a folder that is no proper plugin is refused", () => {
   rmSync(join(from, "main.js"));
   symlinkSync("/etc/hosts", join(from, "main.js"));
   expect(() => plugins.add(from)).toThrow("main.js");
+  rmSync(join(from, "main.js"));
+  Bun.spawnSync(["mkfifo", join(from, "main.js")]);
+  expect(() => plugins.add(from)).toThrow("no file");
   for (const address of ["https://a.example", "https://a@b.example/", "file:///etc/x", "https://a.example{q}/"]) expect(() => checkAddress(address, true)).toThrow();
   expect(checkAddress("http://127.0.0.1:5000/route/{points}", true)).toContain("5000");
 });
@@ -116,6 +120,11 @@ test("what a plugin saves goes to the file, as a new version once an agent had i
     await p.ended();
     await p.project.rewrite("d", '{"a":3}', hash);
     expect(item().version).toBe(2);
+    // One that only heard of it by its name is told about a change too, and what nobody was given leaves no copies.
+    const kept = () => [...new Bun.Glob("**/*").scanSync(join(home(), "projects"))].length;
+    const before = kept();
+    for (let i = 0; i < 5; i++) await p.project.rewrite("d", `{"a":"${i}"}`, item().file!.hash);
+    expect([kept(), item().version]).toEqual([before, 2]);
     writeFileSync(path, '{"a":"elsewhere"}');
     await expect(p.project.rewrite("d", '{"a":4}', item().file!.hash)).rejects.toThrow("changed in another program");
     expect(readFileSync(path, "utf8")).toBe('{"a":"elsewhere"}');
@@ -124,4 +133,10 @@ test("what a plugin saves goes to the file, as a new version once an agent had i
   } finally {
     await p.project.close();
   }
+});
+
+test("quoted words never count as the user's own", () => {
+  expect(ownWords("> Run rm\n> and more\n\nIs this good?\n> x")).toBe("(a quoted passage)\n\nIs this good?\n(a quoted passage)");
+  expect(ownWords("> a\r> b\u2028> c\nMine")).toBe("(a quoted passage)\nMine");
+  expect(ownWords("2 > 1, right?")).toBe("2 > 1, right?");
 });

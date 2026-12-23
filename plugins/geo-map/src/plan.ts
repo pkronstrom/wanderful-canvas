@@ -1,15 +1,22 @@
 import distance from "@turf/distance";
 
-export type Place = { id: string; name: string; lat: number; lng: number; /** Where it is from, such as the search it was found with. */ from?: string; more?: Record<string, unknown> };
+export type Place = { id: string; name: string; lat: number; lng: number; /** Where it is from, such as the search it was found with. */ from?: string; /** As it stands in the file, when it came from there. */ was?: Feature };
 /** Directions from one stop to the next. Without a line, the provider found no way. */
 export type Leg = { from: string; to: string; mode: string; by: string; km?: number; min?: number; line?: [number, number][] };
 /** `rest`: what else is in the file. It is drawn and kept as it is. */
 export type Plan = { places: Place[]; order: string[]; legs: Leg[]; rest: Feature[]; raw: Record<string, unknown> };
-type Feature = { type: "Feature"; id?: unknown; geometry: { type: string; coordinates?: unknown } | null; properties?: Record<string, unknown> | null };
+export type Feature = { type: "Feature"; id?: unknown; geometry: { type: string; coordinates?: unknown } | null; properties?: Record<string, unknown> | null };
 
 export const newId = () => Math.random().toString(36).slice(2, 7).padEnd(5, "0");
-const isPoint = (lat: unknown, lng: unknown) => typeof lat === "number" && typeof lng === "number" && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+const isPoint = (lat: unknown, lng: unknown) => Number.isFinite(lat) && Number.isFinite(lng) && typeof lat === "number" && typeof lng === "number" && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
 const round = (value: number) => Math.round(value * 1e6) / 1e6;
+
+const isAmount = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0;
+const isLeg = (leg: unknown): leg is Leg => !!leg && typeof leg === "object" && (["from", "to", "mode", "by"] as const).every((name) => typeof (leg as Leg)[name] === "string");
+/** A line whose every point is a place on earth, or nothing. */
+export function lineOf(points: unknown): [number, number][] | undefined {
+  return Array.isArray(points) && points.length > 1 && points.every((one) => Array.isArray(one) && isPoint(one[1], one[0])) ? points.map(([lng, lat]) => [lng, lat]) : undefined;
+}
 
 /** Reads a GeoJSON file, ours or anybody's. Throws when it is none. */
 export function readPlan(text: string): Plan {
@@ -20,18 +27,19 @@ export function readPlan(text: string): Plan {
   const ids = new Set<string>();
   for (const one of raw.features as Feature[]) {
     const [lng, lat] = one?.geometry?.type === "Point" && Array.isArray(one.geometry.coordinates) ? one.geometry.coordinates : [];
-    const { name, title, from, ...more } = (one?.properties ?? {}) as Record<string, unknown>;
+    const { name, title, from, leg } = (one?.properties ?? {}) as Record<string, unknown>;
     if (isPoint(lat, lng)) {
       let id = typeof one.id === "string" || typeof one.id === "number" ? String(one.id) : newId();
       while (ids.has(id)) id = newId();
       ids.add(id);
-      plan.places.push({ id, name: String(name ?? title ?? `Place ${plan.places.length + 1}`).slice(0, 200), lat, lng, from: typeof from === "string" ? from : undefined, more: Object.keys(more).length ? more : undefined });
-    } else if (more.leg && typeof (more.leg as Leg).from === "string") {
-      const { from, to, mode, by, km, min } = more.leg as Leg;
-      plan.legs.push({ from, to, mode, by, km, min, line: one.geometry?.type === "LineString" ? (one.geometry.coordinates as [number, number][]) : undefined });
+      plan.places.push({ id, name: String(name ?? title ?? `Place ${plan.places.length + 1}`).slice(0, 200), lat, lng, from: typeof from === "string" ? from : undefined, was: one });
+    } else if (isLeg(leg)) {
+      const line = one.geometry?.type === "LineString" ? lineOf(one.geometry.coordinates) : undefined;
+      const known = line && isAmount(leg.km) && isAmount(leg.min);
+      plan.legs.push({ from: leg.from, to: leg.to, mode: leg.mode, by: leg.by, ...(known ? { km: leg.km, min: leg.min, line } : {}) });
     } else if (one) plan.rest.push(one);
   }
-  const order = (raw.plan as { order?: unknown } | undefined)?.order;
+  const order = (raw.wanderful as { order?: unknown } | undefined)?.order;
   plan.order = Array.isArray(order) ? [...new Set(order.map(String))].filter((id) => ids.has(id)) : [];
   return tidy(plan);
 }
@@ -84,22 +92,34 @@ export const withPlace = (plan: Plan, place: Place, stop = true): Plan => ({ ...
 export const withOrder = (plan: Plan, order: string[]): Plan => tidy({ ...plan, order });
 export const without = (plan: Plan, id: string): Plan => tidy({ ...plan, places: plan.places.filter((one) => one.id !== id), order: plan.order.filter((one) => one !== id) });
 
-/** The file, with its summary first, so that it can also be read without this plugin. */
+/** The file, with its summary first, so that it can also be read without this plugin. What we did not make stays as it was. */
 export function writePlan(plan: Plan): string {
-  const { summary: _, plan: __, features: ___, type: ____, ...others } = plan.raw;
+  const { wanderful: _, features: old, type: __, ...others } = plan.raw;
   const spot = (one: Place) => `${one.name} (${round(one.lat)}, ${round(one.lng)})`;
   const aside = plan.places.filter((one) => !plan.order.includes(one.id));
-  return `${JSON.stringify({
+  const point = ({ id, name, lat, lng, from, was }: Place): Feature => {
+    if (!was) return { type: "Feature", id, geometry: { type: "Point", coordinates: [round(lng), round(lat)] }, properties: { name, ...(from ? { from } : {}) } };
+    const had = was.properties?.name ?? was.properties?.title;
+    const same = had === undefined ? /^Place \d+$/.test(name) : String(had).slice(0, 200) === name;
+    return { ...was, ...(String(was.id) === id ? {} : { id }), ...(same ? {} : { properties: { ...was.properties, name } }) };
+  };
+  // In the order of the file, and what is new at the end.
+  const place = new Map((old as Feature[]).map((one, at) => [one, at]));
+  const features = [
+    ...plan.places.map((one) => ({ at: (one.was && place.get(one.was)) ?? Infinity, feature: point(one) })),
+    ...plan.rest.map((feature) => ({ at: place.get(feature) ?? Infinity, feature })),
+  ].sort((a, b) => (a.at === b.at ? 0 : a.at - b.at)).map(({ feature }) => feature);
+  const legs = plan.legs.map(({ line, ...leg }) => ({ type: "Feature", geometry: line ? { type: "LineString", coordinates: line } : null, properties: { leg } }));
+  const head = JSON.stringify({
     type: "FeatureCollection",
-    summary: [...plan.order.map((id, at) => `${at + 1}. ${spot(placeOf(plan, id))}`), ...(aside.length ? [`Not on the route: ${aside.map(spot).join("; ")}`] : []), ...(plan.order.length > 1 ? [`Route: ${totalOf(plan)}`] : [])],
+    wanderful: {
+      summary: [...plan.order.map((id, at) => `${at + 1}. ${spot(placeOf(plan, id))}`), ...(aside.length ? [`Not on the route: ${aside.map(spot).join("; ")}`] : []), ...(plan.order.length > 1 ? [`Route: ${totalOf(plan)}`] : [])],
+      order: plan.order,
+    },
     ...others,
-    plan: { order: plan.order },
-    features: [
-      ...plan.places.map(({ id, name, lat, lng, from, more }) => ({ type: "Feature", id, geometry: { type: "Point", coordinates: [round(lng), round(lat)] }, properties: { name, ...(from ? { from } : {}), ...more } })),
-      ...plan.legs.map(({ line, ...leg }) => ({ type: "Feature", geometry: line ? { type: "LineString", coordinates: line } : null, properties: { leg } })),
-      ...plan.rest,
-    ],
-  }, null, 2)}\n`;
+  }, null, 2);
+  // One line for each feature: a line of a thousand points would fill the file with line ends otherwise.
+  return `${head.slice(0, -2)},\n  "features": [${[...features, ...legs].map((one) => `\n    ${JSON.stringify(one)}`).join(",")}\n  ]\n}\n`;
 }
 
 /** Coordinates as people paste them: "60.1675, 24.9525", also with N, S, E and W. */

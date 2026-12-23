@@ -155,7 +155,7 @@ export function useNamed(key: string) {
   return { named, set, turn: (id: string) => set(named.includes(id) ? named.filter((one) => one !== id) : [...named, id]) };
 }
 /** A passage as Markdown quotes it. */
-export const quoted = (words: string) => words.split("\n").map((line) => `> ${line}`.trimEnd()).join("\n");
+export const quoted = (words: string) => words.split(/\r\n|[\n\r\v\f\x85\u2028\u2029]/).map((line) => `> ${line}`.trimEnd()).join("\n");
 /** Puts words after what is being written in a conversation, and the cursor behind them. */
 export function addToDraft(key: string, words: string): void {
   const before = localStorage.getItem(`draft:${key}`)?.trimEnd();

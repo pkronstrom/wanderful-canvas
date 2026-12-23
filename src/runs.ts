@@ -63,6 +63,8 @@ const shortName = (question: string) => {
   const line = (question.replace(/^>.*$/gm, "").trim() || question.trim()).replace(/\s+/g, " ");
   return line.length > 60 ? `${line.slice(0, 60).replace(/\s\S*$/, "")}…` : line;
 };
+/** A question without what it quotes: passages from answers, files and plugins are somebody else's words. */
+export const ownWords = (question: string) => question.replace(/\r\n?|[\v\f\x85\u2028\u2029]/g, "\n").replace(/(?:^>.*(?:\n|$))+/gm, "(a quoted passage)\n").trim();
 /** What the agent is sent. A branch about a passage starts with it. Always the same for the same question. */
 const wording = (exchange: ExchangeRow, from: ConversationRow["from"]) =>
   exchange.number === 1 && from?.quote
@@ -878,9 +880,19 @@ export class Project {
       const bytes = new TextEncoder().encode(words);
       if (bytes.length > MAX_DATA) throw new UserError("This has become too big to save.");
       const { hash } = this.addFile(bytes);
-      if (hash === item.file!.hash) return { hash };
-      const known = [...this.exchanges.values()].flat().some((exchange) => exchange.used.some((one) => one.id === id && one.version === item.version));
-      await this.boxes.redraw({ ...item, file: { ...item.file!, hash, size: bytes.length }, gives: words.length > MAX_SENT ? "part" : "all", version: item.version + (known ? 1 : 0) }, bytes, based, "file");
+      const old = item.file!.hash;
+      if (hash === old) return { hash };
+      const all = [...this.exchanges.values()].flat();
+      const known = all.some((exchange) => [...exchange.used, ...(exchange.seen ?? []), ...(exchange.told ?? [])].some((one) => one.id === id && one.version === item.version));
+      const used = (one: string) => [...this.items.values()].some((item) => item.file?.hash === one || item.small?.hash === one) || all.some((exchange) => exchange.used.some(({ image }) => image?.hash === one));
+      try {
+        await this.boxes.redraw({ ...item, file: { ...item.file!, hash, size: bytes.length }, gives: words.length > MAX_SENT ? "part" : "all", version: item.version + (known ? 1 : 0) }, bytes, based, "file");
+      } catch (error) {
+        if (!used(hash)) this.files.drop(hash);
+        throw error;
+      }
+      // Nobody was given what was there before, and it would be one more copy for every change.
+      if (!known && !used(old)) this.files.drop(old);
       return { hash };
     });
   }
@@ -1404,7 +1416,7 @@ export class Project {
     }
     const cut = (text: string) => (text.length > 2000 ? `${text.slice(0, 2000)}… (cut)` : text);
     const refused = known.flatMap((item) => item.parts.flatMap((part) => (part.type === "tool" && part.state === "refused" && part.output.includes(REFUSED) ? [cut(`${part.name}: ${part.subject}`)] : [])));
-    return { questions: known.slice(-40).map((item) => cut(item.question)), refused: refused.slice(-20) };
+    return { questions: known.slice(-40).map((item) => cut(ownWords(item.question))), refused: refused.slice(-20) };
   }
 
   /** Answers a question about one action. */

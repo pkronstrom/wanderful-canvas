@@ -61,19 +61,25 @@ export function PluginCard({ item, plugin, large, exchanges = [] }: { item: Item
   const [html, setHtml] = useState<string>();
   const [first, setFirst] = useState<string>();
   const [problem, setProblem] = useState<string>();
+  const [unsaved, setUnsaved] = useState(false);
   const [selection, setSelection] = useState<{ label: string; text: string }>();
   const hash = item.file!.hash;
   /** `base`: the content that the plugin has. */
   const file = useRef({ now: hash, base: "", busy: false, next: undefined as string | undefined, skip: "" });
   file.current.now = hash;
 
+  /** What the plugin has now. A frame that starts again gets this. */
+  const latestText = useRef("");
   const sync = useCallback(async () => {
     const { now, base, busy, next, skip } = file.current;
+    // Our own change has arrived, so whatever comes after it is news, also when it is what was there before.
+    if (now === base) file.current.skip = "";
     if (busy || next !== undefined || now === base || now === skip) return;
     try {
       const text = new TextDecoder().decode(await bytesOf(now));
       if (file.current.now !== now || file.current.busy || file.current.next !== undefined) return;
       file.current.base = now;
+      latestText.current = text;
       setFirst((had) => had ?? text);
       port.current?.postMessage({ type: "data", text });
     } catch (error) {
@@ -104,10 +110,16 @@ export function PluginCard({ item, plugin, large, exchanges = [] }: { item: Item
       setProblem("This was changed somewhere else at the same time. Your last change here was not kept.");
     } else if (done) {
       it.base = done.hash;
-      it.skip = was;
+      it.skip = it.now === done.hash ? "" : was;
+      latestText.current = text;
       setProblem(undefined);
+      setUnsaved(false);
+    } else if (it.next === undefined) {
+      it.next = text;
+      return setUnsaved(true);
     }
-    if (it.next !== undefined) void save();
+    // A pause, so a plugin cannot keep the disk busy.
+    if (it.next !== undefined) setTimeout(() => void save(), 300);
     else void sync();
   };
   const proposal = useMemo(() => (large ? proposalOf(plugin, item, exchanges) : undefined), [large, plugin, item.id, exchanges]);
@@ -116,7 +128,7 @@ export function PluginCard({ item, plugin, large, exchanges = [] }: { item: Item
     if (said.type === "save" && large && typeof said.text === "string") { file.current.next = said.text; void save(); }
     else if (said.type === "state" && large && typeof said.text === "string" && said.text.length <= MOST) { try { localStorage.setItem(`view:${item.id}`, said.text); } catch {} }
     else if (said.type === "selection" && typeof said.text === "string" && typeof said.label === "string") setSelection(said.text ? { label: said.label.slice(0, 200), text: said.text.slice(0, MOST) } : undefined);
-    else if (said.type === "done") localStorage.setItem(`proposal:${item.id}`, String(said.proposal));
+    else if (said.type === "done") { try { if (proposal) localStorage.setItem(`proposal:${item.id}`, proposal.id); } catch {} }
     else if (said.type === "ask" && typeof said.what === "string") {
       const { id } = said;
       post(`plugins/${plugin.id}/ask/${encodeURIComponent(said.what)}`, { values: said.values }).then((answer) => port.current?.postMessage({ type: "answer", id, answer }), (error) => port.current?.postMessage({ type: "answer", id, error: messageOf(error) }));
@@ -130,12 +142,10 @@ export function PluginCard({ item, plugin, large, exchanges = [] }: { item: Item
     port.current = channel.port1;
     channel.port1.onmessage = ({ data }) => { if (data && typeof data === "object") latest.current(data as Said); };
     const may = Object.fromEntries(plugin.wants.filter((want) => want.on && want.address).map((want) => [want.name, hostOf(want.address!)]));
-    frame.current!.contentWindow!.postMessage({ type: "init", large: !!large, title: item.title, text: firstText.current, view: localStorage.getItem(`view:${item.id}`) ?? "", may, look: lookOf(), proposal: isNew ? proposal : undefined }, "*", [channel.port2]);
+    frame.current!.contentWindow!.postMessage({ type: "init", large: !!large, title: item.title, text: latestText.current, view: localStorage.getItem(`view:${item.id}`) ?? "", may, look: lookOf(), proposal: isNew ? proposal : undefined }, "*", [channel.port2]);
     // What came while the frame was starting.
     file.current.base === file.current.now || void sync();
   };
-  const firstText = useRef("");
-  if (first !== undefined && !firstText.current) firstText.current = first;
   useEffect(() => {
     const ready = (event: MessageEvent) => { if (event.source && event.source === frame.current?.contentWindow && event.data === "ready") start(); };
     addEventListener("message", ready);
@@ -147,6 +157,7 @@ export function PluginCard({ item, plugin, large, exchanges = [] }: { item: Item
   return (
     <div className={`pl ${large ? "large" : ""}`} onDoubleClick={() => !large && act.openReader(item.id)}>
       {problem && <p className="what" role="alert">{problem}</p>}
+      {unsaved && <p className="what" role="alert">Your last change is not saved. <button className="lk" onClick={() => void save()}>Try again</button></p>}
       {html === undefined || first === undefined ? !problem && <p className="what">Loading…</p>
         // What is allowed is told at the start, so a change starts it again.
         : <iframe key={JSON.stringify(plugin.wants)} ref={frame} src="/frame" title={`${item.title}, ${plugin.name}`} sandbox="allow-scripts" tabIndex={large ? 0 : -1} onLoad={() => frame.current?.contentWindow?.postMessage(html, "*")} />}
@@ -160,7 +171,7 @@ const hostOf = (address: string) => { try { return new URL(address.replace(/\{\w
 function AskAgent({ item, selection }: { item: Item; selection?: { label: string; text: string } }) {
   const act = useCommands();
   const [text, setText] = useState("");
-  const [look, setLook] = useState(false);
+  const [look, setLook] = useState(true);
   const [busy, setBusy] = useState(false);
   const pending = useRef<{ words: string; id: string }>(undefined);
   const send = async (event: FormEvent) => {
@@ -209,7 +220,7 @@ export function PluginSettings({ plugins, set, close }: { plugins: readonly Plug
         <div className="pick">
           {plugins.map((one) => (
             <section key={one.id}>
-              <label className="on"><input type="checkbox" checked={one.enabled} onChange={() => void call(`${one.id}/set`, { enabled: !one.enabled })} /><span><b>{one.name}</b> {one.version}<small>{one.description}</small></span></label>
+              <label className="on"><input type="checkbox" checked={one.enabled} onChange={() => void call(`${one.id}/set`, { enabled: !one.enabled })} /><span><b>{one.name}</b> {one.version}<small>{one.description} It opens every box whose name ends in {one.opens.join(", ")}.</small></span></label>
               {one.wants.map((want) => (
                 <div className="want" key={want.name}>
                   <label><input type="checkbox" checked={want.on} disabled={!one.enabled || !want.address} onChange={() => void call(`${one.id}/set`, { want: { name: want.name, on: !want.on } })} /><span>{want.why}<small>{want.address ? `${hostOf(want.address)} learns ${want.learns}` : `Needs the address of a service. It learns ${want.learns}`}</small></span></label>

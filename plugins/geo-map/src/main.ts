@@ -1,5 +1,5 @@
 import L from "leaflet";
-import { kmText, newId, type Place, placeOf, type Plan, type Proposal, readPlan, readProposal, readSpot, stepsOf, suggest, totalOf, withOrder, without, withPlace, wordsFor, writePlan } from "./plan.ts";
+import { kmText, newId, type Place, lineOf, placeOf, type Plan, type Proposal, readPlan, readProposal, readSpot, stepsOf, suggest, totalOf, withOrder, without, withPlace, wordsFor, writePlan } from "./plan.ts";
 
 type Init = { type: "init"; large: boolean; title: string; text: string; view: string; may: Record<string, string>; look: { dark: boolean; font: string; text: number; colours: Record<string, string> }; proposal?: { id: string; text: string } };
 type Heard = Init | { type: "data"; text: string } | { type: "proposal"; proposal: { id: string; text: string } } | { type: "answer"; id: number; answer?: { json?: unknown; mime?: string; data?: string }; error?: string };
@@ -47,7 +47,7 @@ function start({ large, text, view, may, look: style, proposal: given }: Init) {
   let problem = "";
   const undone: Plan[] = [];
   let chosen = new Set<string>();
-  let proposal: (Proposal & { id: string }) | undefined;
+  let proposal: (Proposal & { id: string; text: string }) | undefined;
 
   // ---- the map
   const paper = el("div", { id: "map" });
@@ -71,11 +71,22 @@ function start({ large, text, view, may, look: style, proposal: given }: Init) {
     new (Grid as unknown as new () => L.GridLayer)().addTo(map);
   }
   const drawn = L.layerGroup().addTo(map);
+  /** What else is in the file. One that is broken is left out, and stays in the file. */
+  const foreign = () =>
+    (plan?.rest ?? []).flatMap((one) => {
+      try {
+        const color = style.colours.mut || "#667";
+        const made = L.geoJSON(one as never, { style: { color, weight: 2 }, pointToLayer: (_, at) => L.circleMarker(at, { radius: 4, color }) });
+        made.getBounds();
+        return [made];
+      } catch {
+        return [];
+      }
+    });
   const fit = () => {
     const spots = (proposal?.plan ?? plan)?.places.map(({ lat, lng }) => [lat, lng] as [number, number]) ?? [];
-    const others = plan?.rest.length ? L.geoJSON({ type: "FeatureCollection", features: plan.rest } as never).getBounds() : undefined;
     const all = L.latLngBounds(spots);
-    if (others?.isValid()) all.extend(others);
+    for (const one of foreign()) if (one.getBounds().isValid()) all.extend(one.getBounds());
     if (all.isValid()) map.fitBounds(all, { padding: large ? [50, 50] : [24, 24], maxZoom: 15, animate: false });
     else map.setView([50, 15], large ? 4 : 3, { animate: false });
   };
@@ -84,7 +95,7 @@ function start({ large, text, view, may, look: style, proposal: given }: Init) {
     if (!plan) return;
     const colour = (name: string) => style.colours[name] || "#1d4f80";
     const shown = proposal?.plan ?? plan;
-    if (plan.rest.length) L.geoJSON({ type: "FeatureCollection", features: plan.rest } as never, { style: { color: colour("mut"), weight: 2 }, pointToLayer: (_, at) => L.circleMarker(at, { radius: 4, color: colour("mut") }) }).addTo(drawn);
+    for (const one of foreign()) one.addTo(drawn);
     for (const { from, to, leg } of stepsOf(shown)) {
       const line = leg?.line?.map(([lng, lat]) => [lat, lng] as [number, number]);
       L.polyline(line ?? [[from.lat, from.lng], [to.lat, to.lng]], { color: colour(proposal ? "mag" : "deep"), weight: line ? 4 : 2, dashArray: line ? undefined : "6 6", interactive: false }).addTo(drawn);
@@ -149,7 +160,7 @@ function start({ large, text, view, may, look: style, proposal: given }: Init) {
         change({ ...plan, places: [...plan.places, ...fresh], rest: [...plan.rest, ...more.rest] });
         fit();
         field.value = "";
-        return results.replaceChildren(`${fresh.length} places were added.`);
+        return results.replaceChildren(fresh.length === 1 ? "1 place was added." : `${fresh.length} places were added.`);
       } catch {
         return results.replaceChildren("This is not GeoJSON.");
       }
@@ -207,8 +218,9 @@ function start({ large, text, view, may, look: style, proposal: given }: Init) {
       try {
         const { json } = await ask("route", { mode, from: `${from.lng},${from.lat}`, to: `${to.lng},${to.lat}` });
         const way = (json as { routes?: { distance: number; duration: number; geometry: { coordinates: [number, number][] } }[] }).routes?.[0];
-        if (!way || !Array.isArray(way.geometry?.coordinates)) throw new Error("no way was found");
-        leg = { ...leg, km: way.distance / 1000, min: way.duration / 60, line: way.geometry.coordinates };
+        const line = lineOf(way?.geometry?.coordinates);
+        if (!way || !line || !(way.distance >= 0) || !(way.duration >= 0)) throw new Error("no way was found");
+        leg = { ...leg, km: Number(way.distance) / 1000, min: Number(way.duration) / 60, line };
       } catch (error) {
         failed++;
         why = (error as Error).message;
@@ -246,11 +258,12 @@ function start({ large, text, view, may, look: style, proposal: given }: Init) {
     if (problem) return body.replaceChildren(el("p", { role: "alert" }, problem));
     if (!plan) return;
     if (proposal) {
-      const { plan: next, why, unknown, id } = proposal;
+      const { plan: next, why, unknown, id, text } = proposal;
       const end = (take: boolean) => {
         proposal = undefined;
         port.postMessage({ type: "done", proposal: id });
-        take ? change(next) : show();
+        // Made again, because places may have been added while it was shown.
+        take ? change(readProposal(plan!, text)?.plan ?? next) : show();
       };
       const fresh = next.places.length - plan.places.length;
       return body.replaceChildren(el("section", { className: "maybe", ariaLabel: "Proposed by the agent" },
@@ -290,7 +303,7 @@ function start({ large, text, view, may, look: style, proposal: given }: Init) {
   };
   const propose = ({ id, text }: { id: string; text: string }) => {
     const made = plan && readProposal(plan, text);
-    proposal = made && { ...made, id };
+    proposal = made && { ...made, id, text };
     if (made) fit();
     show();
   };
@@ -311,7 +324,9 @@ function start({ large, text, view, may, look: style, proposal: given }: Init) {
     data: (text: string) => {
       read(text);
       undone.length = 0;
+      const open = proposal;
       proposal = undefined;
+      if (open) propose(open);
       if (!large) fit();
       show();
     },

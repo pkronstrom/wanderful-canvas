@@ -12,9 +12,14 @@ test("what is written is read again the same, with a summary first and foreign p
   expect(writePlan(again)).toBe(text);
   expect([again.order, again.legs]).toEqual([plan.order, plan.legs]);
   expect(text.indexOf("1. A (60, 24)")).toBeLessThan(150);
-  const foreign = readPlan(JSON.stringify({ type: "FeatureCollection", name: "Mine", features: [{ type: "Feature", geometry: { type: "Polygon", coordinates: [] }, properties: { a: 1 } }, { type: "Feature", geometry: { type: "Point", coordinates: [24, 60, 5] }, properties: { title: "Pier", depth: 3 } }] }));
-  const kept = JSON.parse(writePlan(foreign));
-  expect([kept.name, kept.features[1].properties, kept.features[0].properties]).toEqual(["Mine", { a: 1 }, { name: "Pier", depth: 3 }]);
+  expect(text.split("\n").length).toBeLessThan(30);
+  const theirs = { type: "FeatureCollection", name: "Mine", summary: "Theirs", plan: { order: 3 }, features: [
+    { type: "Feature", geometry: { type: "Polygon", coordinates: [] }, properties: { a: 1 } },
+    { type: "Feature", id: 7, bbox: [1, 2, 3, 4], extra: true, geometry: { type: "Point", coordinates: [24.12345678, 60, 55] }, properties: { title: "Pier", from: 12 } },
+    { type: "Feature", id: "x", geometry: { type: "Point", coordinates: [24, 61] }, properties: null },
+  ] };
+  const { wanderful: _, ...kept } = JSON.parse(writePlan(withPlace(readPlan(JSON.stringify(theirs)), place("n", 60, 24))));
+  expect(kept).toEqual({ ...theirs, features: [...theirs.features, { type: "Feature", id: "n", geometry: { type: "Point", coordinates: [24, 60] }, properties: { name: "N" } }] });
   for (const bad of ["", "[]", '{"a":1}', "null"]) expect(() => readPlan(bad)).toThrow();
 });
 
@@ -43,4 +48,16 @@ test("a proposal is a preview that says what it does not know", () => {
   for (const bad of ["", "null", "{}", '{"order":"a"}', '{"order":["zoo"]}']) expect(readProposal(plan, bad)).toBeUndefined();
   expect(wordsFor(plan, new Set(["b"])).text).toContain("b | B | 60, 26");
   expect(wordsFor(plan, new Set(["b"])).text).not.toContain("c | C");
+});
+
+test("broken legs count as no directions, and broken places are kept but not used", () => {
+  const leg = (more: object, coordinates: unknown) => ({ type: "Feature", geometry: { type: "LineString", coordinates }, properties: { leg: { from: "a", to: "b", mode: "foot", by: "x", ...more } } });
+  const file = (one: object) => readPlan(JSON.stringify({ ...JSON.parse(writePlan(three())), features: [...JSON.parse(writePlan(three())).features, one] }));
+  const good = [[24, 60], [26, 60]];
+  for (const one of [leg({ km: "5", min: 1 }, good), leg({}, good), leg({ km: 1, min: 1 }, [[null, null], ["x", 1]]), leg({ km: 1, min: 1 }, "x")]) {
+    expect(totalOf(file(one))).toBe("166.8 km in straight lines");
+    expect(file(one).legs[0]!.line).toBeUndefined();
+  }
+  expect(totalOf(file(leg({ km: 1, min: 2 }, good)))).toContain("1.00 km, 2 min");
+  expect(file({ type: "Feature", geometry: { type: "Point", coordinates: ["a", 1] }, properties: {} }).rest).toHaveLength(1);
 });

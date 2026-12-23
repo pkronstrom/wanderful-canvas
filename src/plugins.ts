@@ -15,6 +15,8 @@ const ID = /^[a-z][a-z0-9-]{1,40}$/;
 const MAX_CODE = 3_000_000;
 const MAX_ANSWER = 3_000_000;
 const MAX_KEPT = 300;
+/** Bigger answers are not remembered. */
+const MAX_KEEP = 200_000;
 
 const words = (value: unknown, what: string, most = 300): string => {
   if (typeof value !== "string" || !value.trim() || value.length > most) throw new UserError(`This plugin's ${what} is missing or too long.`);
@@ -39,8 +41,9 @@ function readManifest(text: string): Manifest {
   if (typeof raw.id !== "string" || !ID.test(raw.id)) throw new UserError("This plugin's id does not work.");
   const opens = Array.isArray(raw.opens) ? raw.opens.filter((one): one is string => typeof one === "string" && /^(\.[a-z0-9-]{1,20}){1,3}$/.test(one)) : [];
   // Those have a meaning of their own here.
-  if (!opens.length || opens.some((one) => /\.(md|markdown|html?|svg|pdf|png|jpe?g|gif|webp)$/.test(one))) throw new UserError("This plugin does not say which files it opens, or takes files that Wanderful opens itself.");
+  if (!opens.length || opens.some((one) => /\.(md|markdown|html?|svg|pdf|png|jpe?g|gif|webp|csv|tsv|tab|txt|env)$/.test(one))) throw new UserError("This plugin does not say which files it opens, or takes files that Wanderful opens itself.");
   const create = raw.create as Record<string, unknown> | undefined;
+  if (create && !opens.some((one) => String(create.name).toLowerCase().endsWith(one) && !String(create.name).includes("/"))) throw new UserError("This plugin makes files that it does not open.");
   return {
     id: raw.id, name: words(raw.name, "name", 60), version: words(raw.version, "version", 30), description: words(raw.description, "description"), opens,
     create: create && { label: words(create.label, "label", 40), name: words(create.name, "file name", 80), text: words(create.text, "first text", 5000) },
@@ -55,7 +58,7 @@ function readManifest(text: string): Manifest {
 function readPart(dir: string, name: string): string | undefined {
   let file: number;
   try {
-    file = openSync(join(dir, name), constants.O_RDONLY | constants.O_NOFOLLOW);
+    file = openSync(join(dir, name), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   } catch {
     return undefined;
   }
@@ -132,11 +135,12 @@ export class Plugins {
     rmSync(fresh, { recursive: true, force: true });
     mkdirSync(fresh, { mode: 0o700 });
     for (const [name, words] of [["plugin.json", text], ["main.js", script], ["main.css", style]] as const) writeFileSync(join(fresh, name), words, { mode: 0o600 });
-    rmSync(to, { recursive: true, force: true });
-    renameSync(fresh, to);
     const old = this.choices()[manifest.id];
     const same = (name: string) => JSON.stringify(before?.wants[name]) === JSON.stringify(manifest.wants[name]);
     this.keep(manifest.id, { enabled: !!before && old?.enabled === true, wants: Object.fromEntries(Object.entries(old?.wants ?? {}).filter(([name]) => before && manifest.wants[name] && same(name))) });
+    // What is allowed goes first, so newer code never runs with what was allowed to the older.
+    rmSync(to, { recursive: true, force: true });
+    renameSync(fresh, to);
     return this.list().find((one) => one.id === manifest.id)!;
   }
 
@@ -198,6 +202,7 @@ export class Plugins {
     if (had) return had;
     await this.turn(`${id} ${name}`, want.every);
     const answer = await get(url);
+    if ("json" in answer ? JSON.stringify(answer.json).length > MAX_KEEP : answer.data.length > MAX_KEEP) return answer;
     this.kept.set(at, answer);
     if (this.kept.size > MAX_KEPT) this.kept.delete(this.kept.keys().next().value!);
     return answer;

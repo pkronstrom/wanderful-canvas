@@ -79,7 +79,7 @@ function LinkBody({ item }: { item: Item }) {
   return (
     <>
       {video && (playing
-        ? <iframe src={`https://www.youtube-nocookie.com/embed/${video.id}?autoplay=1&start=${video.start}`} title="Video" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" referrerPolicy="strict-origin-when-cross-origin" sandbox="allow-scripts allow-same-origin allow-presentation allow-popups" />
+        ? <iframe src={`/video#${video.id},${Math.floor(Number(video.start) || 0)}`} title="Video" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" referrerPolicy="strict-origin-when-cross-origin" sandbox="allow-scripts allow-same-origin allow-presentation allow-popups" />
         : address
           ? <button className="play poster" onClick={() => setPlaying(true)} aria-label="Play from YouTube" title="Play from YouTube"><img src={address} alt="" draggable={false} /><span><Icon name="play" /></span></button>
           : <button className="play" onClick={() => setPlaying(true)}><Icon name="play" />Play from YouTube</button>)}
