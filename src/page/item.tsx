@@ -10,7 +10,7 @@ import { PluginCard, usePlugin } from "./plugin.tsx";
 import { isTable } from "./table.tsx";
 import { bytesOf } from "./api.ts";
 import { useCommands } from "./commands.ts";
-import { MoreButton } from "./menu.tsx";
+import { MoreButton, RemoveButton } from "./menu.tsx";
 import { TallHandle } from "./tall.tsx";
 import { AskButton, useAsking, useDraft } from "./exchange.tsx";
 import { canOpen, Found, isPdf, textRef, WholeText } from "./found.tsx";
@@ -336,6 +336,7 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, act
         {unsent && <span className="un" role="img" title="Changed. The agent hears of it with your next question" aria-label="Changed, not sent yet" />}
         <span className="hb">
           {!open && item.pinned && <Pin id={id} />}
+          <RemoveButton title={title} remove={() => act.removeItem(id)} />
           <MoreButton title={title} />
           {open && <AskButton title={title} on={asking} toggle={() => { toggle(); if (!active) act.select(id); }} />}
           <button className={`ib ${open ? "op" : ""}`} onClick={() => act.arrange([{ ...layout, id, open: !open }])} aria-expanded={open} aria-label={open ? "Collapse" : "Expand"} title={open ? "Collapse" : "Expand"}><Icon name="chev" /></button>

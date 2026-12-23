@@ -163,6 +163,7 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
       }
       if (what === "rewind" && item && method === "POST") return project.rewind(item, { questionId: text(body, "questionId"), question: text(body, "question"), items: list(body.items), named: list(body.named) });
       if (what === "others" && method === "GET") return project.others();
+      if (what === "name" && method === "POST") return projects.rename(id, text(body, "name"));
       if (what === "show-folder" && method === "POST") return showFolder(project.info.path);
       if (what === "git-known" && method === "POST") return project.gitKnown();
       if (what === "place" && method === "POST") return projects.setPlace(id, placeOf(text(body, "place")));

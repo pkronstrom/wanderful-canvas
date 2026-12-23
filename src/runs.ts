@@ -955,6 +955,11 @@ export class Project {
     await this.inLine(() => this.boxes.recover(id));
   }
 
+  setName(name: string): void {
+    this.info = { ...this.info, name };
+    this.tell({ type: "snapshot", ...this.snapshot() });
+  }
+
   /** Moves the canvas's files. `store` remembers the place in the list of projects. */
   async setPlace(place: Place, store: () => Promise<unknown>): Promise<void> {
     await this.inLine(async () => {

@@ -77,3 +77,15 @@ test("projects from before are contained, and stay as they were chosen", async (
   expect((await projects.add(path)).place).toBe("contained");
   expect(basename((await projects.look(path) as { path: string }).path)).toBe("chosen");
 });
+
+test("a project can be called something else, and its folder keeps its name", async () => {
+  const path = folder("Canvas 2026-12-23");
+  const { id } = await projects.add(path, "contained");
+  await projects.rename(id, "  Lapland   in winter ");
+  expect((await projects.get(id)).info.name).toBe("Lapland in winter");
+  expect((await projects.list()).find((one) => one.id === id)?.name).toBe("Lapland in winter");
+  // Opening the folder again does not bring the old name back.
+  expect((await projects.add(path)).name).toBe("Lapland in winter");
+  expect(basename((await projects.get(id)).info.path)).toBe("Canvas 2026-12-23");
+  await expect(projects.rename(id, "  ")).rejects.toThrow(UserError);
+});

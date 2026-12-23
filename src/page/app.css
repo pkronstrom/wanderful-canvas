@@ -41,7 +41,7 @@ input{height:30px;min-width:0;border:1px solid var(--line);background:var(--fiel
 .ans{font-size:calc(14.5px*var(--text));line-height:1.55;overflow-wrap:anywhere}.ans>:first-child{margin-top:0}.ans p,.ans ul,.ans ol,.ans pre,.ans table,.ans blockquote{margin:0 0 10px}
 .ans h1,.ans h2,.ans h3,.ans h4{font-size:calc(14.5px*var(--text));line-height:1.35;margin:18px 0 5px}.ans h1{font-size:calc(18px*var(--text))}.ans h2{font-size:calc(16px*var(--text))}
 .ans ul,.ans ol{padding-left:22px}.ans blockquote{padding-left:12px;border-left:2px solid var(--line);color:var(--mut)}
-.ans table{border-collapse:collapse;display:block;overflow-x:auto;font-size:calc(13px*var(--text))}.ans th,.ans td{text-align:left;padding:5px 10px 5px 0;border-bottom:1px solid var(--line)}
+.ans table{border-collapse:collapse;display:block;overflow-x:auto;font-size:calc(13px*var(--text))}/* "anywhere" would let a column shrink to one letter. Whole words, and a wide table scrolls. */.ans th,.ans td{text-align:left;vertical-align:top;overflow-wrap:break-word;padding:5px 10px 5px 0;border-bottom:1px solid var(--line)}
 .ans img{display:block;max-width:100%;max-height:460px;margin:4px 0;border-radius:3px}.ans [data-picture] small{color:var(--mut)}
 .ans :not(pre)>code{background:var(--soft2);padding:1px 4px;border-radius:3px}
 pre{margin:0;padding:8px 10px;background:var(--soft2);border-radius:3px;overflow:auto;max-height:320px;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -273,7 +273,7 @@ button,.stage{-webkit-tap-highlight-color:transparent}button{touch-action:manipu
 @media(pointer:coarse){.pa input,.ps form input{height:40px}}
 .binned{overflow:auto;min-height:0}.binned section>div{display:flex;align-items:center;gap:8px;padding:4px 0}.binned section span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ps.sheet>.acts{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.ps.sheet>.acts span{flex:1 1 220px}.ps.sheet>section>label{display:flex;align-items:center;gap:8px;padding:4px 0}.ps.sheet>section>label>span{flex:1}.ps.sheet>section select{max-width:60%}
 .cm [role=group]+[role=group]{margin-top:4px;padding-top:4px;border-top:1px solid var(--hair)}.more .i{stroke-width:2.4;stroke-linecap:round}.ps.sheet>section>small{display:block}
-.node.on .hd .more{width:22px;opacity:1;margin:0}@media(pointer:coarse){.node.on .hd .more{width:36px}}
+.node.on .hd :is(.more,.rm){width:22px;opacity:1;margin:0}@media(pointer:coarse){.node.on .hd .more{width:36px}}
 .med .sum .ans{font-size:inherit;line-height:1.45}.med .sum .ans p{margin:0}
 
 /* Hidden. The canvas and the paper behind words are one colour, so a line can pass behind them. */
@@ -292,7 +292,7 @@ button,.stage{-webkit-tap-highlight-color:transparent}button{touch-action:manipu
 [data-theme=hidden] .edges circle{display:none}[data-theme=hidden] .edges .lit .turn{display:block;fill:var(--sea);stroke:var(--bc,var(--deep));stroke-width:calc(2px*var(--far,1))}
 [data-theme=hidden] .edges .loose{stroke:var(--deep)}[data-theme=hidden] .port{background:var(--deep);border-color:var(--sea)}
 /* Leave room for the last button and the resize handle even on a one-line box. */
-[data-theme=hidden] .port:after{left:-1px;right:-23px}
+.port:after{left:-1px;right:-22px}
 
 /* Keep the buttons in the tab order, but let a first tap reach the content. Drafts have no chosen state. */
 [data-theme=hidden] .node:where(:has(>.qa)){z-index:2}
@@ -362,3 +362,6 @@ button,.stage{-webkit-tap-highlight-color:transparent}button{touch-action:manipu
 [data-theme=hidden] .rowb{background:none;border-color:transparent;box-shadow:none}[data-theme=hidden] .rowb:hover{background:var(--soft)}
 /* A field of its own just below the box, so the outline of the box stays whole. */
 [data-theme=hidden] .node>.qa{top:calc(100% + 9px);border:1px solid var(--line);border-radius:8px;box-shadow:0 2px 8px #00000014;overflow:hidden}[data-theme=hidden] .node>.qa:focus-within{border-color:color-mix(in srgb,var(--deep) 45%,var(--line))}[data-theme=hidden] .node>.qa .cp,[data-theme=hidden] .node>.qa textarea{background:none}
+/* The keyboard still finds the dot when the pointer is not near it. */
+.port.away:not(:focus-visible){opacity:0;pointer-events:none}
+#bar .pname{max-width:calc(100% + 6px);padding:0 6px;margin-left:-6px;font-weight:inherit;overflow:hidden;text-overflow:ellipsis;border-radius:3px}#bar b .ren{width:min(320px,100%);color:var(--ink)}

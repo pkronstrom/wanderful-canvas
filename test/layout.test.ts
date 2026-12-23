@@ -1,3 +1,4 @@
+import { dotAt } from "../src/page/edge-dot.tsx";
 import { expect, test } from "bun:test";
 import { align, allOnGrid, around, spread, holds, within, type Box, beside, inBand, nearest, organize, place, type Rect, settle, shift, route, snapped } from "../src/page/layout.ts";
 
@@ -179,4 +180,14 @@ test("aligning and spacing keep the order, and never put boxes on each other", (
   expect([...down.values()].map(({ y }) => y)).toEqual([0, 120, 240]);
   const tight = spread(new Map([...boxes].map(([id, box]) => [id, { ...box, x: 0, y: box.y / 10 }])), "y");
   expect([overlaps(left), overlaps(top), overlaps(tight)]).toEqual([false, false, false]);
+});
+
+test("the dot is on the edge beside the pointer, in the middle when that is near, and gone when the pointer is far", () => {
+  const rect = { x: 100, y: 0, w: 300, h: 1000 };
+  expect(dotAt(rect, { x: 395, y: 200 }, 1)).toBe(200);
+  expect(dotAt(rect, { x: 410, y: 515 }, 1)).toBe(500);
+  expect([dotAt(rect, { x: 250, y: 200 }, 1), dotAt(rect, { x: 440, y: 200 }, 1), dotAt(rect, { x: 400, y: 1010 }, 1)]).toEqual([undefined, undefined, undefined]);
+  // Not over the corners, and as near on the screen when the map is far away.
+  expect(dotAt(rect, { x: 400, y: 998 }, 1)).toBe(974);
+  expect(dotAt(rect, { x: 440, y: 200 }, 0.5)).toBe(200);
 });

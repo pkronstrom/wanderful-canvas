@@ -104,6 +104,15 @@ export class Projects {
   }
 
   /** Changes whether a canvas is right in its folder or kept apart in it. */
+  /** What it is called here. Its folder keeps its own name. */
+  async rename(id: string, wanted: string): Promise<void> {
+    const name = wanted.trim().replace(/\s+/g, " ").slice(0, 120);
+    if (!name) throw new UserError("Give it a name.");
+    const project = await this.get(id);
+    await this.db.setName(id, name);
+    project.setName(name);
+  }
+
   async setPlace(id: string, place: Place): Promise<void> {
     await (await this.get(id)).setPlace(place, () => this.db.setPlace(id, place));
   }

@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { TOUCH } from "./look.ts";
 import { Icon } from "./parts.tsx";
 
 export type Choice = { label: string; icon?: Parameters<typeof Icon>[0]["name"]; run: () => void };
@@ -53,4 +54,9 @@ export const MoreButton = ({ title }: { title: string }) => (
     const { left, bottom } = event.currentTarget.getBoundingClientRect();
     event.currentTarget.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: left, clientY: bottom + 4 }));
   }}><Icon name="more" /></button>
+);
+
+/** Off the map with one click. It can be undone and is in the bin. On a phone the row is too short, so there it is only in the menu. */
+export const RemoveButton = ({ title, remove }: { title: string; remove: () => void }) => !TOUCH && (
+  <button className="ib pen rm" aria-label={`Remove ${title}`} title="Remove" onClick={remove}><Icon name="trash" /></button>
 );

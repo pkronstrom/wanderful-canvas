@@ -14,6 +14,7 @@ import { Icon } from "./parts.tsx";
 import { makeOf, type Piece, piecesOf } from "./incoming.ts";
 import { isSketch, newSketch } from "./sketch.tsx";
 import { PluginsContext } from "./plugin.tsx";
+import { EdgeDot } from "./edge-dot.tsx";
 import { canOpen } from "./found.tsx";
 import { FromFolder } from "./place.tsx";
 import { textChoice } from "./found.tsx";
@@ -727,7 +728,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     const start = { x: event.clientX, y: event.clientY };
     if (target.closest(".port") && port) {
       const rect = latest.current.get(port.id)!;
-      return setDrag({ type: "link", id: port.id, exchange: port.exchange, ...start, from: { x: rect.x + rect.w, y: rect.y + rect.h / 2 } });
+      return setDrag({ type: "link", id: port.id, exchange: port.exchange, ...start, from: { x: rect.x + rect.w, y: at(event).y } });
     }
     const area = target.closest<HTMLElement>("[data-frame]");
     const from = area && areas.get(area.dataset.frame!);
@@ -1077,7 +1078,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
           return <BlankNode key={`${blank.id} ${closings}`} {...partsOf(blank)} x={rect.x} y={rect.y} hidden={!sizes.has(blank.id)} enlarge={() => setLarge(blank.id)} />;
         })}
         {port && portRect && (
-          <button className="port" style={{ left: portRect.x + portRect.w, top: portRect.y + portRect.h / 2 }} onClick={() => (port.exchange ? addBlank(port.exchange) : addBlank(undefined, { x: portRect.x + portRect.w + 110, y: portRect.y }, withChosen(port.id)))}
+          <EdgeDot key={port.id} rect={portRect} at={at} zoom={() => cam.current.z} onClick={() => (port.exchange ? addBlank(port.exchange) : addBlank(undefined, { x: portRect.x + portRect.w + 110, y: portRect.y }, withChosen(port.id)))}
             title={port.exchange ? "Branch from the latest answer. Drag to choose the place" : "Ask about this. Drag to a conversation to attach it"} aria-label={!port.exchange ? "Ask about this" : `Branch from “${state.exchanges.find((item) => item.id === port.exchange)?.question.slice(0, 60)}”`} />
         )}
       </div>

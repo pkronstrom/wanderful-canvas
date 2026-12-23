@@ -522,7 +522,7 @@ export function ProjectView({ id }: { id: string }) {
       <PluginsContext value={plugins}><DueContext value={due}><ReaderContext value={shownNote?.id}>
       <div className="page">
         <header id="bar">
-          <a href="#">Projects</a><Icon name="chev" /><b title={state.project.path}>{state.project.name}</b>
+          <a href="#">Projects</a><Icon name="chev" /><ProjectName name={state.project.name} path={state.project.path} rename={(name) => void post(`projects/${id}/name`, { name }).catch(fail)} />
           {tabs.length < 2 && <button className="nwt" onClick={() => void addTab()} title="New canvas in this project"><Icon name="plus" /><span className="wide">New canvas</span></button>}
           {asking.length > 0 && <button className="asks" onClick={() => act.select(asking[0]!.id)}>{asking.length === 1 ? "1 needs your answer" : `${asking.length} need your answer`}</button>}
           <button className="cog" onClick={() => { setMenu(false); setJump(true); }} aria-label="Go to a box" title={`Go to a box (${/Mac/.test(navigator.platform) ? "⌘" : "Ctrl+"}K)`}><Icon name="search" /></button>
@@ -617,4 +617,22 @@ function TextSize({ look, setLook }: { look: Look; setLook: (look: Look) => void
     return <button className="chip" disabled={text === undefined} onClick={() => setLook({ ...look, text: text! })} aria-label={label} title={`${label}, now ${Math.round(look.text * 100)}%`}>{sign}</button>;
   };
   return <span className="size">{step(false, "Smaller text", "A−")}{step(true, "Larger text", "A+")}</span>;
+}
+
+/** The name of the project, and a click to change it. Only the name here: the folder keeps its own. */
+function ProjectName({ name, path, rename }: { name: string; path: string; rename(name: string): void }) {
+  const [naming, setNaming] = useState(false);
+  const done = (wanted: string) => {
+    setNaming(false);
+    if (wanted.trim() && wanted.trim() !== name) rename(wanted);
+  };
+  if (!naming) return <b><button className="pname" title={`${path}\nClick to rename`} aria-label={`Rename ${name}`} onClick={() => setNaming(true)}>{name}</button></b>;
+  return (
+    <b><input className="ren" name="project" aria-label="Name of the project" defaultValue={name} autoFocus onFocus={(event) => event.target.select()} onBlur={(event) => done(event.target.value)}
+      onKeyDown={(event) => {
+        event.stopPropagation();
+        if (event.key === "Enter") event.currentTarget.blur();
+        if (event.key === "Escape") setNaming(false);
+      }} /></b>
+  );
 }

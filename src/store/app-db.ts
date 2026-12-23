@@ -45,6 +45,10 @@ export class AppDb {
     return this.db.run("UPDATE project SET place = ? WHERE id = ?", place, id);
   }
 
+  setName(id: string, name: string) {
+    return this.db.run("UPDATE project SET name = ? WHERE id = ?", name, id);
+  }
+
   /** The project for a folder (a real path), added on first use. `place` counts only then. */
   async projectAt(path: string, place: Place): Promise<ProjectInfo> {
     await this.db.run(

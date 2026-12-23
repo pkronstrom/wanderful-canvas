@@ -4,7 +4,7 @@ import type { ConversationInfo, Exchange, NodeLayout } from "../shared.ts";
 import { useCommands } from "./commands.ts";
 import { AskButton, Composer, ExchangeView, useAsking, useDraft, useFollow, useNamed } from "./exchange.tsx";
 import { Attached, ItemsContext, Private, Pin, useDue } from "./item.tsx";
-import { MoreButton } from "./menu.tsx";
+import { MoreButton, RemoveButton } from "./menu.tsx";
 import { nameOf, statusOf } from "./model.ts";
 import { Icon, Markdown } from "./parts.tsx";
 import { TallHandle, USUAL } from "./tall.tsx";
@@ -107,6 +107,7 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
         {open && conversation.mode !== "ask" && <button className="md" onClick={() => setSetting(true)} title={`${MODE_SAYS[conversation.mode]} Click to change`} aria-label={`${MODE_SAYS[conversation.mode]} Change`}>{conversation.mode}</button>}
         <span className="hb">
           {!open && conversation.pinned && <Pin id={id} />}
+          <RemoveButton title={title} remove={() => act.remove(id)} />
           <MoreButton title={title} />
           {open && <AskButton title={title} on={asking} toggle={() => { toggle(); if (!active) act.select(id); }} />}
           <button className={`ib ${open ? "op" : ""}`} onClick={() => act.arrange([{ ...layout, id, open: !open }])} aria-expanded={open} aria-label={open ? "Collapse" : "Expand"} title={open ? "Collapse" : "Expand"}><Icon name="chev" /></button>
