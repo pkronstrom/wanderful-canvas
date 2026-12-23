@@ -85,6 +85,7 @@ test("a name that the user gave stays, and a summary from before there were titl
 
 test("a title is read with or without marks, and a missing or endless one is left out", () => {
   expect(readSummary("# Coast route.\n\nIt is `40 km` shorter.\n**Open:** Which hut?")).toEqual({ title: "Coast route", text: "It is `40 km` shorter. **Open:** Which hut?" });
+  expect(readSummary("# Hut\n- One\n  goes on\n* Two\n3. Three\n\n- **Open:** Which?\n- Five\n- Six")).toEqual({ title: "Hut", text: "- One goes on\n- Two\n- Three\n- **Open:** Which?\n- Five" });
   expect(readSummary("Only words")).toEqual({ title: "", text: "Only words" });
   expect(readSummary(`# ${"long ".repeat(20)}\nWords`)).toEqual({ title: "", text: "Words" });
 });

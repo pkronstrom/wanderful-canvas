@@ -14,7 +14,7 @@ import { Icon } from "./parts.tsx";
 import { makeOf, type Piece, piecesOf } from "./incoming.ts";
 import { isSketch, newSketch } from "./sketch.tsx";
 import { PluginsContext } from "./plugin.tsx";
-import { isPage } from "./web.tsx";
+import { canOpen } from "./found.tsx";
 import { FromFolder } from "./place.tsx";
 import { textChoice } from "./found.tsx";
 import { DueContext, ITEM_WIDTH, ItemNode, PickFiles } from "./item.tsx";
@@ -625,7 +625,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     if (item) {
       const to = conversations.find((one) => one.id === lastConversation.current);
       return choose(item.title, [
-        (item.kind === "note" || isSketch(item) || isPage(item)) && { label: "Open full screen", icon: "full", run: () => act.openReader(id) },
+        canOpen(item) && { label: "Open full screen", icon: "full", run: () => act.openReader(id) },
         item.kind === "link" && { label: "Open link", icon: "full", run: () => void window.open(item.text, "_blank", "noopener,noreferrer") },
         fold, size,
       ], [

@@ -136,7 +136,7 @@ mark{background:color-mix(in srgb,var(--bc,var(--mag)) 9%,transparent);color:inh
 [data-theme=minimal] .go:not(.stop){background:none;color:var(--off)}[data-theme=minimal] .go:hover:not(:disabled){background:var(--soft)}[data-theme=minimal] .go:not(.stop,:disabled){color:var(--mag)}
 [data-theme=minimal] .edges path{stroke:var(--bc,var(--wire))}[data-theme=minimal] .edges .loose{stroke:var(--mag)}[data-theme=minimal] .edges circle{display:none}[data-theme=minimal] .edges .lit .turn{display:block;fill:var(--paper);stroke:var(--bc,var(--mag));stroke-width:calc(2px*var(--far,1));r:calc(4px*var(--far,1))}
 [data-theme=minimal] .port:not(:hover,:focus-visible){background:var(--mut)}
-[data-theme=minimal] .tools{background:none;border-color:transparent;color:var(--mut)}[data-theme=minimal] .tools button span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+[data-theme=minimal] .tools{background:none;border-color:transparent;color:var(--mut)}[data-theme=hidden] .tools button span,[data-theme=minimal] .tools button span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 @media(hover:hover){[data-theme=minimal] .node:not(:hover,.on,:focus-within) :is(.ib,.rz){opacity:0}}
 /* Asking comes forward with the box that is pointed at or chosen. */
 @media(hover:hover){.node:not(:hover,.on,:focus-within) .ask{opacity:0}}@media(hover:none){.node:not(.on) .ask{visibility:hidden}}
@@ -303,7 +303,7 @@ button,.stage{-webkit-tap-highlight-color:transparent}button{touch-action:manipu
 [data-theme=hidden] .hd>.i{display:none}
 [data-theme=hidden] .hd .nt{min-width:32px;font-size:calc(13px*var(--text))}
 [data-theme=hidden] .node .hd .ib{width:var(--button);height:var(--button);margin:0;display:grid;visibility:inherit}
-[data-theme=hidden] .node .hd .ib:not(.pn1),[data-theme=hidden] .node>.rz,[data-theme=hidden] .node .bh{opacity:var(--show);pointer-events:var(--hit)}
+[data-theme=hidden] .node .hd .ib,[data-theme=hidden] .node>.rz,[data-theme=hidden] .node .bh{opacity:var(--show);pointer-events:var(--hit)}
 [data-theme=hidden] .node .hd .ib:is(:focus-visible,.act){color:var(--deep);background:var(--soft)}
 [data-theme=hidden] .node>.rz{right:-3px;bottom:-3px;color:var(--ink);z-index:2}
 [data-theme=hidden] .node>.rz:after{background:var(--paper);box-shadow:0 0 0 2px var(--paper)}
@@ -316,8 +316,8 @@ button,.stage{-webkit-tap-highlight-color:transparent}button{touch-action:manipu
   &>.hd:before{content:"";position:absolute;inset:0;z-index:-1;background:var(--paper);box-shadow:0 1px 4px #0003;border-radius:inherit;opacity:var(--show)}
   &>.hd .nt{display:grid;place-items:center;flex:none;width:var(--button);height:var(--button);min-width:0;font-size:0;opacity:var(--show)}
   &>.hd .nt:before{content:"";width:10px;height:15px;background:radial-gradient(circle,var(--mut) 1.3px,transparent 1.5px) 0 0/5px 5px}
-  &>.hd :is(.pn1,.pv,.un){order:1;pointer-events:auto;box-shadow:0 0 0 4px var(--paper);border-radius:3px}
-  &>.hd :is(.pn1,.pv){background:var(--paper);color:var(--ink)}
+  &>.hd :is(.pv,.un){order:1;pointer-events:auto;box-shadow:0 0 0 4px var(--paper);border-radius:3px}
+  &>.hd .pv{background:var(--paper);color:var(--ink)}
   &>.hd .pv{margin:0 6px}
   &:has(>.ibody>:is(img,.web,.pl)):not(:has(>.sug,[role=alert]))>.hd{top:4px;bottom:auto}
 }
@@ -343,3 +343,9 @@ button,.stage{-webkit-tap-highlight-color:transparent}button{touch-action:manipu
 [data-theme=hidden] .node>.qa .cp{border:0;padding-right:6px}
 [data-theme=hidden] .node>.qa .att{max-height:130px;overflow:auto}
 @media(prefers-reduced-motion:reduce){[data-theme=hidden] .spin{animation:none}[data-theme=hidden] :is(.i,.port){transition:none}}
+/* A collapsed box is mostly its title. Its buttons lie over the end of it, so that nothing moves when they come. */
+.hb{display:contents}.low>.hd{position:relative}
+.low>.hd .nt{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere;line-height:1.3}
+.low>.hd .hb{position:absolute;right:3px;top:3px;display:flex;background:var(--paper);box-shadow:-6px 0 6px var(--paper);opacity:0;pointer-events:none}
+.low>.hd .hb .pen{display:grid;width:24px;opacity:1;margin:0}.low:has(>.hd :focus-visible)>.hd .hb{opacity:1;pointer-events:auto}@media(hover:hover){.low:hover>.hd .hb{opacity:1;pointer-events:auto}}@media(hover:none){.low.on>.hd .hb{opacity:1;pointer-events:auto}}@media(pointer:coarse){.low>.hd .hb .pen{width:36px}}
+.med .sum .ans ul{margin:0;padding-left:14px}.med .sum .ans li{margin:0 0 2px}.med .sum{margin-bottom:3px}

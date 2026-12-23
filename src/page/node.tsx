@@ -88,7 +88,7 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
   const statusLine = <span className={`ns ${status.kind}`}>{status.kind === "working" && <i className="spin" />}{status.label}</span>;
   return (
     <section ref={root}
-      className={`node ${active ? "on" : ""} ${lit ? "lit" : ""}`} data-node={id} data-branch={conversation.from ? "" : undefined} tabIndex={-1} aria-label={`${title}. ${status.label}`} aria-current={active || undefined}
+      className={`node ${open ? "" : "low"} ${active ? "on" : ""} ${lit ? "lit" : ""}`} data-node={id} data-branch={conversation.from ? "" : undefined} tabIndex={-1} aria-label={`${title}. ${status.label}`} aria-current={active || undefined}
       style={{ left: x, top: y, width: (open ? layout?.w : layout?.lowW) ?? WIDTH, height: open ? layout?.h : layout?.lowH, maxHeight: open && !layout?.h ? 430 : undefined, visibility: hidden ? "hidden" : undefined, ["--bc" as string]: hue }}
     >
       <header className="hd" data-drag={id} onDoubleClick={() => !renaming && act.openReader(id)}>
@@ -100,14 +100,17 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
         ) : (
           <button className="nt" data-node-title={id} title={title} onClick={() => act.select(id)}>{title}</button>
         )}
-        {conversation.pinned && <Pin id={id} />}
+        {open && conversation.pinned && <Pin id={id} />}
         {conversation.private && <Private />}
         {open && statusLine}
-        {conversation.mode !== "ask" && <button className="md" onClick={() => setSetting(true)} title={`${MODE_SAYS[conversation.mode]} Click to change`} aria-label={`${MODE_SAYS[conversation.mode]} Change`}>{conversation.mode}</button>}
-        <MoreButton title={title} />
-        <AskButton title={title} on={asking} toggle={() => { toggle(); if (!active) act.select(id); }} />
-        <button className={`ib ${open ? "op" : ""}`} onClick={() => act.arrange([{ ...layout, id, open: !open }])} aria-expanded={open} aria-label={open ? "Collapse" : "Expand"} title={open ? "Collapse" : "Expand"}><Icon name="chev" /></button>
-        <button className="ib" onClick={() => act.openReader(id)} aria-label={`Open ${title} full screen`} title="Open full screen"><Icon name="full" /></button>
+        {open && conversation.mode !== "ask" && <button className="md" onClick={() => setSetting(true)} title={`${MODE_SAYS[conversation.mode]} Click to change`} aria-label={`${MODE_SAYS[conversation.mode]} Change`}>{conversation.mode}</button>}
+        <span className="hb">
+          {!open && conversation.pinned && <Pin id={id} />}
+          <MoreButton title={title} />
+          {open && <AskButton title={title} on={asking} toggle={() => { toggle(); if (!active) act.select(id); }} />}
+          <button className={`ib ${open ? "op" : ""}`} onClick={() => act.arrange([{ ...layout, id, open: !open }])} aria-expanded={open} aria-label={open ? "Collapse" : "Expand"} title={open ? "Collapse" : "Expand"}><Icon name="chev" /></button>
+          {open && <button className="ib" onClick={() => act.openReader(id)} aria-label={`Open ${title} full screen`} title="Open full screen"><Icon name="full" /></button>}
+        </span>
       </header>
       {setting && <NodeSettings name={title} conversation={conversation} close={closeSettings} />}
       {open ? (
@@ -129,7 +132,7 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
         </>
       ) : (
         <>
-          <div className={`med ${layout?.lowH ? "sized" : ""}`} data-drag={id} onDoubleClick={expand}><Glimpse last={exchanges.at(-1)} title={title} summary={conversation.summary} />{(hiddenTheme || !asking || busy) && statusLine}</div>
+          <div className={`med ${layout?.lowH ? "sized" : ""}`} data-drag={id} onDoubleClick={expand}><Glimpse last={exchanges.at(-1)} title={title} summary={conversation.summary} />{(hiddenTheme || !asking || busy) && <>{statusLine}{conversation.mode !== "ask" && <span className="ns" title={MODE_SAYS[conversation.mode]}> · {conversation.mode}</span>}</>}</div>
           {asking && composer(expand)}
           <div className="rz" data-size={id} />
         </>
