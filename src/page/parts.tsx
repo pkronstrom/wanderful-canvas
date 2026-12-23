@@ -155,7 +155,7 @@ export function ToolCall({ tool, decide, busy }: { tool: Tool; decide: Decide; b
 /** What "Always allow" can cover. The server worked these out, and gets back only which one was taken. */
 const Always = ({ offers, busy, pick }: { offers: AlwaysOffer[]; busy: boolean; pick(id: AlwaysOffer["id"]): void }) => (
   <div className="always" role="group" aria-label="Always allow">
-    <p>It then runs without a question in this project, in every conversation, and can change files only in the project folder, among temporary files and in the caches of build tools. You can take it back in the settings, under Allowed commands.</p>
+    <p>It then runs without a question in this project, in every conversation, and can change files only in the project folder, among temporary files and in the caches of build tools. You can take it back in Settings, under Commands. Options after it that are not known to be harmless still ask.</p>
     {offers.map((offer) => (
       <button className="chip" key={offer.id} disabled={busy} onClick={() => pick(offer.id)}><span>{offer.says}</span>{offer.covers.map((one, at) => <code key={at}>{one}</code>)}</button>
     ))}
