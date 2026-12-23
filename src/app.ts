@@ -9,6 +9,7 @@ import { type Page, serve } from "./server.ts";
 import { AppDb } from "./store/app-db.ts";
 import { appDir, privateDir } from "./store/paths.ts";
 import { realPath } from "./tools/rules.ts";
+import { ownPorts } from "./tools/sandbox.ts";
 
 const PORT = 4747;
 type Running = { port: number; secret: string; pid?: number };
@@ -100,6 +101,10 @@ export async function start(page: Page, prepare?: (access: ModelAccess, db: AppD
   } catch {
     server = listen(0); // the usual port is taken
   }
+  ownPorts.add(server.port!);
+  // An address without a port means 443, which cannot be closed without closing the web.
+  const also = Number(/:(\d+)$/.exec(process.env.WANDERFUL_ALSO ?? "")?.[1]);
+  if (also) ownPorts.add(also);
   const running = { port: server.port!, secret, pid: process.pid };
   writeFileSync(file, JSON.stringify(running), { mode: 0o600 });
   chmodSync(file, 0o600);
