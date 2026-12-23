@@ -298,6 +298,22 @@ test.if(mac)("what a rule allows is limited like in Auto, and asks once the limi
   await p.ended();
 });
 
+test.if(mac)("when the limits are gone after the gate let it through, it does not run", async () => {
+  addAllowed([rule(["mkdir", "made"])]);
+  p = await openProject(base);
+  // Another system, but only for what builds the command that runs.
+  const real = Object.getOwnPropertyDescriptor(process, "platform")!;
+  Object.defineProperty(process, "platform", { configurable: true, get: () => (/tools.bash\.js/.test(new Error().stack ?? "") ? "linux" : "darwin") });
+  try {
+    await p.do(["bash", { command: "mkdir made" }]);
+    await p.ended();
+  } finally {
+    Object.defineProperty(process, "platform", real);
+  }
+  expect(p.tools()[0]).toMatchObject({ state: "failed", output: expect.stringContaining("could not be limited") });
+  expect(existsSync(join(root, "made"))).toBe(false);
+});
+
 test.if(mac)("no Always for what always asks or cannot be read, and a broken file is said in the question", async () => {
   p = await openProject(base);
   for (const command of ["rm x", "touch $HOME", "touch x > y"]) {

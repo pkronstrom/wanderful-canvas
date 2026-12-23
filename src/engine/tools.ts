@@ -287,10 +287,12 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
     { ...inGuard(createEditTool()), executionMode: "sequential" as const },
     {
       ...createBashTool({
-        prepare: (execution, api) => {
+        prepare: async (execution, api, context) => {
           const { command } = execution;
-          // What the user did not see runs with limits. The bookkeeping before it needs none.
-          const runs = host.autos.has(api.taskId) ? confined(root, command, host.hidden(api.conversationId).paths, undefined, host.boxFiles()) : undefined;
+          // What the user did not see runs with limits, also when we were restarted in between. The bookkeeping before it needs none.
+          const byItself = host.autos.has(api.taskId) || (await api.memo<string>(AUTO, context)) !== undefined;
+          const runs = byItself ? confined(root, command, host.hidden(api.conversationId).paths, undefined, host.boxFiles()) : command;
+          if (runs === undefined) throw new Error("Not run, because it could not be limited to the project folder.");
           execution.command = host.leftovers.wrap(String(api.taskId), command, runs);
         },
       }),
