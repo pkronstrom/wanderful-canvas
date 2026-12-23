@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { ServedModelState } from "../shared.ts";
 import { get, messageOf, post } from "./api.ts";
 
-const NOW: Record<ServedModelState["now"], string> = { off: "Starts when you ask it something", starting: "Starting", running: "Running", other: "Running. Wanderful did not start it, and does not stop it" };
+const NOW: Record<ServedModelState["now"], string> = { off: "Starts when you ask it something", starting: "Starting", running: "Running", other: "Another server offers it. Wanderful did not start that one, and does not stop it" };
 
 /** The models that one plugin gives, and which of them runs. `on`: changes when what is allowed changes. */
 export function ServedModels({ plugin, on }: { plugin: string; on: string }) {
