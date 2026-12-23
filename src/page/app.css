@@ -369,3 +369,5 @@ button,.stage{-webkit-tap-highlight-color:transparent}button{touch-action:manipu
 /* The keyboard still finds the dot when the pointer is not near it. */
 .port.away:not(:focus-visible){opacity:0;pointer-events:none}
 #bar .pname{max-width:calc(100% + 6px);padding:0 6px;margin-left:-6px;font-weight:inherit;overflow:hidden;text-overflow:ellipsis;border-radius:3px}#bar b .ren{width:min(320px,100%);color:var(--ink)}
+/* The room of the scrollbar is kept free, so words do not wrap in another way when it comes or goes, and a box can be fitted to them. */
+.node :is(.sc,.nv),.node .ibody[data-whole]:not(:has(>.nv)){scrollbar-gutter:stable}

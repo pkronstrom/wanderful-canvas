@@ -7,7 +7,7 @@ import { Attached, ItemsContext, Private, Pin, useDue } from "./item.tsx";
 import { MoreButton, RemoveButton } from "./menu.tsx";
 import { nameOf, statusOf } from "./model.ts";
 import { Icon, Markdown } from "./parts.tsx";
-import { TallHandle, USUAL } from "./tall.tsx";
+import { TallHandle, USUAL, whole } from "./tall.tsx";
 
 export const WIDTH = 330;
 export type Blank = { id: string; from?: string; label: string; at?: { x: number; y: number }; items?: string[]; quote?: string; edit?: boolean };
@@ -118,7 +118,7 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
       {setting && !viewing && <NodeSettings name={title} conversation={conversation} close={closeSettings} />}
       {open ? (
         <>
-          <div className="sc" ref={box} onScroll={onScroll}>
+          <div className="sc" {...whole()} ref={box} onScroll={onScroll}>
             {origin && <div className="acts brs"><button className="chip br" title={`Go to “${nameOf(origin)}”, where this branched off`} onClick={() => act.select(origin.id)}><Icon name="back" />{nameOf(origin)}</button></div>}
             {exchanges.length === 0 && <p className="empty">Ask something about this project. The agent can read its files. It asks you before it changes a file or runs a command.</p>}
             {exchanges.map((item, index) => {

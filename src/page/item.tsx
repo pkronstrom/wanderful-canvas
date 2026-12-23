@@ -11,7 +11,7 @@ import { isTable } from "./table.tsx";
 import { bytesOf } from "./api.ts";
 import { useCommands, useViewing } from "./commands.ts";
 import { MoreButton, RemoveButton } from "./menu.tsx";
-import { TallHandle } from "./tall.tsx";
+import { TallHandle, whole } from "./tall.tsx";
 import { AskButton, useAsking, useDraft } from "./exchange.tsx";
 import { canOpen, Found, isPdf, textRef, WholeText } from "./found.tsx";
 import { videoOf } from "../video.ts";
@@ -59,7 +59,7 @@ function useFile(file: FileRef | undefined): { address?: string; failed: boolean
 function Picture({ item }: { item: Item }) {
   const { address, failed } = useFile(item.small ?? item.file);
   if (failed) return <p className="what">This picture could not be loaded.</p>;
-  return address ? <img src={address} alt={item.title} draggable={false} /> : <p className="what">Loading…</p>;
+  return address ? <img {...whole()} src={address} alt={item.title} draggable={false} /> : <p className="what">Loading…</p>;
 }
 
 function FileBody({ item }: { item: Item }) {
@@ -217,8 +217,8 @@ function NoteBody({ item, focus, large = false }: { item: Item; focus: boolean; 
   return (
     <>
       {theirs && <p className="what" role="alert">The same lines were changed somewhere else while you were writing. <button className="lk" onClick={() => choose(theirs, "one")}>Keep mine</button> <button className="lk" onClick={() => choose(theirs, "other")}>Use the other</button></p>}
-      {viewing ? <div className="nv">{text.trim() ? <Markdown text={text} breaks /> : <p className="empty">An empty note.</p>}</div> : !editing && text.trim() ? (
-        <div className="nv" data-passage={item.id} tabIndex={0} aria-label="Note. Press Enter to edit" title="Click to edit"
+      {viewing ? <div className="nv" {...whole()}>{text.trim() ? <Markdown text={text} breaks /> : <p className="empty">An empty note.</p>}</div> : !editing && text.trim() ? (
+        <div className="nv" {...whole()} data-passage={item.id} tabIndex={0} aria-label="Note. Press Enter to edit" title="Click to edit"
           onClick={(event) => {
             const box = (event.target as Element).closest("[data-check]");
             const all = [...event.currentTarget.querySelectorAll("[data-check]")];
@@ -247,7 +247,7 @@ function Trouble({ item }: { item: Item }) {
       {item.problem === "missing"
         ? <p className="what" role="alert">The file is gone. {!viewing && <><button className="lk" onClick={() => act.recoverItem(item.id)}>Bring it back</button> <button className="lk" onClick={() => act.removeItem(item.id)}>Remove the box</button></>}</p>
         : <p className="what" role="alert">Another program changed this file, and it cannot be shown here any more.{item.text && " These are the last words that were read."}</p>}
-      {item.kind === "note" && item.text && <div className="nv"><Markdown text={item.text} breaks /></div>}
+      {item.kind === "note" && item.text && <div className="nv" {...whole()}><Markdown text={item.text} breaks /></div>}
     </>
   );
 }
@@ -353,8 +353,8 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, act
       {open && (
         <>
           {item.suggested && !viewing && <p className="what sug">Every conversation should know this? <button className="lk" onClick={() => act.setPinned(id, true)}>Pin</button> <button className="lk" onClick={() => act.setPinned(id, false)}>No</button></p>}
-          <div className="ibody">
-            {item.problem ? <Trouble item={item} /> : item.kind === "note" ? (reading ? <div className="nv" data-passage={item.id}><Markdown text={item.text} breaks /></div> : <NoteBody item={item} focus={focus && !hidden && !item.text} />) : isSketch(item) && !reading ? <Sketch item={item} active={active} /> : item.kind === "image" ? <Picture item={item} /> : item.kind === "link" ? <LinkBody item={item} /> : isPage(item) ? <WebPage item={item} /> : plugin ? <PluginCard item={item} plugin={plugin} /> : <FileBody item={item} />}
+          <div className="ibody" {...(plugin || isSketch(item) || isPage(item) || item.kind === "image" ? {} : whole())}>
+            {item.problem ? <Trouble item={item} /> : item.kind === "note" ? (reading ? <div className="nv" {...whole()} data-passage={item.id}><Markdown text={item.text} breaks /></div> : <NoteBody item={item} focus={focus && !hidden && !item.text} />) : isSketch(item) && !reading ? <Sketch item={item} active={active} /> : item.kind === "image" ? <Picture item={item} /> : item.kind === "link" ? <LinkBody item={item} /> : isPage(item) ? <WebPage item={item} /> : plugin ? <PluginCard item={item} plugin={plugin} /> : <FileBody item={item} />}
           </div>
           {asking && <div className={`qa ${text || picked ? "has" : ""}`}><form className="cp" onSubmit={(event) => { event.preventDefault(); void send(); }}>
             <textarea ref={field} rows={1} name="question" value={text} aria-label={`Ask about ${title}`} placeholder="Ask about this" onChange={(event) => { delete event.target.dataset.fresh; setText(event.target.value); }}
@@ -364,7 +364,7 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, act
           </form>{modelRow}</div>}
         </>
       )}
-      {open && !plugin && item.kind !== "image" && !isSketch(item) && !isPage(item) && <TallHandle id={id} title={title} layout={layout} />}
+      {open && <TallHandle id={id} title={title} layout={layout} />}
       <div className={`rz ${open ? "" : "side"}`} data-size={id} />
     </section>
   );
