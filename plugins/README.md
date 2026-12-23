@@ -171,7 +171,8 @@ card: {
 - Agents get the text and never the card. So put every fact in the text too.
 - `picture` names one of `wants` that gives a picture. Wanderful fetches it when the user allowed that, and keeps it with the canvas. An address
   is not taken, and a picture that cannot be fetched is left out.
-- At most 6 facts and 4 links. Links are https only, and the box shows the site of each. Under the card, the box always shows its own address.
+- At most 6 facts and 4 links. Links are https only, and the box shows the site of each. Under the card, the box always shows its own address: in one line
+  that begins with the site, and whole in full screen. A link of the card to that same address is left out.
 - Title and second line 200 characters, summary 400, label 30, value 80. More is cut, and a part that does not work is left out (`src/cards.ts`).
 
 **Types.** A plugin that reads several kinds of links can name them, and Settings shows a switch for each:
