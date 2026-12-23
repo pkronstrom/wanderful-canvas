@@ -61,8 +61,8 @@ export type LinkReader = (link: {
   may: string[];
   /** Asks for one of them. Fails with words for the user. */
   ask(what: string, values?: Record<string, string>): Promise<Answer>;
-}) => Promise<LinkText>;
-/** `text` is Markdown. An error that is thrown is shown in the box, and Wanderful reads the link as it does without the plugin. */
+}) => Promise<LinkText | undefined>;
+/** `text` is Markdown. Without an answer, Wanderful reads the link as if the plugin were not there. So it does after an error, which is shown in the box. */
 export type LinkText = { title: string; text: string };
 
 /** What a want gives: data or a picture from the web, or what a program printed and the text files that it wrote where it was started. */

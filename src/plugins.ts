@@ -3,8 +3,9 @@ import { dirname, join } from "node:path";
 import { UserError } from "./errors.ts";
 import { imageType } from "./items.ts";
 import { type Checked, checkAddress, doesOf, filesOf, PLUGIN_ID as ID, readManifest, seam } from "./manifest.ts";
-import type { Want, WebAnswer } from "./plugin-api.ts";
-import { findProgram } from "./programs.ts";
+import type { Answer, LinkText, Want, WebAnswer } from "./plugin-api.ts";
+import { fillWords, findProgram, runProgram } from "./programs.ts";
+import { runSealed } from "./sealed.ts";
 import type { PluginInfo, PluginOffer, PluginShelf, PluginWant } from "./shared.ts";
 import { appDir, privateDir } from "./store/paths.ts";
 
@@ -60,6 +61,7 @@ const whyOf = (error: unknown) => {
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 /** What it is for decides where it attaches. The names of its files say nothing to the user. */
 const placesOf = ({ attaches }: Checked) => attaches.map((one) => ({ to: one.to, for: one.for.toSorted() })).sort((a, b) => (a.to < b.to ? -1 : 1));
+const siteIs = (host: string, sites: string[]) => sites.some((site) => host === site || host.endsWith(`.${site}`));
 
 /** What a want means, in words for the user. */
 function saysOf({ why, learns, ...want }: Want): string {
@@ -254,6 +256,43 @@ export class Plugins {
     // Neither may end its own element early.
     return `<!doctype html><meta charset="utf-8"><style>${style.replace(/<\/style/gi, "<\\/style")}</style><body><script>${script.replace(/<\/script/gi, "<\\/script").replace(/<!--/g, "<\\!--")}</script>`;
   }
+
+  /**
+   * Who reads this link: the first plugin that is on and attaches to its site. One that asks for something, and may do nothing of it,
+   * is left out, so that the link is read as if it were not there.
+   */
+  reader(address: string): { name: string; read(): Promise<LinkText | undefined> } | undefined {
+    const url = URL.parse(address);
+    if (!url || !/^https?:$/.test(url.protocol)) return undefined;
+    const one = this.list().find(({ id, enabled, wants }) => enabled && siteIs(url.hostname, seam(this.manifest(id), "link.read")?.for ?? []) && (!wants.length || wants.some(({ on }) => on)));
+    if (!one) return undefined;
+    const { id, name, wants } = one;
+    return { name, read: () => {
+      const code = readPart(join(this.dir, id), seam(this.manifest(id), "link.read")!.run);
+      if (!code) throw new UserError("Its script is not there any more.");
+      return runSealed({ code, address: url.href, may: wants.filter(({ on }) => on).map(({ name }) => name) }, (what, values) => this.answer(id, what, values, url.href));
+    } };
+  }
+  /** What the script of a link reader asks for: a program that the user allowed, or an address as in `ask`. */
+  private async answer(id: string, name: string, values: Record<string, unknown>, address: string): Promise<Answer> {
+    const { wants } = this.manifest(id);
+    const want = Object.hasOwn(wants, name) ? wants[name]! : undefined;
+    if (!want || !("program" in want)) return this.ask(id, name, values);
+    const words = fillWords(want.words, values, address);
+    const wait = Plugins.programs;
+    let done = () => {};
+    Plugins.programs = new Promise((go) => (done = go));
+    try {
+      await wait; // one after the other
+      // Only now, because the user may have forbidden it while it waited.
+      const mine = this.list().find((one) => one.id === id && one.enabled)?.wants.find((one) => one.name === name);
+      if (!mine?.on || !mine.program?.found || !same(this.manifest(id).wants[name], want)) throw new UserError("This plugin may not do that. See Settings, Plugins.");
+      return await runProgram(mine.program.found, words);
+    } finally {
+      done();
+    }
+  }
+  private static programs: Promise<void> = Promise.resolve();
 
   /** Gets one thing for a plugin: only from an address that the user allowed, with these values in its gaps. */
   async ask(id: string, name: string, values: Record<string, unknown>): Promise<WebAnswer> {

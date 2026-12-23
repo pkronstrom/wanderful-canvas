@@ -140,7 +140,7 @@ One module, whose default export gets a link and gives a title and Markdown. Bui
 import type { LinkReader } from "../../../src/plugin-api.ts";
 
 const read: LinkReader = async ({ address, may, ask }) => {
-  if (!may.includes("about")) throw new Error("Allow it in Settings, Plugins.");
+  if (!may.includes("about")) return undefined; // nothing from us: the link is read as without this plugin
   const answer = await ask("about", { id: new URL(address).pathname.slice(1) });
   if (!("json" in answer)) throw new Error("There is nothing to read here.");
   return { title: "A page", text: String(answer.json) };
@@ -149,8 +149,8 @@ export default read;
 ```
 
 - It is called when the user adds a link, or asks for the text again. A link from an agent waits for the user's click.
-- When it throws, the box shows the message, and Wanderful reads the link as it does without the plugin. A plugin that asks for something
-  and may do nothing of it is not called at all.
+- When it throws, the box shows the message, and Wanderful reads the link as it does without the plugin. Give `undefined` for links that are not
+  yours, such as the front page of a site. A plugin that asks for something and may do nothing of it is not called at all.
 - When two plugins read the same site, the first one that is on does it, in the order of Settings, which is by id.
 - Limits: 150 seconds with everything it waits for, 500 MB of memory, 20 questions, two links at a time. Only on a Mac for now.
 

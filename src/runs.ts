@@ -21,8 +21,9 @@ import { type BoxChange, type Passed, type Put, type WebPicture, REFUSED, type W
 import { compose, Files, give, giveName, type Given, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf, isHtml, isPdf, pageWidth } from "./items.ts";
 import { MAX_DATA, type ConversationInfo, type Exchange, type FileRef, type Frame, type Item, type LiveEvent, type MapState, type Mode, type ModelRef, type NewItem, type NodeLayout, type Place, type ProjectInfo, type RunningCommand, type SeenItem, type Helpers, type Tab } from "./shared.ts";
 import { type Canvas, open as openBox, overview, search, type Seen } from "./overview.ts";
-import { type Readable, readApart } from "./parse.ts";
-import { readLink } from "./readable.ts";
+import { readApart } from "./parse.ts";
+import { Plugins } from "./plugins.ts";
+import { type LinkFound, readLink } from "./readable.ts";
 import { pinsFor, pinText } from "./pins.ts";
 import { dueOf, newsOf, pathOf } from "./path.ts";
 import { type ConversationRow, type ExchangeRow, ProjectDb } from "./store/project-db.ts";
@@ -731,7 +732,7 @@ export class Project {
       if (maker && kind === "note") await this.sees(maker, this.items.get(id)!);
     });
     // What the user brings is read right away. An address from an agent waits for the user's click.
-    if (!more.madeBy && this.items.get(wanted.id)?.version === 1) this.readItem(wanted.id);
+    if (!more.madeBy && this.items.get(wanted.id)?.version === 1) this.readItem(wanted.id, true);
   }
 
   /** The text of a file or of what a link leads to, when there is any. */
@@ -742,7 +743,7 @@ export class Project {
   }
 
   /** Reads what is behind an address. Tests put their own here. */
-  static reader: (address: string) => Promise<Readable> = (address) => readLink(address);
+  static reader: (address: string) => Promise<LinkFound> = (address) => readLink(address, { reader: (address) => new Plugins().reader(address) });
   private reader = Project.reader;
   /** Searches the web for agents. Tests put their own here. */
   static web = { through: searchesThrough, search: searchWeb };
@@ -757,8 +758,8 @@ export class Project {
     const texts = items.flatMap((one) => this.readings.get(one) ?? []);
     if (texts.length) await Promise.race([Promise.all(texts), Bun.sleep(20_000)]);
   }
-  /** Gets the text of a link or a PDF. Takes a while, and nothing else waits for it. */
-  readItem(id: string): void {
+  /** Gets the text of a link or a PDF. Takes a while, and nothing else waits for it. `added`: by itself, for a new box. */
+  readItem(id: string, added = false): void {
     const item = this.item(id);
     if (!canRead(item) || this.readings.has(id)) return;
     const say = (state: Item["reading"]) => {
@@ -768,7 +769,7 @@ export class Project {
       if (now && !this.closing) this.setItem(now);
     };
     say({});
-    const work = this.fetchText(item)
+    const work = this.fetchText(item, added)
       .then(() => say(undefined), (error) => {
         if (!(error instanceof UserError)) console.error("read", error);
         say({ problem: error instanceof UserError ? error.message : "The text could not be fetched." });
@@ -776,12 +777,12 @@ export class Project {
       .finally(() => this.readings.delete(id));
     this.readings.set(id, work);
   }
-  private async fetchText(item: Item): Promise<void> {
+  private async fetchText(item: Item, added: boolean): Promise<void> {
     const video = item.kind === "link" ? videoOf(item.text) : undefined;
     // Also when there are no captions. Without the still, the box is only plainer.
     const still = video && this.addStill(item.id, video.id).catch(() => {});
     try {
-      await this.fetchWords(item);
+      await this.fetchWords(item, added);
     } finally {
       await still;
     }
@@ -798,11 +799,27 @@ export class Project {
       this.setItem(next);
     });
   }
-  private async fetchWords(item: Item): Promise<void> {
+  private async fetchWords(item: Item, added: boolean): Promise<void> {
     const bytes = item.kind === "file" ? await this.files.read(item.file!.hash) : undefined;
     if (item.kind === "file" && !bytes) throw new UserError("The file is not there any more.");
-    const { title, text } = bytes ? await readApart({ kind: "pdf", name: item.title }, bytes) : await this.reader(item.text);
+    const { title, text, problem }: LinkFound = bytes ? await readApart({ kind: "pdf", name: item.title }, bytes) : await this.reader(item.text);
     if (this.closing) return;
+    // What a plugin got before is better than what is found without it.
+    await (text && !(problem && item.file) ? this.keepWords(item, title, text) : this.keepTitle(item, title));
+    if (problem) throw new UserError(problem);
+    if (!text && !added && videoOf(item.text)) throw new UserError("What is said in a video needs a plugin that is on and allowed. See Settings, Plugins.");
+  }
+  /** Only the name was found. A text that is there from before stays. */
+  private async keepTitle(item: Item, title: string): Promise<void> {
+    await this.inLine(async () => {
+      const now = this.items.get(item.id)!;
+      if (now.removed || !title || now.title !== titleOf("link", now.text)) return;
+      const next: Item = { ...now, title: titleOf("link", now.text, title), version: now.version + 1 };
+      await this.db.setItem(next);
+      this.setItem(next);
+    });
+  }
+  private async keepWords(item: Item, title: string, text: string): Promise<void> {
     const words = new TextEncoder().encode(text);
     await this.inLine(async () => {
       await this.boxes.check(true); // what was written in the file by hand is saved first
