@@ -17,6 +17,9 @@ no faster than that, and names OpenStreetMap wherever it draws these directions.
 `https://routing.openstreetmap.de/routed-{vehicle}/route/v1/driving/{from};{to}?overview=full&geometries=geojson`.
 Services do not agree on the word for a car: `{mode}` gives `foot`, `bike` or `driving`, and `{vehicle}` gives `foot`, `bike` or `car`.
 
+Agents can put a map on the canvas and change it, as the GeoJSON file that it is. `agents` in `plugin.json` tells them the form, once you agreed
+to that in Settings.
+
 ## GPX files
 
 Tracks from watches, bike computers and hiking apps, planned routes and marked places, with distance, climb, descent, highest and

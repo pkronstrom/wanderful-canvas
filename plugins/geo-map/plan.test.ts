@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import manifest from "./plugin.json";
 import { creditOf, hitsOf, readPlan, readProposal, readSpot, stepsOf, suggest, totalOf, withOrder, without, withPlace, wayOf, wordsFor, writePlan } from "./src/plan.ts";
 
 const empty = () => readPlan('{"type":"FeatureCollection","features":[]}');
@@ -111,4 +112,12 @@ test("OpenStreetMap is named when directions made from it are drawn, and only th
   const line: [number, number][] = [[24, 60], [26, 60]];
   expect(led("routing.openstreetmap.de", line)).toBe("© OpenStreetMap contributors");
   expect([led("routing.openstreetmap.de"), led("<b>x</b>", line), creditOf(three())]).toEqual(["", "", ""]);
+});
+
+test("a file in the form that agents are told has its places and its route", () => {
+  const order = /"wanderful": \{"order": \[(.*?)\]\}/.exec(manifest.attaches[0]!.agents)![0].replace("ids of the stops", '"b", "a"');
+  const spot = (id: string, name: string, at: number[]) => ({ type: "Feature", id, geometry: { type: "Point", coordinates: at }, properties: { name } });
+  const plan = readPlan(`{"type": "FeatureCollection", ${order}, "features": ${JSON.stringify([spot("a", "Oodi", [24.938, 60.174]), spot("b", "Kiasma", [24.936, 60.172])])}}`);
+  expect(plan.order.map((id) => plan.places.find((one) => one.id === id)!.name)).toEqual(["Kiasma", "Oodi"]);
+  expect(plan.places[0]).toMatchObject({ lat: 60.174, lng: 24.938 });
 });

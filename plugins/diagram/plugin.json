@@ -2,11 +2,12 @@
   "api": 2,
   "id": "diagram",
   "name": "Diagram",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Draws Mermaid files, such as flowcharts and sequences, with the source beside the drawing in full screen.",
   "attaches": [
     {
       "to": "file.view", "run": "dist/view.js", "style": "dist/view.css", "for": [".mmd", ".mermaid"],
+      "agents": "Flowcharts, sequences, states, classes, timelines and mind maps, written in Mermaid. The first line names the kind, such as flowchart TD. Put words with brackets or other signs in quotes: a[\"Log in (web)\"]. Links, pictures and icons are left out.",
       "new": { "label": "New diagram", "name": "Diagram.mmd", "icon": "M2 2.500h5v3.500H2zM9 10h5v3.500H9zM4.500 6v5.750H9", "text": "flowchart LR\n  idea[Idea] --> try{Does it work?}\n  try -->|yes| done[Done]\n  try -->|not yet| idea\n" }
     }
   ]

@@ -2,7 +2,7 @@
   "api": 2,
   "id": "geo-map",
   "name": "Map",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Places and routes on a map, kept in a GeoJSON file. Also shows GPX files from watches, bike computers and hiking apps.",
   "attaches": [
     {
@@ -16,6 +16,7 @@
       "readOnly": [
         ".gpx"
       ],
+      "agents": "Places and routes on a map. GeoJSON: a FeatureCollection of Points, coordinates as [longitude, latitude], each with an id and properties.name. For a route add \"wanderful\": {\"order\": [ids of the stops]} beside features. Look coordinates up, never guess them.",
       "new": {
         "label": "New map",
         "name": "Map.geojson",

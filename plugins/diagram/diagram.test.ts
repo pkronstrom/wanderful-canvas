@@ -133,3 +133,8 @@ test("zooming keeps what is under the point, and a view from last time can be an
   expect(zoom({ x: 0, y: 0, k: 0.01 }, 0.5, { x: 0, y: 0 }).k).toBe(0.01);
   expect([readView('{"x":1,"y":2,"k":3}'), readView("{"), readView('{"x":1,"y":2,"k":0}'), readView("null"), readView('{"x":"1","y":2,"k":1}')]).toEqual([{ x: 1, y: 2, k: 3 }, undefined, undefined, undefined, undefined]);
 });
+
+test("what agents are told about the form can be drawn", async () => {
+  const label = /quotes: (a\[".*?"\])/.exec(manifest.attaches[0]!.agents)![1]!;
+  await drawn(`flowchart TD\n  ${label} --> b`);
+});
