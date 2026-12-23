@@ -46,7 +46,8 @@ export async function check(models: Models, request: CheckRequest, stop: AbortSi
   const late = AbortSignal.timeout(limit);
   const signal = stop ? AbortSignal.any([stop, late]) : late;
   const { root, questions, refused, command } = request;
-  const level = clampThinkingLevel(model, "low");
+  // One that can only think or not does this without: there is little time.
+  const level = clampThinkingLevel(model, model.provider === "local" ? "off" : "low");
   const over = new Promise<undefined>((done) => signal.addEventListener("abort", () => done(undefined), { once: true }));
   try {
     const content = JSON.stringify({ projectFolder: root, userMessages: questions, refusedBefore: refused, command });
