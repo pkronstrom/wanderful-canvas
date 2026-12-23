@@ -7,7 +7,7 @@ import { clampThinkingLevel, createModels, createProvider, getSupportedThinkingL
 import type { Credential, CredentialStore, ProviderStreams } from "@earendil-works/pi-ai";
 import { checkKey, PROVIDERS, providerOf } from "./providers.ts";
 import { SUMMARY_WORDS } from "./summary-words.ts";
-import { isServed, providerFor, type Served, type Turn } from "../services/model-servers.ts";
+import { isServed, providerFor, type Served, smallFor, type Turn } from "../services/model-servers.ts";
 import type { Helpers, ModelInfo, ModelRef, ModelsState, Thinking } from "../shared.ts";
 
 export type { Models };
@@ -155,7 +155,9 @@ export class ModelAccess {
 
   async state(): Promise<ModelsState> {
     const has = Object.fromEntries((await this.credentials.list()).map((item) => [item.providerId, item.type]));
-    const available = await this.models.getAvailable();
+    const every = await this.models.getAvailable();
+    const isSmall = ({ provider }: { provider: string }) => isServed(provider) && provider.endsWith(smallFor(""));
+    const available = every.filter((model) => !isSmall(model));
     const short = shortList(available.map((model) => ({ provider: model.provider, modelId: model.id })));
     const models: ModelInfo[] = available.map((model) => ({
       provider: model.provider,
@@ -177,9 +179,10 @@ export class ModelAccess {
     const helpers = await this.settings.setting<Helpers>("summaries");
     return {
       models,
-      helpers: { on: helpers?.on === true, models: helpers?.models ?? {}, check: helpers?.check ?? {}, search: helpers?.search, levels: helpers?.levels ?? {}, words: helpers?.words },
+      helpers: { on: helpers?.on === true, models: helpers?.models ?? {}, check: helpers?.check ?? {}, search: helpers?.search, levels: helpers?.levels ?? {}, words: helpers?.words, all: helpers?.all },
       words: SUMMARY_WORDS,
       small: Object.fromEntries([...new Set(models.map((model) => model.provider))].flatMap((provider) => { const small = smallOf(this.models, provider); return small ? [[provider, small.id]] : []; })),
+      here: every.filter(isSmall).map(({ provider, id, name }) => ({ provider, modelId: id, name, from: ON_THIS })),
       start,
       suggested: start ?? last ?? (first && { provider: first.provider, modelId: first.modelId }),
       signIn: {
@@ -197,9 +200,9 @@ export class ModelAccess {
   setStart = (model?: ModelRef): Promise<unknown> => this.settings.set("start", model);
 
   /** Which models help along, and whether collapsed conversations get a summary. Kept where only the summaries were at first. */
-  async setHelpers({ on, models, check = {}, search, levels = {}, words }: Helpers): Promise<void> {
+  async setHelpers({ on, models, check = {}, search, levels = {}, words, all }: Helpers): Promise<void> {
     const known = (all: Record<string, string>) => Object.fromEntries(Object.entries(all).filter(([provider, id]) => !!this.models.getModel(provider, id)));
-    await this.settings.set("summaries", { on, models: known(models), check: known(check), search: search && this.models.getModel("openai", search) ? search : undefined, levels, words: words?.trim() && words.trim() !== SUMMARY_WORDS ? words.trim().slice(0, 6000) : undefined });
+    await this.settings.set("summaries", { on, models: known(models), check: known(check), search: search && this.models.getModel("openai", search) ? search : undefined, levels, words: words?.trim() && words.trim() !== SUMMARY_WORDS ? words.trim().slice(0, 6000) : undefined, all: all && isServed(all.provider) ? { provider: all.provider, modelId: all.modelId } : undefined });
   }
 
   /** Keeps a key, unless its provider says that it is wrong. */
@@ -306,8 +309,10 @@ export class ModelAccess {
   useServed(all: Served[], take: Take): void {
     for (const { id } of this.models.getProviders()) if (isServed(id)) this.models.deleteProvider(id);
     for (const plugin of new Set(all.map(({ plugin }) => plugin))) {
-      const mine = all.filter((one) => one.plugin === plugin);
-      this.models.setProvider(localProvider(providerFor(plugin), plugin, mine.map((one) => ({ ...one, most: 32_768 })), onceThere(mine, take)));
+      for (const [provider, small] of [[providerFor(plugin), false], [smallFor(providerFor(plugin)), true]] as const) {
+        const mine = all.filter((one) => one.plugin === plugin && !!one.small === small);
+        if (mine.length) this.models.setProvider(localProvider(provider, plugin, mine.map((one) => ({ ...one, most: 32_768 })), onceThere(mine, take)));
+      }
     }
   }
 }

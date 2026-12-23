@@ -1,6 +1,7 @@
 import type { Models } from "@earendil-works/pi-ai";
 import type { ModelRef, Thinking } from "../shared.ts";
 import { helperReasoning, smallOf } from "./models.ts";
+import { isServed, smallFor } from "../services/model-servers.ts";
 import { SUMMARY_WORDS } from "./summary-words.ts";
 
 /** What the answer has to look like, so that it can be read. The user cannot change this part. */
@@ -32,11 +33,13 @@ export function partOf(said: Said[]): Said[] {
   return part;
 }
 
-type Chosen = { id?: string; thinking?: Thinking; words?: string };
-/** `chosen`: the model that the user picked for this provider, how long it thinks, and the user's own words for what to write. Without one: its small model, or the conversation's own. */
+type Chosen = { all?: ModelRef; id?: string; thinking?: Thinking; words?: string };
+/** `chosen`: the model that the user picked for all summaries, or for this provider, how long it thinks, and the user's own words for what to write. Without one: its small model, or the conversation's own. */
 export async function summarise(models: Models, model: ModelRef, chosen: Chosen | undefined, title: string, said: Said[], stop: AbortSignal): Promise<{ title: string; text: string }> {
-  const writer = (chosen?.id && models.getModel(model.provider, chosen.id)) || smallOf(models, model.provider) || models.getModel(model.provider, model.modelId);
-  if (!writer) throw new Error("There is no model to write it.");
+  // The one for all is never replaced by another: the user may have picked it so that nothing leaves this computer.
+  const writer = chosen?.all ? models.getModel(chosen.all.provider, chosen.all.modelId)
+    : (chosen?.id && models.getModel(model.provider, chosen.id)) || smallOf(models, model.provider) || (isServed(model.provider) && models.getModels(smallFor(model.provider))[0]) || models.getModel(model.provider, model.modelId);
+  if (!writer) throw new Error(chosen?.all ? `${chosen.all.modelId} is not there now.` : "There is no model to write it.");
   const signal = AbortSignal.any([stop, AbortSignal.timeout(90_000)]);
   const over = new Promise<never>((_, no) => signal.addEventListener("abort", () => no(new Error("It took too long.")), { once: true }));
   const content = JSON.stringify({ title, conversation: partOf(said) });

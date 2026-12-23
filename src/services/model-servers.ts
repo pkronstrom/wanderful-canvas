@@ -7,9 +7,11 @@ import { NotKnown, Servers } from "./server.ts";
 export const MODEL_TIMES = { start: 600, idle: 600, end: 10, pause: 30, look: 0.25 };
 
 /** A model that a plugin gives, with the line that starts it. `key`: the plugin and the word for the model. `id`: what the server calls it. */
-export type Served = { key: string; plugin: string; id: string; name: string; context: number; thinks: boolean; address: string; line: string[] };
+export type Served = { key: string; plugin: string; id: string; name: string; context: number; thinks: boolean; /** The same server offers it beside each of the others. */ small?: boolean; address: string; line: string[] };
 /** The name under which the models of a plugin are kept with a conversation. */
 export const providerFor = (plugin: string) => `plugin:${plugin}`;
+/** The small ones stand apart, because no conversation can pick them. */
+export const smallFor = (provider: string) => `${provider}/small`;
 export const isServed = (provider: string) => provider.startsWith("plugin:");
 
 /** An answer that a conversation is waiting for. `tell`: what its model needs before it can go on, or nothing. */
@@ -21,7 +23,7 @@ export type Turn = { began(): void; ended(): void };
 
 type Start = { one: Served; waiting: number; cancel: AbortController; work: Promise<void> };
 /** An address, where one model runs at a time. `now`: the one that was asked last. `going`: how many answers it is writing. `last`: when it wrote the last one. `fresh`: it was started and has said nothing yet. Many load the model only with the first question. */
-type Spot = { now?: Served; going: number; last: number; start?: Start; fresh?: boolean };
+type Spot = { now?: Served; going: number; /** How many answers a small model is writing beside it. */ beside: number; last: number; start?: Start; fresh?: boolean };
 
 const stopped = () => new UserError("Stopped.");
 const endOf = (signal?: AbortSignal) => new Promise<never>((_, no) => signal?.addEventListener("abort", () => no(stopped()), { once: true }));
@@ -30,6 +32,7 @@ const presetOf = ({ name, address, id }: Served) => ({ name, url: address, model
 /**
  * Starts the models of plugins when a conversation asks them something, one at a time for each address, and stops them when nobody does.
  * Only a question or the user starts one. What helps along, such as summaries, may use one that is there, and never starts or swaps it.
+ * A small one is for that: it starts the server when none is there, which loads nothing else, and never swaps one either.
  */
 export class ModelServers {
   readonly servers = new Servers("models-running", MODEL_TIMES);
@@ -53,7 +56,7 @@ export class ModelServers {
     return model?.modelId === id && model.provider === providerFor(plugin);
   });
   private spotOf({ address }: Served): Spot {
-    const spot = this.spots.get(address) ?? { going: 0, last: 0 };
+    const spot = this.spots.get(address) ?? { going: 0, beside: 0, last: 0 };
     this.spots.set(address, spot);
     return spot;
   }
@@ -62,9 +65,10 @@ export class ModelServers {
   }
 
   /** What another model is doing that must not be cut off. */
-  private busy({ now, going, last, start }: Spot, one: Served): string | undefined {
+  private busy({ now, going, beside, last, start }: Spot, one: Served): string | undefined {
     if (start && start.one.key !== one.key) return `${start.one.name}, which is starting`;
     if (!now || now.key === one.key) return undefined;
+    if (beside) return `${now.name}, which stays until a summary is written`;
     const [run] = this.runsOf(now);
     // An answer that waits for the user, or for a long command, must not keep the others waiting. Its model comes back when it goes on.
     if (!going && !(run && Date.now() - last < MODEL_TIMES.pause * 1000)) return undefined;
@@ -73,6 +77,7 @@ export class ModelServers {
 
   /** Waits until a model is there and may be asked. */
   async take(one: Served, signal?: AbortSignal): Promise<Turn> {
+    if (one.small) return this.takeSmall(one, signal);
     const spot = this.spotOf(one);
     const runs = this.runsOf(one);
     // The engine tries some errors again by itself. A start that failed for this answer would only fail again.
@@ -99,6 +104,34 @@ export class ModelServers {
     }
     return this.turn(spot, one);
   }
+  /** Whichever server is there offers it. Without one, the last is started again, or the first of its plugin. */
+  private async takeSmall(small: Served, signal?: AbortSignal): Promise<Turn> {
+    const spot = this.spotOf(small);
+    while (spot.start?.cancel.signal.aborted && !signal?.aborted) await Bun.sleep(MODEL_TIMES.look * 1000);
+    if (signal?.aborted || this.closed) throw stopped();
+    const mine = this.offers().filter(({ plugin, address, small: other }) => plugin === small.plugin && address === small.address && !other);
+    const one = spot.start?.one ?? mine.find(({ key }) => key === spot.now?.key) ?? mine[0];
+    if (!one) throw new UserError(`${small.name} may not be started. See Settings, Plugins.`);
+    // Counted from the start on, so that nothing takes the server away in between.
+    spot.beside++;
+    let over = false;
+    const ended = () => {
+      if (over) return;
+      over = true;
+      spot.beside--;
+      this.rest(spot, one);
+    };
+    try {
+      if (!(spot.now?.key === one.key && spot.going)) await this.start(spot, one, true, signal);
+    } catch (error) {
+      ended();
+      throw error;
+    }
+    return { began: () => {}, ended };
+  }
+  private rest(spot: Spot, one: Served): void {
+    if (!spot.going && !spot.beside && this.servers.running().includes(one.key)) this.servers.rest(one.key, presetOf(one));
+  }
   private turn(spot: Spot, one: Served): Turn {
     spot.going++;
     this.say(one, spot.fresh ? startingOf(one) : undefined);
@@ -114,7 +147,7 @@ export class ModelServers {
         spot.going--;
         spot.last = Date.now();
         this.say(one);
-        if (!spot.going) this.servers.rest(one.key, presetOf(one));
+        this.rest(spot, one);
       },
     };
   }
@@ -171,13 +204,14 @@ export class ModelServers {
     const free = [...new Set(all.map(({ address }) => address))].filter((address) => !all.some((one) => one.address === address && ours.includes(one.key)));
     const others = new Map(await Promise.all(free.map(async (address) => [address, await modelsAt({ url: address }, undefined, 800)] as const)));
     return all.map((one) => {
+      if (one.small) return { key: one.key, plugin: one.plugin, name: one.name, now: "off", answering: this.spotOf(one).beside > 0, small: true };
       const spot = this.spotOf(one);
       const now = spot.start?.one.key === one.key ? "starting" : ours.includes(one.key) ? "running" : others.get(one.address)?.includes(one.id) ? "other" : "off";
       return { key: one.key, plugin: one.plugin, name: one.name, now, answering: spot.now?.key === one.key && spot.going > 0, problem: this.problems.get(one.key) };
     });
   }
   private offer(key: string): Served {
-    const one = this.offers().find((one) => one.key === key);
+    const one = this.offers().find((one) => one.key === key && !one.small);
     if (!one) throw new UserError("This model is not there any more.");
     return one;
   }
@@ -188,7 +222,7 @@ export class ModelServers {
     const other = this.busy(spot, one);
     if (other) throw new UserError(`Not now. It would stop ${other}.`);
     if (spot.start?.cancel.signal.aborted) throw new UserError(`${one.name} is just stopping. Try again in a moment.`);
-    void this.start(spot, one, true).then(() => { if (!spot.going) this.servers.rest(key, presetOf(one)); }, () => {});
+    void this.start(spot, one, true).then(() => this.rest(spot, one), () => {});
   }
   async stopNow(key: string): Promise<void> {
     const one = this.offer(key);

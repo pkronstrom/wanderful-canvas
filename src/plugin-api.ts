@@ -65,9 +65,10 @@ export type ModelsServe = {
 };
 /**
  * `id`: what the server calls it. `word`: what {model} becomes, when that is another name. `context`: in tokens, as the server is started.
- * `thinks`: it can think before it answers, switched by `enable_thinking` for its chat template.
+ * `thinks`: it can think before it answers, switched by `enable_thinking` for its chat template. `small`: the same server offers it beside
+ * each of the others and loads it only when it is asked. It writes summaries, and conversations cannot pick it.
  */
-export type ServedModel = { id: string; name: string; word?: string; context: number; thinks?: boolean };
+export type ServedModel = { id: string; name: string; word?: string; context: number; thinks?: boolean; small?: boolean };
 
 /** `why` and `learns` are shown to the user. */
 export type Want = WebWant | SoundWant | ProgramWant;

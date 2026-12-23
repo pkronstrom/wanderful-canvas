@@ -64,7 +64,7 @@ function TextSize({ look, setLook }: Appearance) {
 }
 
 function Ticks({ look, setLook }: Appearance) {
-  const all = [["context", "Show what the agent knows"], ["colours", "Colour branches"], ["snap", "Snap to grid", "Hold Option or Alt to place a box freely"]] as const;
+  const all = [["context", "Highlight what this chat can see", "The earlier questions, files and boxes that the selected chat takes into account"], ["colours", "Colour branches"], ["snap", "Snap to grid", "Hold Option or Alt to place a box freely"]] as const;
   return all.map(([key, label, title]) => <label key={key} title={title}><input type="checkbox" name={key} checked={look[key]} onChange={() => setLook({ ...look, [key]: !look[key] })} />{label}</label>);
 }
 

@@ -256,6 +256,38 @@ test("what helps along uses a model that is there, and never starts or swaps one
   expect(ran()).toEqual(["+big", "-big"]);
 }, 20_000);
 
+test("a small model writes summaries beside the others: it starts the server, swaps nothing, and is waited for", async () => {
+  const models = [{ id: "big", name: "Big", context: 100_000 }, { id: "other", name: "Other", context: 8000 }, { id: "org/tiny", name: "Tiny", context: 8000, small: true }];
+  install(true, { models });
+  const said = [{ question: "a", answer: "b" }];
+  const sum = (question = "a") => summarise(access.models, { provider: "openai", modelId: "x" }, { all: { provider: "plugin:mine/small", modelId: "org/tiny" } }, question, said, new AbortController().signal);
+  const state = await access.state();
+  expect([state.models.map(({ modelId }) => modelId), state.here.map(({ name }) => name)]).toEqual([["big", "other"], ["Tiny"]]);
+  expect(await sum()).toMatchObject({ text: "I am org/tiny" });
+  expect(ran()).toEqual(["+big"]);
+  // One of the plugin's own conversations gets it without a choice.
+  expect(await summarise(access.models, { provider: "plugin:mine", modelId: "other" }, undefined, "t", said, new AbortController().signal)).toMatchObject({ text: "I am org/tiny" });
+  expect(ran()).toEqual(["+big"]);
+  const slow = sum("slow");
+  expect(await has(async () => (await served.state()).at(-1)!.answering)).toBe(true);
+  const p = await project();
+  await p.use("other");
+  await p.ask("hello");
+  await Bun.sleep(200);
+  expect(ran()).toEqual(["+big"]);
+  note("go");
+  expect(await slow).toMatchObject({ text: "I am org/tiny" });
+  expect(await has(() => ran().length === 3)).toBe(true);
+  expect(ran()).toEqual(["+big", "-big", "+other"]);
+  // Without its plugin it is gone, and nothing else writes them.
+  expect(await has(() => p.text() === "I am other")).toBe(true);
+  plugins.choose("mine", { enabled: false });
+  served.changed();
+  await expect(sum()).rejects.toThrow("is not there now");
+  expect(() => readManifest(JSON.stringify(manifest({ models: [models[2]] })))).toThrow("only small ones");
+  await p.project.close();
+}, 20_000);
+
 test("one from before a crash is known again: used for the same model, and ended by itself", async () => {
   install();
   served.startNow("mine/big");

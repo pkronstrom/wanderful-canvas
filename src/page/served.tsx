@@ -23,10 +23,10 @@ export function ServedModels({ plugin, on }: { plugin: string; on: string }) {
   if (!mine.length) return null;
   return (
     <div className="served" role="group" aria-label="Models">
-      {mine.map(({ key, name, now, answering, problem }) => (
+      {mine.map(({ key, name, now, answering, problem, small }) => (
         <div key={key}>
-          <span><b>{name}</b><small role="status">{answering ? "Answering" : NOW[now]}</small>{problem && now === "off" && <small className="err">{problem}</small>}</span>
-          {now === "off" && <button className="chip" aria-label={`Start ${name}`} onClick={() => call("start", key)}>Start</button>}
+          <span><b>{name}</b><small role="status">{small ? "Writes summaries, beside the others" : answering ? "Answering" : NOW[now]}</small>{problem && now === "off" && <small className="err">{problem}</small>}</span>
+          {!small && now === "off" && <button className="chip" aria-label={`Start ${name}`} onClick={() => call("start", key)}>Start</button>}
           {(now === "running" || now === "starting") && <button className="chip" aria-label={`Stop ${name}`} onClick={() => call("stop", key)}>Stop</button>}
         </div>
       ))}

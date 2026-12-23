@@ -65,6 +65,21 @@ function SummaryWords({ words, usual, save }: { words?: string; usual: string; s
   );
 }
 
+/** One model on this computer for all summaries. Only there when a plugin gives one, or when the one that was picked is gone. */
+function SummingUp({ state: { here, helpers: { all } }, set }: { state: ModelsState; set(all?: ModelRef): void }) {
+  if (!here.length && !all) return null;
+  const gone = all && !here.some((one) => keyOf(one) === keyOf(all));
+  return (
+    <div className="job"><span>All conversations</span>
+      <select aria-label="Summing up, all conversations" value={all ? keyOf(all) : ""} onChange={({ target: { value } }) => set(here.find((one) => keyOf(one) === value))}>
+        <option value="">The helper of each provider</option>
+        {here.map((one) => <option key={keyOf(one)} value={keyOf(one)}>{one.name}, {one.from.replace("On", "on")}</option>)}
+        {gone && <option value={keyOf(all)}>{all.modelId} is not there</option>}
+      </select>
+    </div>
+  );
+}
+
 /** Which model does each small job. They are chosen by themselves, and shown so that the user knows. */
 export function HelperModels({ state, pick }: { state: ModelsState; pick(helpers: Helpers): void }) {
   const { helpers } = state;
@@ -82,7 +97,7 @@ export function HelperModels({ state, pick }: { state: ModelsState; pick(helpers
       <section><b>Judging commands in Auto</b><small>Reads a command before it runs and asks you when it could do harm. It has 20 seconds, so much thinking can end in a question to you.</small>{by("Judging commands", "check")}</section>
       <section><b>Searching the web</b><small>Wanderful has no search engine of its own. This model searches with OpenAI and gives your agent a short answer with its sources.</small>
         {providers.includes("openai") ? <HelperPicker job="Searching the web" provider="openai" state={state} chosen={{ model: search, level: levels.search }} set={({ model, level }) => pick({ ...helpers, search: model, levels: { ...levels, search: level } })} /> : <small>Needs the sign-in for OpenAI.</small>}</section>
-      <section><label><input type="checkbox" name="summaries" checked={on} onChange={() => pick({ ...helpers, on: !on })} /><b>Summing up collapsed conversations</b></label><small>Writes the title and a sentence or two that a collapsed box shows.</small>{on && <>{by("Summing up", "models")}<SummaryWords key={helpers.words} words={helpers.words} usual={state.words} save={(words) => pick({ ...helpers, words })} /></>}</section>
+      <section><label><input type="checkbox" name="summaries" checked={on} onChange={() => pick({ ...helpers, on: !on })} /><b>Summing up collapsed conversations</b></label><small>Writes the title and a sentence or two that a collapsed box shows.</small>{on && <><SummingUp state={state} set={(all) => pick({ ...helpers, all })} />{!helpers.all && by("Summing up", "models")}<SummaryWords key={helpers.words} words={helpers.words} usual={state.words} save={(words) => pick({ ...helpers, words })} /></>}</section>
     </section>
   );
 }

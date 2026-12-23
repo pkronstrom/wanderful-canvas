@@ -278,10 +278,11 @@ The models stand in the usual list, under "On this Mac". The server speaks as Op
 | `word` | What `{model}` becomes, when the program knows the model by another name. No other gap is filled |
 | `context` | In tokens, as the server is started |
 | `thinks` | Optional: it can think first, switched by `enable_thinking` for its chat template |
+| `small` | Optional: the same server offers it beside each of the others and loads it only when it is asked. It writes summaries, and conversations cannot pick it. It needs no `word` |
 
 - A question starts the model, and the conversation says so. Ten minutes without a question, or the end of Wanderful, stop it.
 - One model at a time for each address. Another one waits until the first has answered, and then takes its place.
-- Summaries and the judge of Auto use a model that is there. They never start or swap one.
+- Summaries and the judge of Auto use a model that is there. They never start or swap one. A small one writes the summaries of its plugin's conversations, or all of them when the user picks that. It starts the server when none is there, with the last model or the first of the list, so a server that loads that one at once is a poor place for it.
 - A server that somebody else started at `at` is used when it lists the model, and never stopped. When it does not, the user is told.
 - Another list of models, address or line switches the plugin off until the user agrees again.
 

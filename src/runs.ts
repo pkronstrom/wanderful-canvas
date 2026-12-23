@@ -613,7 +613,7 @@ export class Project {
     if (said.reduce((sum, one) => sum + one.answer.length, 0) < SHORT) return;
     this.summing.set(id, last.id);
     try {
-      const written = await summarise(this.models, row.model, { id: wanted.models[row.model.provider], thinking: wanted.levels?.models?.[row.model.provider], words: wanted.words }, row.name, said, this.left.signal);
+      const written = await summarise(this.models, row.model, { all: wanted.all, id: wanted.models[row.model.provider], thinking: wanted.levels?.models?.[row.model.provider], words: wanted.words }, row.name, said, this.left.signal);
       const summary = { ...written, upTo: last.id, words: wanted.words };
       await this.inLine(async () => {
         // It went on, or back to an earlier question, in the meantime.

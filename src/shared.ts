@@ -176,9 +176,9 @@ export type PluginInfo = {
 };
 /**
  * One of those, while its plugin is on and its program is allowed. `other`: a server that Wanderful did not start has it. `answering`: it
- * is writing now. `problem`: why it could not be started the last time.
+ * is writing now. `problem`: why it could not be started the last time. `small`: it is loaded beside the others when it is needed.
  */
-export type ServedModelState = { key: string; plugin: string; name: string; now: "off" | "starting" | "running" | "other"; answering: boolean; problem?: string };
+export type ServedModelState = { key: string; plugin: string; name: string; now: "off" | "starting" | "running" | "other"; answering: boolean; problem?: string; small?: boolean };
 /** One line about how a plugin works. `code`: an address or a command, as it is. */
 export type PluginDetail = { name: string; says?: string; code?: string };
 /** One that can be installed, or that is newer than the installed one: as it would be then. `news`: what is different, besides what it asks for. */
@@ -399,7 +399,7 @@ export type SignIn = {
  * what judges commands in Auto. Both by provider: one without a choice uses its small model, or else the conversation's own.
  * `search`: the model of OpenAI that searches the web. `levels`: how long each of these thinks. Without one: a little.
  */
-export type Helpers = { on: boolean; models: Record<string, string>; check?: Record<string, string>; search?: string; levels?: HelperLevels; /** The user's own instructions for summaries. */ words?: string };
+export type Helpers = { on: boolean; models: Record<string, string>; check?: Record<string, string>; search?: string; levels?: HelperLevels; /** The user's own instructions for summaries. */ words?: string; /** One small model on this computer that writes all summaries, whatever the conversation uses. */ all?: ModelRef };
 export type HelperLevels = { models?: Record<string, Thinking>; check?: Record<string, Thinking>; search?: Thinking };
 /** `small`: the ids of the small models that are known, by provider. `words`: the instructions for summaries when the user has none. */
-export type ModelsState = { helpers: Helpers; words: string; small: Record<string, string>; signIn: SignIn; models: ModelInfo[]; suggested?: ModelRef; /** What the user chose for all new conversations. Without it, they get the model of the one before. */ start?: ModelRef };
+export type ModelsState = { helpers: Helpers; words: string; small: Record<string, string>; /** Those of plugins that only help along. */ here: (ModelRef & { name: string; from: string })[]; signIn: SignIn; models: ModelInfo[]; suggested?: ModelRef; /** What the user chose for all new conversations. Without it, they get the model of the one before. */ start?: ModelRef };

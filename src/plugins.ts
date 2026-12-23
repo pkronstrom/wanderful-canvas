@@ -202,7 +202,7 @@ export class Plugins {
       const want = one && manifest.wants[one.start];
       const found = wants.find(({ name, on }) => on && name === one?.start)?.program?.found;
       if (!one || !want || !("program" in want) || !found) return [];
-      return one.models.map((model): Served => ({ key: `${plugin}/${wordOf(model)}`, plugin, id: model.id, name: model.name, context: model.context, thinks: model.thinks === true, address: one.at, line: [found, ...wordsFor(want.words, model)] }));
+      return one.models.map((model): Served => ({ key: `${plugin}/${wordOf(model)}`, plugin, id: model.id, name: model.name, context: model.context, thinks: model.thinks === true, small: model.small === true, address: one.at, line: [found, ...wordsFor(want.words, model)] }));
     });
   }
 

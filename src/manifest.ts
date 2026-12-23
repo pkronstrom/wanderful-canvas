@@ -98,14 +98,15 @@ function modelsServe(raw: Raw): ModelsServe {
   const at = words(raw.at, "address for its models", 100);
   if (!HERE.test(at) || !URL.canParse(at)) throw new UserError("A plugin's models are at an address of this computer with a port, as in http://127.0.0.1:9000/v1.");
   if (!Array.isArray(raw.models) || !raw.models.length || raw.models.length > 20 || !raw.models.every(isObject)) throw new UserError("The models of this plugin could not be read, or are too many.");
-  const models = raw.models.map(({ id, name, word, context, thinks }): ServedModel => {
+  const models = raw.models.map(({ id, name, word, context, thinks, small }): ServedModel => {
     const made = { id: words(id, "id of a model", 200), name: words(name, "name of a model", 60) };
     // It becomes one word for a program: neither a path nor an option.
-    if (!/^[A-Za-z0-9][\w.-]{0,199}$/.test(String(word ?? id))) throw new UserError(`The model ${made.name} needs a “word” of letters, digits, “_”, “.” and “-”, for the program that starts it.`);
+    if (small !== true && !/^[A-Za-z0-9][\w.-]{0,199}$/.test(String(word ?? id))) throw new UserError(`The model ${made.name} needs a “word” of letters, digits, “_”, “.” and “-”, for the program that starts it.`);
     if (!Number.isInteger(context) || (context as number) < 1000 || (context as number) > 100_000_000) throw new UserError(`This plugin does not say how much ${made.name} can read at once.`);
-    return { ...made, ...(word !== undefined && { word: word as string }), context: context as number, ...(thinks === true && { thinks }) };
+    return { ...made, ...(word !== undefined && { word: word as string }), context: context as number, ...(thinks === true && { thinks }), ...(small === true && { small }) };
   });
   for (const key of [(one: ServedModel) => one.id, wordOf]) if (new Set(models.map(key)).size < models.length) throw new UserError("This plugin has the same model twice.");
+  if (models.every(({ small }) => small)) throw new UserError("A small model stands beside another one. This plugin has only small ones.");
   return { to: "models.serve", at, start: words(raw.start, "program for its models", 20), models };
 }
 export const wordOf = ({ id, word = id }: ServedModel) => word;
@@ -192,7 +193,7 @@ function checkServed(made: Checked): string | undefined {
   if (!want || !("program" in want) || want.gives) throw new UserError("This plugin does not ask for the program that gives its models.");
   const gaps = want.words.flatMap((word) => word.match(/\{\w+\}/g) ?? []);
   if (gaps.some((gap) => gap !== "{model}")) throw new UserError("Only {model} can be open in the words of a program that gives models.");
-  if (one.models.length > 1 && !gaps.length) throw new UserError("The words of the program do not say which model is wanted. Put {model} in them.");
+  if (one.models.filter(({ small }) => !small).length > 1 && !gaps.length) throw new UserError("The words of the program do not say which model is wanted. Put {model} in them.");
   if (typesOf(made).some(({ uses }) => uses.includes(one.start))) throw new UserError("The program that gives models is not for links.");
   return one.start;
 }
@@ -232,7 +233,7 @@ export function detailsOf({ attaches, wants }: Checked): Detail[] {
       : one.to === "models.serve" ? { name: "Hook models.serve", says: `When you ask one of its models, its program is started and asked at ${one.at}. It is stopped when nobody needs it` }
       : { name: "Hook link.read", says: `Gets the text behind a link to ${one.for.join(", ")}, in a sealed process` }),
     ...attaches.flatMap((one) => ("types" in one ? (one.types ?? []) : [])).map(({ name, shows, uses }): Detail => ({ name: `Type ${name}`, says: `${shows}. Uses ${uses.join(", ") || "nothing"}` })),
-    ...attaches.flatMap((one) => (one.to === "models.serve" ? one.models.map((model): Detail => ({ name: `Model ${model.name}`, code: startOf(wants[one.start], model) })) : [])),
+    ...attaches.flatMap((one) => (one.to === "models.serve" ? one.models.map((model): Detail => (model.small ? { name: `Model ${model.name}`, says: "Writes summaries, beside the others" } : { name: `Model ${model.name}`, code: startOf(wants[one.start], model) })) : [])),
     { name: "Tools for agents", says: `None. ${attaches.map(agentsGet).join(". ")}` },
     ...Object.entries(wants).map(([name, want]): Detail => ("program" in want
       ? { name: `Program ${name}`, code: `${want.program} ${want.words.join(" ")}` }
