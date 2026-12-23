@@ -340,7 +340,9 @@ export class ProjectDb {
     });
   }
 
+  /** Those that were removed over a week ago are forgotten: undo is long gone by then. */
   async marks(): Promise<Mark[]> {
+    await this.db.run("DELETE FROM mark WHERE removed_at < ?", Date.now() - 7 * 24 * 3600 * 1000);
     const rows = await this.db.all<{ id: string; map_id: string; on_id: string | null; look: string; removed_at: number | null }>("SELECT id, map_id, on_id, look, removed_at FROM mark ORDER BY rowid");
     return rows.map((row) => ({ id: row.id, tab: row.map_id, ...(row.on_id ? { on: row.on_id } : {}), look: JSON.parse(row.look), removed: row.removed_at !== null }));
   }

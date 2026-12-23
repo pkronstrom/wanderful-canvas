@@ -18,7 +18,7 @@ import { summarise } from "./engine/summary.ts";
 import { searchesThrough, searchWeb } from "./engine/websearch.ts";
 import type { Models } from "./engine/models.ts";
 import { type BoxChange, type Passed, type Put, type WebPicture, REFUSED, type Waiting } from "./engine/tools.ts";
-import { markOf, MAX_MARKS } from "./marks.ts";
+import { markOf, MAX_GONE, MAX_MARKS } from "./marks.ts";
 import { compose, Files, give, giveName, type Given, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf, isHtml, isPdf, pageWidth } from "./items.ts";
 import { MAX_DATA, type ConversationInfo, type Exchange, type FileRef, type Frame, type Item, type LiveEvent, type MapState, type Mark, type Mode, type ModelRef, type NewItem, type NodeLayout, type Place, type ProjectInfo, type RunningCommand, type SeenItem, type Helpers, type Tab, type SkillsState } from "./shared.ts";
 import { type Canvas, open as openBox, overview, search, type Seen } from "./overview.ts";
@@ -606,7 +606,10 @@ export class Project {
     if (sent.length > 500) throw new UserError("These are too many marks at once.");
     const wanted = sent.map(markOf);
     await this.inLine(async () => {
-      if (this.marks.size + wanted.filter((one) => !this.marks.has(one.id)).length > MAX_MARKS) throw new UserError(`A project can have ${MAX_MARKS} marks.`);
+      const all = new Map([...this.marks.values(), ...wanted].map((one) => [one.id, one.removed]));
+      const there = [...all.values()].filter((removed) => !removed).length;
+      // Taking some away is always possible.
+      if (wanted.some((one) => !one.removed) && (there > MAX_MARKS || all.size - there > MAX_GONE)) throw new UserError(`A project can have ${MAX_MARKS} drawings and comments.`);
       const marks = wanted.map((one): Mark => {
         const known = this.marks.get(one.id);
         if (known) return { ...known, look: one.look, removed: one.removed };

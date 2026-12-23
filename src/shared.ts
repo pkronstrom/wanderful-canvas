@@ -198,7 +198,13 @@ export type ConversationInfo = {
 
 export type Shape = "line" | "arrow" | "rect" | "ellipse";
 /** The words that a mark is at, how far down in them, and which height of the mark that is. So it stays with them when they move. */
-export type Anchor = { near?: string; down?: number; from?: number };
+export type Anchor = {
+  near?: string; down?: number; from?: number;
+  /** Which of the places with exactly these words, counted from 0. */
+  nth?: number;
+  /** The question and answer that it is in. Without words, it stands at a height below the start of that. */
+  exchange?: string;
+};
 /** Something drawn. `points`: x, y and how hard the pen was pressed; a shape has two, from one corner or end to the other. `even`: drawn without a pen, so the pressure is made up. */
 export type Drawn = { colour: string; size: number; points: [number, number, number][]; shape?: Shape; even?: boolean } & Anchor;
 /** A comment on a spot, or words written on the canvas. */
@@ -206,8 +212,6 @@ export type Note = {
   kind: "pin" | "text"; x: number; y: number; colour: string; size: number; text: string;
   /** Where the spot is, in words, when there are none at it. */
   spot?: string;
-  /** The answer that it is in. */
-  exchange?: string;
   /** The conversation where it was asked. */
   asked?: string;
 } & Anchor;

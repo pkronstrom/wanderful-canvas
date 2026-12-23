@@ -183,6 +183,8 @@ export function ProjectView({ id }: { id: string }) {
         return false;
       }
     };
+    /** What the eraser took since it was put down. */
+    let swiped: { id: string; was: Mark[]; is: Mark[]; step: Step } | undefined;
     const to = (conversation: string, what: string, body?: unknown) => send(`conversation/${conversation}/${what}`, body);
     const remember = (step: Step) => setPast(({ done }) => ({ done: [...done.slice(-99), step], undone: [] }));
     const select = (conversation: string) => {
@@ -236,14 +238,25 @@ export function ProjectView({ id }: { id: string }) {
     };
     return {
       ask: (conversation, question, questionId, items, named) => to(conversation, "ask", { id: questionId, question, items, named }),
-      setMarks: (marks) => {
+      setMarks: async (marks, swipe) => {
         const before = marks.map((mark) => now.current.state?.marks.find((one) => one.id === mark.id) ?? { ...mark, removed: true });
-        const set = (all: Mark[]) => {
+        const set = async (all: Mark[]) => {
           setState((old) => old && { ...old, marks: put(old.marks, all) });
-          void send("marks", { marks: all });
+          // Undoing a long swipe can be more than the server takes at once.
+          for (let at = 0; at < all.length; at += 500) if (!(await send("marks", { marks: all.slice(at, at + 500) }))) return false;
+          return true;
         };
-        set(marks);
-        remember({ back: () => set(before), forth: () => set(marks) });
+        const first = swipe && swiped?.id === swipe ? swiped : undefined;
+        const [was, is] = [[...(first?.was ?? []), ...before], [...(first?.is ?? []), ...marks]];
+        const step = { back: () => void set(was), forth: () => void set(is) };
+        if (first) setPast(({ done, undone }) => ({ done: done.map((one) => (one === first.step ? step : one)), undone }));
+        else remember(step);
+        swiped = swipe ? { id: swipe, was, is, step } : undefined;
+        if (await set(marks)) return true;
+        // It is not stored, so it may not look as if it were. What came from the server since then stays.
+        setState((old) => old && { ...old, marks: put(old.marks, before.filter((_, i) => old.marks.includes(marks[i]!))) });
+        if (!swipe) setPast(({ done, undone }) => ({ done: done.filter((one) => one !== step), undone }));
+        return false;
       },
       setFrame: (frame, place) => {
         const before = now.current.state?.frames.find((one) => one.id === frame.id) ?? { ...frame, removed: true };

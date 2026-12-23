@@ -1,12 +1,12 @@
 import { answerOf, copiesOf, wholeOf } from "./copy.ts";
 import { type PointerEvent as ReactPointer, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { pathOf } from "../path.ts";
-import type { ConversationInfo, Exchange, MapState, NodeLayout, PluginInfo } from "../shared.ts";
+import type { ConversationInfo, Exchange, MapState, Mark, NodeLayout, PluginInfo } from "../shared.ts";
 import { messageOf, SignedOut } from "./api.ts";
 import { type Choice, Menu, type MenuAt } from "./menu.tsx";
 import { useCommands, useViewing } from "./commands.ts";
 import { FrameArea } from "./frame.tsx";
-import { Marks, NoteWindow, type OpenNote, Painter } from "./marks.tsx";
+import { keptNote, Marks, noteAt, NoteWindow, type OpenNote, Painter } from "./marks.tsx";
 import { type Paint, PEN } from "./paint-bar.tsx";
 import { COLOURS } from "./strokes.ts";
 import { align, allOnGrid, around, beside, type Box, clear, fits, GRID, holds, inBand, nearest, organize, place, type Rect, route, settle, shift, snapped, spread, toGrid, wire, within } from "./layout.ts";
@@ -119,7 +119,13 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
   const marks = useMemo(() => state.marks.filter((mark) => !mark.removed), [state.marks]);
   const [painting, setPainting] = useState(false);
   const [paint, setPaint] = useState<Paint>({ ...PEN, tool: "pin", colour: COLOURS[1]! });
-  const [note, setNote] = useState<OpenNote>();
+  // Words that were not stored when the page was closed.
+  const [note, setNote] = useState<OpenNote | undefined>(() => keptNote(tab, state.marks));
+  /** The answer that a question about a comment goes on from, once that has ended. */
+  const answerAt = ({ on, look }: Mark): string | undefined => {
+    const ended = state.exchanges.filter((one) => one.conversationId === on && one.closed && one.sent);
+    return look.exchange ? ended.find((one) => one.id === look.exchange)?.id : ended.at(-1)?.id;
+  };
   const stopPainting = useCallback(() => setPainting(false), []);
   const zoomNow = useCallback(() => cam.current.z, []);
   const frames = state.frames.filter((frame) => !frame.removed);
@@ -595,6 +601,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
   };
   const hide = (id: string, isPrivate: boolean): Choice => ({ label: isPrivate ? "Let agents see this" : "Hide from other agents", icon: "hidden", run: () => act.setPrivate(id, !isPrivate) });
   const pin = (id: string, pinned: boolean): Choice => ({ label: pinned ? "Unpin" : "Pin for every conversation", icon: "pin", run: () => act.setPinned(id, !pinned) });
+  const comment = (from: { clientX: number; clientY: number }): Choice => ({ label: "Comment here", icon: "mark", run: () => setNote(noteAt({ tab, marks, paint, world: world.current!, zoom: zoomNow() }, from, "pin")) });
   /** False where the browser's own menu is the better one: words, links and fields. */
   const openMenu = (target: Element, from: { clientX: number; clientY: number }, mouse = false): boolean => {
     if (target.closest("input, textarea, select, a, iframe, .tools, .port, .draft")) return false;
@@ -622,6 +629,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
       { label: "New sketch here", icon: "sketch", run: () => void addSketch(from) },
       ...makers.map((one) => ({ label: `${one.create!.label} here`, icon: "page" as const, run: () => void addOwn(one, from) })),
       { label: "New frame here", icon: "frame", run: () => { const { x, y } = at(from); addFrame({ x: toGrid(x), y: toGrid(y), w: GRID * 30, h: GRID * 20 }); } },
+      comment(from),
     ], [
       { label: "Paste", icon: "file", run: () => void pasteAt(from) },
       { label: "Add files…", icon: "clip", run: () => addFiles(undefined, from) },
@@ -660,6 +668,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
         fold, size,
       ], [
         { label: "Attach to a new agent", icon: "chat", run: () => { const rect = latest.current.get(id)!; addBlank(undefined, { x: rect.x + rect.w + 110, y: rect.y }, [id]); } },
+        comment(from),
         to && !item.attached.includes(to.id) && { label: `${item.kind === "note" ? "Connect" : "Attach"} to “${nameOf(to)}”`, icon: "link", run: () => connect([id], to.id) },
         ...conversations.filter((one) => item.attached.includes(one.id)).slice(0, 5).map((one): Choice => ({ label: `Disconnect from “${nameOf(one)}”`, icon: "close", run: () => act.attach([id], one.id, false) })),
       ], [
@@ -686,6 +695,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
       fold, size,
     ], [
       answer && { label: "Branch from the latest answer", icon: "branch", run: () => addBlank(answer.id) },
+      comment(from),
       { label: "Add files to the next question…", icon: "clip", run: () => addFiles(id) },
       answer && { label: "Save as a note", icon: "note", run: () => {
         const rect = latest.current.get(id)!;
@@ -920,7 +930,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     }
     const target = event.target as HTMLElement;
     // What is chosen stays so for what the menu, or the list of skills, does with it.
-    if (target.closest(".cm, .slash")) return;
+    if (target.closest(".cm, .slash, .easel, .drawn, .notepop")) return;
     if (byFinger.current) pointAt(target);
     if (group.size && !target.closest(".tools")) setGroup(new Set());
     const id = target.closest<HTMLElement>("[data-node]")?.dataset.node;
@@ -1137,7 +1147,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
         <button className="wide" onClick={() => zoom(1.25)} aria-label="Zoom in">+</button>
       </div>
     </div>
-    {note && <NoteWindow key={note.mark.id} note={note} close={() => setNote(undefined)} beside={(box) => { const rect = box ? shown.get(box) : undefined; return rect && { id: "", x: rect.x + rect.w + 110, y: rect.y }; }} />}
+    {note && <NoteWindow key={note.mark.id} note={note} live={marks.find((one) => one.id === note.mark.id)} from={answerAt(note.mark)} close={() => setNote(undefined)} again={(one) => setNote((old) => old ?? one)} beside={(box) => { const rect = box ? shown.get(box) : undefined; return rect && { id: "", x: rect.x + rect.w + 110, y: rect.y }; }} />}
     {wide && <BlankReader key={wide.id} {...partsOf(wide)} x={shown.get(wide.id)!.x} y={shown.get(wide.id)!.y} close={() => { setLarge(undefined); setClosings((n) => n + 1); }} />}
     </>
   );

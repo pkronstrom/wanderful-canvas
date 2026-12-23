@@ -37,7 +37,8 @@ const kept = (id: string): Kept | undefined => {
   }
 };
 /** Once a pen was used, fingers move the page and only the pen draws. */
-const PEN_SEEN = "pen-seen";
+/** Once there was a pen, fingers only move things. */
+export const PEN_SEEN = "pen-seen";
 
 /** Paper to draw on. On the map, fingers still move the map. `large`: over the whole page, where a finger draws too when there is no pen. */
 export function Sketch({ item, active, large }: { item: Item; active: boolean; large?: boolean }) {

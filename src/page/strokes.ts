@@ -46,6 +46,13 @@ function ring({ size, points }: Drawn): string {
   return oval(w + size / 2, h + size / 2, 1) + oval(w - size / 2, h - size / 2, 0);
 }
 
+/** Without points on nearly the same spot, which say nothing. Many small steps still make a line, and it ends where it ended. */
+export function thinned(points: Drawn["points"], most = 4000): Drawn["points"] {
+  const kept = [points[0]!];
+  for (const one of points) if (Math.hypot(one[0] - kept.at(-1)![0], one[1] - kept.at(-1)![1]) >= 0.3) kept.push(one);
+  return kept.slice(0, most);
+}
+
 /** The outline of a stroke or shape as a path that is filled. */
 export function outline(stroke: Drawn, done = true): string {
   if (stroke.shape === "ellipse") return ring(stroke);
