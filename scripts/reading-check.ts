@@ -5,6 +5,7 @@
 //   WANDERFUL_HOME=… READING_MODEL=… bun scripts/reading-check.ts        long texts go along as previews
 //   WANDERFUL_HOME=… READING_MODEL=… bun scripts/reading-check.ts all    the old way: up to 60,000 characters of each
 //   bun scripts/reading-check.ts fake [all] [hasty]                      without a model, to try this script
+//   … first                                                              after any of these: only the first question, which costs the least
 //
 // What the two variables are is said in real-model.ts. It costs what the characters in the report cost, for four questions.
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
@@ -101,8 +102,8 @@ function reader(hasty: boolean) {
 }
 
 const words = new Set(process.argv.slice(2));
-const odd = [...words].filter((word) => !["fake", "hasty", "all"].includes(word));
-if (odd.length || (words.has("hasty") && !words.has("fake"))) throw new Error("Use: [all], or fake [all] [hasty]");
+const odd = [...words].filter((word) => !["fake", "hasty", "all", "first"].includes(word));
+if (odd.length || (words.has("hasty") && !words.has("fake"))) throw new Error("Use: [all] [first], or fake [all] [hasty] [first]");
 const it = await openTry(words.has("fake") ? reader(words.has("hasty")) : undefined);
 const files: string[] = [];
 for (const house of HOUSES) {
@@ -137,6 +138,12 @@ async function check(what: string, question: string, items: string[], conversati
 
 console.log(`${it.model}, ${words.has("all") ? "all of each text, up to 60,000 characters" : "previews"}\n`);
 const first = await check("A detail deep inside", DETAIL, [files[1]!]);
+const end = async () => {
+  console.log(`\n${good} of ${asked} right`);
+  await it.close();
+  process.exit(0);
+};
+if (words.has("first")) await end();
 await check("The conclusion of a whole", WHOLE, [files[0]!]);
 await check("Three compared", COMPARE, files);
 // The user's own way to shorten one is a button of the app. This is what it comes down to.
@@ -150,6 +157,4 @@ for (let tries = 0; !(await engine.shortened(engineId)); tries++) {
   await Bun.sleep(50);
 }
 await check("The detail again, after shortening", DETAIL, [], first);
-console.log(`\n${good} of ${asked} right`);
-await it.close();
-process.exit(0);
+await end();

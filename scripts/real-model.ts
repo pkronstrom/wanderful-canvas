@@ -72,7 +72,7 @@ export async function openTry(fake?: (messages: Message[]) => Reply, web?: strin
     end: () => {},
   });
 
-  /** Asks and waits for the end. Whatever needs the user's yes is refused, so nothing outside the thrown-away folder is touched. */
+  /** Asks and waits for the end. A question to the user gets “You decide”. Whatever needs the user's yes is refused, so nothing outside the thrown-away folder is touched. */
   const ask = async (question: string, items: string[] = [], chosen: string[] = [], conversation?: string) => {
     const start = requests.length;
     const earlier = new Set(requests.flat().flatMap(callsOf).map((call) => call.id));
@@ -80,13 +80,16 @@ export async function openTry(fake?: (messages: Message[]) => Reply, web?: strin
     const of = conversation ?? crypto.randomUUID();
     if (conversation) await project.ask(of, id, question, items, chosen);
     else await project.branch({ id: of, questionId: id, question, items, named: chosen, model: real.model });
-    const refused = new Set<string>();
+    const refused = new Set<string>(), answered = new Set<string>();
     for (const late = Date.now() + 15 * 60_000; !exchanges.get(id)?.closed; await Bun.sleep(50)) {
       if (Date.now() > late) throw new Error(`No answer in time to: ${question}`);
       for (const part of exchanges.get(id)?.parts ?? [])
         if (part.type === "tool" && part.ask && !refused.has(part.ask.key)) {
           refused.add(part.ask.key);
           await project.decide(of, part.ask.action, part.ask.key, false, false).catch(() => {}); // it may have ended by itself
+        } else if (part.type === "tool" && part.question?.key && !answered.has(part.question.key)) {
+          answered.add(part.question.key);
+          await project.answerAgent(of, part.question.action!, part.question.key, { chosen: [], words: "", skip: true }).catch(() => {});
         }
     }
     const exchange = exchanges.get(id)!;
@@ -95,7 +98,7 @@ export async function openTry(fake?: (messages: Message[]) => Reply, web?: strin
     const own = requests.slice(start);
     const calls = [...new Map(own.flat().flatMap(callsOf).filter((call) => !earlier.has(call.id)).map((call) => [call.id, call])).values()];
     return {
-      conversation: of, exchange, calls, refused: refused.size,
+      conversation: of, exchange, calls, refused: refused.size, asked: answered.size,
       answer: exchange.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n\n"),
       /** What it had before it for the answer, instructions and tools included, and what was sent in all requests together, in characters. */
       had: lengthOf(own.at(-1) ?? []), sent: own.reduce((sum, messages) => sum + lengthOf(messages), 0),
