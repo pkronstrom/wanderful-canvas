@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 /**
- * The bare look: a canvas with only what is in the boxes. Option (Alt) shows all frames and lines while it is held. It types
+ * The bare look, which the page calls "Whiteboard": a canvas with only what is in the boxes. Option (Alt) shows all frames and lines while it is held. It types
  * nothing by itself, so it also works while the question field has the focus, and it already means "put it exactly here" while dragging.
  */
 export const PEEK_KEY = /Mac/.test(globalThis.navigator?.platform ?? "") ? "⌥ Option" : "Alt";
