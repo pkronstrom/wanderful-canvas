@@ -9,6 +9,7 @@ details{flex:1;min-width:0}summary{cursor:pointer;list-style:none}summary::-webk
 .code{margin-top:6px;overflow-x:auto;border:1px solid var(--hair)}pre,table{font:12px/1.5 ui-monospace,Menlo,monospace}pre{margin:0;white-space:pre-wrap}
 table{width:100%;border-collapse:collapse}caption{padding:3px 8px;text-align:left;color:var(--mut);background:var(--soft2,var(--soft))}
 td{padding:0 6px;white-space:pre;vertical-align:top;tab-size:4}td:last-child{width:100%}.at{min-width:3em;text-align:right;color:var(--mut);user-select:none}.sign{user-select:none}
+.more{display:block;margin:8px;padding:6px 10px;border:1px solid var(--line);background:none;font:inherit;color:var(--ink);cursor:pointer}
 .in{background:light-dark(#e3f5e7,#16351f)}.out{background:light-dark(#fce8e8,#40201f)}
 @media(max-width:560px){.at:nth-child(2){display:none}.at{min-width:2em}td{padding:0 4px}.sum span{display:block;margin:4px 0 0}}
 @media(pointer:coarse){summary{padding:8px 0}section>input{width:22px;height:22px;margin-top:10px}}

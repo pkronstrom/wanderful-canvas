@@ -66,6 +66,22 @@ function readHunk(rows: string[], start: number, change: Change): number {
   return at;
 }
 
+/** The first `most` lines, and what is left. A hunk that is cut goes on in the rest. */
+export function firstLines(hunks: readonly Hunk[], most: number): { first: Hunk[]; rest: Hunk[] } {
+  const first: Hunk[] = [];
+  let left = most;
+  for (const [at, one] of hunks.entries()) {
+    if (one.lines.length > left) {
+      const cut = left ? [{ ...one, lines: one.lines.slice(0, left) }] : [];
+      return { first: [...first, ...cut], rest: [{ ...one, lines: one.lines.slice(left) }, ...hunks.slice(at + 1)] };
+    }
+    first.push(one);
+    left -= one.lines.length;
+  }
+  return { first, rest: [] };
+}
+export const linesIn = (hunks: readonly Hunk[]) => hunks.reduce((sum, one) => sum + one.lines.length, 0);
+
 const files = (count: number) => (count === 1 ? "1 file" : `${count.toLocaleString("en")} files`);
 export const sumOf = (changes: readonly Change[]) => `${files(changes.length)}, ${changes.reduce((sum, one) => sum + one.added, 0).toLocaleString("en")} lines in, ${changes.reduce((sum, one) => sum + one.removed, 0).toLocaleString("en")} out`;
 
