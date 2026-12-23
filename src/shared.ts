@@ -129,6 +129,8 @@ export type PluginWant = {
   name: string; why: string; learns: string; address?: string; needsKey: boolean; hasKey: boolean; on: boolean;
   /** `line`: the words it runs with. `found`: where it is, when it is installed. */
   program?: { name: string; line: string; found?: string };
+  /** It is asked only when the user wants the text of the sound. Without a program, from any public address. */
+  sound?: true;
 };
 /** One kind of link inside a plugin. `uses`: names of what it asks for. */
 export type PluginType = { id: string; name: string; shows: string; uses: string[]; on: boolean };

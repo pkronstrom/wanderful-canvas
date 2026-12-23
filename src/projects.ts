@@ -7,7 +7,8 @@ import { fileName, freeName } from "./canvas/names.ts";
 import type { Models } from "./engine/models.ts";
 import { Project, UserError } from "./runs.ts";
 import type { Choice, ModelRef, Place, ProjectInfo, ProjectListItem, Helpers, SkillsState, SwitchSkill } from "./shared.ts";
-import { fetchSound } from "./services/fetch.ts";
+import { Plugins } from "./plugins.ts";
+import { soundFromFile } from "./services/fetch.ts";
 import type { Jobs, Place as Sounds } from "./services/jobs.ts";
 import { Skills } from "./skills.ts";
 import type { AppDb } from "./store/app-db.ts";
@@ -176,7 +177,8 @@ export class Projects {
     keep: async (id, item, from, said) => (await this.get(id)).keepSaid(item, from, said),
     // Only a project that is open has a page to tell.
     tell: (id, item) => this.ready.get(id)?.heard(item),
-    fetch: async (id, from, dir, over, tell) => fetchSound(from, dir, over, tell, async (hash) => (await this.get(id)).file(hash)),
+    check: (from) => { if (from.kind === "link") new Plugins().sound(from); },
+    fetch: async (id, from, dir, over, tell) => from.kind === "link" ? new Plugins().getSound(from, dir, over, tell) : soundFromFile(await (await this.get(id)).file(from.hash), dir),
   };
 
   /** Opens the projects that were in the middle of something, so their answers go on without the page. */

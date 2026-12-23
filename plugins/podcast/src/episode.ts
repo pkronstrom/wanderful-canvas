@@ -76,10 +76,10 @@ export function readPrinted(printed: string): Episode | undefined {
   try {
     raw = JSON.parse(printed);
   } catch {}
-  const { title, series, timestamp, duration, description } = object(raw);
+  const { title, series, timestamp, duration, description, url } = object(raw);
   if (!line(title)) return undefined;
   const at = new Date(seconds(timestamp) * 1000);
-  return { ...none, title: line(title), show: line(series), date: seconds(timestamp) && !Number.isNaN(at.getTime()) ? at.toISOString().slice(0, 10) : "", length: seconds(duration), notes: words(description) };
+  return { ...none, title: line(title), show: line(series), date: seconds(timestamp) && !Number.isNaN(at.getTime()) ? at.toISOString().slice(0, 10) : "", length: seconds(duration), notes: words(description), sound: words(url) };
 }
 
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
@@ -109,6 +109,9 @@ function quoted(notes: string): string {
   ].join("\n\n");
 }
 
+/** Only an address on the web. Wanderful checks what is behind it when the user wants it. */
+const isWeb = (address: string) => /^https?:$/.test(URL.parse(address)?.protocol ?? "");
+
 /** Its first words are enough for a card. Wanderful cuts them to fit. */
 const firstOf = (notes: string) => oneLine(visible(notes).replace(ALWAYS_THERE, "")).slice(0, 1000);
 
@@ -129,18 +132,19 @@ function cardOf({ title, show, by, date, length, notes }: Episode, { start, cove
 
 /** The facts first, because an agent gets the start of a text and its headings before the rest. */
 export function textOf(address: string, episode: Episode, more: { start: number; missing: string[]; /** The show whose cover can be asked for. */ cover?: string }): LinkText {
-  const { title, show, by, date, length, notes } = episode;
+  const { title, show, by, date, length, notes, sound } = episode;
   const facts = [
     `Podcast episode${show ? ` of ${short(show)}` : ""}${by && by !== show ? `, by ${short(by)}` : ""}`,
     [date && `Published on ${date}`, length && `${clock(length)} long`].filter(Boolean).join(" · "),
     address,
     more.start && `The link leads to ${clock(more.start)}`,
     // Pocket Casts makes transcripts and chapters for some, but only for those who pay, so they are not pointed to.
-    "What is said in it is not here.",
+    // It stays true when the text of the sound comes below.
+    isWeb(sound) ? "What is said in it is not here, unless there is a part “What is said” below. The user can make that with “Transcribe” in the box." : "What is said in it is not here.",
     ...more.missing,
   ].filter(Boolean);
   const parts = [
     ...(notes.trim() ? ["## Show notes", quoted(notes)] : []),
   ];
-  return { title: show ? `${title} (${show})` : title, text: `${[`# ${short(title)}`, facts.join("\n"), ...parts].join("\n\n")}\n`, card: cardOf(episode, { ...more, page: address }) };
+  return { title: show ? `${title} (${show})` : title, text: `${[`# ${short(title)}`, facts.join("\n"), ...parts].join("\n\n")}\n`, card: cardOf(episode, { ...more, page: address }), ...(isWeb(sound) && { sound: { want: "sound", values: { address: sound } } }) };
 }

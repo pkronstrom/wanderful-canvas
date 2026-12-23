@@ -45,17 +45,22 @@ export type LinkRead = {
 export type LinkType = { id: string; name: string; shows: string; uses: string[] };
 
 /** `why` and `learns` are shown to the user. */
-export type Want = WebWant | ProgramWant;
+export type Want = WebWant | SoundWant | ProgramWant;
 /**
  * One address with {gaps}. The plugin fills them, and only Wanderful fills {key}. `true`: the user gives the address.
  * `every`: least time between two requests, in milliseconds.
  */
-export type WebWant = { web: string | true; why: string; learns: string; every?: number };
+export type WebWant = { web: string | true; why: string; learns: string; every?: number; gives?: undefined };
+/**
+ * Sound, only for `link.read`. The script never asks for it: it offers it in `LinkText`, and Wanderful gets it when the user presses
+ * "Transcribe". "any": from the public https address that the plugin gives as the value `address`.
+ */
+export type SoundWant = { gives: "sound"; web: "any"; why: string; learns: string };
 /**
  * One program that is installed on this computer, with fixed words, and only for `link.read`. A {gap} is filled by the plugin with letters,
- * digits, `_`, `.` and `-`. {address} is the link that is being read, and only Wanderful fills it.
+ * digits, `_`, `.` and `-`. {address} is the link that is being read, and only Wanderful fills it. With `gives`, it writes one file with sound.
  */
-export type ProgramWant = { program: string; words: string[]; why: string; learns: string };
+export type ProgramWant = { program: string; words: string[]; why: string; learns: string; gives?: "sound" };
 
 // ---- link.read
 
@@ -69,7 +74,9 @@ export type LinkReader = (link: {
   ask(what: string, values?: Record<string, string>): Promise<Answer>;
 }) => Promise<LinkText | undefined>;
 /** `text` is Markdown. Without an answer, Wanderful reads the link as if the plugin were not there. So it does after an error, which is shown in the box. */
-export type LinkText = { title: string; text: string; card?: Card };
+export type LinkText = { title: string; text: string; card?: Card; sound?: Sound };
+/** Offers the sound behind the link, and the box gets a button that turns it into text. `want`: one of `wants` that gives sound. The plugin gets neither the sound nor its text. */
+export type Sound = { want: string; values?: Record<string, string> };
 /**
  * What the box shows in place of the start of the text. It is only data, and Wanderful draws it. Agents get the text and never this, so
  * put the facts there too. What is too long is cut, and what does not work is left out (`src/cards.ts` has the limits).

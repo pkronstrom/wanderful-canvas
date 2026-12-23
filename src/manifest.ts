@@ -90,7 +90,7 @@ function attaches(raw: unknown): Attach[] {
   return all;
 }
 
-function program(raw: Raw, about: { why: string; learns: string }): ProgramWant {
+function program(raw: Raw, about: { why: string; learns: string; gives?: "sound" }): ProgramWant {
   const name = words(raw.program, "program", 40);
   if (!/^[A-Za-z0-9][\w.+-]*$/.test(name) || runsAnything(name)) throw new UserError("This plugin asks for a program that cannot be allowed.");
   if (!Array.isArray(raw.words) || raw.words.length > 40) throw new UserError("This plugin does not say with which words its program runs.");
@@ -109,7 +109,12 @@ function wants(raw: unknown): Record<string, Want> {
     if (!/^[a-z]{1,20}$/.test(name) || taken(name) || !isObject(want)) throw new UserError("This plugin asks for something without a proper name.");
     if ((want.web === undefined) === (want.program === undefined)) throw new UserError("Each thing that a plugin asks for is one web address or one program.");
     const about = { why: words(want.why, "reason"), learns: words(want.learns, "privacy note") };
-    if (want.program !== undefined) return [name, program(want, about)];
+    if (want.gives !== undefined && want.gives !== "sound") throw new UserError(NEWER);
+    const sound = want.gives && { gives: "sound" as const };
+    if (want.program !== undefined) return [name, program(want, { ...about, ...sound })];
+    // An address that is known only later is for nothing but sound, which the plugin itself never gets.
+    if ((want.web === "any") !== !!sound) throw new UserError("Only sound can come from any address, and sound comes from any address or a program.");
+    if (sound) return [name, { web: "any" as const, ...about, ...sound }];
     return [name, { web: want.web === true ? true : checkAddress(words(want.web, "address", 500)), ...about, every: Math.min(60_000, Math.max(0, Number(want.every) || 0)) }];
   }));
 }
@@ -138,7 +143,7 @@ export function readManifest(text: string, installed = false): Checked {
   if (from.api !== 2) throw new UserError(typeof from.api === "number" && from.api > 2 ? NEWER : "plugin.json does not say for which Wanderful it is made.");
   if (typeof from.id !== "string" || !PLUGIN_ID.test(from.id) || taken(from.id)) throw new UserError("This plugin's id does not work.");
   const made: Checked = { api: 2, id: from.id, name: words(from.name, "name", 60), version: words(from.version, "version", 30), description: words(from.description, "description"), attaches: attaches(from.attaches), wants: wants(from.wants) };
-  if (Object.values(made.wants).some((want) => "program" in want) && !seam(made, "link.read")) throw new UserError("Only a plugin that reads links can ask for a program.");
+  if (Object.values(made.wants).some((want) => "program" in want || want.gives) && !seam(made, "link.read")) throw new UserError("Only a plugin that reads links can ask for a program or for sound.");
   if (typesOf(made).some(({ uses }) => uses.some((name) => !Object.hasOwn(made.wants, name)))) throw new UserError("A type of link of this plugin uses something that the plugin does not ask for.");
   return made;
 }
@@ -163,6 +168,7 @@ export function detailsOf({ attaches, wants }: Checked): Detail[] {
     { name: "Tools for agents", says: `None. ${attaches.map((one) => (one.to === "file.view" ? "Agents work on the file itself, with the tools they have" : "Agents read the text it got, with the tools they have")).join(". ")}` },
     ...Object.entries(wants).map(([name, want]): Detail => ("program" in want
       ? { name: `Program ${name}`, code: `${want.program} ${want.words.join(" ")}` }
+      : want.web === "any" ? { name: `Web ${name}`, says: "Any public https address, only for sound, and only when you press Transcribe" }
       : want.web === true ? { name: `Web ${name}`, says: "An address that you give" } : { name: `Web ${name}`, code: want.web })),
   ];
 }

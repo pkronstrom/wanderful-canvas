@@ -116,15 +116,31 @@ export function transcript(about: { title: string; by: string; address: string; 
   return `${text.join("\n\n")}\n`;
 }
 
-/** The text of a YouTube video. */
-export function fromYouTube(video: Video, lines: Line[]): { title: string; text: string } {
+/** Who made the captions. Agents have to know when it was a machine. Without any, it says how the user can get the words. It stays true when they come below. */
+const captions = (language: string | undefined, heard: string[]) => language === undefined
+  ? "It has no captions. What is said in it is not here, unless there is a part “What is said” below. The user can make that with “Transcribe” in the box."
+  : `Captions: ${language.replace(/-orig$/, "")}${heard.includes(language) ? ", made by a machine from the sound. Names and numbers in them can be wrong" : ""}`;
+
+/** The text of a YouTube video. `language`: of its captions, if it has any. */
+export function fromYouTube(video: Video, language: string | undefined, lines: Line[]): { title: string; text: string } {
   const title = video.title || "YouTube video";
-  const by = [video.channel, video.duration && clock(video.duration)].filter(Boolean).join(" · ");
+  const by = [[video.channel, video.duration && clock(video.duration)].filter(Boolean).join(" · "), captions(language, video.heard)].filter(Boolean).join("\n");
   return { title, text: transcript({ title, by, address: `https://www.youtube.com/watch?v=${video.id}`, chapters: video.chapters, linkTo: (at) => `https://youtu.be/${video.id}?t=${at}` }, lines) };
 }
 
 /** Yle's program names its files after the programme, with the time of publishing and sometimes the language at the end. */
 export const titleIn = (name: string) => oneLine(name.replace(/\.(srt|vtt)$/i, "").replace(/\.(fin|swe|smi|[a-z]{2})$/i, "").replace(/[:\s-]*\d{4}-\d{2}-\d{2}T[\d:.-]*$/, "")) || "Yle Areena";
+
+/** What yle-dl tells about a programme, for one without subtitles. */
+export function fromYle(printed: string, address: string): { title: string; text: string } {
+  let said: unknown;
+  try {
+    said = JSON.parse(printed);
+  } catch {}
+  const one = Array.isArray(said) && isObject(said[0]) ? said[0] : {};
+  const title = words(one.episode_title) || "Yle Areena";
+  return { title, text: transcript({ title, by: `Yle Areena\n${captions(undefined, []).replace("captions", "subtitles")}`, address, about: words(one.description) }, []) };
+}
 
 /** A video of a site for which yt-dlp gives ordinary subtitles. `heard`: made by a machine from the sound. */
 export type Other = { title: string; by: string; date: string; duration: number; about: string; language?: string; chapters: Chapter[]; written: string[]; heard: string[] };
@@ -154,8 +170,8 @@ const fiveMinutes = (lines: Line[]): Chapter[] => {
   return parts.length < 3 ? [] : parts.map((part) => ({ title: `From ${clock(part * PART)}`, at: part * PART }));
 };
 /** The text of a video of another site: what it is, what its page says about it, and then what is said in it. */
-export function fromOther(video: Other, address: string, language: string, lines: Line[]): { title: string; text: string } {
+export function fromOther(video: Other, address: string, language: string | undefined, lines: Line[]): { title: string; text: string } {
   const { title, by, date, duration, about, heard } = video;
-  const facts = [[by, date, duration && clock(duration)].filter(Boolean).join(" · "), `Captions: ${language}${heard.includes(language) ? ", made by a machine from the sound" : ""}`].filter(Boolean).join("\n");
+  const facts = [[by, date, duration && clock(duration)].filter(Boolean).join(" · "), captions(language, heard)].filter(Boolean).join("\n");
   return { title, text: transcript({ title, by: facts, address, about, chapters: video.chapters.length ? video.chapters : fiveMinutes(lines) }, lines) };
 }

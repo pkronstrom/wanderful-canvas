@@ -19,6 +19,8 @@ export type Place = {
   keep(project: string, item: string, from: Source, said: string): Promise<void>;
   /** There is something new to show about it. */
   tell(project: string, item: string): void;
+  /** Throws, with words for the user, when nobody is allowed to get this sound. */
+  check(from: Source): void;
   /** Gets the sound into the folder, and gives the name of the file. `tell`: from where, and how much of it is here. */
   fetch(project: string, from: Source, dir: string, over: AbortSignal, tell: (from?: string, done?: number) => void): Promise<string>;
 };
@@ -66,6 +68,7 @@ export class Jobs {
   start(project: string, item: string, name: string, from: Source, service: string, own = false): { ask?: string } {
     const { name: called, outside, ownMayGo } = this.services.about(service);
     ffmpeg();
+    this.place.check(from);
     if (from.kind === "file" && outside && !ownMayGo) {
       if (!own) return { ask: `“${name}” is your own recording. It would be sent to ${called}. From now on, your other recordings would go there too when you press Transcribe.` };
       this.services.allowOwn(service);

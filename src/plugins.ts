@@ -5,10 +5,12 @@ import { type CheckedCard, readCard } from "./cards.ts";
 import { imageType } from "./items.ts";
 import { type Checked, checkAddress, detailsOf, doesOf, filesOf, PLUGIN_ID as ID, readManifest, seam, typesOf } from "./manifest.ts";
 import type { Answer, Want, WebAnswer } from "./plugin-api.ts";
-import { fillWords, findProgram, runProgram } from "./programs.ts";
+import { fillWords, findProgram, runForSound, runProgram } from "./programs.ts";
 import type { LinkFound } from "./readable.ts";
 import { runSealed } from "./sealed.ts";
-import type { PluginInfo, PluginOffer, PluginShelf, PluginWant } from "./shared.ts";
+import { soundFromWeb } from "./services/fetch.ts";
+import type { Place, Source } from "./services/jobs.ts";
+import type { PluginInfo, PluginOffer, PluginShelf, PluginWant, SoundOffer } from "./shared.ts";
 import { appDir, privateDir } from "./store/paths.ts";
 
 /** What the user chose. `types`: only those that were switched, because all others are on. Kept outside the plugin, which can be replaced. `at`: the program that was allowed. `from`: the folder it came from, unless that is the one that comes with Wanderful. */
@@ -73,6 +75,7 @@ const siteIs = (host: string, sites: string[]) => sites.some((site) => host === 
 
 /** What a want means, in words for the user. All the words of a program are in its details, and where the user allows it. */
 function saysOf({ why, learns, ...want }: Want): string {
+  if (want.gives) return `${why}, only when you press Transcribe. ${"program" in want ? `Runs ${want.program} on this computer, with your own rights. The web` : "The place where the sound is"} learns ${learns}`;
   if ("program" in want) return `${why}. Runs ${want.program} on this computer, with your own rights. The web learns ${learns}`;
   return want.web === true ? `${why}. Needs the address of a service, which learns ${learns}` : `${why}. ${hostOf(want.web)} learns ${learns}`;
 }
@@ -136,10 +139,12 @@ export class Plugins {
       wants: Object.entries(wants).map(([name, want]): PluginWant => {
         const mine = choice?.wants[name];
         const { why, learns } = want;
+        const sound = want.gives && { sound: true as const };
         if ("program" in want) {
           const found = findProgram(want.program);
-          return { name, why, learns, needsKey: false, hasKey: false, on: !!found && mine?.on === true && mine.at === found, program: { name: want.program, line: want.words.join(" "), found } };
+          return { name, why, learns, needsKey: false, hasKey: false, on: !!found && mine?.on === true && mine.at === found, program: { name: want.program, line: want.words.join(" "), found }, ...sound };
         }
+        if (want.web === "any") return { name, why, learns, needsKey: false, hasKey: false, on: mine?.on === true, ...sound };
         const at = mine?.address ?? (want.web === true ? undefined : want.web);
         return { name, why, learns, address: at, needsKey: !!at?.includes("{key}"), hasKey: !!mine?.key, on: mine?.on === true };
       }),
@@ -253,6 +258,8 @@ export class Plugins {
         const at = findProgram(known.program);
         if (on && !at) throw new UserError(`${known.program} is not installed on this computer.`);
         if (on !== undefined) Object.assign(mine, { on, at: on ? at : undefined });
+      } else if (known.web === "any") {
+        if (on !== undefined) mine.on = on;
       } else {
         const own = known.web === true ? undefined : known.web;
         if (address !== undefined) {
@@ -302,9 +309,44 @@ export class Plugins {
       if (!code) throw new UserError("Its script is not there any more.");
       const said = await runSealed({ code, address: url.href, may: allowed(one), types: types.filter(({ on }) => on).map(({ id }) => id) }, (what, values, over) => this.answer(id, what, values, url.href, over));
       if (!said) return undefined;
-      const card = readCard(said.card);
-      return { title: said.title, text: said.text, ...(card && { card: await this.withPicture(id, card) }) };
+      const [card, sound] = [readCard(said.card), this.offered(id, said.sound)];
+      return { title: said.title, text: said.text, ...(card && { card: await this.withPicture(id, card) }), ...(sound && { sound }) };
     } };
+  }
+  /** The sound that a script offers, if it is something that the plugin may ask the user for. */
+  private offered(id: string, raw: unknown): SoundOffer | undefined {
+    if (typeof raw !== "object" || raw === null) return undefined;
+    const { want: name, values = {} } = raw as Record<string, unknown>;
+    const { wants } = this.manifest(id);
+    const want = typeof name === "string" && Object.hasOwn(wants, name) ? wants[name]! : undefined;
+    if (!want?.gives || typeof values !== "object" || values === null) return undefined;
+    const all = Object.entries(values);
+    if (all.length > 10 || !all.every(([gap, value]) => /^\w{1,40}$/.test(gap) && typeof value === "string" && value.length <= 2000)) return undefined;
+    const offer = { plugin: id, want: name as string, values: Object.fromEntries(all) as Record<string, string> };
+    if ("program" in want) return offer;
+    const url = URL.parse(offer.values.address ?? "");
+    return url && /^https?:$/.test(url.protocol) ? { ...offer, host: url.hostname } : undefined;
+  }
+  /** Whether the user allowed a plugin to get this sound. Gives how. */
+  sound({ plugin: id, want: name, address }: Extract<Source, { kind: "link" }>): { program?: { at: string; words: string[] } } {
+    const one = this.list().find((one) => one.id === id);
+    if (!one?.enabled) throw new UserError("The plugin that can get this sound is not on. See Settings, Plugins.");
+    const { wants } = this.manifest(id);
+    const want = Object.hasOwn(wants, name) ? wants[name]! : undefined;
+    const url = URL.parse(address);
+    if (!want?.gives || !url || url.port || url.username || url.password || !siteIs(url.hostname, seam(this.manifest(id), "link.read")?.for ?? [])) throw new UserError(`${one.name} cannot get this sound. Read the link again.`);
+    const mine = one.wants.find((one) => one.name === name)!;
+    if (mine.program && !mine.program.found) throw new UserError(`${mine.program.name} is not installed on this computer. ${one.name} needs it to get the sound.`);
+    if (!mine.on || !isUsed(this.manifest(id), this.choices()[id], name)) throw new UserError(`${one.name} may not get the sound yet. Allow “${want.why}” in Settings, Plugins.`);
+    return "program" in want ? { program: { at: mine.program!.found!, words: want.words } } : {};
+  }
+  /** Gets the sound into a folder, for the user who asked for its text. */
+  async getSound(from: Extract<Source, { kind: "link" }>, dir: string, over: AbortSignal, tell: Parameters<Place["fetch"]>[4]): Promise<string> {
+    const { program } = this.sound(from);
+    if (!program) return soundFromWeb(from.values.address!, dir, over, tell);
+    const words = fillWords(program.words, from.values, from.address);
+    tell(new URL(from.address).hostname);
+    return runForSound(program.at, words, dir, over);
   }
   /** Gets the picture of a card like anything else that the plugin asks for. Without it, the card is only plainer. */
   private async withPicture(id: string, { picture, ...card }: CheckedCard): Promise<NonNullable<LinkFound["card"]>> {
@@ -315,6 +357,7 @@ export class Plugins {
   private async answer(id: string, name: string, values: Record<string, unknown>, address: string, over: AbortSignal): Promise<Answer> {
     const { wants } = this.manifest(id);
     const want = Object.hasOwn(wants, name) ? wants[name]! : undefined;
+    if (want?.gives) throw new UserError("Sound is only offered, and never asked for.");
     if (!want || !("program" in want)) return this.ask(id, name, values);
     const words = fillWords(want.words, values, address);
     const wait = Plugins.programs;
@@ -354,7 +397,7 @@ export class Plugins {
     const choice = this.choices()[id];
     const want = Object.hasOwn(manifest.wants, name) ? manifest.wants[name]! : undefined;
     const mine = choice?.wants[name];
-    if (want && "program" in want) throw new UserError("This plugin may not do that here.");
+    if (want && ("program" in want || want.web === "any")) throw new UserError("This plugin may not do that here.");
     if (want && choice?.enabled && !isUsed(manifest, choice, name)) throw new UserError("This type of link is switched off. See Settings, Plugins.");
     const template = mine?.address ?? (want?.web === true ? undefined : want?.web);
     if (!want || !choice?.enabled || !mine?.on || !template) throw new UserError("This plugin may not do that. See Settings, Plugins.");
@@ -365,7 +408,7 @@ export class Plugins {
       if (value.length > 2000 || /^\.+$/.test(value)) throw new UserError(`“${gap}” does not work.`);
       return encodeURIComponent(value);
     });
-    return { url, every: want.every ?? 0 };
+    return { url, every: ("every" in want && want.every) || 0 };
   }
 
   /** Keeps the pause that a provider asks for. */

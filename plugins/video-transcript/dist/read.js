@@ -107,12 +107,24 @@ function transcript(about, lines) {
 `)}
 `;
 }
-function fromYouTube(video, lines) {
+var captions = (language, heard) => language === undefined ? "It has no captions. What is said in it is not here, unless there is a part \u201CWhat is said\u201D below. The user can make that with \u201CTranscribe\u201D in the box." : `Captions: ${language.replace(/-orig$/, "")}${heard.includes(language) ? ", made by a machine from the sound. Names and numbers in them can be wrong" : ""}`;
+function fromYouTube(video, language, lines) {
   const title = video.title || "YouTube video";
-  const by = [video.channel, video.duration && clock(video.duration)].filter(Boolean).join(" \xB7 ");
+  const by = [[video.channel, video.duration && clock(video.duration)].filter(Boolean).join(" \xB7 "), captions(language, video.heard)].filter(Boolean).join(`
+`);
   return { title, text: transcript({ title, by, address: `https://www.youtube.com/watch?v=${video.id}`, chapters: video.chapters, linkTo: (at) => `https://youtu.be/${video.id}?t=${at}` }, lines) };
 }
 var titleIn = (name) => oneLine(name.replace(/\.(srt|vtt)$/i, "").replace(/\.(fin|swe|smi|[a-z]{2})$/i, "").replace(/[:\s-]*\d{4}-\d{2}-\d{2}T[\d:.-]*$/, "")) || "Yle Areena";
+function fromYle(printed, address) {
+  let said;
+  try {
+    said = JSON.parse(printed);
+  } catch {}
+  const one = Array.isArray(said) && isObject(said[0]) ? said[0] : {};
+  const title = words(one.episode_title) || "Yle Areena";
+  return { title, text: transcript({ title, by: `Yle Areena
+${captions(undefined, []).replace("captions", "subtitles")}`, address, about: words(one.description) }, []) };
+}
 function readOther(printed) {
   let said;
   try {
@@ -147,7 +159,7 @@ var fiveMinutes = (lines) => {
 };
 function fromOther(video, address, language, lines) {
   const { title, by, date, duration, about, heard } = video;
-  const facts = [[by, date, duration && clock(duration)].filter(Boolean).join(" \xB7 "), `Captions: ${language}${heard.includes(language) ? ", made by a machine from the sound" : ""}`].filter(Boolean).join(`
+  const facts = [[by, date, duration && clock(duration)].filter(Boolean).join(" \xB7 "), captions(language, heard)].filter(Boolean).join(`
 `);
   return { title, text: transcript({ title, by: facts, address, about, chapters: video.chapters.length ? video.chapters : fiveMinutes(lines) }, lines) };
 }
@@ -166,24 +178,28 @@ async function youtube(link) {
     throw new Error("yt-dlp could not read this video. It may be private, or yt-dlp may be too old.");
   const language = bestOf(video);
   if (!language)
-    throw new Error("This video has no captions.");
+    return { ...fromYouTube(video, undefined, []), sound: { want: "sound" } };
   if (!captionsIn(got.files, language))
     got = await from(link, "youtube", { language });
   const lines = readCaptions(captionsIn(got.files, language) ?? "");
   if (!lines.length)
     throw new Error("YouTube did not give the captions. Try again later.");
-  return fromYouTube(video, lines);
+  return fromYouTube(video, language, lines);
 }
 async function yle(link) {
-  const { files } = await from(link, "yle");
+  const { files } = await from(link, "yle").catch(() => ({ printed: "", files: [] }));
   const found = files.filter((one) => /\.(srt|vtt)$/i.test(one.name));
   const own = new URL(link.address).hostname.startsWith("arenan") ? /\.(swe|sv)\.\w+$/ : /\.(fin|fi)\.\w+$/;
   const best = found.find((one) => own.test(one.name)) ?? found[0];
   const lines = readSubtitles(best?.text ?? "");
-  if (!best || !lines.length)
-    throw new Error("This programme has no subtitles.");
+  const sound = { want: "ylesound" };
+  if (!best || !lines.length) {
+    if (!link.may.includes("yleabout"))
+      throw new Error("This programme has no subtitles.");
+    return { ...fromYle((await from(link, "yleabout")).printed, link.address), sound };
+  }
   const title = titleIn(best.name);
-  return { title, text: transcript({ title, by: "Yle Areena", address: link.address }, lines) };
+  return { title, text: transcript({ title, by: "Yle Areena", address: link.address }, lines), sound };
 }
 async function other(link, what) {
   const video = vimeoIn(link.address);
@@ -194,14 +210,15 @@ async function other(link, what) {
   if (!about)
     throw new Error("yt-dlp could not read this video. It may be private, or yt-dlp may be too old.");
   const language = bestOf(about);
+  const page = video ? `https://vimeo.com/${video}` : link.address;
   if (!language)
-    throw new Error("This video has no captions.");
+    return { ...fromOther(about, page, undefined, []), sound: video ? { want: "vimeosound", values: { video } } : { want: "sound" } };
   if (subtitles(got.files, language) === undefined)
     got = await ask(language);
   const lines = readPieces(subtitles(got.files, language) ?? "");
   if (!lines.length)
     throw new Error("The captions of this video could not be fetched. Try again later.");
-  return fromOther(about, video ? `https://vimeo.com/${video}` : link.address, language, lines);
+  return fromOther(about, page, language, lines);
 }
 var read = async (link) => {
   const what = videoAt(link.address);

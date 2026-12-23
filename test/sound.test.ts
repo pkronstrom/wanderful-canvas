@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { join } from "node:path";
 import { UserError } from "../src/errors.ts";
 import { cut, cutsFor, partFor, prepare } from "../src/services/cut.ts";
-import { fetchSound, NAME, soundFromWeb } from "../src/services/fetch.ts";
+import { NAME, soundFromFile, soundFromWeb } from "../src/services/fetch.ts";
 import { Jobs, type Place, type Source, WAITS } from "../src/services/jobs.ts";
 import { type Keys, Services } from "../src/services/services.ts";
 import { type Heard, joined, saidIn, written } from "../src/services/text.ts";
@@ -60,7 +60,7 @@ test("cuts are in silences, no part is too long, and none is only a few seconds"
 const heard = (at: number, pieces: Heard["pieces"], by = "Mine, m"): Heard => ({ at, length: 600, by, pieces });
 test("the text has a heading for each five minutes, and says that a machine wrote it", () => {
   const text = written([heard(0, [{ at: 1, text: "Hello." }, { at: 20, text: "Again." }, { at: 60, text: "Later." }, { at: 310, text: "Much later." }]), heard(3590, [{ at: 20, text: "The end." }])], "2026-12-23");
-  expect(text).toBe("## What is said\n\nWritten down by a machine (Mine, m) on 2026-12-23. It can have mistakes, and it does not say who is speaking.\n\n### 0:01\n\n0:01 Hello. Again.\n\n1:00 Later.\n\n### 5:10\n\n5:10 Much later.\n\n### 1:00:10\n\n1:00:10 The end.\n");
+  expect(text).toBe("## What is said\n\nWritten down by a machine (Mine, m) on 2026-12-23. Names and numbers in it can be wrong, and it does not say who is speaking.\n\n### 0:01\n\n0:01 Hello. Again.\n\n1:00 Later.\n\n### 5:10\n\n5:10 Much later.\n\n### 1:00:10\n\n1:00:10 The end.\n");
   // Without times, each part gets its own.
   expect(written([heard(0, [{ text: "One. Two." }]), heard(280, [{ text: "Three." }])], "d")).toContain("### 0:00\n\nOne. Two.\n\n### 4:40\n\nThree.\n");
   expect(written([heard(0, [])], "d")).toContain("Nothing that is said was found in it.");
@@ -145,7 +145,8 @@ async function open(options: { heard?: (at: number, request: Request) => Respons
     has: async () => options.has?.() ?? true,
     keep: async (_project, _item, from, said) => void kept.push({ from, said }),
     tell: () => {},
-    fetch: (_project, from, dir, over, tell) => { fetched++; return fetchSound(from, dir, over, tell, async () => wav([40, 40, 40])); },
+    check: () => {},
+    fetch: async (_project, _from, dir) => { fetched++; return soundFromFile(wav([40, 40, 40]), dir); },
   };
   const make = () => { const one = new Jobs(services, place); ends.push(() => one.close()); return one; };
   const jobs = make();

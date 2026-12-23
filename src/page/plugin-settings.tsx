@@ -98,15 +98,16 @@ function Type({ plugin: { id, enabled, wants }, type: { id: type, name, shows, u
 }
 
 function Want({ id, want, on, call }: { id: string; want: PluginWant; on: boolean; call: Call }) {
-  const { name, why, learns, address, program } = want;
-  const says = program ? (program.found ? `Runs ${program.name} on this computer, with your own rights. The web learns ${learns}` : `${program.name} is not installed on this computer. All else works without it`)
+  const { name, why, learns, address, program, sound } = want;
+  const any = sound && !program;
+  const says = any ? `Only when you press Transcribe. The place where the sound is learns ${learns}` : program ? (program.found ? `Runs ${program.name} on this computer, with your own rights. The web learns ${learns}` : `${program.name} is not installed on this computer. All else works without it`)
     : address ? `${hostOf(address)} learns ${learns}` : `Needs the address of a service. It learns ${learns}`;
   return (
     <div className="want">
-      <label><input type="checkbox" checked={want.on} disabled={!on || !(program ? program.found : address)} onChange={() => void call(`${id}/set`, { want: { name, on: !want.on } })} />
-        <span>{why}<small>{says}</small></span></label>
+      <label><input type="checkbox" checked={want.on} disabled={!on || !(program ? program.found : any || address)} onChange={() => void call(`${id}/set`, { want: { name, on: !want.on } })} />
+        <span>{why}<small>{sound && program?.found && "Only when you press Transcribe. "}{says}</small></span></label>
       {program && <details className="cmdline"><summary title="The whole command"><code>{program.found ?? program.name} {program.line}</code></summary></details>}
-      {!program && <Service id={id} want={want} call={call} />}
+      {!program && !any && <Service id={id} want={want} call={call} />}
     </div>
   );
 }

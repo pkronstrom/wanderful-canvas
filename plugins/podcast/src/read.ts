@@ -38,7 +38,7 @@ async function pocketCasts(link: Link, place: Extract<Place, { from: "pocketcast
   if (may.includes("notes")) {
     const known = found;
     const same = await extra("The show notes", async () => findSame(await get(link, "notes", { words: `${title} ${name}`.slice(0, 200) }), known));
-    if (same) found = { ...found, notes: same.notes, date: found.date || same.date, length: found.length || same.length };
+    if (same) found = { ...found, notes: same.notes, date: found.date || same.date, length: found.length || same.length, sound: found.sound || same.sound };
     else if (!missing.length) missing.push("The show notes were not found.");
   } else missing.push("The show notes were not looked for, because that is not allowed in Settings.");
   return textOf(show && id ? `https://pca.st/episode/${id}` : link.address, found, { start: place.start, missing, ...(show && may.includes("cover") && { cover: show }) });

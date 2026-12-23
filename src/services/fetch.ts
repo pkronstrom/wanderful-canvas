@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { UserError } from "../errors.ts";
 import { type Find, type Get, openWeb } from "../web.ts";
 import { CUT } from "./cut.ts";
-import type { Place, Source } from "./jobs.ts";
+import type { Place } from "./jobs.ts";
 
 type Tell = Parameters<Place["fetch"]>[4];
 /** Always the same name, so that nobody else chooses a word for a program. */
@@ -11,10 +11,8 @@ export const NAME = "sound";
 /** Milliseconds without anything new. */
 export const QUIET = { most: 60_000 };
 
-/** Gets the sound of a box into a folder. `file`: the recordings of the project. */
-export async function fetchSound(from: Source, dir: string, over: AbortSignal, tell: Tell, file: (hash: string) => Promise<Uint8Array | undefined>): Promise<string> {
-  if (from.kind === "link") throw new UserError("No plugin can give this sound.");
-  const bytes = await file(from.hash);
+/** Puts a recording into a folder. */
+export function soundFromFile(bytes: Uint8Array | undefined, dir: string): string {
   if (!bytes) throw new UserError("The file is not there any more.");
   writeFileSync(join(dir, NAME), bytes, { mode: 0o600 });
   return NAME;
