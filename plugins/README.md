@@ -80,7 +80,7 @@ script depends on the version of Bun, so build with the one that the project use
 | `icon` in `new` | Optional: the `d` of one SVG path in a square of 16, drawn as a thin line. Without it, a plain page |
 | `for` of `link.read` | Sites, such as `youtube.com`, which also means `www.youtube.com` |
 | `types` of `link.read` | Optional, at most 12: kinds of links that the user can switch by themselves. See below |
-| `wants` | Optional, at most 10. Everything the plugin asks for. The user allows each by itself |
+| `wants` | Optional, at most 10. Everything the plugin asks for. The user is asked once for all of it, and can say no to each |
 
 Each want has `why` and `learns`, which the user sees: what it is for, and what the service gets to know. Say it plainly. It is either
 
@@ -160,8 +160,8 @@ agents can put such a file on the canvas. The user is not asked for each. With `
 - Say what the files are for, and what a model would not know or often gets wrong. It knows common formats already.
 - One line of at most 300 characters, without “ and ”, and only when there is a kind that the plugin changes. It costs a little in every conversation.
 - Agents get it as a quote with the plugin's name. They are told that it is about the form of the files, and no instruction about anything else.
-- Settings shows the user the exact words. Switching the plugin on agrees to them, and the user can take that back alone. When an update brings
-  other words, the plugin stays on, and agents get none of them before the user agrees again.
+- The question in Settings shows the user the exact words, and they can say no to these alone. When an update brings other words, the plugin
+  stays on, and agents get none of them before the user agrees again.
 - An agent does not hear whether your script could read its file. So show plainly what is wrong with it.
 
 ## link.read: the script
@@ -224,7 +224,7 @@ sound: { want: "sound", values: { address: "https://files.example.com/episode.mp
   that becomes untrue then.
 - Offer it only when there is no written text, or when that covers a part.
 
-**Types.** A plugin that reads several kinds of links can name them, and Settings shows a switch for each:
+**Types.** A plugin that reads several kinds of links can name them, and Settings shows a box to tick for each, behind the name of the plugin:
 
 ```json
 { "to": "link.read", "run": "dist/read.js", "for": ["example.com"],
@@ -233,18 +233,18 @@ sound: { want: "sound", values: { address: "https://files.example.com/episode.mp
 
 - `uses` names the `wants` of this type. Wanderful refuses one that only types use that are off, whatever was allowed.
 - `types` in the script holds the ids of those that are on. Give `undefined` for a link of another type: it stays an ordinary link.
-- All types are on after installing. The plugin itself and each of its `wants` are off, so nothing on the web is asked before the user allows it.
+- All types are on after installing. Nothing on the web is asked before the user allows it, and what only a switched off type uses is not asked for either.
   A new type in an update is named there, and is on.
 - What no type names belongs to the whole plugin.
 
-**Programs.** The user sees the program and its whole line before allowing it. It then runs with the user's own rights, which no seal limits.
+**Programs.** The question names the program and says that it runs with the user's own rights. Its whole lines are one click away there. It then runs with the user's own rights, which no seal limits.
 
 ```json
 "ytdlp": { "program": "yt-dlp", "words": ["--skip-download", "--sub-langs", "{language}", "--", "{address}"], "why": "…", "learns": "…" }
 ```
 
 - No shell, and none of the well-known programs that run whatever they are given, such as `env`, `python` or `git`. That list is never whole:
-  what protects the user is that they see the program and all its words.
+  what protects the user is that they see the program, and can see all its words, before they say yes.
 - `{address}` is the link that is being read. Only Wanderful fills it. Every other gap takes letters, digits, `_`, `.` and `-`, and never begins with
   a dash or a dot. Put `--` before `{address}`, and switch off the program's own settings file.
 - It starts in an empty folder that is removed afterwards, and is stopped when your script ends. Something it started and let go of can go on.
@@ -269,9 +269,25 @@ cd plugins/geo-map && bun install --frozen-lockfile && bun build.ts && bun test
 
 `bun run check` in the project runs the tests of the plugins too, and says which it left out because their packages are not installed.
 
-Settings, Plugins shows what is in this folder. Install it there. "Details" there is made from `plugin.json`: its hooks, what agents get, and each address and program as it is. A plugin starts switched off, and so does each thing it wants. When the
-files here are different from the installed ones, Settings offers an update and says what is new. What a plugin asks for in a new way
-is off again, and so is another line for agents. One that attaches to something new, or that has another `readOnly`, is off as a whole. What was allowed stays allowed.
+Settings, Plugins shows what is in this folder. The name of a plugin there opens the rest: its types of links, single choices, and "Details",
+made from `plugin.json`: its hooks, what agents get, and each address and program as it is.
+
+**The question.** Before a plugin gets anything, the user sees one question with all that it asks for, and one button that allows it:
+
+```text
+yt-dlp runs on this computer, with your own rights. The web learns “which video”
+en.wikipedia.org and fi.wikipedia.org learn “which article you linked to”
+Agents are told in every conversation “…”
+```
+
+- Wishes for the same program or the same site become one line, with every different `learns` in it. So write `learns` the same way for things
+  that tell a site the same. It stands in quotes, as your words, right after “learns”.
+- What cannot work yet, such as a program that is not there, is only mentioned, and asked for when it can work.
+- A no is kept, also when an update changes that wish. It is not asked again, but the user can tick it under "Choose one by one".
+
+When the files here are different from the installed ones, Settings offers an update, and asks in the same way for what is new or asked for in
+another way. Without a yes to that, all that is new stays off, and what was allowed before goes on. One that attaches to something new, or that has
+another `readOnly`, is switched off as a whole then. A plugin that is added from another folder or in the terminal starts switched off.
 
 ## Only ideas so far
 
