@@ -51,8 +51,8 @@ export type Commands = {
   setPrivate(id: string, on: boolean): void;
   /** Tells every conversation that this is on the canvas, or stops telling. */
   setPinned(id: string, on: boolean): void;
-  /** Whether an item goes with a conversation's next question. */
-  attach(id: string, conversation: string, on: boolean): void;
+  /** Whether items go with a conversation's next question. One step to undo. */
+  attach(ids: string[], conversation: string, on: boolean): void;
   /** Adds files from a field, beside its conversation. */
   addFiles(files: File[], conversation: string): void;
   saveFile(item: Item): void;

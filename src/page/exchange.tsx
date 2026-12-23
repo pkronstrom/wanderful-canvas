@@ -224,7 +224,7 @@ export function Composer({ conversation, working, focus, asked, sent, close }: {
   };
   return (
     <>
-    <Attached ids={due.map((one) => one.id)} named={named} turn={turn} changed={new Set(due.filter((one) => one.changed).map((one) => one.id))} fixed={new Set(due.filter((one) => !attached.includes(one.id)).map((one) => one.id))} detach={(id) => act.attach(id, conversation.id, false)} />
+    <Attached ids={due.map((one) => one.id)} named={named} turn={turn} changed={new Set(due.filter((one) => one.changed).map((one) => one.id))} fixed={new Set(due.filter((one) => !attached.includes(one.id)).map((one) => one.id))} detach={(id) => act.attach([id], conversation.id, false)} />
     <form className="cp" onSubmit={send} data-composer={conversation.id}>
       <PickFiles className="ib clip" label="Add files to the question" take={(files) => act.addFiles(files, conversation.id)} />
       <textarea ref={box} rows={1} value={text} name="question" aria-label={`Question in ${conversation.name || "the new conversation"}`} placeholder={canAsk ? (working ? "Ask next" : "Ask") : "Pick a model first"}

@@ -331,8 +331,8 @@ export function ProjectView({ id }: { id: string }) {
         // Saying no to a suggestion changes no pin.
         if (before !== on) remember({ back: () => set(!on), forth: () => set(on) });
       },
-      attach: (item, conversation, on) => {
-        const set = (on: boolean) => void send(`item/${item}/attach`, { to: conversation, on });
+      attach: (ids, conversation, on) => {
+        const set = (on: boolean) => ids.forEach((item) => void send(`item/${item}/attach`, { to: conversation, on }));
         set(on);
         remember({ back: () => set(!on), forth: () => set(on) });
       },

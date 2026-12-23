@@ -454,10 +454,15 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     const id = nodeAt(event);
     return conversations.some((item) => item.id === id) || live.some((blank) => blank.id === id) ? id : undefined;
   };
-  const connect = (item: string, to: string) => {
-    if (live.some((blank) => blank.id === to)) setBlanks((all) => all.map((one) => (one.id === to ? { ...one, items: [...new Set([...(one.items ?? []), item])] } : one)));
-    else if (!state.items.find((one) => one.id === item)?.attached.includes(to)) act.attach(item, to, true);
+  const connect = (ids: string[], to: string) => {
+    if (live.some((blank) => blank.id === to)) return setBlanks((all) => all.map((one) => (one.id === to ? { ...one, items: [...new Set([...(one.items ?? []), ...ids])] } : one)));
+    const fresh = ids.filter((id) => !state.items.find((one) => one.id === id)?.attached.includes(to));
+    if (fresh.length) act.attach(fresh, to, true);
   };
+  /** The notes, files, links and pictures among some boxes. Conversations cannot be attached. */
+  const itemsOf = (ids: string[]) => ids.filter((id) => items.some((item) => item.id === id));
+  /** What the plus of a box is about: all that are chosen, when it is one of them. */
+  const withChosen = (id: string) => (group.has(id) ? itemsOf([...group]) : [id]);
 
   // ---- the plus at the edge
   const portTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -600,7 +605,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     const open = layouts.get(id)?.open ?? true;
     const fold: Choice = { label: open ? "Collapse" : "Expand", icon: "chev", run: () => act.arrange([{ ...layouts.get(id), id, open: !open }]) };
     // A question can go along with boxes, but not with other conversations.
-    const asked = chosen.filter((one) => items.some((item) => item.id === one));
+    const asked = itemsOf(chosen);
     if (group.size > 1 && group.has(id)) return choose(`${group.size} boxes`, [
       asked.length > 0 && { label: `Attach ${asked.length === 1 ? "1 box" : `${asked.length} boxes`} to a new agent`, icon: "chat", run: () => {
         const all = asked.map((one) => latest.current.get(one)!);
@@ -620,8 +625,8 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
       return choose(item.title, [
         { label: "Attach to a new agent", icon: "chat", run: () => { const rect = latest.current.get(id)!; addBlank(undefined, { x: rect.x + rect.w + 110, y: rect.y }, [id]); } },
         (item.kind === "note" || isSketch(item) || isPage(item)) && { label: "Open full screen", icon: "full", run: () => act.openReader(id) },
-        to && !item.attached.includes(to.id) && { label: `${item.kind === "note" ? "Connect" : "Attach"} to “${nameOf(to)}”`, icon: "link", run: () => connect(id, to.id) },
-        ...conversations.filter((one) => item.attached.includes(one.id)).slice(0, 5).map((one): Choice => ({ label: `Disconnect from “${nameOf(one)}”`, icon: "close", run: () => act.attach(id, one.id, false) })),
+        to && !item.attached.includes(to.id) && { label: `${item.kind === "note" ? "Connect" : "Attach"} to “${nameOf(to)}”`, icon: "link", run: () => connect([id], to.id) },
+        ...conversations.filter((one) => item.attached.includes(one.id)).slice(0, 5).map((one): Choice => ({ label: `Disconnect from “${nameOf(one)}”`, icon: "close", run: () => act.attach([id], one.id, false) })),
         textAgain(item) && { label: "Get the text again", icon: "file", run: () => act.readItem(id) },
         item.kind === "link" && { label: "Open link", icon: "full", run: () => void window.open(item.text, "_blank", "noopener,noreferrer") },
         ...copiesOf(item).map((what): Choice => ({ label: what.label, icon: "copy", run: () => act.copy(what) })),
@@ -753,7 +758,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     else if (now.type === "node") {
       const line = snap && !event.altKey ? toGrid : (at: number) => at;
       setDrag({ ...now, to: { ...now.from, x: line(now.from.x + dx / z), y: line(now.from.y + dy / z) } });
-      setOver(now.along.length ? undefined : underBox(now.id, event));
+      setOver(underBox([now.id, ...now.along], event));
     }
     else if (now.type === "area") {
       const line = snap && !event.altKey ? toGrid : (at: number) => at;
@@ -771,12 +776,12 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
       if (!now.exchange) setOver(targetAt(event));
     }
   };
-  /** The conversation or draft that a note, file, link or picture is held over, when it is not connected to it yet. */
-  const underBox = (id: string, event: ReactPointer) => {
-    const item = items.find((one) => one.id === id);
-    if (!item) return undefined;
+  /** The conversation or draft that notes, files, links or pictures are held over, when one of them is not connected to it yet. */
+  const underBox = (ids: string[], event: ReactPointer) => {
+    const held = items.filter((one) => ids.includes(one.id));
+    if (!held.length) return undefined;
     const { x, y } = at(event);
-    return [...live.filter((one) => !one.items?.includes(id)), ...conversations.filter((one) => !item.attached.includes(one.id))].find((one) => {
+    return [...live.filter((one) => held.some(({ id }) => !one.items?.includes(id))), ...conversations.filter((one) => held.some(({ attached }) => !attached.includes(one.id)))].filter((one) => !ids.includes(one.id)).find((one) => {
       const box = still.current.get(one.id);
       return box && x > box.x && x < box.x + box.w && y > box.y && y < box.y + box.h;
     })?.id;
@@ -830,23 +835,31 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     if (now.type === "link") {
       if (now.exchange) return addBlank(now.exchange, at(event));
       const to = targetAt(event);
-      if (to) return connect(now.id, to);
-      return nodeAt(event) ? undefined : addBlank(undefined, at(event), [now.id]);
+      if (to) return connect(withChosen(now.id), to);
+      return nodeAt(event) ? undefined : addBlank(undefined, at(event), withChosen(now.id));
     }
     if (now.type === "area") return now.size ? act.arrange([{ id: now.id, ...spotFor(now.to), w: Math.round(now.to.w), h: Math.round(now.to.h) }]) : carry(now.along, now, [now.id, ...now.inner]);
     if (now.type !== "node" && now.type !== "size") return;
-    if (now.type === "node" && now.along.length) return carry([now.id, ...now.along], now);
+    if (now.type === "node" && now.along.length) {
+      const all = [now.id, ...now.along];
+      const to = underBox(all, event);
+      if (!to) return carry(all, now);
+      // Dropped on a conversation, they are connected and go back to where they were.
+      const unplaced = itemsOf(all).filter((id) => layouts.get(id)?.x === undefined);
+      if (unplaced.length) keep(still.current, ...unplaced.map((id) => ({ ...layouts.get(id), id, ...spotFor(still.current.get(id)!) })));
+      return connect(itemsOf(all), to);
+    }
     const { x, y, w, h } = now.to;
     if (blanks.some((blank) => blank.id === now.id)) return setBlanks(blanks.map((blank) => (blank.id === now.id ? { ...blank, at: { x, y } } : blank)));
     // Only a box that got larger makes others move, and only what is in its way.
     if (now.type === "size") keep(settle(new Map(still.current).set(now.id, now.to), now.id), { ...sized(now.id, now.to), x, y });
     else {
       // Dropped on a conversation, it is connected and goes back to where it was.
-      const to = underBox(now.id, event);
+      const to = underBox([now.id], event);
       if (to) {
         // One that was never moved has no place of its own yet, and could go elsewhere once connected.
         if (layouts.get(now.id)?.x === undefined) keep(still.current, { ...layouts.get(now.id), id: now.id, ...spotFor(now.from) });
-        return connect(now.id, to);
+        return connect([now.id], to);
       }
       const others = without(now.id);
       const free = nearest(now.to, others);
@@ -967,7 +980,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
       const joined = item.attached.includes(one.id);
       // A note that is not connected any more was disconnected. A file is given once, and that stays true.
       const given = joined || item.kind !== "note" && (item.madeBy ? ownerOf(item.madeBy) : undefined) !== one.id && own.get(one.id)?.some((exchange) => exchange.sent && exchange.used?.some((used) => used.id === item.id));
-      return next || given ? [{ from: item.id, to: one.id, lit: next ? one.id === active : litNodes.has(one.id), next, cut: joined ? () => act.attach(item.id, one.id, false) : undefined }] : [];
+      return next || given ? [{ from: item.id, to: one.id, lit: next ? one.id === active : litNodes.has(one.id), next, cut: joined ? () => act.attach([item.id], one.id, false) : undefined }] : [];
     }),
     ...live.filter((blank) => blank.items?.includes(item.id)).map((blank) => ({ from: item.id, to: blank.id, lit: true, next: true })),
   ]);
@@ -1047,7 +1060,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
           return <BlankNode key={`${blank.id} ${closings}`} {...partsOf(blank)} x={rect.x} y={rect.y} hidden={!sizes.has(blank.id)} enlarge={() => setLarge(blank.id)} />;
         })}
         {port && portRect && (
-          <button className="port" style={{ left: portRect.x + portRect.w, top: portRect.y + port.y }} onClick={() => (port.exchange ? addBlank(port.exchange) : addBlank(undefined, { x: portRect.x + portRect.w + 110, y: portRect.y }, [port.id]))}
+          <button className="port" style={{ left: portRect.x + portRect.w, top: portRect.y + port.y }} onClick={() => (port.exchange ? addBlank(port.exchange) : addBlank(undefined, { x: portRect.x + portRect.w + 110, y: portRect.y }, withChosen(port.id)))}
             title={port.exchange ? "Branch from the latest answer. Drag to choose the place" : "Ask about this. Drag to a conversation to attach it"} aria-label={!port.exchange ? "Ask about this" : `Branch from “${state.exchanges.find((item) => item.id === port.exchange)?.question.slice(0, 60)}”`}><Icon name="plus" /></button>
         )}
       </div>
