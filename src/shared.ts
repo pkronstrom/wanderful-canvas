@@ -102,6 +102,16 @@ export type PluginInfo = {
   wants: { name: string; why: string; learns: string; address?: string; needsKey: boolean; hasKey: boolean; on: boolean }[];
 };
 
+/**
+ * A folder with instructions for one kind of work, as the settings and the list behind "/" show it. `from`: this project, or the
+ * user's own. `place`: the folder it is in. `on`: agents are told that it is there. `problem`: why it cannot be used.
+ */
+export type SkillInfo = { name: string; description: string; from: "project" | "personal"; place: string; on: boolean; problem?: string };
+/** `told`: how many characters of every new conversation go to names and descriptions, of `most` at the most. */
+export type SkillsState = { skills: SkillInfo[]; told: number; most: number };
+/** The skill that a question was started with. */
+export type UsedSkill = Pick<SkillInfo, "name" | "from">;
+
 /** What a question said about a pinned box. `gone`: it is not pinned any more. `changed`: the agent knew it before, and it is different now. */
 export type Told = { id: string; what: string; title: string; gone?: boolean; version?: number; changed?: boolean };
 
@@ -132,6 +142,8 @@ export type Exchange = {
   sent: boolean;
   /** What it was sent with. */
   used?: UsedItem[];
+  /** It began with "/" and the name of this one. */
+  skill?: UsedSkill;
   /** What it was told about pinned boxes. */
   told?: Told[];
   /** The notes its agent was given, opened or wrote, and as which version. */

@@ -157,7 +157,7 @@ export function Notes({ conversation, known }: { conversation: ConversationInfo;
   if (useViewing()) return null;
   return (
     <>
-      {conversation.instructionsChanged && <div className="note"><span>The project's instruction file has changed since this conversation started.</span><button className="chip" onClick={() => act.useNewInstructions(conversation.id)}>Use the new one</button></div>}
+      {conversation.instructionsChanged && <div className="note"><span>The project's instruction file or its skills have changed since this conversation started.</span><button className="chip" onClick={() => act.useNewInstructions(conversation.id)}>Use what is there now</button></div>}
       {!known && conversation.mode !== "ask" && <div className="note calm"><span>{MODE_SAYS[conversation.mode]}</span><button className="chip" onClick={() => act.setMode(conversation.id, "ask")}>Ask me again</button></div>}
     </>
   );

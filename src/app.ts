@@ -7,7 +7,7 @@ import { ModelAccess } from "./engine/models.ts";
 import { Projects } from "./projects.ts";
 import { type Page, serve } from "./server.ts";
 import { AppDb } from "./store/app-db.ts";
-import { appDir, privateDir } from "./store/paths.ts";
+import { appDir, personalHome, privateDir } from "./store/paths.ts";
 import { realPath } from "./tools/rules.ts";
 
 const PORT = 4747;
@@ -90,7 +90,7 @@ export async function start(page: Page, prepare?: (access: ModelAccess, db: AppD
   const db = await AppDb.open(dir);
   const access = await ModelAccess.open(dir, db);
   await prepare?.(access, db);
-  const projects = new Projects(dir, db, access.models);
+  const projects = new Projects(dir, db, access.models, personalHome());
   const secret = randomBytes(32).toString("base64url");
   const wanted = Number(process.env.WANDERFUL_PORT ?? PORT);
   const listen = (port: number) => serve({ port, secret, page, projects, access, db, also: process.env.WANDERFUL_ALSO });

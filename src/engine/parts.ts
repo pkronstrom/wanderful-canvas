@@ -19,6 +19,7 @@ export function subject(name: string, args: Record<string, unknown>): string {
   if (name === "web_search") return text(args.question);
   if (name === "canvas") return args.search ? `“${text(args.search)}”` : "the whole canvas";
   if (name === "canvas_put") return text(args.path) || text(args.link) || text((args.page as { name?: unknown } | undefined)?.name) || text(args.text).trim().split("\n")[0]!.replace(/^#+\s*/, "").slice(0, 120) || (args.pictures ? "Pictures" : "");
+  if (name === "skill") return [text(args.name), text(args.file)].filter(Boolean).join(": ");
   if (name === "canvas_open") return text(args.id);
   if (name === "grep") return [text(args.pattern), args.path && `in ${text(args.path)}`, args.glob && `(${text(args.glob)})`].filter(Boolean).join(" ");
   return text(args.path);

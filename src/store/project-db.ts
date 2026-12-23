@@ -3,7 +3,7 @@ import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { openSqlite, type SqliteDatabase, type SqliteExecutor } from "../engine/sqlite.ts";
 import type { Given } from "../items.ts";
-import type { Tab, ExchangeState, FileRef, Frame, Item, ItemKind, Mode, ModelRef, NodeLayout, Part, SeenItem, Tokens, Told } from "../shared.ts";
+import type { Tab, ExchangeState, FileRef, Frame, Item, ItemKind, Mode, ModelRef, NodeLayout, Part, SeenItem, Tokens, Told, UsedSkill } from "../shared.ts";
 import { privateDir } from "./paths.ts";
 import { schemaVersion, type Upgrade, upgrade } from "./upgrade.ts";
 
@@ -194,6 +194,8 @@ const UPGRADES: Upgrade[] = [
   (tx) => tx.exec("ALTER TABLE item ADD COLUMN trashed INTEGER NOT NULL DEFAULT 0"),
   // Boxes that a question gave only the name of.
   (tx) => tx.exec("ALTER TABLE used ADD COLUMN named INTEGER NOT NULL DEFAULT 0"),
+  // The skill that a question was started with, in the exact words that went along.
+  (tx) => tx.exec("ALTER TABLE exchange ADD COLUMN skill TEXT"),
 ];
 
 /** As stored in allow_changes, which began as a yes or no. */
@@ -232,6 +234,7 @@ export type ExchangeRow = {
   createdAt: number;
   closed: boolean;
   used: Given[];
+  skill?: UsedSkill & { sent: string };
   told?: Told[];
   seen?: SeenItem[];
 };
@@ -494,6 +497,7 @@ export class ProjectDb {
       question: row.question as string,
       state: row.state as ExchangeState,
       parts: JSON.parse(row.parts as string),
+      skill: row.skill ? JSON.parse(row.skill as string) : undefined,
       told: row.told ? JSON.parse(row.told as string) : undefined,
       seen: row.seen ? JSON.parse(row.seen as string) : undefined,
       error: (row.error as string) ?? undefined,
@@ -510,8 +514,8 @@ export class ProjectDb {
   async addExchange(row: ExchangeRow, runId: string, person: string, connected: ReadonlySet<string>): Promise<void> {
     await this.db.transaction(async (tx) => {
       await tx.run(
-        `INSERT INTO exchange (id, conversation_id, parent_id, number, question, state, asked_by, created_at, told, seen)
-         SELECT ?, id, head_id, ?, ?, ?, ?, ?, ?, ? FROM conversation WHERE id = ?`,
+        `INSERT INTO exchange (id, conversation_id, parent_id, number, question, state, asked_by, created_at, told, seen, skill)
+         SELECT ?, id, head_id, ?, ?, ?, ?, ?, ?, ?, ? FROM conversation WHERE id = ?`,
         row.id,
         row.number,
         row.question,
@@ -520,6 +524,7 @@ export class ProjectDb {
         row.createdAt,
         row.told?.length ? JSON.stringify(row.told) : null,
         row.seen?.length ? JSON.stringify(row.seen) : null,
+        row.skill ? JSON.stringify(row.skill) : null,
         row.conversationId,
       );
       await tx.run("UPDATE conversation SET head_id = ? WHERE id = ?", row.id, row.conversationId);
