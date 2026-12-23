@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 import { existsSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Item, ItemKind, UsedItem } from "./shared.ts";
+import { isSound, type Item, type ItemKind, type UsedItem } from "./shared.ts";
 import { MAX_SENT, SHORT } from "./amount.ts";
-import { nameFor, NOT_READ } from "./names.ts";
+import { ASK_TO_HEAR, nameFor, NOT_HEARD, NOT_READ } from "./names.ts";
 import { between, count, outlineOf, sectionsOf } from "./sections.ts";
 import { privateDir } from "./store/paths.ts";
 
@@ -116,6 +116,7 @@ export function give(item: Item, text = item.kind === "note" ? item.text : undef
     const { hash, mime } = item.small ?? item.file!;
     return { ...base, sent: `[Picture "${nameFor(item.title)}", below]`, image: { hash, mime } };
   }
+  if (isSound(item)) return { ...base, sent: `[Recording "${nameFor(item.title)}", ${shortId(item.id)}, ${size(item.file!.size)}]\n(${NOT_HEARD}${ASK_TO_HEAR})` };
   return { ...base, sent: `[File "${nameFor(item.title)}", ${item.file!.mime}, ${size(item.file!.size)}]\n(Only the name. Its content cannot be read yet.)` };
 }
 

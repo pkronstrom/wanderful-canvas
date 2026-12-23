@@ -26,14 +26,14 @@ test("a shared link of Pocket Casts becomes the facts and the notes, without wha
   const found = await link(`https://pca.st/episode/${EPISODE}?t=70`, { link: card, episode, notes: apple });
   expect(found).toEqual({
     title: "Frogs - and toads (Pond Talk)",
-    text: `# Frogs - and toads\n\nPodcast episode of Pond Talk, by Ann\nPublished on 2026-12-17 · 1:02:05 long\nhttps://pca.st/episode/${EPISODE}\nThe link leads to 1:10\nWhat is said in it is not here, unless there is a part “What is said” below. The user can make that with “Transcribe” in the box.\n\n## Show notes\n\n> All about frogs.\n>\n> \\#\\# Not a heading\n\n(A standard line about advertising was left out.)\n`,
+    text: `# Frogs - and toads\n\nPodcast episode of Pond Talk, by Ann\nPublished on 2026-12-17 · 1:02:05 long\nhttps://pca.st/episode/${EPISODE}\nThe link leads to 1:10\nWhat is said in it is not here, unless there is a part “What is said” below. The user can make that with “Transcribe” in the box, and an agent can ask for it.\n\n## Show notes\n\n> All about frogs.\n>\n> \\#\\# Not a heading\n\n(A standard line about advertising was left out.)\n`,
     card: {
       title: "Frogs - and toads", subtitle: "Pond Talk, by Ann",
       facts: [{ label: "Published", value: "2026-12-17" }, { label: "Length", value: "1:02:05" }, { label: "The link leads to", value: "1:10" }],
       summary: "All about frogs. ## Not a heading", links: [{ label: "Open the episode", address: `https://pca.st/episode/${EPISODE}` }],
       picture: { want: "cover", values: { show: SHOW } },
     },
-    sound: { want: "sound", values: { address: "https://a.example/1.mp3" } },
+    sound: { want: "sound", values: { address: "https://a.example/1.mp3" }, length: 3725 },
   });
   expect(asked).toEqual([["link", { page: `episode/${EPISODE}` }], ["episode", { show: SHOW, episode: EPISODE }], ["notes", { words: "Frogs - and toads Pond Talk" }]]);
 });
@@ -66,7 +66,7 @@ test("the cover is only asked for when it is allowed and the show is known", asy
 test("the sound is offered when it is known, from either service, and only an address on the web", async () => {
   // Without the date and the length, only Apple says where the sound is.
   const known = { results: [{ ...apple.results[1], collectionName: "Pond Talk", trackName: "Frogs - and toads", episodeUrl: "http://b.example/2.mp3" }] };
-  expect((await link("https://pca.st/s82m4iih", { link: card, notes: known }))!.sound).toEqual({ want: "sound", values: { address: "http://b.example/2.mp3" } });
+  expect((await link("https://pca.st/s82m4iih", { link: card, notes: known }))!.sound).toEqual({ want: "sound", values: { address: "http://b.example/2.mp3" }, length: 3725 });
   const at = "https://podcasts.apple.com/fi/podcast/frogs/id12?i=34";
   expect((await link(at, { apple: '{"title":"a","url":"https://c.example/3.mp3"}' }))!.sound).toEqual({ want: "sound", values: { address: "https://c.example/3.mp3" } });
   for (const url of ["file:///etc/passwd", "x", 3, null]) {

@@ -1,8 +1,8 @@
 import { isPdf, shortId } from "./items.ts";
-import { nameFor, NOT_READ } from "./names.ts";
+import { ASK_TO_HEAR, nameFor, NOT_HEARD, NOT_READ, NOT_READ_THERE } from "./names.ts";
 import { type Range, readLine } from "./reading.ts";
 import { between, numbersOf, oneLine, outlineOf, PAGE, pageEnd, type Section, sectionsOf } from "./sections.ts";
-import type { Exchange, Item, Part } from "./shared.ts";
+import { type Exchange, isSound, type Item, type Part } from "./shared.ts";
 
 /** What agents can see of the canvas, in plain text. Nothing here changes anything. */
 export type Canvas = {
@@ -19,6 +19,8 @@ export type Canvas = {
   textOf(item: Item): Promise<string | undefined>;
   /** The path of a box that is a file, for the tools that change files. */
   pathOf?(item: Item): string | undefined;
+  /** The one that looks can ask the user for a text that is not here. */
+  asks?: boolean;
 };
 /** `doc`: what was opened. `read`: which part of its text this gave. Missing when it only showed where some words are. */
 export type Seen = { text: string; box?: { id: string; title: string }; doc?: Doc; read?: Range };
@@ -62,7 +64,7 @@ function itemLine(canvas: Canvas, item: Item): string {
   const got = new Set(canvas.exchanges.filter((one) => one.sent && one.used?.some((used) => used.id === item.id && !used.named)).map((one) => one.conversationId));
   const names = (ids: Iterable<string>) => [...ids].map((id) => nameOf(canvas, id)).filter(Boolean).join(", ");
   const [connected, sent] = [names(item.attached), names([...got].filter((id) => !item.attached.includes(id)))];
-  return [`- ${shortId(item.id)} ${item.kind} "${oneLine(nameFor(item.title), 80)}"`, item.kind === "link" && !item.file && "not read", connected && `connected to ${connected}`, sent && `was given to ${sent}`].filter(Boolean).join(" · ");
+  return [`- ${shortId(item.id)} ${item.kind} "${oneLine(nameFor(item.title), 80)}"`, (item.kind === "link" ? !item.file : isSound(item) && !item.small) && "not read", connected && `connected to ${connected}`, sent && `was given to ${sent}`].filter(Boolean).join(" · ");
 }
 
 const many = (number: number, one: string, more: string) => `${number} ${number === 1 ? one : more}`;
@@ -151,7 +153,7 @@ async function itemDoc(canvas: Canvas, item: Item): Promise<Doc> {
   const words = await canvas.textOf(item);
   const path = words === undefined ? undefined : canvas.pathOf?.(item);
   const about = [item.kind === "link" && item.text, path && `(The file ${path}. Change it with edit.)`].filter((one) => one !== false && one !== undefined && one !== "") as string[];
-  const text = words ?? (item.kind === "link" ? `(${NOT_READ})` : `(${isPdf(item) ? "A PDF" : `A ${item.kind}`}. Its content cannot be read here. The user can attach it to this conversation.)`);
+  const text = words ?? (item.kind === "link" ? `(${canvas.asks ? NOT_READ : NOT_READ_THERE})` : isSound(item) ? `(${NOT_HEARD}${canvas.asks ? ASK_TO_HEAR : ""})` : `(${isPdf(item) ? "A PDF" : `A ${item.kind}`}. Its content cannot be read here. The user can attach it to this conversation.)`);
   return { id: item.id, kind: item.kind, title: item.title, text, readable: words !== undefined, outside: item.kind !== "note" && words !== undefined, about, sections: words === undefined ? [] : sectionsOf(text), version: item.version, stable: text.length };
 }
 const docOf = (canvas: Canvas, found: Item | Canvas["conversations"][number]) => ("kind" in found ? itemDoc(canvas, found) : conversationDoc(canvas, found));

@@ -8,6 +8,8 @@ export type Ask = {
   reason: string;
   /** The file really meant, when a link leads there. */
   target?: string;
+  /** What the user should know of it before a yes. */
+  about?: string;
   /** Why this was not decided without the user. */
   why?: string;
   /** Whether "allow for this conversation" is offered. Never for commands. */
@@ -56,6 +58,8 @@ export type Part =
       auto?: string;
       /** Why it is waiting when there is nothing to answer. */
       note?: string;
+      /** The box whose sound it waits for. The user can stop that alone. */
+      hears?: string;
     };
 
 export type Tokens = { fresh: number; reused: number; output: number };
@@ -116,7 +120,7 @@ export type Item = {
 };
 
 /** Sound that a plugin found behind a link: one of its `wants` that gives sound, with the values for it. Nothing is fetched before the user asks. */
-export type SoundOffer = { plugin: string; want: string; values: Record<string, string>; host?: string };
+export type SoundOffer = { plugin: string; want: string; values: Record<string, string>; host?: string; /** Seconds, as the plugin says. */ length?: number };
 /** `by`: the name of the service. `from`: the host that gives the sound. `done`: how much of this step, from 0 to 1. When it stopped or failed: how much was heard, and it can go on from there. */
 export type Hearing = { state: "waiting" | "getting" | "preparing" | "listening" | "stopped" | "failed"; by: string; from?: string; done?: number; problem?: string };
 /** A file with sound, such as a recording or a video. */

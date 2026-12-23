@@ -8,12 +8,15 @@ const from = async ({ ask }: Link, what: string, values?: Record<string, string>
   return answer;
 };
 
+/** For the question whether the sound should become text. */
+const lengthOf = ({ duration }: { duration: number }) => (duration ? { length: duration } : {});
+
 async function youtube(link: Link) {
   let got = await from(link, "youtube", { language: "en" });
   const video = readVideo(got.printed);
   if (!video) throw new Error("yt-dlp could not read this video. It may be private, or yt-dlp may be too old.");
   const language = bestOf(video);
-  if (!language) return { ...fromYouTube(video, undefined, []), sound: { want: "sound" } };
+  if (!language) return { ...fromYouTube(video, undefined, []), sound: { want: "sound", ...lengthOf(video) } };
   // The first time gets English and what YouTube heard. Written ones in another language need a second time.
   if (!captionsIn(got.files, language)) got = await from(link, "youtube", { language });
   const lines = readCaptions(captionsIn(got.files, language) ?? "");
@@ -49,7 +52,7 @@ async function other(link: Link, what: "captions" | "vimeo") {
   if (!about) throw new Error("yt-dlp could not read this video. It may be private, or yt-dlp may be too old.");
   const language = bestOf(about);
   const page = video ? `https://vimeo.com/${video}` : link.address;
-  if (!language) return { ...fromOther(about, page, undefined, []), sound: video ? { want: "vimeosound", values: { video } } : { want: "sound" } };
+  if (!language) return { ...fromOther(about, page, undefined, []), sound: { ...(video ? { want: "vimeosound", values: { video } } : { want: "sound" }), ...lengthOf(about) } };
   if (subtitles(got.files, language) === undefined) got = await ask(language);
   const lines = readPieces(subtitles(got.files, language) ?? "");
   if (!lines.length) throw new Error("The captions of this video could not be fetched. Try again later.");

@@ -1,4 +1,5 @@
 import { createContext, type FormEvent, useContext, useEffect, useRef, useState } from "react";
+import { goesTo, money } from "../says.ts";
 import type { ServiceInfo, ServicesState } from "../shared.ts";
 import { get, messageOf, post } from "./api.ts";
 import { Icon } from "./parts.tsx";
@@ -9,15 +10,6 @@ export const ServicesContext = createContext<{ services?: ServicesState; choose(
 export function useService(): { service?: ServiceInfo; choose(): void } {
   const { services, choose } = useContext(ServicesContext);
   return { service: services?.services.find((one) => one.chosen && one.allowed), choose };
-}
-
-/** What an hour costs, in as few digits as say it. */
-const money = (price: number) => (price ? `$${price.toFixed(2)}` : "nothing");
-/** Where the sound goes, and what it costs. "Stays on this Mac" is only said of this Mac. */
-export function goesTo({ where, host, price }: ServiceInfo): string {
-  if (where === "mac") return "Stays on this Mac";
-  const cost = price === undefined ? "Its price is not known here" : `About ${money(price)} for an hour of sound`;
-  return where === "home" ? `The sound goes to ${host} in your own network, where others could listen in` : `The sound goes to ${host}. ${cost}`;
 }
 
 type Call = (path: string, body: unknown) => Promise<boolean>;
@@ -54,7 +46,7 @@ export function SoundServices({ state, set, first }: { state?: ServicesState; se
   return (
     <div className="sounds">
       <h3 ref={top}>Sound to text</h3>
-      <p>Choose what writes down what is said in podcasts, videos and your recordings. It works only when you press Transcribe in a box.</p>
+      <p>Choose what writes down what is said in podcasts, videos and your recordings. It works only when you press Transcribe in a box, or say yes to an agent that asks.</p>
       {error && <p className="err" role="alert">{error}</p>}
       {state && !state.ffmpeg && <p className="err" role="status">The program ffmpeg is not installed on this computer. It is needed to cut sound into parts. Get it with “brew install ffmpeg”, or from ffmpeg.org.</p>}
       {state?.services.map((one) => <Service key={one.id} one={one} tried={tried?.id === one.id ? tried : undefined} call={call} tryIt={() => void tryIt(one.id)} />)}

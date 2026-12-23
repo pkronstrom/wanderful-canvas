@@ -118,7 +118,7 @@ export function transcript(about: { title: string; by: string; address: string; 
 
 /** Who made the captions. Agents have to know when it was a machine. Without any, it says how the user can get the words. It stays true when they come below. */
 const captions = (language: string | undefined, heard: string[]) => language === undefined
-  ? "It has no captions. What is said in it is not here, unless there is a part “What is said” below. The user can make that with “Transcribe” in the box."
+  ? "It has no captions. What is said in it is not here, unless there is a part “What is said” below. The user can make that with “Transcribe” in the box, and an agent can ask for it."
   : `Captions: ${language.replace(/-orig$/, "")}${heard.includes(language) ? ", made by a machine from the sound. Names and numbers in them can be wrong" : ""}`;
 
 /** The text of a YouTube video. `language`: of its captions, if it has any. */

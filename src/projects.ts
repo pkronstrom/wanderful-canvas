@@ -7,6 +7,7 @@ import { fileName, freeName } from "./canvas/names.ts";
 import type { Models } from "./engine/models.ts";
 import { Project, UserError } from "./runs.ts";
 import type { Choice, ModelRef, Place, ProjectInfo, ProjectListItem, Helpers, SkillsState, SwitchSkill } from "./shared.ts";
+import { hearsWith } from "./fetch-text.ts";
 import { Plugins } from "./plugins.ts";
 import { soundFromFile } from "./services/fetch.ts";
 import type { Jobs, Place as Sounds } from "./services/jobs.ts";
@@ -161,7 +162,7 @@ export class Projects {
     const project = await Project.open(info, this.folder(id), this.models, (message) => console.error(`${info.name}: ${message}`), () => {
       this.ready.delete(id);
       this.open.delete(id);
-    }, () => this.db.setting<Helpers>("summaries"), this.skills);
+    }, () => this.db.setting<Helpers>("summaries"), this.skills, hearsWith(() => this.jobs, id));
     project.hearing = (item) => this.jobs?.hearing(id, item);
     for (const item of this.jobs?.itemsOf(id) ?? []) project.heard(item);
     return project;

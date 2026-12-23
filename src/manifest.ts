@@ -180,7 +180,7 @@ export function detailsOf({ attaches, wants }: Checked): Detail[] {
     { name: "Tools for agents", says: `None. ${attaches.map((one) => (one.to === "file.view" ? "Agents work on the file itself, with the tools they have" : "Agents read the text it got, with the tools they have")).join(". ")}` },
     ...Object.entries(wants).map(([name, want]): Detail => ("program" in want
       ? { name: `Program ${name}`, code: `${want.program} ${want.words.join(" ")}` }
-      : want.web === "any" ? { name: `Web ${name}`, says: "Any public https address, only for sound, and only when you press Transcribe" }
+      : want.web === "any" ? { name: `Web ${name}`, says: "Any public https address, only for sound, and only when you press Transcribe or say yes to an agent" }
       : want.web === true ? { name: `Web ${name}`, says: "An address that you give" } : { name: `Web ${name}`, code: want.web })),
   ];
 }

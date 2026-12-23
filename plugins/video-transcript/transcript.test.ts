@@ -20,14 +20,14 @@ test("it says when a machine made the captions of YouTube", async () => {
   expect(found!.sound).toBeUndefined();
 });
 
-const NONE = "It has no captions. What is said in it is not here, unless there is a part “What is said” below. The user can make that with “Transcribe” in the box.";
+const NONE = "It has no captions. What is said in it is not here, unless there is a part “What is said” below. The user can make that with “Transcribe” in the box, and an agent can ask for it.";
 test("without captions, the facts are there and the sound is offered", async () => {
   const tube = await link("https://youtu.be/abcdefghijk", [{ printed: info({ subtitles: {}, automatic_captions: {} }), files: [] }]);
-  expect(tube).toEqual({ title: "Ponds", text: `# Ponds\n\nGarden · 1:01:40\n${NONE}\nhttps://www.youtube.com/watch?v=abcdefghijk\n`, sound: { want: "sound" } });
+  expect(tube).toEqual({ title: "Ponds", text: `# Ponds\n\nGarden · 1:01:40\n${NONE}\nhttps://www.youtube.com/watch?v=abcdefghijk\n`, sound: { want: "sound", length: 3700 } });
   const vimeo = await link("https://vimeo.com/123", [{ printed: about({ subtitles: {} }), files: [] }], all);
-  expect(vimeo!.sound).toEqual({ want: "vimeosound", values: { video: "123" } });
+  expect(vimeo!.sound).toEqual({ want: "vimeosound", values: { video: "123" }, length: 700 });
   expect(vimeo!.text).toContain(`${NONE}\nhttps://vimeo.com/123\n\nAbout it:`);
-  expect((await link("https://dai.ly/x7tgad0", [{ printed: about({ subtitles: { "../x": [], "-o": [] } }), files: [] }], all))!.sound).toEqual({ want: "sound" });
+  expect((await link("https://dai.ly/x7tgad0", [{ printed: about({ subtitles: { "../x": [], "-o": [] } }), files: [] }], all))!.sound).toEqual({ want: "sound", length: 700 });
   const yle = await link("https://areena.yle.fi/1-77139163", [{ printed: "", files: [] }, { printed: '[{"episode_title":"Historia","description":"On *it*"}]', files: [] }], ["yle", "yleabout"]);
   expect(yle).toEqual({ title: "Historia", text: `# Historia\n\nYle Areena\n${NONE.replace("captions", "subtitles")}\nhttps://areena.yle.fi/1-77139163\n\nAbout it: On \\*it\\*\n`, sound: { want: "ylesound" } });
   for (const printed of ["", "[]", "[3]", "{}"]) expect((await link("https://areena.yle.fi/1-77139163", [{ printed: "", files: [] }, { printed, files: [] }], ["yle", "yleabout"]))!.title).toBe("Yle Areena");

@@ -176,6 +176,15 @@ export class Services {
     if (yes?.asks !== asksOf(preset)) throw new UserError(`${preset.name} is not allowed, or it was changed since then. Choose it again in Settings, Plugins.`);
     return { preset, yes, where: whereOf(preset.url) };
   }
+  /** The one that is in use, for a question about it. Throws, with words for the user, when it could not hear anything now. */
+  async inUse(): Promise<Pick<ServiceInfo, "id" | "name" | "where" | "host" | "price">> {
+    const { chosen } = this.choices();
+    if (!chosen) throw new UserError("Nothing is chosen yet that turns sound into text. Choose it in Settings, Plugins.");
+    const { preset, where } = this.allowed(chosen);
+    if (preset.key && !(await this.keys.read(hostOf(preset)))) throw new UserError(`${preset.name} needs a key. See Settings, Plugins.`);
+    if (preset.start && !placeOf(preset) && !(await modelsAt(preset, undefined, 800))) throw new UserError(`${preset.start[0]} is not installed on this computer.`);
+    return { id: chosen, name: preset.name, where, host: hostOf(preset), price: preset.price };
+  }
   /** For a job: its name, how long a part can be, and whether the user has to say yes to this one first. */
   about(id: string): { name: string; by: string; outside: boolean; ownMayGo: boolean; times: boolean; most?: number } {
     const { preset, yes, where } = this.allowed(id);

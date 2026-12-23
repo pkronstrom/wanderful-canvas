@@ -85,7 +85,7 @@ export function toParts(entries: readonly EntryRecord[], live?: LiveState, waiti
         const state = !live ? "stopped" : wait || slot?.status === "sleeping" ? "waiting" : "running";
         // While it waits, show what the gate looked at. That is exactly what will run.
         if (wait) Object.assign(part, wait.shows);
-        parts.push({ ...part, state, action, output: (slot?.output ?? "").slice(-MAX_OUTPUT), ask: wait?.ask, question: wait?.question, note: wait?.note, auto: slot?.taskId === undefined ? undefined : autos?.get(slot.taskId) });
+        parts.push({ ...part, state, action, output: (slot?.output ?? "").slice(-MAX_OUTPUT), ask: wait?.ask, question: wait?.question, note: wait?.note, hears: wait?.going?.sound ? wait.going.box : undefined, auto: slot?.taskId === undefined ? undefined : autos?.get(slot.taskId) });
       }
     }
   });

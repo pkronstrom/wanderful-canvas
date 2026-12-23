@@ -55,7 +55,7 @@ export type Want = WebWant | SoundWant | ProgramWant;
 export type WebWant = { web: string | true; why: string; learns: string; every?: number; gives?: undefined };
 /**
  * Sound, only for `link.read`. The script never asks for it: it offers it in `LinkText`, and Wanderful gets it when the user presses
- * "Transcribe". "any": from the public https address that the plugin gives as the value `address`.
+ * "Transcribe", or says yes to an agent that asks for it. "any": from the public https address that the plugin gives as the value `address`.
  */
 export type SoundWant = { gives: "sound"; web: "any"; why: string; learns: string };
 /**
@@ -77,8 +77,8 @@ export type LinkReader = (link: {
 }) => Promise<LinkText | undefined>;
 /** `text` is Markdown. Without an answer, Wanderful reads the link as if the plugin were not there. So it does after an error, which is shown in the box. */
 export type LinkText = { title: string; text: string; card?: Card; sound?: Sound };
-/** Offers the sound behind the link, and the box gets a button that turns it into text. `want`: one of `wants` that gives sound. The plugin gets neither the sound nor its text. */
-export type Sound = { want: string; values?: Record<string, string> };
+/** Offers the sound behind the link, and the box gets a button that turns it into text. `want`: one of `wants` that gives sound. `length`: in seconds, when it is known. The plugin gets neither the sound nor its text. */
+export type Sound = { want: string; values?: Record<string, string>; length?: number };
 /**
  * What the box shows in place of the start of the text. It is only data, and Wanderful draws it. Agents get the text and never this, so
  * put the facts there too. What is too long is cut, and what does not work is left out (`src/cards.ts` has the limits).

@@ -61,6 +61,15 @@ export class Jobs {
     this.next();
   }
 
+  /** What a question about this sound has to say, for an agent that asks for its text. Throws when it could not work. `length`: in seconds, when it is known. */
+  async offer(from: Source, length = 1): Promise<Awaited<ReturnType<Services["inUse"]>> & { own: boolean }> {
+    const service = await this.services.inUse();
+    ffmpeg();
+    this.place.check(from);
+    this.services.fits(service.id, length);
+    return { ...service, own: from.kind === "file" && !this.services.about(service.id).ownMayGo };
+  }
+
   /**
    * The user pressed the button that names this service. `own`: yes, also a recording of the user's own may go out. Without that, and when it
    * is needed, nothing happens and the question comes back.
@@ -70,7 +79,7 @@ export class Jobs {
     ffmpeg();
     this.place.check(from);
     if (from.kind === "file" && outside && !ownMayGo) {
-      if (!own) return { ask: `“${name}” is your own recording. It would be sent to ${called}. From now on, your other recordings would go there too when you press Transcribe.` };
+      if (!own) return { ask: `“${name}” is your own recording. It would be sent to ${called}. From now on, your other recordings would go there too when you press Transcribe or say yes to an agent.` };
       this.services.allowOwn(service);
     }
     const id = idOf(project, item);

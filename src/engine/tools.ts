@@ -19,6 +19,7 @@ import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { createBashTool, createEditTool, createReadTool, createWriteTool } from "@earendil-works/pi-durable/tools";
 import type { Context } from "@earendil-works/chord/context";
+import type { JsonValue } from "@earendil-works/chord/json";
 import type { Ask, Mode, Question } from "../shared.ts";
 import { ANSWER, AUTO, BOX, change, subject } from "./parts.ts";
 import type { Leftovers } from "../tools/leftovers.ts";
@@ -33,6 +34,7 @@ import { shortId } from "../items.ts";
 import type { How, Seen } from "../overview.ts";
 import type { Checked } from "./checker.ts";
 import { MAX_QUERY, type Through } from "./websearch.ts";
+import { ABOUT, FETCHED, type Fetched, fetchText, type Started, type TextHost, wantsText } from "./fetch-text.ts";
 
 /** Tools whose effects cannot be repeated safely. Commands count, because nobody can tell in advance. */
 const CHANGES = new Set(["write", "edit", "bash"]);
@@ -84,6 +86,9 @@ export type Waiting = { /** Which signal makes it look at the permissions again.
   /** What "Always allow" would add. Only here: the page gets the words of it, in `ask`. */
   offers?: Offer[];
   note?: string;
+  /** The text that the question is about, or that it waits for. */
+  text?: { box?: string; address?: string };
+  going?: Started;
 };
 
 /** A picture from the web for a gallery. `from`: the page it is on. */
@@ -109,6 +114,8 @@ export type ToolHost = {
   takeTurn(conversationId: number, command?: string): Promise<string | undefined>;
   /** Looks over the canvas, or opens one thing on it. */
   look(conversationId: number, what: { search?: string } | ({ open: string } & How)): Promise<Seen>;
+  /** Gets the text of a box or an address that has none here yet. */
+  texts: TextHost;
   /** Files behind boxes that are hidden from this conversation. */
   hidden(conversationId: number): Hidden;
   /** Files that belong to boxes, and the canvas folder when it is one of its own. */
@@ -295,17 +302,20 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
     }),
     defineTool({
       name: "canvas_open",
-      description: "Read one conversation, note, link or file from the canvas: all of it in parts, one section, or with find only the places with some words.",
+      description: "Read one conversation, note, link or file from the canvas, or a web address: all of it in parts, one section, or with find only the places with some words.",
       parameters: obj({
-        id: str({ description: "Its id, as canvas gives it" }),
+        id: str({ description: "Its id, as canvas gives it. Or a whole web address that you were given: the user is asked first, and it gets a box" }),
+        fetch: opt(bool({ description: "Get its text first: of a link that was not read, or what is said in an episode, video or recording. The user is asked, and sound takes minutes. Only when the question needs it" })),
         section: opt(num({ description: "Number of a section: of a question in a conversation, a page of a PDF, otherwise as its outline says" })),
         find: opt(str({ description: "Words to find in it" })),
         from: opt(num({ description: "Where to go on or begin, as a part or a hit said" })),
       }),
       replay: "safe",
-      execute: async (args, api) => {
-        const { text, box } = await host.look(api.conversationId, { open: args.id, from: args.from, section: args.section, find: args.find });
-        return { output: [{ type: "text", text }], details: { [BOX]: box! } };
+      execute: async (args, api, context) => {
+        const fetched = await api.memo<Fetched>(FETCHED, context);
+        if (fetched?.ended) throw new Error(fetched.ended);
+        const { text, box } = await host.look(api.conversationId, { open: fetched?.box ?? args.id, from: args.from, section: args.section, find: args.find });
+        return { output: [{ type: "text", text: fetched?.note ? `[${fetched.note}]\n${text}` : text }], details: { [BOX]: box! } };
       },
     }),
     defineTool({
@@ -317,7 +327,7 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
         replace: opt(arr(obj({ old: str({ description: "Exact words that are in the note once" }), new: str() }), { description: "With id: passages to change. Better than text when most of the note stays" })),
         pictures: opt(arr(obj({ address: str({ description: "The https address of the picture itself, one you have seen" }), name: str({ description: "What it shows, in a few words" }), from: opt(str({ description: "The page it is from" })) }), { description: "Makes a gallery of pictures from the web, at most 24. They are saved in the project. text is its # heading, and words above the pictures. The user is asked once for all of them" })),
         page: opt(obj({ name: str({ description: "What sets this one apart, in a few words" }), html: str({ description: `One complete HTML document, with its CSS, scripts and SVG inside. It is drawn in the box and can be used full screen. Nothing loads from the web and nothing can be stored, so no CDNs, web fonts, remote pictures or localStorage. It is laid out 1280 pixels wide; for a phone screen say so with <meta name="viewport" content="width=390">` }) }, { description: "Makes a box that shows a page" })),
-        link: opt(str({ description: "A web address. Only the address is kept: its text is read when the user asks for that" })),
+        link: opt(str({ description: "A web address. Only the address is kept, and nothing is read" })),
         path: opt(str({ description: "A file in the project. The box follows that file" })),
         id: opt(str({ description: "The note to change, as canvas gives it" })),
         suggest_pin: opt(bool({ description: "Suggest to the user that every conversation should know of this box. Only for what the whole project depends on" })),
@@ -329,7 +339,7 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
         const name = `${shortId(box.id)} "${nameFor(box.title)}"`;
         const said = [
           box.there ? `Nothing new was made: ${name} is ${box.there} already.` : `${args.id ? "Changed" : "Made"} ${name}.`,
-          box.unfetched && "Only the address is in it: nothing was read. The user can fetch the text with “Get the text” in the menu of the box, and canvas_open then gives it.",
+          box.unfetched && "Only the address is in it: nothing was read. If the question needs it, canvas_open with fetch asks the user.",
           box.missing?.length && `These pictures could not be loaded: ${box.missing.join("; ")}`,
           box.merged && "Somebody else changed other lines in the meantime, and both are kept. Open it to see all of it.",
           box.unread && "You have not read all of this note as it is now.",
@@ -428,11 +438,19 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
       if (changes && cutOff.has(conversationId))
         return { block: "Not done, because a command before it was interrupted. Check what it did first." };
 
-      const waitFor = (note: string) => {
+      const waitFor = (note: string, going?: Started) => {
         const before = waiting.get(api.taskId)?.note;
-        waiting.set(api.taskId, { conversationId, what, shows, note });
+        waiting.set(api.taskId, { conversationId, what, shows, note, going });
         if (note !== before) changed(conversationId);
         return { sleep: { until: api.now() + 1000 } };
+      };
+      /** Puts a question on the screen, and sleeps until there is an answer or something to look at again. */
+      const putQuestion = async (ask: Ask, more: Pick<Waiting, "offers" | "text"> & { what?: string } = {}) => {
+        let looks = 0;
+        while (await api.readSignal(Look, String(looks), context)) looks++;
+        waiting.set(api.taskId, { conversationId, what, shows, ask, look: String(looks), ...more });
+        changed(conversationId);
+        return { sleep: { signals: [Decision.key(ask.key), Look.key(String(looks))] } };
       };
       /** The last step before a change runs: only one conversation at a time. */
       const go = async () => {
@@ -456,6 +474,29 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
         waiting.set(api.taskId, { conversationId, what, shows, question: { ...question, action: String(api.taskId), key } });
         changed(conversationId);
         return { sleep: { signals: [Answer.key(key)] } };
+      }
+
+      if (wantsText(call.name, args)) {
+        const result = await fetchText(host.texts, conversationId, String(api.taskId), { id: String(args.id), more: args.fetch === true }, {
+          recall: (name) => api.memo(name, context) as Promise<never>,
+          keep: (name, value) => api.memo(name, value, context),
+          key: (of) => digest([call.name, of]),
+          answer: async (key) => {
+            const said = await api.readSignal(Decision, key, context);
+            return said && said.kind === "value" && said.value.allow;
+          },
+          ask: (ask, subject, text) => {
+            shows.subject = subject;
+            return putQuestion({ ...ask, action: String(api.taskId), canAllowAll: false }, { text, what: `${ask.reason}: ${subject}` });
+          },
+          wait: (note, subject, going) => {
+            shows.subject = subject;
+            return waitFor(note, going);
+          },
+          refused: REFUSED,
+        });
+        if ((!result || "block" in result) && waiting.delete(api.taskId)) changed(conversationId);
+        return result;
       }
 
       const locked = changes ? host.lockedBy() : undefined;
@@ -565,11 +606,7 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
       if (!answer) {
         const always = offers.length ? offers.map(({ rules, ...offer }) => offer) : undefined;
         const ask = { action: String(api.taskId), key, reason: verdict.reason, target, canAllowAll: verdict.canAllowAll, why, always };
-        let looks = 0;
-        while (await api.readSignal(Look, String(looks), context)) looks++;
-        waiting.set(api.taskId, { conversationId, what, shows, ask, offers, look: String(looks) });
-        changed(conversationId);
-        return { sleep: { signals: [Decision.key(key), Look.key(String(looks))] } };
+        return putQuestion(ask, { offers });
       }
       if (logged.delete(api.taskId)) debug("auto-answer", { task: String(api.taskId), command: args.command, allow: answer.kind === "value" && answer.value.allow });
       if (answer.kind === "value" && answer.value.allow) {
@@ -591,7 +628,9 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
         await host.interrupted(api.conversationId);
       }
       const blocked = result.diagnostics?.some((item) => item.code === "blocked");
-      if (auto === undefined || blocked) return undefined;
+      // So that the user sees which box was not read, and not only its id.
+      const about = result.isError && wantsText(call.name, call.arguments as Record<string, unknown>) ? await api.memo<{ id: string; title: string }>(ABOUT, context) : undefined;
+      if (auto === undefined || blocked || about) return about && { ...result, details: { [BOX]: about } as Record<string, JsonValue> };
       const said = result.output?.map((item) => (item.type === "text" ? item.text : "")).join("\n") ?? "";
       let { output } = result;
       if (result.isError && confined(root, "") && wasLimited(said)) {

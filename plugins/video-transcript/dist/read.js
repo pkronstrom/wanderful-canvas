@@ -107,7 +107,7 @@ function transcript(about, lines) {
 `)}
 `;
 }
-var captions = (language, heard) => language === undefined ? "It has no captions. What is said in it is not here, unless there is a part \u201CWhat is said\u201D below. The user can make that with \u201CTranscribe\u201D in the box." : `Captions: ${language.replace(/-orig$/, "")}${heard.includes(language) ? ", made by a machine from the sound. Names and numbers in them can be wrong" : ""}`;
+var captions = (language, heard) => language === undefined ? "It has no captions. What is said in it is not here, unless there is a part \u201CWhat is said\u201D below. The user can make that with \u201CTranscribe\u201D in the box, and an agent can ask for it." : `Captions: ${language.replace(/-orig$/, "")}${heard.includes(language) ? ", made by a machine from the sound. Names and numbers in them can be wrong" : ""}`;
 function fromYouTube(video, language, lines) {
   const title = video.title || "YouTube video";
   const by = [[video.channel, video.duration && clock(video.duration)].filter(Boolean).join(" \xB7 "), captions(language, video.heard)].filter(Boolean).join(`
@@ -171,6 +171,7 @@ var from = async ({ ask }, what, values) => {
     throw new Error("The answer was of another kind than expected.");
   return answer;
 };
+var lengthOf = ({ duration }) => duration ? { length: duration } : {};
 async function youtube(link) {
   let got = await from(link, "youtube", { language: "en" });
   const video = readVideo(got.printed);
@@ -178,7 +179,7 @@ async function youtube(link) {
     throw new Error("yt-dlp could not read this video. It may be private, or yt-dlp may be too old.");
   const language = bestOf(video);
   if (!language)
-    return { ...fromYouTube(video, undefined, []), sound: { want: "sound" } };
+    return { ...fromYouTube(video, undefined, []), sound: { want: "sound", ...lengthOf(video) } };
   if (!captionsIn(got.files, language))
     got = await from(link, "youtube", { language });
   const lines = readCaptions(captionsIn(got.files, language) ?? "");
@@ -212,7 +213,7 @@ async function other(link, what) {
   const language = bestOf(about);
   const page = video ? `https://vimeo.com/${video}` : link.address;
   if (!language)
-    return { ...fromOther(about, page, undefined, []), sound: video ? { want: "vimeosound", values: { video } } : { want: "sound" } };
+    return { ...fromOther(about, page, undefined, []), sound: { ...video ? { want: "vimeosound", values: { video } } : { want: "sound" }, ...lengthOf(about) } };
   if (subtitles(got.files, language) === undefined)
     got = await ask(language);
   const lines = readPieces(subtitles(got.files, language) ?? "");

@@ -140,11 +140,11 @@ export function textOf(address: string, episode: Episode, more: { start: number;
     more.start && `The link leads to ${clock(more.start)}`,
     // Pocket Casts makes transcripts and chapters for some, but only for those who pay, so they are not pointed to.
     // It stays true when the text of the sound comes below.
-    isWeb(sound) ? "What is said in it is not here, unless there is a part “What is said” below. The user can make that with “Transcribe” in the box." : "What is said in it is not here.",
+    isWeb(sound) ? "What is said in it is not here, unless there is a part “What is said” below. The user can make that with “Transcribe” in the box, and an agent can ask for it." : "What is said in it is not here.",
     ...more.missing,
   ].filter(Boolean);
   const parts = [
     ...(notes.trim() ? ["## Show notes", quoted(notes)] : []),
   ];
-  return { title: show ? `${title} (${show})` : title, text: `${[`# ${short(title)}`, facts.join("\n"), ...parts].join("\n\n")}\n`, card: cardOf(episode, { ...more, page: address }), ...(isWeb(sound) && { sound: { want: "sound", values: { address: sound } } }) };
+  return { title: show ? `${title} (${show})` : title, text: `${[`# ${short(title)}`, facts.join("\n"), ...parts].join("\n\n")}\n`, card: cardOf(episode, { ...more, page: address }), ...(isWeb(sound) && { sound: { want: "sound", values: { address: sound }, ...(length && { length }) } }) };
 }
