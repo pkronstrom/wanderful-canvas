@@ -254,7 +254,10 @@ export class ModelAccess {
           api: "openai-completions",
           provider: "local",
           baseUrl: local.address,
-          reasoning: false,
+          // Only on or off, said through the chat template. A model that cannot think has nothing about it there, and ignores it.
+          reasoning: true,
+          thinkingLevelMap: { minimal: null, low: null, high: null },
+          compat: { thinkingFormat: "qwen-chat-template" },
           input: ["text"],
           cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
           contextWindow: model.context,

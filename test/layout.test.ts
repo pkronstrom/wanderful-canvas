@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { allOnGrid, around, holds, within, type Box, beside, ends, inBand, nearest, organize, place, type Rect, settle, shift, route, snapped } from "../src/page/layout.ts";
+import { align, allOnGrid, around, spread, holds, within, type Box, beside, ends, inBand, nearest, organize, place, type Rect, settle, shift, route, snapped } from "../src/page/layout.ts";
 
 const overlaps = (rects: Map<string, Rect>) => {
   const all = [...rects.values()];
@@ -159,4 +159,14 @@ test("a frame holds the boxes with their middle in it, and fits around them on t
 test("collapsed boxes fit on every second line of the grid", () => {
   const above = { x: 0, y: 0, w: 250, h: 34 };
   expect(snapped({ x: 3, y: 50, w: 250, h: 34 }, [above])).toMatchObject({ x: 0, y: 48 });
+});
+
+test("aligning and spacing keep the order, and never put boxes on each other", () => {
+  const boxes = new Map<string, Rect>([["a", { x: 48, y: 0, w: 100, h: 50 }], ["b", { x: 240, y: 24, w: 100, h: 50 }], ["c", { x: 480, y: 240, w: 100, h: 50 }]]);
+  const [left, top, down] = [align(boxes, "x"), align(boxes, "y"), spread(boxes, "y")];
+  expect([...left.values()].map(({ x, y }) => [x, y])).toEqual([[48, 0], [48, 72], [48, 240]]);
+  expect([...top.values()].map(({ x, y }) => [x, y])).toEqual([[48, 0], [240, 0], [480, 0]]);
+  expect([...down.values()].map(({ y }) => y)).toEqual([0, 120, 240]);
+  const tight = spread(new Map([...boxes].map(([id, box]) => [id, { ...box, x: 0, y: box.y / 10 }])), "y");
+  expect([overlaps(left), overlaps(top), overlaps(tight)]).toEqual([false, false, false]);
 });

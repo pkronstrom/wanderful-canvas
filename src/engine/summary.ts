@@ -34,7 +34,8 @@ export function partOf(said: Said[]): Said[] {
 export async function summarise(models: Models, model: ModelRef, chosen: string | undefined, title: string, said: Said[], stop: AbortSignal): Promise<string> {
   const writer = (chosen && models.getModel(model.provider, chosen)) || smallOf(models, model.provider) || models.getModel(model.provider, model.modelId);
   if (!writer) throw new Error("There is no model to write it.");
-  const level = clampThinkingLevel(writer, "low");
+  // One that can only think or not does this without.
+  const level = clampThinkingLevel(writer, writer.provider === "local" ? "off" : "low");
   const signal = AbortSignal.any([stop, AbortSignal.timeout(90_000)]);
   const over = new Promise<never>((_, no) => signal.addEventListener("abort", () => no(new Error("It took too long.")), { once: true }));
   const content = JSON.stringify({ title, conversation: partOf(said) });

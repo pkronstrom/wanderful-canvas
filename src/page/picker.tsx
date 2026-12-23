@@ -1,5 +1,6 @@
-import { createContext, useContext, useRef, useState } from "react";
-import type { Mode, ModelInfo, ModelRef, ModelsState, Summaries, Thinking } from "../shared.ts";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { useCommands } from "./commands.ts";
+import type { ConversationInfo, Mode, ModelInfo, ModelRef, ModelsState, Summaries, Thinking } from "../shared.ts";
 
 const PROVIDERS: Record<string, string> = { openai: "OpenAI", anthropic: "Claude", local: "Local" };
 const LEVELS: Record<Thinking, string> = { off: "No thinking", minimal: "Thinking: minimal", low: "Thinking: low", medium: "Thinking: medium", high: "Thinking: high", xhigh: "Thinking: extra high", max: "Thinking: max" };
@@ -58,10 +59,28 @@ export function ModelPicker({ name, model, models, pick }: { name: string; model
       </select>
       {current && current.levels.length > 1 && (
         <select aria-label={`Thinking level for ${name}`} title="More thinking is slower and uses more of your plan" value={model!.thinking ?? "medium"} onChange={(event) => pick({ ...model!, thinking: event.target.value as Thinking })}>
-          {current.levels.map((level) => <option key={level} value={level}>{LEVELS[level]}</option>)}
+          {current.levels.map((level) => <option key={level} value={level}>{level !== "off" && current.levels.length === 2 && current.levels[0] === "off" ? "Thinking" : LEVELS[level]}</option>)}
         </select>
       )}
     </>
+  );
+}
+
+/** The model, thinking and permissions of one conversation, in its box. Closes with a press anywhere else. */
+export function NodeSettings({ name, conversation, close }: { name: string; conversation: ConversationInfo; close(): void }) {
+  const act = useCommands();
+  const { models } = useContext(ModelsContext);
+  const row = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const leave = (event: Event) => { if (!row.current?.closest(".node")?.contains(event.target as Node)) close(); };
+    document.addEventListener("pointerdown", leave, true);
+    return () => document.removeEventListener("pointerdown", leave, true);
+  }, [close]);
+  return (
+    <div className="fm" ref={row} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); close(); } }}>
+      {models.length > 0 && <ModelPicker name={name} model={conversation.model} models={models} pick={(model) => act.setModel(conversation.id, model)} />}
+      <ModePicker name={name} mode={conversation.mode} pick={(mode) => act.setMode(conversation.id, mode)} />
+    </div>
   );
 }
 

@@ -149,7 +149,7 @@ button,.stage{-webkit-tap-highlight-color:transparent}button{touch-action:manipu
 .stage,.hd,.med,.ibody img{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}.ans{-webkit-user-select:text;user-select:text}
 #bar{min-height:44px}#bar button,#bar select{min-height:38px}.hd{min-height:42px}.ib{width:36px;height:36px}.ib .i{width:16px;height:16px}.node .go,.go,.cp .clip,.reader .cp .clip{width:40px;height:40px}.row{min-height:40px}.chip{min-height:38px}.chip.br{min-height:28px}.node.on .op>.ed,.reader .ed{opacity:1}.cm button{min-height:44px;font-size:calc(16px*var(--text))}.rowb{width:36px;height:36px;border:1px solid var(--line)}.rowb .i{width:16px;height:16px}
 .tools button{height:42px;min-width:42px}.ac{min-height:34px}.ac .ib{width:30px;height:30px}.menu label{min-height:42px}.rz{width:32px;height:32px}.port{width:22px;height:22px;margin:-11px 0 0 -11px}.port .i{width:11px;height:11px}.pop button{min-height:40px}.pop input{height:40px}
-.hd .pen{display:none}
+.hd .pen{display:none}.node.on .hd .gear,.hd .gear.act{display:grid;width:36px;opacity:1;margin:0}
 /* The map moves under a finger on any box but the current one, which scrolls. */
 .node:not(.on) :is(.sc,.ibody,.nv){touch-action:none;overflow:hidden}
 }
@@ -224,6 +224,8 @@ button,.stage{-webkit-tap-highlight-color:transparent}button{touch-action:manipu
 /* A page that an agent wrote */
 .web{position:relative;flex:none;width:100%;overflow:hidden;background:#fff}.web iframe{position:absolute;left:0;top:0;border:0;background:#fff;transform-origin:0 0;pointer-events:none}.node.item[style*="height"] .web{flex:1 1 auto;aspect-ratio:auto!important;min-height:0}
 .web.large{flex:1 1 0;display:flex;justify-content:center;background:var(--soft)}.web.large iframe{position:static;width:100%;height:100%;pointer-events:auto}
+/* The settings of one conversation */
+.hd .gear.act{width:22px;opacity:1;margin:0;color:var(--mag)}.hd+.fm{padding:4px 9px;border-bottom:1px solid var(--hair);background:var(--soft2)}
 /* What a collapsed conversation says */
 .sum{margin:0;line-height:1.45;overflow-wrap:anywhere}.sized .sum{flex:1 1 0;min-height:0;overflow:hidden}.menu .by{padding-left:25px}.menu .by select{max-width:150px}
 /* A frame, behind the boxes in it. Its title can be read from far away */

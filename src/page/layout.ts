@@ -46,6 +46,35 @@ export function shift(moving: Rect[], others: Rect[]): { x: number; y: number } 
   // No room around here: below everything.
   return { x: 0, y: Math.ceil((Math.max(...others.map((item) => item.y + item.h)) + GAP - Math.min(...moving.map((box) => box.y))) / GRID) * GRID };
 }
+type Side = "x" | "y";
+const sizeOf = { x: "w", y: "h" } as const;
+const along = (boxes: ReadonlyMap<string, Rect>, side: Side) => [...boxes].sort(([, a], [, b]) => a[side] - b[side]);
+/** Puts boxes in one line at their first edge: `x` one below the other, `y` beside each other. They go on only where they would lie on each other. */
+export function align(boxes: ReadonlyMap<string, Rect>, edge: Side): Map<string, Rect> {
+  const to = Math.min(...[...boxes.values()].map((box) => box[edge]));
+  const [other, done] = [edge === "x" ? "y" : "x", new Map<string, Rect>()] as const;
+  let free = -Infinity;
+  for (const [id, box] of along(boxes, other)) {
+    const at = { ...box, [edge]: to, [other]: box[other] < free ? Math.ceil(free / GRID) * GRID : box[other] };
+    done.set(id, at);
+    free = at[other] + at[sizeOf[other]] + LEAST;
+  }
+  return done;
+}
+/** The same room between boxes, from the first to the last. Where there is too little, the last ones go further. */
+export function spread(boxes: ReadonlyMap<string, Rect>, side: Side): Map<string, Rect> {
+  const order = along(boxes, side);
+  const size = sizeOf[side];
+  const [from, to] = [order[0]![1][side], Math.max(...order.map(([, box]) => box[side] + box[size]))];
+  const room = Math.max(GAP, (to - from - order.reduce((sum, [, box]) => sum + box[size], 0)) / (order.length - 1));
+  let next = from;
+  return new Map(order.map(([id, box]) => {
+    const at = { ...box, [side]: Math.round(next) };
+    next += box[size] + room;
+    return [id, at];
+  }));
+}
+
 /** What stands in an area: every box with its middle in it. */
 export function within(area: Rect, boxes: ReadonlyMap<string, Rect>): string[] {
   const inside = (x: number, y: number) => x >= area.x && x <= area.x + area.w && y >= area.y && y <= area.y + area.h;

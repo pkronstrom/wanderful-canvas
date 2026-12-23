@@ -6,7 +6,7 @@ import { messageOf, SignedOut } from "./api.ts";
 import { type Choice, Menu, type MenuAt } from "./menu.tsx";
 import { useCommands } from "./commands.ts";
 import { FrameArea } from "./frame.tsx";
-import { allOnGrid, around, beside, type Box, clear, GRID, holds, inBand, nearest, organize, place, type Rect, route, settle, shift, snapped, toGrid, wire, within } from "./layout.ts";
+import { align, allOnGrid, around, beside, type Box, clear, GRID, holds, inBand, nearest, organize, place, type Rect, route, settle, shift, snapped, spread, toGrid, wire, within } from "./layout.ts";
 import { huesOf, nameOf, parentOf, useByConversation, useStable } from "./model.ts";
 import { TOUCH } from "./look.ts";
 import { type Blank, BlankNode, BlankReader, Node, WIDTH } from "./node.tsx";
@@ -208,8 +208,8 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     const next = Math.max(0.04, Math.min(2, z * by));
     move({ x: cx - ((cx - x) * next) / z, y: cy - ((cy - y) * next) / z, z: next });
   }, [move]);
-  const fit = useCallback(() => {
-    const all = [...latest.current.values(), ...latestAreas.current.values()];
+  const fit = useCallback((only?: Rect[]) => {
+    const all = only ?? [...latest.current.values(), ...latestAreas.current.values()];
     if (!all.length) return;
     const [left, top] = [Math.min(...all.map((r) => r.x)), Math.min(...all.map((r) => r.y))];
     const [w, h] = [Math.max(...all.map((r) => r.x + r.w)) - left, Math.max(...all.map((r) => r.y + r.h)) - top];
@@ -574,7 +574,14 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     ]);
     const open = layouts.get(id)?.open ?? true;
     const fold: Choice = { label: open ? "Collapse" : "Expand", icon: "chev", run: () => act.arrange([{ ...layouts.get(id), id, open: !open }]) };
-    if (group.size > 1 && group.has(id)) return choose(`${group.size} boxes`, [{ label: `Frame around ${group.size} boxes`, icon: "frame", run: () => { addFrame(around(chosen.map((one) => latest.current.get(one)!))); setGroup(new Set()); } }, { label: `Remove ${group.size} boxes`, icon: "trash", run: () => latestRemove.current() }]);
+    if (group.size > 1 && group.has(id)) return choose(`${group.size} boxes`, [
+      { label: "Fit to the screen", icon: "full", run: () => fit(chosen.map((one) => latest.current.get(one)!)) },
+      { label: "Tidy", icon: "tidy", run: () => tidyChosen() },
+      { label: "Align left", run: () => together(align(chosenRects(), "x")) },
+      { label: "Align top", run: () => together(align(chosenRects(), "y")) },
+      chosen.length > 2 && { label: "Space evenly down", run: () => together(spread(chosenRects(), "y")) },
+      chosen.length > 2 && { label: "Space evenly across", run: () => together(spread(chosenRects(), "x")) },
+      { label: `Frame around ${group.size} boxes`, icon: "frame", run: () => { addFrame(around(chosen.map((one) => latest.current.get(one)!))); setGroup(new Set()); } }, { label: `Remove ${group.size} boxes`, icon: "trash", run: () => latestRemove.current() }]);
     const item = items.find((one) => one.id === id);
     if (item) {
       const to = conversations.find((one) => one.id === lastConversation.current);
@@ -758,13 +765,17 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
   };
   /** Moves boxes as one, and frames with them, on to where none is in the way of another. */
   const carry = (mine: string[], way: { from: Rect; to: Rect }, areaIds: string[] = []) => {
-    const all = carried(mine, way);
-    const by = mine.length ? shift(mine.map((id) => all.get(id)!), [...all].flatMap(([id, rect]) => (mine.includes(id) ? [] : [rect]))) : { x: 0, y: 0 };
-    const further = (rect: Rect) => spotFor({ ...rect, x: rect.x + by.x, y: rect.y + by.y });
-    const places = new Map(mine.map((id) => [id, further(all.get(id)!)]));
-    const areasTo = carried(areaIds, way, areas);
-    setBlanks((all) => all.map((blank) => ({ ...blank, at: places.get(blank.id) ?? blank.at })));
-    keep(still.current, ...areaIds.map((id) => ({ ...layouts.get(id), id, ...further(areasTo.get(id)!) })), ...mine.filter((id) => !live.some((blank) => blank.id === id)).map((id) => ({ ...layouts.get(id), id, ...places.get(id)! })));
+    const [all, areasTo] = [carried(mine, way), carried(areaIds, way, areas)];
+    together(new Map(mine.map((id) => [id, all.get(id)!])), new Map(areaIds.map((id) => [id, areasTo.get(id)!])));
+  };
+  /** Puts boxes where they are wanted, as one, or as near to it as there is room. Nothing else moves. */
+  const together = (mine: ReadonlyMap<string, Rect>, areasTo: ReadonlyMap<string, Rect> = new Map()) => {
+    const by = mine.size ? shift([...mine.values()], [...still.current].flatMap(([id, rect]) => (mine.has(id) ? [] : [rect]))) : { x: 0, y: 0 };
+    const further = ([id, rect]: [string, Rect]) => ({ id, ...spotFor({ ...rect, x: rect.x + by.x, y: rect.y + by.y }) });
+    const places = new Map([...mine].map(further).map((node) => [node.id, node]));
+    setBlanks((all) => all.map((blank) => { const to = places.get(blank.id); return to ? { ...blank, at: { x: to.x, y: to.y } } : blank; }));
+    const nodes = [...[...areasTo].map(further), ...[...places.values()].filter(({ id }) => !live.some((blank) => blank.id === id))];
+    keep(still.current, ...nodes.map((node) => ({ ...layouts.get(node.id), ...node })));
   };
   const up = (event: ReactPointer) => {
     endPress();
@@ -818,6 +829,8 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
       return;
     }
     const target = event.target as HTMLElement;
+    // What is chosen stays so for what the menu does with it.
+    if (target.closest(".cm")) return;
     if (byFinger.current) pointAt(target);
     if (group.size && !target.closest(".tools")) setGroup(new Set());
     const id = target.closest<HTMLElement>("[data-node]")?.dataset.node;
@@ -828,6 +841,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     }
   };
   const chosen = [...group].filter((id) => shown.has(id));
+  const chosenRects = () => new Map(chosen.map((id) => [id, still.current.get(id)!]));
   const removeChosen = () => {
     const [talks, others] = [conversations, items].map((all) => all.filter((one) => group.has(one.id)).map((one) => one.id)) as [string[], string[]];
     setBlanks((all) => all.filter((blank) => !group.has(blank.id)));
@@ -881,20 +895,31 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     }
   };
 
-  const tidy = () => {
+  /** Conversations as trees, and beside them what belongs to them. */
+  const tidied = (loose: Box[]) => {
     // What an answer made stands beside it, like a branch.
     const isItem = new Set(items.filter((item) => !madeLines.some((line) => line.to === item.id)).map((item) => item.id));
-    // What is in a frame was put there by the user, and stays.
-    const kept = new Set([...areas.values()].flatMap((area) => within(area, rects)));
-    const loose = boxes.filter((box) => !kept.has(box.id));
     const places = organize(loose.filter((box) => !isItem.has(box.id)));
     beside(loose.filter((box) => isItem.has(box.id)).map((box) => ({ ...box, to: itemLines.find((line) => line.from === box.id)?.to })), places);
     if (snap) for (const [id, at] of allOnGrid(new Map(loose.map(({ id, w, h }) => [id, { ...places.get(id)!, w, h }])))) places.set(id, at);
+    return places;
+  };
+  /** Tidies the chosen boxes where they are. */
+  const tidyChosen = () => {
+    const [before, places] = [[...chosenRects().values()], tidied(boxes.filter((box) => group.has(box.id)))];
+    const corner = (side: "x" | "y", all: Iterable<Rect>) => Math.min(...[...all].map((rect) => rect[side]));
+    const [dx, dy] = (["x", "y"] as const).map((side) => (snap ? toGrid : Math.round)(corner(side, before) - corner(side, places.values()))) as [number, number];
+    together(new Map([...places].map(([id, at]) => [id, { ...at, x: at.x + dx, y: at.y + dy }])));
+  };
+  const tidy = () => {
+    // What is in a frame was put there by the user, and stays.
+    const kept = new Set([...areas.values()].flatMap((area) => within(area, rects)));
+    const places = tidied(boxes.filter((box) => !kept.has(box.id)));
     const by = areas.size && places.size ? shift([...places.values()], [...areas.values(), ...[...kept].map((id) => rects.get(id)!)]) : { x: 0, y: 0 };
     for (const [id, at] of places) places.set(id, { ...at, x: at.x + by.x, y: at.y + by.y });
     act.arrange([...conversations, ...items].filter(({ id }) => places.has(id)).map(({ id }) => ({ ...layouts.get(id), id, x: places.get(id)!.x, y: places.get(id)!.y })));
     setBlanks(blanks.map((blank) => ({ ...blank, at: places.get(blank.id) ?? blank.at })));
-    setTimeout(fit, 60);
+    setTimeout(() => fit(), 60);
   };
 
   // Solid: an agent was given it. Dashed: it goes with the next question.
@@ -1004,7 +1029,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
       <div className="tools right">
         {talk && path.length > 0 && <span className="ctx" title={`What “${nameOf(conversations.find((item) => item.id === active))}” knows`}>In context: {path.length} {path.length === 1 ? "question" : "questions"}</span>}
         <button className="wide" onClick={() => zoom(1 / 1.25)} aria-label="Zoom out">−</button>
-        <button onClick={fit}>Fit</button>
+        <button onClick={() => fit(chosen.length ? chosen.map((id) => shown.get(id)!) : undefined)} title={chosen.length ? "Show the chosen boxes" : "Show everything"}>Fit</button>
         <button className="wide" onClick={() => zoom(1.25)} aria-label="Zoom in">+</button>
       </div>
     </div>

@@ -1,5 +1,5 @@
-import { useFirstModel } from "./picker.tsx";
-import { memo, useLayoutEffect, useRef, useState } from "react";
+import { useFirstModel, NodeSettings } from "./picker.tsx";
+import { memo, useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { ConversationInfo, Exchange, NodeLayout } from "../shared.ts";
 import { useCommands } from "./commands.ts";
 import { AskButton, Composer, ExchangeView, useAsking, useDraft, useFollow } from "./exchange.tsx";
@@ -54,6 +54,8 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
   const open = layout?.open ?? true;
   const [folds, setFolds] = useState<Record<string, boolean>>({});
   const [renaming, setRenaming] = useState(false);
+  const [setting, setSetting] = useState(false);
+  const closeSettings = useCallback(() => setSetting(false), []);
   const { box, onScroll } = useFollow(exchanges);
   const status = statusOf(conversation, exchanges);
   const title = nameOf(conversation);
@@ -90,6 +92,7 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
         {conversation.private && <Private />}
         {open && statusLine}
         {slim && conversation.mode !== "ask" && <button className="md" onClick={() => act.setMode(id, "ask")} title={`${MODE_SAYS[conversation.mode]} Click to be asked again`} aria-label={`${MODE_SAYS[conversation.mode]} Ask me again`}>{conversation.mode}</button>}
+        <button className={`ib pen gear ${setting ? "act" : ""}`} onClick={() => setSetting(!setting)} aria-expanded={setting} aria-label={`Model and permissions of ${title}`} title="Model, thinking and permissions"><Icon name="cog" /></button>
         <button className="ib pen" onClick={() => setRenaming(true)} aria-label={`Rename ${title}`} title="Rename"><Icon name="edit" /></button>
         <button className="ib pen" onClick={() => act.remove(id)} aria-label={`Remove ${title}`} title="Remove from the map"><Icon name="trash" /></button>
         {(open ? layout?.w || layout?.h : layout?.lowW || layout?.lowH) && <button className="ib pen" onClick={() => act.arrange([{ ...layout, id, ...(open ? { w: undefined, h: undefined } : { lowW: undefined, lowH: undefined }) }])} aria-label="Reset size" title="Reset size"><Icon name="undo" /></button>}
@@ -97,6 +100,7 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
         <button className={`ib ${open ? "op" : ""}`} onClick={() => act.arrange([{ ...layout, id, open: !open }])} aria-expanded={open} aria-label={open ? "Collapse" : "Expand"} title={open ? "Collapse" : "Expand"}><Icon name="chev" /></button>
         <button className="ib" onClick={() => act.openReader(id)} aria-label={`Open ${title} full screen`} title="Open full screen"><Icon name="full" /></button>
       </header>
+      {setting && <NodeSettings name={title} conversation={conversation} close={closeSettings} />}
       {open ? (
         <>
           <div className="sc" ref={box} onScroll={onScroll}>

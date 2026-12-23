@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ModelAccess, shortList } from "../src/engine/models.ts";
 import type { ModelRef } from "../src/shared.ts";
@@ -60,4 +61,28 @@ test("the model is asked to think, a branch keeps the level, and old conversatio
   const again = await openProject(base);
   expect(again.view().conversation.model?.thinking).toBe("off"); // this fake cannot think
   await again.project.close();
+});
+
+test("a local model is asked to think or not through its chat template", async () => {
+  const asked: { enable_thinking?: boolean }[] = [];
+  const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: async (request) => {
+    if (request.url.endsWith("/models")) return Response.json({ data: [{ id: "qwen" }] });
+    asked.push(((await request.json()) as { chat_template_kwargs: { enable_thinking: boolean } }).chat_template_kwargs);
+    const chunk = (delta: object, finish_reason: string | null) => `data: ${JSON.stringify({ id: "1", object: "chat.completion.chunk", choices: [{ index: 0, delta, finish_reason }] })}\n\n`;
+    return new Response(chunk({ role: "assistant", content: "hi" }, null) + chunk({}, "stop") + "data: [DONE]\n\n", { headers: { "content-type": "text/event-stream" } });
+  } });
+  const home = mkdtempSync(join(tmpdir(), "wanderful-local-"));
+  const kept = new Map<string, unknown>();
+  const access = await ModelAccess.open(home, { setting: async <T>(key: string) => kept.get(key) as T | undefined, set: async (key, value) => void kept.set(key, value) });
+  await access.connectLocal(`http://127.0.0.1:${server.port}/v1`);
+  expect((await access.state()).models.map((model) => model.levels)).toEqual([["off", "medium"]]);
+  const model = access.models.getModel("local", "qwen")!;
+  const said = { messages: [{ role: "user" as const, content: "hi", timestamp: 0 }] };
+  const answers = [await access.models.completeSimple(model, said, { reasoning: "medium" }), await access.models.completeSimple(model, said, {})];
+  expect(answers.map((answer) => answer.stopReason)).toEqual(["stop", "stop"]);
+  expect(asked.map((one) => one.enable_thinking)).toEqual([true, false]);
+  await access.setSummaries({ on: true, models: { local: "qwen", openai: "gone" } });
+  expect((await access.state()).summaries).toEqual({ on: true, models: { local: "qwen" } });
+  await server.stop(true);
+  rmSync(home, { recursive: true, force: true });
 });
