@@ -255,6 +255,8 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
             return project.again(item);
           case "decide":
             return project.decide(item, text(body, "action"), text(body, "key"), body.allow === true, body.forConversation === true, optional(body, "always"));
+          case "answer":
+            return project.answerAgent(item, text(body, "action"), text(body, "key"), { chosen: Array.isArray(body.chosen) ? body.chosen.slice(0, 20).map(Number) : [], words: optional(body, "words") ?? "", skip: body.skip === true });
           case "go-on":
             return project.goOn(item, body.go === true);
           case "name":

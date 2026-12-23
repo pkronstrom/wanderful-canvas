@@ -215,7 +215,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     setSizes((before) => {
       const next = new Map<string, { w: number; h: number }>();
       let changed = false;
-      for (const el of world.current?.querySelectorAll<HTMLElement>("[data-node]") ?? []) {
+      for (const el of world.current?.querySelectorAll<HTMLElement>(".node[data-node]") ?? []) {
         const size = { w: el.offsetWidth, h: el.offsetHeight };
         const old = before.get(el.dataset.node!);
         changed ||= old?.w !== size.w || old.h !== size.h;
@@ -227,7 +227,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
   const ids = boxes.map((box) => box.id).join();
   useLayoutEffect(() => {
     observer.current!.disconnect();
-    for (const el of world.current!.querySelectorAll("[data-node]")) observer.current!.observe(el);
+    for (const el of world.current!.querySelectorAll(".node[data-node]")) observer.current!.observe(el);
     measure();
     return () => observer.current?.disconnect();
   }, [ids, measure]);
@@ -1230,7 +1230,8 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
               hidden={!sizes.has(item.id)} active={item.id === active} lit={litItems.has(item.id)} z={layers.get(item.id)} focus={item.id === focusItem && !covered} />
           );
         })}
-        {chosen.map((id) => { const { x, y, w, h } = shown.get(id)!; return <div key={id} className="picked" style={{ left: x, top: y, width: w, height: h }} />; })}
+        {/* Boxes chosen together are taken hold of anywhere, also over a page or a map. A click chooses only that box again. */}
+        {chosen.map((id) => { const { x, y, w, h } = shown.get(id)!; return <div key={id} className={`picked ${isLocked(id) ? "" : "held"}`} {...(!isLocked(id) && { "data-node": id, "data-drag": id })} style={{ left: x, top: y, width: w, height: h }} />; })}
         {drag?.type === "band" && <div className="band" style={{ left: Math.min(drag.from.x, drag.to.x), top: Math.min(drag.from.y, drag.to.y), width: Math.abs(drag.to.x - drag.from.x), height: Math.abs(drag.to.y - drag.from.y), borderWidth: 1 / cam.current.z }} />}
         {overNode && shown.get(overNode) && <div className="target" style={{ left: shown.get(overNode)!.x, top: shown.get(overNode)!.y, width: shown.get(overNode)!.w, height: shown.get(overNode)!.h }} />}
         {drafts.map((blank) => {

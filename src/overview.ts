@@ -155,7 +155,7 @@ export async function open(canvas: Canvas, id: string, from = 0): Promise<Seen> 
     text = [
       ...(start ? [`Branched from ${parent ?? "a conversation that is not listed"} after question ${start.number}.${found.from?.quote ? ` About: "${found.from.quote}"` : ""}`] : []),
       ...askedIn(canvas, found.id).map((item) => {
-        const did = item.parts.flatMap((part) => (part.type === "tool" ? [`${part.name} ${oneLine(part.subject, 100)} (${part.state})`] : []));
+        const did = item.parts.flatMap((part) => (part.type === "tool" ? [part.question?.answer !== undefined ? `asked the user “${oneLine(part.question.text, 200)}”, who answered “${oneLine(part.question.answer, 300)}”` : `${part.name} ${oneLine(part.subject, 100)} (${part.state})`] : []));
         // What commands and files gave is left out: the user may have allowed that for the other conversation only.
         return [`Question ${item.number} (${STATE[item.state]}):\n${item.question}`, said(item.parts) && `Answer ${item.number}:\n${said(item.parts)}`, did.length && `Actions: ${did.join("; ")}`].filter(Boolean).join("\n\n");
       }),
