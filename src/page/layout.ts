@@ -205,7 +205,8 @@ type Part = { x: number; y: number; X: number; Y: number };
 const partsOf = (points: Point[]): Part[] => points.slice(1).map(([x, y], i) => ({ x: Math.min(points[i]![0], x), y: Math.min(points[i]![1], y), X: Math.max(points[i]![0], x), Y: Math.max(points[i]![1], y) }));
 const lengthOf = ({ x, y, X, Y }: Part) => X - x + Y - y;
 const isFlat = (one: Part) => one.y === one.Y;
-const isUnder = (one: Part, box: Rect) => one.X > box.x + 2 && one.x < box.x + box.w - 2 && one.Y > box.y + 2 && one.y < box.y + box.h - 2;
+/** `near`: how far outside the box counts too. */
+const isUnder = (one: Part, box: Rect, near = -2) => one.X > box.x - near && one.x < box.x + box.w + near && one.Y > box.y - near && one.y < box.y + box.h + near;
 /** What is left to see of a part that runs behind these boxes. */
 const seen = (part: Part, boxes: Rect[]) => boxes.reduce<Part[]>((left, box) => left.flatMap((one) => {
   if (!isUnder(one, box)) return [one];
@@ -276,7 +277,8 @@ export function route(lines: { from: string; to: string; y?: number }[], rects: 
       if (best && cost >= best.cost) return;
       const parts = partsOf(points);
       // Never through its own two boxes, and behind others only when that saves a good deal.
-      for (const box of boxes) if (parts.some((one) => isUnder(one, box))) cost += box === a || box === b ? 5000 : 200;
+      // Nor right along the edge of another, where it looks like a part of it.
+      for (const box of boxes) if (parts.some((one) => isUnder(one, box, box === a || box === b ? -2 : 5))) cost += box === a || box === b ? 5000 : 200;
       if (best && cost >= best.cost) return;
       for (const other of placed) {
         const kin = other.from === from || other.to === line.to;
