@@ -148,7 +148,8 @@ export function serve({ port, secret, page, projects, access, db, services, jobs
       const levels = (body.levels ?? {}) as Record<string, unknown>;
       const known = (level: unknown): level is Thinking => THINKING.includes(level as Thinking);
       const levelsOf = (from: unknown) => Object.fromEntries(Object.entries(byProvider(from)).filter((one): one is [string, Thinking] => known(one[1])));
-      await access.setHelpers({ on: body.on === true, models: byProvider(body.models), check: byProvider(body.check), search: typeof body.search === "string" ? body.search : undefined, levels: { models: levelsOf(levels.models), check: levelsOf(levels.check), search: known(levels.search) ? levels.search : undefined }, words: optional(body, "words") });
+      const all = body.all as Body | undefined;
+      await access.setHelpers({ on: body.on === true, models: byProvider(body.models), check: byProvider(body.check), search: typeof body.search === "string" ? body.search : undefined, levels: { models: levelsOf(levels.models), check: levelsOf(levels.check), search: known(levels.search) ? levels.search : undefined }, words: optional(body, "words"), all: all && { provider: text(all, "provider"), modelId: text(all, "modelId") } });
       return access.state();
     }
     if (area === "skills") {

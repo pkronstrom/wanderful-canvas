@@ -245,3 +245,15 @@ export const Parts = ({ parts, marks, ...rest }: { parts: Part[]; marks?: Mark[]
   flush(first);
   return <>{shown}</>;
 };
+
+/** A list in Settings behind its title. `says`: what is in it, in a few words. `needs`: something in it waits for the user, so it opens by itself, and does not close when that is done. */
+export function Fold({ title, says, needs = false, children }: { title: string; says?: string; needs?: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState<boolean>();
+  useEffect(() => { if (needs) setOpen((now) => now ?? true); }, [needs]);
+  return (
+    <details className="fold" open={open ?? needs}>
+      <summary onClick={(event) => { event.preventDefault(); setOpen(!(open ?? needs)); }}><Icon name="chev" /><h3>{title}</h3><small>{says}</small></summary>
+      {children}
+    </details>
+  );
+}

@@ -1,7 +1,7 @@
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { asksAny, asksOf, canWork, linesOf, quoted, saysOf, stateOf, usedOf, waitingFor } from "../consent.ts";
 import type { PluginAnswer, PluginDetail, PluginInfo, PluginOffer, PluginShelf, PluginWant } from "../shared.ts";
-import { Icon } from "./parts.tsx";
+import { Fold, Icon } from "./parts.tsx";
 import { get, messageOf, post } from "./api.ts";
 import { HERE } from "./look.ts";
 import { forgetPages } from "./plugin.tsx";
@@ -9,6 +9,12 @@ import { ServedModels } from "./served.tsx";
 
 /** `id`: the plugin that it is about, where a problem is shown. */
 type Call = (path: string, body?: unknown, id?: string) => Promise<boolean>;
+
+/** The installed ones in a few words, for when their list is closed. */
+function countOf(plugins: readonly PluginInfo[], updates: number): string {
+  const [on, asks] = [plugins.filter(({ enabled }) => enabled).length, plugins.filter((one) => stateOf(one).asks).length];
+  return [`${on} of ${plugins.length} on`, ...(asks ? [`${asks} ${asks > 1 ? "need" : "needs"} your OK`] : []), ...(updates ? [`${updates} ${updates > 1 ? "updates" : "update"}`] : [])].join(" · ");
+}
 
 /** Which plugins there are, and what each may do. */
 export function PluginSettings({ plugins, set, loadError, children }: { plugins?: readonly PluginInfo[]; set: (all: PluginInfo[]) => void; loadError?: string; /** What stands below the plugins. */ children?: ReactNode }) {
@@ -34,6 +40,7 @@ export function PluginSettings({ plugins, set, loadError, children }: { plugins?
     }
   };
   const fresh = shelf?.offers.filter((one) => !one.installed) ?? [];
+  const updates = shelf?.offers.filter(({ installed }) => installed).length ?? 0;
   const failed = (id: string) => (error?.id === id ? error.says : undefined);
   const elsewhere = error && ![...plugins, ...fresh].some(({ id }) => id === error.id);
   return (
@@ -41,19 +48,21 @@ export function PluginSettings({ plugins, set, loadError, children }: { plugins?
       <h2>Plugins</h2>
       <p>A plugin runs sealed off: no files, no web, no programs and no agents, except what you allow here.</p>
       {elsewhere && <p className="err" role="alert">{error.says}</p>}
-      <h3>Installed</h3>
+      <Fold title="Installed" says={countOf(plugins, updates)} needs={!plugins.length || updates > 0 || plugins.some((one) => stateOf(one).asks)}>
       {plugins.map((one) => <Installed key={one.id} plugin={one} update={shelf?.offers.find(({ id, installed }) => installed && id === one.id)} call={call} error={failed(one.id)} />)}
       {!plugins.length && <p>There are none yet.</p>}
-      <h3>Available</h3>
+      </Fold>
+      <Fold title="Available" says={shelf && String(fresh.length)}>
       {fresh.map((one) => <Available key={one.id} offer={one} call={call} error={failed(one.id)} />)}
       {shelf && !fresh.length && <p>Nothing more in {shelf.folder}</p>}
+        <OtherFolder call={call} fail={(error) => setError({ says: messageOf(error) })} />
+      </Fold>
       {!!shelf?.broken.length && <><h3>Not working</h3>
         {shelf.broken.map(({ id, why, installed }) => (
           <section key={`${id} ${installed}`} className="has">{installed && <Remove name={id} run={() => void call(`${id}/remove`)} />}<b>{id}</b><small>{installed ? "Installed" : `In ${shelf.folder}`}. {why}</small>
             {installed && shelf.offers.some((one) => one.id === id) && <div className="acts"><button className="chip" onClick={() => void call(`${id}/install`)}>Install it again</button></div>}
           </section>
         ))}</>}
-      <OtherFolder call={call} fail={(error) => setError({ says: messageOf(error) })} />
       {children}
     </div>
   );
