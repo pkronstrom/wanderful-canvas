@@ -111,9 +111,10 @@ test("an address from the user's words: all of it is shown, and with a yes it ge
   const it = await open();
   // Nothing says yes by itself, also not in Auto.
   await it.p.project.setMode(it.p.id, "auto");
-  const address = `https://pond.example/frogs?from=${"x".repeat(300)}#end`;
+  const address = `https://pond.example/frogs?from=${"x".repeat(500)}#end`;
   await it.open(address);
   const tool = await it.asked();
+  expect(tool.ask!.about).toStartWith(`It has ${address.length} characters.`);
   expect([tool.ask!.reason, tool.subject, tool.ask!.canAllowAll, tool.ask!.always]).toEqual(["Read this web address", address, false, undefined]);
   expect([it.seen.read, it.p.map().items]).toEqual([[], []]);
   await it.say(tool, true);

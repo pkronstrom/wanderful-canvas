@@ -47,6 +47,8 @@ export function hearsWith(jobs: () => Jobs | undefined, project: string): Hears 
   };
 }
 
+/** An address with more characters may not fit in the question. */
+const LONG = 400;
 const NOTHING_MORE = "Nothing was fetched: what can be had of it is here already.";
 /** After these the agent goes on by itself, so it has to know what it does not have. */
 const WITHOUT_IT = "Go on without it, say that it was not read, and do not ask for it again unless the user wants that.";
@@ -103,8 +105,9 @@ export class Texts {
   private link(address: string, title: string, box: () => Promise<string>, there?: { id: string; title: string }): TextWanted {
     const refuse = this.hears.unreadable(address);
     if (refuse) return { refuse };
-    // All of the address: it can carry words out.
-    const asks: TextAsk[] = [{ reason: "Read this web address", subject: address, about: there ? undefined : "It also goes on the canvas, as a box.", of: address }];
+    // All of the address: it can carry words out. A long one has to be scrolled, and not every screen shows that.
+    const about = [address.length > LONG && `It has ${address.length} characters. Look at all of them: an address can carry words to that site.`, !there && "It also goes on the canvas, as a box."].filter(Boolean).join(" ");
+    const asks: TextAsk[] = [{ reason: "Read this web address", subject: address, about: about || undefined, of: address }];
     return { box: there, title, asks, address, start: async () => {
       const id = await box();
       this.tried.add(id);
