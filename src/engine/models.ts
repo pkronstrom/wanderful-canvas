@@ -335,13 +335,18 @@ const localProvider = (provider: string, name: string, models: Here[], api: Prov
     maxTokens: Math.min(most, Math.floor(context / 4)),
   })),
 });
+/** Some servers send an empty piece at once, and only then load the model. */
+const saysSomething = (event: unknown) => {
+  const { choices } = event as { choices?: { delta?: Record<string, unknown> }[] };
+  return !!choices?.some(({ delta }) => Object.entries(delta ?? {}).some(([name, value]) => name !== "role" && (typeof value === "string" || Array.isArray(value)) && value.length > 0));
+};
 /** Here, because everything that asks a model comes by: answers, their long history that is made shorter, and what helps along. */
 function onceThere(all: Served[], take: Take): ProviderStreams {
   const api = openAICompletionsApi();
   const via = (ask: "stream" | "streamSimple"): ProviderStreams["streamSimple"] => (model, context, options) => lazyStream(model, async () => {
     const turn = await take(all.find(({ id }) => id === model.id)!, options?.signal);
     const answer = api[ask](model, context, { ...options, onProviderStreamEvent: (event, of) => {
-      turn.began();
+      if (saysSomething(event)) turn.began();
       return options?.onProviderStreamEvent?.(event, of);
     } });
     void answer.result().finally(turn.ended);

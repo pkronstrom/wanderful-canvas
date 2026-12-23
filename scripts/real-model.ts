@@ -3,7 +3,10 @@
 //
 //   WANDERFUL_HOME   a data folder with a sign-in, made for this: WANDERFUL_HOME=… bun src/main.ts, then sign in and stop it.
 //                    Only its sign-in is used. Renewing it is all that is written there.
-//   READING_MODEL    provider/model, such as openai/… or anthropic/…
+//   READING_MODEL    provider/model, such as openai/… or anthropic/…, or plugin:<id>/<model> for one that a plugin of that
+//                    folder runs on this computer, which needs no sign-in. The plugin has to be on and allowed there.
+//                    Start its server yourself first when you try several tasks, or each starts and stops its own.
+//   READING_THINKING off, low, medium or high; without it as the app has it
 //
 // With the argument "fake" neither is needed.
 import { existsSync, realpathSync, rmSync } from "node:fs";
@@ -12,8 +15,10 @@ import { join } from "node:path";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxProvider } from "@earendil-works/pi-ai/providers/faux";
 import { ModelAccess, type Models } from "../src/engine/models.ts";
+import { Plugins } from "../src/plugins.ts";
 import { Project } from "../src/runs.ts";
-import type { Exchange, LiveEvent } from "../src/shared.ts";
+import { isServed, ModelServers } from "../src/services/model-servers.ts";
+import type { Exchange, LiveEvent, ModelRef } from "../src/shared.ts";
 import { folders } from "../test/helpers.ts"; // the web, the Trash and the user's own folders are out of reach from here on
 
 export type Message = { role: string; content: string | { type: string; text?: string; id?: string; name?: string; arguments?: Record<string, unknown> }[]; sections?: unknown; toolsAdded?: unknown };
@@ -25,7 +30,7 @@ const lengthOf = (messages: readonly Message[]) => messages.reduce((sum, message
 export type ToolPart = Extract<Exchange["parts"][number], { type: "tool" }>;
 type Reply = Parameters<ReturnType<typeof fauxProvider>["setResponses"]>[0][number];
 
-async function modelsOf(fake: ((messages: Message[]) => Reply) | undefined): Promise<{ models: Models; model: { provider: string; modelId: string } }> {
+async function modelsOf(fake: ((messages: Message[]) => Reply) | undefined): Promise<{ models: Models; model: ModelRef; served?: ModelServers }> {
   if (fake) {
     const faux = fauxProvider({ tokensPerSecond: 5e7, models: [{ id: "faux-1", contextWindow: 1_000_000 }] });
     faux.setResponses(Array(2000).fill((context: { messages: Message[] }) => fake(context.messages)));
@@ -33,15 +38,20 @@ async function modelsOf(fake: ((messages: Message[]) => Reply) | undefined): Pro
     models.setProvider(faux.provider);
     return { models, model: { provider: "faux", modelId: "faux-1" } };
   }
-  const { WANDERFUL_HOME: home, READING_MODEL: wanted = "" } = process.env;
-  if (!home || !existsSync(join(home, "auth.json"))) throw new Error("Set WANDERFUL_HOME to a data folder that has a sign-in.");
+  const { WANDERFUL_HOME: home, READING_MODEL: wanted = "", READING_THINKING: thinking } = process.env;
+  if (!home || !(isServed(wanted) || existsSync(join(home, "auth.json")))) throw new Error("Set WANDERFUL_HOME to a data folder that has a sign-in.");
   const usual = join(homedir(), ".wanderful");
   if (existsSync(usual) && realpathSync(home) === realpathSync(usual)) throw new Error("Give WANDERFUL_HOME a folder made for this, not the one Wanderful uses.");
   const at = wanted.indexOf("/");
-  const model = { provider: wanted.slice(0, at), modelId: wanted.slice(at + 1) };
-  const { models } = await ModelAccess.open(home, { setting: async () => undefined, set: async () => {} });
+  const model = { provider: wanted.slice(0, at), modelId: wanted.slice(at + 1), ...(thinking && { thinking: thinking as ModelRef["thinking"] }) };
+  const access = await ModelAccess.open(home, { setting: async () => undefined, set: async () => {} });
+  const { models } = access;
+  // Made here, while the data folder is still the given one.
+  const offers = new Plugins().served();
+  const served = new ModelServers(() => offers);
+  access.useServed(offers, (one, signal) => served.take(one, signal));
   if (at < 1 || !models.getModel(model.provider, model.modelId)) throw new Error("Set READING_MODEL to a model of that sign-in, as provider/model.");
-  return { models, model };
+  return { models, model, served };
 }
 
 /** `fake`: what stands in for the model. `web`: what a search of the web gives, perhaps by the question. `hears`: what makes text of sound. */
@@ -62,7 +72,7 @@ export async function openTry(fake?: (messages: Message[]) => Reply, web?: strin
   if (web !== undefined) Project.web = { through: async () => "own", search: async (_, question) => (typeof web === "string" ? web : web(question)) };
   const { base, root } = folders();
   const problems: string[] = [];
-  const project = await Project.open({ id: "p", name: "project", path: root, openedAt: 0, place: "contained" }, join(base, "home/projects/p"), models, (message) => problems.push(message), undefined, undefined, undefined, hears);
+  const project = await Project.open({ id: "p", name: "project", path: root, openedAt: 0, place: "contained" }, join(base, "home/projects/p"), models, (message) => problems.push(message), undefined, undefined, undefined, hears, real.served?.answers);
   await project.conversation(real.model);
   const exchanges = new Map<string, Exchange>();
   project.watch({
@@ -108,6 +118,7 @@ export async function openTry(fake?: (messages: Message[]) => Reply, web?: strin
   };
   const close = async () => {
     await project.close();
+    await real.served?.close();
     rmSync(base, { recursive: true, force: true });
   };
   return { project, root, ask, close, model: `${real.model.provider}/${real.model.modelId}` };

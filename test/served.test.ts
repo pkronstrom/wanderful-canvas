@@ -109,7 +109,13 @@ test("a question starts its model, says so, and it stops when nobody needs it", 
   expect(p.last().state).toBe("running");
   expect(await served.state()).toMatchObject([{ name: "Big", now: "starting" }, { name: "Small", now: "off" }]);
   MODEL_TIMES.idle = 0.3;
+  note("load");
   note("hold", false);
+  // The server is there, and only now loads the model.
+  expect(await has(() => existsSync(join(base, "asked.txt")))).toBe(true);
+  await Bun.sleep(200);
+  expect(p.last().wait).toStartWith("Starting Big");
+  note("load", false);
   expect(await p.ended()).toMatchObject({ state: "finished", wait: undefined });
   expect(p.text()).toBe("I am big");
   // The level of a new conversation is medium, which here means that it thinks.

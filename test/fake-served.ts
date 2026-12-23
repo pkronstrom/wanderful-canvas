@@ -15,7 +15,10 @@ export function serving(port: number, models: string[], notes: string) {
       const line = (delta: object, finish: string | null = null) => `data: ${JSON.stringify({ id: "x", object: "chat.completion.chunk", created: 1, model, choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
       return new Response(new ReadableStream({
         async start(out) {
-          out.enqueue(line({ role: "assistant", content: `I am ${model}` }));
+          // As those do that load the model only now.
+          out.enqueue(line({ role: "assistant", content: "" }));
+          while (existsSync(join(notes, "load"))) await Bun.sleep(20);
+          out.enqueue(line({ content: `I am ${model}` }));
           while (slow && !request.signal.aborted && !existsSync(join(notes, "go"))) await Bun.sleep(20);
           if (request.signal.aborted) return;
           out.enqueue(line({}, "stop"));
