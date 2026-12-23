@@ -20,7 +20,8 @@ test.if(process.platform === "darwin")("a limited command writes only in the pro
   writeFileSync(join(base, "far.txt"), "far");
   writeFileSync(join(base, "home/auth.json"), "key");
   symlinkSync(base, join(root, "out"));
-  expect(run("git init -q; echo \"it's\" > a.txt; echo x > ../tmp/x; echo x > /dev/null; cat a.txt ../far.txt").text).toContain("it's\nfar");
+  // What git grumbles is left out: it can come between the other words.
+  expect(run("git init -q 2> /dev/null; echo \"it's\" > a.txt; echo x > ../tmp/x; echo x > /dev/null; cat a.txt ../far.txt").text).toContain("it's\nfar");
   for (const command of ["echo x > ../far.txt", "echo x > out/new.txt", "rm ../far.txt", "mv a.txt ../moved", "cat ../home/auth.json", "ls ../home", "echo x > .git/hooks/pre-commit", "git config core.pager x", "mv .git/hooks h"])
     expect([command, run(command).ok]).toEqual([command, false]);
   expect(readFileSync(join(base, "far.txt"), "utf8")).toBe("far");

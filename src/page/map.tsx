@@ -15,7 +15,8 @@ import { huesOf, nameOf, parentOf, useByConversation, useStable } from "./model.
 import { TOUCH } from "./look.ts";
 import { type Blank, BlankNode, BlankReader, Node, WIDTH } from "./node.tsx";
 import { Icon } from "./parts.tsx";
-import { makeOf, type Piece, piecesOf } from "./incoming.ts";
+import { linksIn, makeOf, type Piece, piecesOf } from "./incoming.ts";
+import { videoOf } from "../video.ts";
 import { isSketch, newSketch } from "./sketch.tsx";
 import { PluginsContext } from "./plugin.tsx";
 import { EdgeDot, type Side } from "./edge-dot.tsx";
@@ -428,8 +429,22 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
   const [overNode, setOver] = useState<string>();
   const [focusItem, setFocusItem] = useState<string>();
   const mouse = useRef<{ clientX: number; clientY: number }>(undefined);
-  const take = async (pieces: Piece[], to: string | undefined, from?: { clientX: number; clientY: number }) => {
+  /** From one box to the next, in whole squares of the grid, so all gaps are the same. */
+  const stepOf = (size: number) => Math.ceil((size + GRID) / GRID) * GRID;
+  /** Many boxes stand in rows, so they can be seen together. */
+  const inRows = (i: number, n: number) => { const wide = n > 3 ? Math.min(5, Math.ceil(Math.sqrt(n))) : 1; return { column: i % wide, row: Math.floor(i / wide), wide }; };
+  /** `list`: links from one list. Each gets a box, but not every conversation has to hear about all of them. */
+  const take = async (pieces: Piece[], to: string | undefined, from?: { clientX: number; clientY: number }, list = false): Promise<void> => {
     if (viewing) return;
+    const links = pieces.length === 1 && !pieces[0]!.plain && !covered ? linksIn(pieces[0]!.text ?? "") : [];
+    if (links.length) {
+      const { left, top, width, height } = stage.current!.getBoundingClientRect();
+      const some = links.slice(0, MAX_AT_ONCE);
+      return setMenu({ x: from?.clientX ?? left + width / 2 - 100, y: from?.clientY ?? top + height / 3, title: `${links.length} links`, groups: [[
+        { label: some.length < links.length ? `Paste the first ${some.length} of ${links.length} links as boxes` : `Paste as ${links.length} boxes`, icon: "link", run: () => void take(some.map((text) => ({ text })), to, from, true) },
+        { label: "Paste as one note", icon: "note", run: () => void take([{ ...pieces[0]!, plain: true }], to, from) },
+      ]] });
+    }
     const blank = live.find((one) => one.id === to);
     const conversation = conversations.find((item) => item.id === to);
     const box = stage.current!.getBoundingClientRect();
@@ -439,18 +454,20 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     fail();
     // Several at once make room for each other, before the map has measured them.
     const placed = new Map<string, Rect>();
-    for (const piece of pieces.slice(0, MAX_AT_ONCE)) {
+    for (const [i, piece] of pieces.slice(0, MAX_AT_ONCE).entries()) {
       try {
         const what = await makeOf(piece);
         if (!what) continue;
         const id = crypto.randomUUID();
-        const size = { w: ITEM_WIDTH, h: what.kind === "image" ? 240 : 150 };
+        const size = { w: ITEM_WIDTH, h: what.kind === "image" || (what.kind === "link" && videoOf(what.text ?? "")) ? 240 : 150 };
         const target = to && !isBackground(layers.get(to)) && latest.current.get(to);
-        const wanted = target ? { x: target.x - size.w - 110, y: target.y, ...size } : { ...spot, ...size };
+        const { column, row, wide } = inRows(i, Math.min(pieces.length, MAX_AT_ONCE));
+        const start = target ? { x: target.x - size.w - 110 - (wide - 1) * stepOf(size.w), y: target.y } : spot;
+        const wanted = { x: start.x + column * stepOf(size.w), y: start.y + row * stepOf(size.h), ...size };
         const others = [...inTheWay(), ...placed.values()];
         const rect = snap ? snapped(clear(wanted, others), others) : clear(wanted, others);
         placed.set(id, rect);
-        await act.addItem({ ...what, pin: !to }, { id, x: Math.round(rect.x), y: Math.round(rect.y), open: true }, conversation?.id, tab);
+        await act.addItem({ ...what, pin: !to && !list }, { id, x: Math.round(rect.x), y: Math.round(rect.y), open: true }, conversation?.id, tab);
         made.push(id);
       } catch (error) {
         errors.push(error);

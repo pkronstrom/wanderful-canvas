@@ -55,6 +55,31 @@ const plugins: Handler[] = [];
 /** Puts a handler ahead of the general ones. The one added last is asked first. */
 export const register = (handler: Handler) => void plugins.unshift(handler);
 
+/** A list may hold a word or two about each link. What has more is a text that happens to have links. */
+const MAX_BESIDE = 160;
+/**
+ * The web links in a pasted list, each once and in order. Nothing when it is not a list: fewer than two links, or a text in which
+ * most lines have none. The names in a Markdown list are left out, because a link's box finds its own.
+ */
+export function linksIn(text: string): string[] {
+  const lines = text.split(/\r\n|[\n\r]/).filter((line) => line.trim());
+  const found = lines.map((line) => {
+    // "a,b" and "a;b" are two links, but one address may have another inside it.
+    const links = (line.match(/https?:\/\/[^\s<>"“”]+/gi) ?? []).flatMap((one) => one.split(/[,;|](?=https?:\/\/)/i)).map(trimmed).filter((one) => URL.canParse(one));
+    return { links, beside: links.reduce((rest, one) => rest.replace(one, ""), line).trim().length };
+  });
+  const all = [...new Set(found.flatMap(({ links }) => links))];
+  const listed = found.filter(({ links }) => links.length).length * 2 >= lines.length && found.every(({ beside }) => beside <= MAX_BESIDE);
+  return all.length > 1 && listed ? all : [];
+}
+/** Without what belongs to the sentence or the list around it. A bracket stays when it was opened in the address. */
+function trimmed(address: string): string {
+  let end = address.replace(/[.,;:!?'*_]+$/, "");
+  for (const [open, close] of [["(", ")"], ["[", "]"]] as const)
+    while (end.endsWith(close) && end.split(close).length > end.split(open).length) end = end.slice(0, -1).replace(/[.,;:!?'*_]+$/, "");
+  return end;
+}
+
 export async function makeOf(piece: Piece): Promise<Made | undefined> {
   if (piece.path !== undefined) return { kind: "file", from: piece.path };
   if (piece.file && piece.file.size > MAX_FILE) throw new Error(`“${piece.file.name}” is larger than 50 MB.`);

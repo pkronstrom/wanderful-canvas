@@ -46,7 +46,7 @@ input{height:30px;min-width:0;border:1px solid var(--line);background:var(--fiel
 .ans :not(pre)>code{background:var(--soft2);padding:1px 4px;border-radius:3px}
 pre{margin:0;padding:8px 10px;background:var(--soft2);border-radius:3px;overflow:auto;max-height:320px;white-space:pre-wrap;overflow-wrap:anywhere}
 .tool{margin:0 0 8px}.tool pre{margin-top:4px}.tool .ans{margin-top:6px;color:var(--mut);font-size:calc(13px*var(--text))}
-.tl{display:flex;align-items:center;gap:7px;min-height:24px;color:var(--mut);list-style:none}summary.tl{cursor:pointer}.tl::-webkit-details-marker{display:none}.tl b{font-weight:500}.tl code{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink)}
+.tl{display:flex;align-items:center;gap:7px;min-height:24px;color:var(--mut);list-style:none}summary.tl{cursor:pointer}.tl::-webkit-details-marker{display:none}.tl b{font-weight:500;flex:none;white-space:nowrap}.tl .lk{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}.tl code{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink)}
 .tl .i{width:11px;height:11px;transition:transform .15s}details[open]>.tl .i{transform:rotate(90deg)}
 .ts{margin-left:auto;white-space:nowrap;display:inline-flex;gap:6px;align-items:center;padding-left:10px}.ts:is(.failed,.refused,.interrupted){color:var(--mag)}
 .ts.waiting{white-space:normal;text-align:right}.auto{margin:2px 0 6px;color:var(--mut);font-size:calc(12px*var(--text))}
