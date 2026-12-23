@@ -91,7 +91,7 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
         {conversation.pinned && <Pin id={id} />}
         {conversation.private && <Private />}
         {open && statusLine}
-        {slim && conversation.mode !== "ask" && <button className="md" onClick={() => act.setMode(id, "ask")} title={`${MODE_SAYS[conversation.mode]} Click to be asked again`} aria-label={`${MODE_SAYS[conversation.mode]} Ask me again`}>{conversation.mode}</button>}
+        {slim && conversation.mode !== "ask" && <button className="md" onClick={() => setSetting(true)} title={`${MODE_SAYS[conversation.mode]} Click to change`} aria-label={`${MODE_SAYS[conversation.mode]} Change`}>{conversation.mode}</button>}
         <button className={`ib pen gear ${setting ? "act" : ""}`} onClick={() => setSetting(!setting)} aria-expanded={setting} aria-label={`Model and permissions of ${title}`} title="Model, thinking and permissions"><Icon name="cog" /></button>
         <button className="ib pen" onClick={() => setRenaming(true)} aria-label={`Rename ${title}`} title="Rename"><Icon name="edit" /></button>
         <button className="ib pen" onClick={() => act.remove(id)} aria-label={`Remove ${title}`} title="Remove from the map"><Icon name="trash" /></button>

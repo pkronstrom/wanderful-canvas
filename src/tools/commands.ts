@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { reading, realPath } from "./rules.ts";
 
@@ -23,7 +24,7 @@ const ASKS: [RegExp, string][] = [
   [/\bgit\s(?:.*\s)?(?:push|remote|config|send-email|submodule|credential)\b/, "It sends work elsewhere or changes how Git works."],
   [word("gh|glab|ssh|scp|sftp|rsync|nc|ncat|telnet|ftp|aws|gcloud|az|kubectl|terraform|docker|podman|vercel|netlify|fly|flyctl|heroku|wrangler"), "It can reach other computers or services."],
   [/\b(?:npm|pnpm|yarn|bun|cargo|gem|twine|poetry|uv)\s(?:.*\s)?(?:publish|unpublish|login|logout|adduser|token|owner|upload|deprecate)\b/, "It can publish something."],
-  [/\|\s*(?:\S*\/)?(?:env\s+)?(?:ba|z|da|fi|k)?sh\b|\|\s*(?:\S*\/)?(?:python\d?|node|bun|perl|ruby|osascript)\b/, "It runs what another command prints."],
+  [/\|\s*(?:\S*\/)?(?:env\s+)?(?:ba|z|da|fi|k)?sh\b|\|\s*(?:\S*\/)?(?:python\d?|node|bun|perl|ruby|osascript)\b(?!\s+-[ce]\s)/, "It runs what another command prints."],
   [word("eval|source|exec"), "It runs text as a command."],
   [word("printenv|security|pbpaste|pbcopy|secret|op|pass"), "It can show secrets or the clipboard."],
   [/(?:^|[;&|({\n`])\s*(?:\S*\/)?(?:env(?:\s+-\S+)*|export(?:\s+-p)?|declare(?:\s+-\w+)?|typeset(?:\s+-\w+)?|set)\s*(?:$|[;&|<>)}\n`]|\d>)/, "It shows the environment, which can hold secrets."],
@@ -31,6 +32,16 @@ const ASKS: [RegExp, string][] = [
 ];
 /** Programs of the system, which are only run from there. */
 const SYSTEM = /^(?:\/dev\/(?:null|stdout|stderr)|(?:\/usr)?\/bin\/[\w.+-]+)$/;
+
+/** Each place where `text` stands in a command, with what is before and after it. */
+const around = (line: string, text: string) => line.split(text).slice(0, -1).map((_, i, all) => [all.slice(0, i + 1).join(text), line.slice(all.slice(0, i + 1).join(text).length + text.length)] as const);
+/** Part of a web address or a pattern, such as /v1/search: nothing in the computer's top folder has that name. Not when more is glued to it, as in /e"tc". */
+const noSuchPlace = (line: string, piece: string) => {
+  const top = /^\/([\w-][\w.-]*)(?:\/|$)/.exec(piece)?.[1];
+  return top !== undefined && !existsSync(`/${top}`) && around(line, piece).every(([, after]) => !/^["'`{(\\$*?[]+[^\s;|&)]/.test(after) && !/^[*?[]/.test(after));
+};
+/** The "anything" of a pattern, as in "<b>(.*?)</b>", which is not a list of hidden files. */
+const isPattern = (line: string, piece: string) => /^\.[*+]\??$/.test(piece) && around(line, piece).every(([before]) => /[^=\s$]\($/.test(before));
 
 /** Applies the fixed rules. This reads the text of a command, so it is a floor under the checker and not a wall. */
 export function commandRule(root: string, command: string): Rule {
@@ -44,7 +55,7 @@ export function commandRule(root: string, command: string): Rule {
     if (/^file:/i.test(raw)) return { say: "ask", why: "It opens a file by its address." };
     if (/^[a-z][a-z+.-]*:\/\//i.test(raw)) continue;
     for (const piece of raw.includes(":") ? [raw, ...raw.split(":")] : [raw]) {
-      if (!piece || SYSTEM.test(piece)) continue;
+      if (!piece || SYSTEM.test(piece) || noSuchPlace(line, piece) || isPattern(line, piece)) continue;
       if (/^~|^\$\{?HOME\b/.test(piece)) return { say: "ask", why: `It uses ${piece}, which is outside the project.` };
       if (/^\$.*(?:^|\/)\.\.(?:\/|$)/.test(piece)) return { say: "ask", why: `${piece} may be outside the project.` };
       if (piece.split("/").includes(".git")) return { say: "ask", why: "It uses Git's own folder, and Git runs programs named there." };
