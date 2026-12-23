@@ -1,7 +1,7 @@
 import { answerOf, copiesOf, wholeOf } from "./copy.ts";
 import { type PointerEvent as ReactPointer, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { pathOf } from "../path.ts";
-import type { ConversationInfo, Exchange, MapState, NodeLayout } from "../shared.ts";
+import type { ConversationInfo, Exchange, MapState, NodeLayout, PluginInfo } from "../shared.ts";
 import { messageOf, SignedOut } from "./api.ts";
 import { type Choice, Menu, type MenuAt } from "./menu.tsx";
 import { useCommands } from "./commands.ts";
@@ -13,6 +13,7 @@ import { type Blank, BlankNode, BlankReader, Node, WIDTH } from "./node.tsx";
 import { Icon } from "./parts.tsx";
 import { makeOf, type Piece, piecesOf } from "./incoming.ts";
 import { isSketch, newSketch } from "./sketch.tsx";
+import { PluginsContext } from "./plugin.tsx";
 import { isPage } from "./web.tsx";
 import { FromFolder } from "./place.tsx";
 import { textAgain } from "./found.tsx";
@@ -522,6 +523,18 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
       fail(error instanceof DOMException ? new Error("The browser did not allow pasting.") : error);
     }
   };
+  /** A new file of a kind that a plugin knows. */
+  const addOwn = async ({ create }: PluginInfo, from: { clientX: number; clientY: number }) => {
+    const id = crypto.randomUUID();
+    const rect = clear({ ...at(from), w: 360, h: 300 }, [...latest.current.values()]);
+    try {
+      await act.addItem({ kind: "file", name: create!.name, file: new File([create!.text], create!.name) }, { id, x: Math.round(rect.x), y: Math.round(rect.y), w: 360, open: true }, undefined, tab);
+      act.openReader(id);
+    } catch (error) {
+      fail(error);
+    }
+  };
+  const makers = useContext(PluginsContext).filter((one) => one.enabled && one.create);
   const addSketch = async (from: { clientX: number; clientY: number }) => {
     const id = crypto.randomUUID();
     const w = 480;
@@ -577,6 +590,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
       { label: "New conversation here", icon: "chat", run: () => addBlank(undefined, at(from)) },
       { label: "New note here", icon: "note", run: () => void newNote(from) },
       { label: "New sketch here", icon: "sketch", run: () => void addSketch(from) },
+      ...makers.map((one) => ({ label: `${one.create!.label} here`, icon: "page" as const, run: () => void addOwn(one, from) })),
       { label: "New frame here", icon: "frame", run: () => { const { x, y } = at(from); addFrame({ x: toGrid(x), y: toGrid(y), w: GRID * 30, h: GRID * 20 }); } },
       { label: "Paste", icon: "file", run: () => void pasteAt(from) },
       { label: "Add files…", icon: "clip", run: () => addFiles(undefined, from) },
@@ -1037,6 +1051,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
         <button onClick={() => addBlank(undefined)} title="New conversation"><Icon name="plus" /><span>New conversation</span></button>
         <button onClick={() => { const box = stage.current!.getBoundingClientRect(); void newNote({ clientX: box.left + box.width / 2 - 125, clientY: box.top + box.height / 3 }); }} title="New note"><Icon name="note" /><span>New note</span></button>
         <button onClick={() => { const box = stage.current!.getBoundingClientRect(); void addSketch({ clientX: box.left + box.width / 2 - 240, clientY: box.top + box.height / 5 }); }} title="New sketch"><Icon name="sketch" /><span>Sketch</span></button>
+        {makers.map((one) => <button key={one.id} onClick={() => { const box = stage.current!.getBoundingClientRect(); void addOwn(one, { clientX: box.left + box.width / 2 - 180, clientY: box.top + box.height / 4 }); }} title={one.create!.label}><Icon name="page" /><span>{one.create!.label}</span></button>)}
         <PickFiles label="Add files" take={(files) => void take(files.map((file) => ({ file })), active)}><span>Add files</span></PickFiles>
         <button onClick={tidy} title="Organize" disabled={conversations.length + items.length < 2}><Icon name="tidy" /><span>Organize</span></button>
         <button onClick={history.undo} disabled={!history.undo} aria-label="Undo" title="Undo a change to the map"><Icon name="undo" /></button>

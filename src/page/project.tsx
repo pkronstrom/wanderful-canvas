@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Frame, LiveEvent, MapState, ModelsState, NodeLayout, Place } from "../shared.ts";
+import type { Frame, LiveEvent, MapState, ModelsState, NodeLayout, Place, PluginInfo } from "../shared.ts";
 import { bytesOf, Conflict, follow, get, messageOf, post, postAgain, SignedOut, upload } from "./api.ts";
 import { type Commands, CommandsContext } from "./commands.ts";
 import { copy } from "./copy.ts";
@@ -14,6 +14,7 @@ import { nameOf, statusOf, useStable } from "./model.ts";
 import { ModelPicker, ModelsContext, ModePicker, SummaryChoice } from "./picker.tsx";
 import { Icon } from "./parts.tsx";
 import { PassageAsk } from "./passage.tsx";
+import { PluginsContext, PluginSettings } from "./plugin.tsx";
 import { PlaceChoice } from "./place.tsx";
 import { Reader } from "./reader.tsx";
 import { Tabs } from "./tabs.tsx";
@@ -84,6 +85,8 @@ export function ProjectView({ id }: { id: string }) {
   /** `calm`: only when it cannot be seen at all, so the view stays as it was. */
   const [goal, setGoal] = useState<{ id: string; calm?: boolean }>();
   const [jump, setJump] = useState(false);
+  const [plugins, setPlugins] = useState<PluginInfo[]>([]);
+  const [choosing, setChoosing] = useState(false);
   /** Undo is for the canvas that is open. */
   const [pasts, setPasts] = useState<Record<string, Past>>({});
   const past = pasts[tab] ?? NO_PAST;
@@ -97,6 +100,7 @@ export function ProjectView({ id }: { id: string }) {
   useEffect(() => {
     const stop = new AbortController();
     void loadModels();
+    get<PluginInfo[]>("plugins").then(setPlugins, () => {});
     postAgain(`projects/${id}/open`).then(
       () => follow(`projects/${id}/live`, (event) => setState((old) => apply(old, event)), setLink, stop.signal),
       fail,
@@ -252,6 +256,15 @@ export function ProjectView({ id }: { id: string }) {
         } catch (error) {
           // The newer one arrives by itself, and what was drawn here is added to it.
           if (!(error instanceof Conflict)) fail(error);
+          return undefined;
+        }
+      },
+      saveData: async (item, text, based) => {
+        try {
+          return await post<{ hash: string }>(`projects/${id}/item/${item}/data`, { text, stamp: based });
+        } catch (error) {
+          if (error instanceof Conflict) return "conflict";
+          fail(error);
           return undefined;
         }
       },
@@ -464,7 +477,7 @@ export function ProjectView({ id }: { id: string }) {
   return (
     <CommandsContext value={act}><ModelsContext value={firstModels}><SlimContext value={look.theme === "minimal"}>
       <ItemsContext value={items}>
-      <DueContext value={due}><ReaderContext value={shownNote?.id}>
+      <PluginsContext value={plugins}><DueContext value={due}><ReaderContext value={shownNote?.id}>
       <div className="page">
         <header id="bar">
           <a href="#">Projects</a><Icon name="chev" /><b title={state.project.path}>{state.project.name}</b>
@@ -486,6 +499,7 @@ export function ProjectView({ id }: { id: string }) {
             <label><input type="checkbox" name="debug" checked={look.debug} onChange={() => setLook({ ...look, debug: !look.debug })} />Debug info, such as tokens</label>
             <label>Theme <select name="theme" value={look.theme} onChange={(event) => setLook({ ...look, theme: event.target.value as Look["theme"] })}><option value="minimal">Minimal</option><option value="technical">Technical</option><option value="technical-dark">Technical dark</option><option value="transit">Transit (trial)</option></select></label>
             <button className="chip" onClick={() => { setMenu(false); setSettings(!settings); }}>Sign-ins…</button>
+            <button className="chip" onClick={() => { setMenu(false); setChoosing(true); }}>Plugins…</button>
             <PlaceChoice place={state.project.place} git={state.folder.git} pick={setPlace} />
             <p className="path" title={state.folder.path}>{state.folder.path}</p>
             {ON_THIS_MAC && <button className="chip" title={state.project.path} onClick={() => { setMenu(false); post(`projects/${id}/show-folder`).catch(fail); }}><Icon name="folder" />Open project in Finder</button>}
@@ -517,16 +531,17 @@ export function ProjectView({ id }: { id: string }) {
           <MapView key={tab} tab={tab} first={tab === whole.tabs[0]?.id} state={state} active={active} setActive={(id) => setChosen(id ?? NOTHING)} fail={fail} goal={goal} covered={!!shownReader || !!shownNote} showContext={look.context} colours={look.colours} snap={look.snap}
             history={{ undo: past.done.length ? () => step("done") : undefined, redo: past.undone.length ? () => step("undone") : undefined }} />
           {shownReader && <Reader key={shownReader.id} state={state} id={shownReader.id} exchange={shownReader.exchange} close={() => { setGoal({ id: shownReader.id, calm: true }); setReader(undefined); }} />}
-          {shownNote && <NoteReader key={shownNote.id} item={shownNote} conversations={visible} close={() => { setGoal({ id: shownNote.id, calm: true }); setReader(undefined); }} />}
+          {shownNote && <NoteReader key={shownNote.id} item={shownNote} exchanges={state.exchanges} conversations={visible} close={() => { setGoal({ id: shownNote.id, calm: true }); setReader(undefined); }} />}
           <div className="toasts" role="status">
             {toast && <div className="toast"><span>{toast.text}</span>{toast.run && <button onClick={() => { toast.run!(); setToast(undefined); }}>{toast.label}</button>}</div>}
           </div>
         </main>
+        {choosing && <PluginSettings plugins={plugins} set={setPlugins} close={() => setChoosing(false)} />}
         {jump && <Jump state={whole} tab={tab} close={() => setJump(false)} go={(to) => { setJump(false); act.select(to); }} />}
         <PassageAsk conversations={visible} current={current?.id} conversationOf={(exchange) => state.exchanges.find((one) => one.id === exchange)?.conversationId} />
         <GoTo select={act.select} />
       </div>
-      </ReaderContext></DueContext>
+      </ReaderContext></DueContext></PluginsContext>
       </ItemsContext>
     </SlimContext></ModelsContext></CommandsContext>
   );

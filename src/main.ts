@@ -4,16 +4,34 @@ import css from "../dist/page/app.css.txt" with { type: "text" };
 import js from "../dist/page/app.js.txt" with { type: "text" };
 import html from "./page/index.html.txt" with { type: "text" };
 import { start } from "./app.ts";
+import { UserError } from "./errors.ts";
+import { Plugins } from "./plugins.ts";
 import { COMMANDS, scratch, USAGE } from "./scratch.ts";
 import { READ, readOne } from "./parse.ts";
 
 const args = process.argv.slice(2);
 if (args[0] === READ) await readOne();
 if (args.includes("--help") || args.includes("-h")) {
-  console.log(`Usage: wanderful [folder] [--no-open]\n\nOpens the start page, or a folder as a project. \`wanderful .\` opens the current folder.\n\n${USAGE}`);
+  console.log(`Usage: wanderful [folder] [--no-open]\n\nOpens the start page, or a folder as a project. \`wanderful .\` opens the current folder.\n\n${USAGE}\n\nPlugins:\n  wanderful plugin list\n  wanderful plugin add <folder>    Copies it. It stays off until you allow it in Settings\n  wanderful plugin remove <id>     What it made stays on your canvases`);
   process.exit(0);
 }
 if (COMMANDS.includes(args[0]!)) process.exit(await scratch(args, [process.execPath, ...(import.meta.dir.startsWith("/$bunfs") ? [] : [import.meta.path])]));
+if (args[0] === "plugin") {
+  const [, what, which] = args;
+  try {
+    const plugins = new Plugins();
+    if (what === "add" && which) {
+      const { name, version, enabled } = plugins.add(resolve(which));
+      console.log(`${name} ${version} is installed${enabled ? "." : ". Switch it on in Settings, Plugins."}`);
+    } else if (what === "remove" && which) plugins.remove(which), console.log("Removed. What it made stays on your canvases.");
+    else if (what === "list") for (const { id, name, version, enabled } of plugins.list()) console.log(`${id}  ${name} ${version}${enabled ? "" : "  (off)"}`);
+    else throw new UserError("Use: wanderful plugin list, add <folder> or remove <id>");
+    process.exit(0);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : error);
+    process.exit(1);
+  }
+}
 const folder = args.find((arg) => !arg.startsWith("-"));
 
 try {

@@ -32,6 +32,8 @@ export type Commands = {
   editItem(id: string, text: string, based?: string): Promise<{ stamp?: string; theirs?: { text: string; stamp: string } } | undefined>;
   /** Gives the new content's hash, or nothing when it was not saved. */
   saveSketch(id: string, files: { file: Blob; small: Blob }, based: string): Promise<string | undefined>;
+  /** New words for a text file, from a plugin. `based`: the content that was changed. */
+  saveData(id: string, text: string, based: string): Promise<{ hash: string } | "conflict" | undefined>;
   /** Writes the last saved version of a file that is gone. */
   recoverItem(id: string): void;
   /** Gets the text of a link or a PDF, again when it is there already. */

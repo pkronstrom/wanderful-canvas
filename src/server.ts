@@ -1,6 +1,8 @@
-import { extname } from "node:path";
+import { homedir } from "node:os";
+import { extname, resolve } from "node:path";
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { ModelAccess } from "./engine/models.ts";
+import { Plugins } from "./plugins.ts";
 import type { Projects } from "./projects.ts";
 import { Changed, UserError } from "./errors.ts";
 import { imageType } from "./items.ts";
@@ -73,6 +75,7 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
   const html = page.html.replace('"/app.js"', `"/app.js?v=${js.version}"`).replace('"/app.css"', `"/app.css?v=${css.version}"`);
   const files: Record<string, ReturnType<typeof fileOf>> = { "/": fileOf(html, "text/html; charset=utf-8"), "/app.js": js, "/app.css": css };
 
+  const plugins = new Plugins();
   const defaultModel = async (): Promise<ModelRef | undefined> => (await access.state()).suggested;
 
   /** A model that a request names, when it can be used. */
@@ -127,6 +130,19 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
         return { url };
       }
     }
+    if (area === "plugins") {
+      if (!id) return plugins.list();
+      if (id === "add" && method === "POST") return plugins.add(resolve(text(body, "folder").trim().replace(/^~(?=\/)/, homedir())));
+      if (what === "page" && method === "GET") return { html: plugins.page(id) };
+      if (what === "ask" && item && method === "POST") return plugins.ask(id, item, (body.values ?? {}) as Body);
+      if (what === "remove" && method === "POST") return plugins.remove(id), plugins.list();
+      if (what === "set" && method === "POST") {
+        const want = body.want as Body | undefined;
+        const yes = (value: unknown) => (typeof value === "boolean" ? value : undefined);
+        plugins.choose(id, { enabled: yes(body.enabled), want: want && { name: text(want, "name"), on: yes(want.on), address: optional(want, "address"), key: optional(want, "key") } });
+        return plugins.list();
+      }
+    }
     if (area === "projects" && id) {
       const project = await projects.get(id);
       if (what === "open") return { conversation: await project.conversation(await defaultModel()) };
@@ -163,6 +179,8 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
             return project.editItem(item, text(body, "text"), optional(body, "stamp"));
           case "sketch":
             return project.redraw(item, text(body, "file"), text(body, "small"), text(body, "stamp"));
+          case "data":
+            return project.rewrite(item, text(body, "text"), text(body, "stamp"));
           case "read":
             return project.readItem(item);
           case "recover":

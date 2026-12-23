@@ -89,6 +89,16 @@ export type Item = {
   suggested?: boolean;
 };
 
+/** An installed plugin, as the settings show it and the page uses it. */
+export type PluginInfo = {
+  id: string; name: string; version: string; description: string; enabled: boolean;
+  /** Ends of file names. */
+  opens: string[];
+  /** For making a new file of its kind. */
+  create?: { label: string; name: string; text: string };
+  wants: { name: string; why: string; learns: string; address?: string; needsKey: boolean; hasKey: boolean; on: boolean }[];
+};
+
 /** What a question said about a pinned box. `gone`: it is not pinned any more. `changed`: the agent knew it before, and it is different now. */
 export type Told = { id: string; what: string; title: string; gone?: boolean; version?: number; changed?: boolean };
 

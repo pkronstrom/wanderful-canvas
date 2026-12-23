@@ -50,6 +50,8 @@ const toExchange = (row: ExchangeRow): Exchange => ({
 });
 
 const MAX_QUOTE = 4000;
+/** Characters of a file that a plugin changes. */
+const MAX_DATA = 1_500_000;
 const GIT = "git";
 /** Whether there may be text to fetch for a box. */
 const canRead = (item: Item) => item.kind === "link" || isPdf(item);
@@ -864,6 +866,21 @@ export class Project {
       // Nobody was given what was there before, and it would be one more copy for every pause of the pen.
       const used = new Set([...[...this.items.values()].flatMap((one) => [one.file?.hash, one.small?.hash]), ...given.map((one) => one.image?.hash)]);
       if (!known) for (const old of [item.file, item.small]) if (old && !used.has(old.hash)) this.files.drop(old.hash);
+      return { hash };
+    });
+  }
+
+  /** Takes new words for a text file on the canvas, from a plugin. `based`: the content that was changed. */
+  async rewrite(id: string, words: string, based: string): Promise<{ hash: string }> {
+    return this.inLine(async () => {
+      const item = this.item(id);
+      if (item.kind !== "file" || item.gives === "name" || isPdf(item)) throw new UserError("Only text files can be changed like this.");
+      const bytes = new TextEncoder().encode(words);
+      if (bytes.length > MAX_DATA) throw new UserError("This has become too big to save.");
+      const { hash } = this.addFile(bytes);
+      if (hash === item.file!.hash) return { hash };
+      const known = [...this.exchanges.values()].flat().some((exchange) => exchange.used.some((one) => one.id === id && one.version === item.version));
+      await this.boxes.redraw({ ...item, file: { ...item.file!, hash, size: bytes.length }, gives: words.length > MAX_SENT ? "part" : "all", version: item.version + (known ? 1 : 0) }, bytes, based, "file");
       return { hash };
     });
   }

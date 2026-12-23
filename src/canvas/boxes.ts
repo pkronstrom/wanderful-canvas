@@ -282,7 +282,7 @@ export class Boxes {
   }
 
   /** Writes a sketch that was drawn on. `based`: the content that was drawn on. */
-  async redraw(next: Item, bytes: Uint8Array, based: string): Promise<void> {
+  async redraw(next: Item, bytes: Uint8Array, based: string, what = "sketch"): Promise<void> {
     let row = this.rows.get(next.id)!;
     this.walked.clear();
     let now = this.at(row).read(row.path);
@@ -293,7 +293,7 @@ export class Boxes {
     }
     if (now && now.stamp.hash !== based) {
       await this.adopt(row, now.bytes, now.stamp);
-      throw new Changed("", now.stamp.hash, "sketch");
+      throw new Changed("", now.stamp.hash, what);
     }
     row = { ...row, stamp: this.at(row).write(row.path, bytes) };
     await this.show(next, true);
