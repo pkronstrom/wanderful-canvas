@@ -19,7 +19,7 @@ test("the short list has the newest of each family", () => {
 
 test("a new sign-in suggests the middle model, later the last one used", async () => {
   const kept = new Map<string, unknown>();
-  const access = await ModelAccess.open(join(base, "home"), { setting: async <T>(key: string) => kept.get(key) as T | undefined, set: async (key, value) => void kept.set(key, value) });
+  const access = await ModelAccess.open(join(base, "home"), { setting: async <T>(key: string) => kept.get(key) as T | undefined, set: async (key, value) => void kept.set(key, value) }, (async () => Response.json({})) as unknown as typeof fetch);
   expect((await access.state()).suggested).toBeUndefined();
   await access.setKey("openai", "not-a-real-key");
   const { suggested, models } = await access.state();

@@ -1,0 +1,175 @@
+import { afterAll, beforeEach, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { ModelAccess, smallOf } from "../src/engine/models.ts";
+import { PROVIDERS } from "../src/engine/providers.ts";
+
+const homes: string[] = [];
+let home: string;
+let kept: Map<string, unknown>;
+/** Every request to check a key, and what it is answered with. */
+let asked: { url: string; init: RequestInit }[];
+let answer: () => Response;
+beforeEach(() => {
+  homes.push((home = mkdtempSync(join(tmpdir(), "wanderful-providers-"))));
+  kept = new Map();
+  asked = [];
+  answer = () => Response.json({ data: [] });
+});
+afterAll(() => homes.forEach((one) => rmSync(one, { recursive: true, force: true })));
+
+const open = () => ModelAccess.open(home, { setting: async <T>(key: string) => kept.get(key) as T | undefined, set: async (key, value) => void kept.set(key, value) },
+  (async (url: string, init: RequestInit) => { asked.push({ url, init }); return answer(); }) as unknown as typeof fetch);
+const stateOf = async (access: ModelAccess, id: string) => (await access.state()).signIn.providers.find((one) => one.id === id)!;
+const stored = () => JSON.parse(readFileSync(join(home, "auth.json"), "utf8"));
+
+test("every provider has a short list, a first model, and the small one that it names", async () => {
+  const access = await open();
+  for (const { id } of PROVIDERS) await access.setKey(id, "not-a-real-key");
+  const { models, small } = await access.state();
+  const main = (id: string) => models.filter((model) => model.provider === id && model.main).map((model) => model.modelId);
+  for (const { id, first, small: helper, families } of PROVIDERS) {
+    expect(main(id).length).toBeWithin(1, 11);
+    expect(main(id).every((model) => families.test(model))).toBeTrue();
+    expect(main(id).some((model) => first.test(model))).toBeTrue();
+    expect(small[id] !== undefined).toBe(helper !== undefined);
+  }
+  // The rest is there on request.
+  expect(models.filter((model) => model.provider === "openrouter").length).toBeGreaterThan(200);
+  expect([small.openrouter, small.google, small.xai]).toEqual(["~openai/gpt-luna-latest", "gemini-3.5-flash-lite", undefined]);
+  expect(smallOf(access.models, "local")).toBeUndefined();
+  expect(models.find((model) => model.provider === "anthropic")!.from).toBe("Claude");
+});
+
+test("with one sign-in, the first conversation gets its middle model", async () => {
+  for (const [id, model] of [["openrouter", "~anthropic/claude-sonnet-latest"], ["google", "gemini-4-neon"], ["xai", "grok-4.7"]] as const) {
+    const access = await open();
+    await access.setKey(id, "not-a-real-key");
+    expect((await access.state()).suggested).toEqual({ provider: id, modelId: model });
+    await access.signOut(id);
+  }
+});
+
+test("sign-ins from before go on as they were", async () => {
+  writeFileSync(join(home, "auth.json"), JSON.stringify({ openai: { type: "oauth", access: "a", refresh: "r", expires: Date.now() + 3_600_000 }, anthropic: { type: "api_key", key: "old" } }));
+  kept.set("model", { provider: "anthropic", modelId: "claude-opus-5", thinking: "high" });
+  kept.set("summaries", { on: true, models: { anthropic: "claude-haiku-4-5" } });
+  const access = await open();
+  const { signIn, suggested, helpers, models } = await access.state();
+  expect(signIn.providers.filter((one) => one.in).map((one) => [one.id, one.in])).toEqual([["openai", "browser"], ["anthropic", "key"]]);
+  expect(suggested).toEqual({ provider: "anthropic", modelId: "claude-opus-5", thinking: "high" });
+  expect([helpers.on, helpers.models]).toEqual([true, { anthropic: "claude-haiku-4-5" }]);
+  expect([...new Set(models.map((model) => model.provider))]).toEqual(["openai", "anthropic"]);
+  expect(asked).toEqual([]);
+});
+
+test("a wrong key is refused, and one that nobody could check is kept and says so", async () => {
+  const access = await open();
+  const wrong: [string, () => Response][] = [
+    ["openrouter", () => Response.json({ error: { message: "User not found." } }, { status: 401 })],
+    ["google", () => Response.json({ error: { message: "API key not valid.", details: [{ reason: "API_KEY_INVALID" }] } }, { status: 400 })],
+    ["xai", () => Response.json({ error: "Incorrect API key provided." }, { status: 400 })],
+  ];
+  for (const [id, said] of wrong) {
+    answer = said;
+    const error = await access.setKey(id, "secret-key").catch((error: Error) => error.message);
+    expect(error).toContain("does not accept this key");
+    expect(error).not.toContain("secret-key");
+    expect((await stateOf(access, id)).in).toBeUndefined();
+  }
+  // A key that may not list models is still a key, and a missing network says nothing about it.
+  for (const said of [() => new Response("", { status: 403 }), () => new Response("", { status: 503 }), () => { throw new Error("no network"); }]) {
+    answer = said;
+    await access.setKey("openai", "secret-key");
+    expect(await stateOf(access, "openai")).toMatchObject({ in: "key", unchecked: true });
+  }
+  answer = () => Response.json({});
+  await access.setKey("openai", " secret-key\n");
+  expect((await stateOf(access, "openai")).unchecked).toBeUndefined();
+  expect(stored()).toEqual({ openai: { type: "api_key", key: "secret-key" } });
+  expect(JSON.stringify(await access.state())).not.toContain("secret-key");
+  for (const input of [" ", "two words", "kéy"]) await expect(access.setKey("google", input)).rejects.toThrow();
+  await expect(access.setKey("groq", "secret-key")).rejects.toThrow("Unknown sign-in");
+});
+
+test("a key goes only to its own provider, in a header", async () => {
+  const access = await open();
+  const own = { openai: "api.openai.com", anthropic: "api.anthropic.com", openrouter: "openrouter.ai", google: "generativelanguage.googleapis.com", xai: "api.x.ai" };
+  for (const [id, host] of Object.entries(own)) {
+    await access.setKey(id, `key-of-${id}`);
+    const { url, init } = asked.pop()!;
+    expect(new URL(url).host).toBe(host);
+    expect(url).not.toContain("key-of");
+    expect([JSON.stringify(init.headers).includes(`key-of-${id}`), init.redirect]).toEqual([true, "error"]);
+  }
+});
+
+test("only those that allow it have a sign-in through the browser", async () => {
+  const access = await open();
+  expect(PROVIDERS.filter((one) => one.browser).map((one) => one.id)).toEqual(["openai", "openrouter"]);
+  for (const id of ["anthropic", "google", "xai", "github-copilot"]) await expect(access.signInByBrowser(id)).rejects.toThrow("needs an API key");
+});
+
+test("the sign-in of OpenRouter waits on this computer, and its key is used like a pasted one", async () => {
+  const real = globalThis.fetch;
+  const sent: unknown[] = [];
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    if (String(url) !== "https://openrouter.ai/api/v1/auth/keys") return real(url, init);
+    sent.push(JSON.parse(String(init!.body)));
+    return Response.json({ key: "made-for-us" });
+  }) as typeof fetch;
+  try {
+    const access = await open();
+    const page = new URL(await access.signInByBrowser("openrouter"));
+    expect([page.origin + page.pathname, page.searchParams.get("code_challenge_method")]).toEqual(["https://openrouter.ai/auth", "S256"]);
+    expect((await access.state()).signIn.pending).toEqual({ provider: "openrouter", url: page.href });
+    const back = new URL(page.searchParams.get("callback_url")!);
+    expect(back.hostname).toBe("127.0.0.1");
+    back.searchParams.set("code", "one-time");
+    await real(back);
+    for (let tries = 0; tries < 100 && (await access.state()).signIn.pending; tries++) await Bun.sleep(10);
+    expect(sent).toMatchObject([{ code: "one-time" }]);
+    expect((await stateOf(access, "openrouter")).in).toBe("browser");
+    expect((await access.models.getAuth("openrouter"))?.auth.apiKey).toBe("made-for-us");
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
+test("models answer, think and get tools and pictures through each new provider", async () => {
+  const seen: { path: string; headers: Headers; body: any }[] = [];
+  const line = (data: unknown) => `data: ${JSON.stringify(data)}\n\n`;
+  const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: async (request) => {
+    const { pathname } = new URL(request.url);
+    seen.push({ path: pathname, headers: request.headers, body: await request.json() });
+    const call = { type: "function_call", id: "fc_1", call_id: "1", name: "look", arguments: '{"at":"it"}' };
+    const said = pathname.endsWith("/responses")
+      ? line({ type: "response.output_item.added", output_index: 0, item: { ...call, arguments: "" } }) + line({ type: "response.output_item.done", output_index: 0, item: call })
+        + line({ type: "response.completed", response: { id: "r", status: "completed", output: [call], usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 } } })
+      : pathname.includes("streamGenerateContent")
+      ? line({ candidates: [{ content: { role: "model", parts: [{ functionCall: { id: "1", name: "look", args: { at: "it" } } }] }, finishReason: "STOP" }] })
+      : line({ id: "1", object: "chat.completion.chunk", choices: [{ index: 0, delta: { role: "assistant", tool_calls: [{ index: 0, id: "1", type: "function", function: { name: "look", arguments: '{"at":"it"}' } }] }, finish_reason: null }] })
+        + line({ id: "1", object: "chat.completion.chunk", choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }] }) + "data: [DONE]\n\n";
+    return new Response(said, { headers: { "content-type": "text/event-stream" } });
+  } });
+  try {
+    const access = await open();
+    const context = {
+      messages: [{ role: "user" as const, timestamp: 0, content: [{ type: "text" as const, text: "hi" }, { type: "image" as const, data: "aGk=", mimeType: "image/png" }] }],
+      tools: [{ name: "look", description: "Looks.", parameters: { type: "object", properties: { at: { type: "string" } }, required: ["at"] } }],
+    };
+    for (const [id, name] of [["openrouter", "~openai/gpt-sol-latest"], ["google", "gemini-4-neon"], ["xai", "grok-4.7"]] as const) {
+      await access.setKey(id, `key-of-${id}`);
+      const model = { ...access.models.getModel(id, name)!, baseUrl: `http://127.0.0.1:${server.port}` };
+      const answer = await access.models.completeSimple(model, context as never, { reasoning: "high" });
+      expect(answer.content).toMatchObject([{ type: "toolCall", name: "look", arguments: { at: "it" } }]);
+      const { headers, body } = seen.pop()!;
+      expect(JSON.stringify([...headers])).toContain(`key-of-${id}`);
+      expect(JSON.stringify(body)).toContain("aGk=");
+      expect(JSON.stringify(body).toLowerCase()).toContain('"high"');
+    }
+  } finally {
+    await server.stop(true);
+  }
+});
