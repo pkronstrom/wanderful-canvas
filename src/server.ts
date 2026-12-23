@@ -224,8 +224,10 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
             return project.editItem(item, text(body, "text"), optional(body, "stamp"));
           case "sketch":
             return project.redraw(item, text(body, "file"), text(body, "small"), text(body, "stamp"));
-          case "data":
-            return project.rewrite(item, text(body, "text"), text(body, "stamp"));
+          case "data": {
+            const plugin = text(body, "plugin");
+            return project.rewrite(item, text(body, "text"), text(body, "stamp"), (name) => plugins.checkChange(plugin, name));
+          }
           case "read":
             return project.readItem(item);
           case "recover":

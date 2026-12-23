@@ -6,7 +6,7 @@ import { createContext, memo, useContext, useEffect, useLayoutEffect, useRef, us
 import type { Exchange, FileRef, Item, NodeLayout, Told, UsedItem } from "../shared.ts";
 import { follow, merge } from "../merge.ts";
 import type { Due } from "../path.ts";
-import { hostOf, PluginCard, usePlugin } from "./plugin.tsx";
+import { hostOf, PluginCard, PluginsContext, usePlugin } from "./plugin.tsx";
 import { isTable } from "./table.tsx";
 import { useFile } from "./item-file.ts";
 import { Address, LinkCard } from "./link-card.tsx";
@@ -274,6 +274,7 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, z, hidden, 
   const { id } = item;
   const title = nameOf(item);
   const plugin = usePlugin(item);
+  const opens = canOpen(item, useContext(PluginsContext));
   const open = layout?.open ?? true;
   const reading = useContext(ReaderContext) === id;
   const unsent = [...useContext(DueContext).values()].some((due) => due.some((one) => one.id === id && one.changed));
@@ -318,7 +319,7 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, z, hidden, 
   return (
     <section className={`node item is-${isSketch(item) ? "sketch" : isPage(item) ? "page" : item.kind} ${open ? "" : "low"} ${active ? "on" : ""} ${lit ? "lit" : ""} ${layout?.locked ? "locked" : ""}`} data-node={id} tabIndex={-1} aria-label={title} aria-current={active || undefined}
       style={{ left: x, top: y, zIndex: zIndexOf(z), width: (open ? layout?.w : layout?.lowW) ?? (open && isPage(item) ? pageWidth(item) : ITEM_WIDTH), [words ? "maxHeight" : "height"]: open ? layout?.h : undefined, visibility: hidden ? "hidden" : undefined }}>
-      <header className="hd" data-drag={id} onDoubleClick={() => canOpen(item) && act.openReader(id)}>
+      <header className="hd" data-drag={id} onDoubleClick={() => opens && act.openReader(id)}>
         <Icon name={videoOf(item.text) && item.kind === "link" ? "play" : isSketch(item) ? "sketch" : isPage(item) ? "page" : ICON[item.kind]} />
         <button className="nt" data-node-title={id} title={item.path ?? title} onClick={() => act.select(id)}>{!open && item.card ? <><span>{title}</span><small>{hostOf(item.text)}</small></> : title}</button>
         {open && item.pinned && <Pin id={id} />}
@@ -330,14 +331,14 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, z, hidden, 
           <MoreButton title={title} />
           {open && <AskButton title={title} on={asking} toggle={() => { toggle(); if (!active) act.select(id); }} />}
           {!layout?.locked && <button className={`ib fold ${open ? "op" : ""}`} onClick={() => act.arrange([{ ...layout, id, open: !open }])} aria-expanded={open} aria-label={open ? "Collapse" : "Expand"} title={open ? "Collapse" : "Expand"}><Icon name="chev" /></button>}
-          {(open || viewing) && canOpen(item) && <button className="ib" onClick={() => act.openReader(id)} aria-label={`Open ${title} full screen`} title="Open full screen"><Icon name="full" /></button>}
+          {(open || viewing) && opens && <button className="ib" onClick={() => act.openReader(id)} aria-label={`Open ${title} full screen`} title="Open full screen"><Icon name="full" /></button>}
         </span>
       </header>
       {open && (
         <>
           {item.suggested && !viewing && <p className="what sug">Every conversation should know this? <button className="lk" onClick={() => act.setPinned(id, true)}>Pin</button> <button className="lk" onClick={() => act.setPinned(id, false)}>No</button></p>}
           <div className="ibody" {...(plugin || isSketch(item) || isPage(item) || item.kind === "image" ? {} : whole())}>
-            {item.problem ? <Trouble item={item} /> : item.kind === "note" ? (reading ? <div className="nv" {...whole()} data-passage={item.id}><Markdown text={item.text} breaks /></div> : <NoteBody item={item} focus={focus && !hidden && !item.text} />) : isSketch(item) && !reading ? <Sketch item={item} active={active} /> : item.kind === "image" ? <Picture item={item} /> : item.kind === "link" ? <LinkBody item={item} /> : isPage(item) ? <WebPage item={item} /> : plugin ? <PluginCard item={item} plugin={plugin} /> : <FileBody item={item} />}
+            {item.problem ? <Trouble item={item} /> : item.kind === "note" ? (reading ? <div className="nv" {...whole()} data-passage={item.id}><Markdown text={item.text} breaks /></div> : <NoteBody item={item} focus={focus && !hidden && !item.text} />) : isSketch(item) && !reading ? <Sketch item={item} active={active} /> : item.kind === "image" ? <Picture item={item} /> : item.kind === "link" ? <LinkBody item={item} /> : isPage(item) ? <WebPage item={item} /> : plugin ? <PluginCard item={item} plugin={plugin} covered={reading} /> : <FileBody item={item} />}
           </div>
           {asking && <div className={`qa ${text || picked ? "has" : ""}`}><form className="cp" onSubmit={(event) => { event.preventDefault(); void send(); }}>
             <textarea ref={field} rows={1} name="question" value={text} aria-label={`Ask about ${title}`} placeholder="Ask about this" onChange={(event) => { delete event.target.dataset.fresh; setText(event.target.value); }}

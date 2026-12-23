@@ -947,10 +947,11 @@ export class Project {
     });
   }
 
-  /** Takes new words for a text file on the canvas, from a plugin. `based`: the content that was changed. */
-  async rewrite(id: string, words: string, based: string): Promise<{ hash: string }> {
+  /** Takes new words for a text file on the canvas, from a plugin. `based`: the content that was changed. `check`: throws when this plugin may not change a file of this name. */
+  async rewrite(id: string, words: string, based: string, check?: (name: string) => void): Promise<{ hash: string }> {
     return this.inLine(async () => {
       const item = this.item(id);
+      check?.(item.title);
       if (item.kind !== "file" || item.gives === "name" || isPdf(item)) throw new UserError("Only text files can be changed like this.");
       const bytes = new TextEncoder().encode(words);
       if (bytes.length > MAX_DATA) throw new UserError("This has become too big to save.");

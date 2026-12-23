@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { filesOf, readManifest } from "../src/manifest.ts";
+import { detailsOf, doesOf, filesOf, readManifest } from "../src/manifest.ts";
+import { viewOf } from "../src/shared.ts";
 
 const view = { to: "file.view", run: "dist/view.js", for: [".demo"] };
 const link = { to: "link.read", run: "dist/read.js", for: ["video.example"] };
@@ -24,6 +25,28 @@ test("a place that is not known needs a newer Wanderful, and so does a newer man
   for (const to of ["look", "constructor", "__proto__", "toString", "file.view "]) expect(() => read({ attaches: [view, { ...link, to }] })).toThrow("newer Wanderful");
   expect(() => read({ api: 3 })).toThrow("newer Wanderful");
   for (const more of [{ attaches: undefined }, { attaches: [] }, { attaches: [null] }, { attaches: { ...view } }, { attaches: [view, view] }, { attaches: [{ ...view, for: [] }] }, { api: "2" }]) expect(tried(() => read(more))).toBe("refused");
+});
+
+test("a viewer says which of its files it only reads, and only of those that it opens", () => {
+  const viewer = (more: object) => read({ attaches: [{ ...view, for: [".demo", ".log"], ...more }] });
+  expect(viewer({ readOnly: [".log"] }).attaches[0]).toMatchObject({ for: [".demo", ".log"], readOnly: [".log"] });
+  expect("readOnly" in viewer({}).attaches[0]!).toBe(false);
+  for (const readOnly of [true, false, null, "", ".log", [], [".other"], [".LOG"], ["log"], [".log", 7], [[".log"]], { ".log": true }]) expect([readOnly, tried(() => viewer({ readOnly }))]).toEqual([readOnly, "refused"]);
+  const fresh = (name: string) => tried(() => viewer({ readOnly: [".log"], new: { label: "New", name, text: "" } }));
+  expect([fresh("A.demo"), fresh("A.log"), fresh("A.LOG")]).toEqual(["fine", "refused", "refused"]);
+});
+
+test("what is shown to the user says what is only read", () => {
+  const says = (more: object) => { const made = read({ attaches: [{ ...view, for: [".demo", ".log"], ...more }] }); return [doesOf(made), detailsOf(made)[0]!.says]; };
+  expect(says({})).toEqual([["Opens every box whose name ends in .demo, .log"], "Shows and changes files that end in .demo, .log, in a sealed frame"]);
+  expect(says({ readOnly: [".log"] })).toEqual([["Opens every box whose name ends in .demo, .log", "Only reads .log, and never changes these files. Gets them up to 20 MB"], "Shows files that end in .demo, .log, in a sealed frame. Changes .demo, and only reads .log"]);
+  expect(says({ readOnly: [".demo", ".log"] })[1]).toBe("Shows files that end in .demo, .log, in a sealed frame. Only reads .demo, .log");
+});
+
+test("a file is only read when any end of its name says so, and only then may it be large", () => {
+  const plugin = { opens: [".json", ".demo.json", ".txt2"], readOnly: [".demo.json"] };
+  expect(["a.json", "A.Demo.JSON", "a.txt2", "a.md"].map((name) => viewOf(plugin, name))).toEqual([{ readOnly: false, most: 1_500_000 }, { readOnly: true, most: 20_000_000 }, { readOnly: false, most: 1_500_000 }, undefined]);
+  expect(viewOf({ opens: [".json", ".demo.json"], readOnly: [".json"] }, "a.demo.json")?.readOnly).toBe(true);
 });
 
 test("a link reader names whole sites on the public web", () => {

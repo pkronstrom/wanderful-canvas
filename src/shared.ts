@@ -112,6 +112,17 @@ export type Item = {
 
 /** Bytes of a file that a plugin can change. */
 export const MAX_DATA = 1_500_000;
+/** Bytes of a file that a plugin only reads. */
+export const MAX_READ_ONLY = 20_000_000;
+/**
+ * Whether a plugin shows a file of this name, whether it only reads it, and how large the file may be. Used by the page and the server,
+ * so both say the same. A name can have several ends that fit. Only reading is the safer of the two, so it wins.
+ */
+export function viewOf({ opens, readOnly }: Pick<PluginInfo, "opens" | "readOnly">, name: string): { readOnly: boolean; most: number } | undefined {
+  const fits = (end: string) => name.toLowerCase().endsWith(end);
+  if (!opens.some(fits)) return undefined;
+  return readOnly.some(fits) ? { readOnly: true, most: MAX_READ_ONLY } : { readOnly: false, most: MAX_DATA };
+}
 
 /** Something that a plugin asks for: an `address`, or a `program` on this computer. */
 export type PluginWant = {
@@ -129,6 +140,8 @@ export type PluginInfo = {
   details: PluginDetail[];
   /** Ends of file names. */
   opens: string[];
+  /** Those of them that it only reads. */
+  readOnly: string[];
   /** For making a new file of its kind. */
   create?: { label: string; name: string; text: string; /** An SVG path. */ icon?: string };
   wants: PluginWant[];

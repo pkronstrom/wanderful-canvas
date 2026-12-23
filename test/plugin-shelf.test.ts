@@ -48,6 +48,20 @@ test("an update says what is new, and only what stayed the same stays allowed", 
   expect(plugins.install("demo").enabled).toBe(false);
 });
 
+test("to change files that were only read is something new to agree to, and so are larger files", () => {
+  const view = (readOnly?: string[]) => ({ attaches: [{ to: "file.view", run: "dist/view.js", for: [".demo", ".log"], readOnly }] });
+  put("demo", view());
+  plugins.install("demo");
+  const on = () => plugins.choose("demo", { enabled: true, want: { name: "find", on: true } });
+  const update = (version: string, more: object) => { put("demo", { ...more, version }); return { news: plugins.shelf().offers[0]!.news, now: plugins.install("demo") }; };
+  on();
+  const larger = update("2", view([".log"]));
+  expect(larger).toMatchObject({ news: ["New: Only reads .log, and never changes these files. Gets them up to 20 MB.", "It is switched off until you switch it on again."], now: { enabled: false, readOnly: [".log"], wants: [{ on: true }] } });
+  on();
+  expect(update("3", view([".log"]))).toMatchObject({ news: [], now: { enabled: true } });
+  expect(update("4", view())).toMatchObject({ news: ["New: Can change files that end in .log. Until now it only read them.", "It is switched off until you switch it on again."], now: { enabled: false, readOnly: [] } });
+});
+
 test("an update names a new type of link, and a plugin that gets its first types keeps what was allowed", () => {
   const link = (types?: object[]) => ({ attaches: [{ to: "link.read", run: "dist/view.js", for: ["site.example"], ...(types && { types }) }] });
   const one = { id: "one", name: "One", shows: "The first", uses: ["find"] };

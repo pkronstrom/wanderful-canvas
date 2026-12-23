@@ -92,6 +92,30 @@ test("files go in and out as they are, only for a caller with the secret", async
   expect((await call(`projects/${id}/item`, { id: "i", kind: "note", text: "x".repeat(2_100_000) })).status).toBe(413);
 });
 
+test("a save from a plugin is refused for files that it only reads, and for too much text, and nothing in the file changes", async () => {
+  const folder = `${base}/viewer`;
+  mkdirSync(`${folder}/dist`, { recursive: true });
+  writeFileSync(`${folder}/dist/view.js`, "1");
+  writeFileSync(`${folder}/plugin.json`, JSON.stringify({ api: 2, id: "viewer", name: "Viewer", version: "1", description: "Shows", attaches: [{ to: "file.view", run: "dist/view.js", for: [".mine", ".log"], readOnly: [".log"] }] }));
+  expect((await call("plugins/add", { folder })).status).toBe(200);
+  const { id } = (await (await call("projects", { path: root, place: "contained" })).json()) as ProjectInfo;
+  const put = async (item: string, name: string, words: string) => {
+    const { hash } = (await (await fetch(`${origin}/api/projects/${id}/file`, { method: "POST", body: words, headers: { authorization: `Bearer ${key}` } })).json()) as { hash: string };
+    expect((await call(`projects/${id}/item`, { id: item, kind: "file", name, file: hash })).status).toBe(200);
+    return hash;
+  };
+  const save = async (item: string, more: object) => { const answer = await call(`projects/${id}/item/${item}/data`, more); return [answer.status, ((await answer.json()) as { error?: string }).error]; };
+  const words = "one line\n".repeat(1_300_000);
+  const [log, mine] = [await put("log", "Day.LOG", words), await put("mine", "Day.mine", "one")];
+  expect(await save("log", { text: "two", stamp: log, plugin: "viewer" })).toEqual([400, "Viewer only reads this kind of file, so nothing was saved."]);
+  expect((await save("log", { text: "two", stamp: log }))[0]).toBe(400);
+  expect((await save("log", { text: "two", stamp: log, plugin: "other" }))[0]).toBe(400);
+  // All of the large file is still there.
+  expect(await (await fetch(`${origin}/api/projects/${id}/file/${log}`, { headers: { authorization: `Bearer ${key}` } })).text()).toBe(words);
+  expect(await save("mine", { text: "x".repeat(1_500_001), stamp: mine, plugin: "viewer" })).toEqual([400, "This has become too big to save."]);
+  expect(await save("mine", { text: "two", stamp: mine, plugin: "viewer" })).toEqual([200, undefined]);
+});
+
 test("open a folder, pick a model, ask, and follow the answer", async () => {
   expect((await call("projects", { path: "relative" })).status).toBe(400);
   expect((await call("projects", { path: `${base}/none` })).status).toBe(400);
