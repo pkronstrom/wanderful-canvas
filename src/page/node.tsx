@@ -197,7 +197,7 @@ function useBlank({ blank, x, y, drop }: BlankParts, sent?: () => void) {
       setNamed(named.filter((one) => blank.items?.includes(boxOf(one)) && items.get(boxOf(one))?.kind === "note"));
     } else setSending(false);
   };
-  return { named, choose, text, setText, sending, discard, send, row, title: blank.from ? "New branch" : "New conversation", about: blank.edit ? "Your earlier message, to change and ask again. The old answer and its branches stay as they are." : blank.from ? `From “${blank.label}”. The agent knows everything up to there.` : "Starts without any history." };
+  return { named, choose, text, setText, sending, discard, send, row, title: blank.from ? "New branch" : "New conversation", about: blank.edit ? "The old answer and its branches stay as they are." : undefined, from: blank.from && `From “${blank.label}”` };
 }
 
 function BlankForm({ of: { text, setText, sending, send, row }, field, onEscape }: { of: ReturnType<typeof useBlank>; field: React.RefObject<HTMLTextAreaElement | null>; onEscape: (event: React.KeyboardEvent) => void }) {
@@ -227,11 +227,11 @@ export function BlankNode({ hidden, enlarge, ...parts }: BlankParts & { hidden: 
   return (
     <section className="node draft" data-node={blank.id} style={{ left: x, top: y, zIndex: WAITS, width: WIDTH, visibility: hidden ? "hidden" : undefined }} aria-label={draft.title}>
       <header className="hd" data-drag={blank.id} onDoubleClick={enlarge}>
-        <Icon name={blank.from ? "branch" : "agent"} /><strong className="nt">{draft.title}</strong>
+        <Icon name={blank.from ? "branch" : "agent"} /><strong className="nt" title={draft.from}>{draft.title}</strong>
         <button className="ib" onClick={enlarge} aria-label={`Open ${draft.title} full screen`} title="Open full screen"><Icon name="full" /></button>
         <button className="ib" onClick={draft.discard} aria-label="Discard" title="Discard"><Icon name="close" /></button>
       </header>
-      <div className="med"><p>{draft.about}</p></div>
+      {draft.about && <div className="med"><p>{draft.about}</p></div>}
       <Attached ids={blank.items ?? []} named={draft.named} choose={draft.choose} detach={detach} />
       <BlankForm of={draft} field={field} onEscape={(event) => { if (draft.text) return; event.stopPropagation(); draft.discard(); }} />
     </section>
@@ -250,7 +250,7 @@ export function BlankReader({ close, ...parts }: BlankParts & { close: () => voi
         <nav aria-label="Path"><span><button aria-current>{draft.title}</button></span></nav>
         <button className="ib" onClick={close} aria-label="Back to the map" title="Back to the map"><Icon name="close" /></button>
       </header>
-      <div className="rs"><div className="col"><p className="empty">{draft.about}</p></div></div>
+      <div className="rs"><div className="col">{draft.about && <p className="empty">{draft.about}</p>}</div></div>
       <Attached ids={parts.blank.items ?? []} named={draft.named} choose={draft.choose} detach={parts.detach} />
       <BlankForm of={draft} field={field} onEscape={() => {}} />
     </section>
