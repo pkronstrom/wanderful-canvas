@@ -43,8 +43,8 @@ async function modelsOf(fake: ((messages: Message[]) => Reply) | undefined): Pro
   return { models, model };
 }
 
-/** `fake`: what stands in for the model. `web`: what a search of the web gives. */
-export async function openTry(fake?: (messages: Message[]) => Reply, web?: string) {
+/** `fake`: what stands in for the model. `web`: what a search of the web gives. `hears`: what makes text of sound. */
+export async function openTry(fake?: (messages: Message[]) => Reply, web?: string, hears?: Parameters<typeof Project.open>[7]) {
   const real = await modelsOf(fake);
   /** Every request to the model, oldest first. */
   const requests: Message[][] = [];
@@ -61,7 +61,7 @@ export async function openTry(fake?: (messages: Message[]) => Reply, web?: strin
   if (web !== undefined) Project.web = { through: async () => "own", search: async () => web };
   const { base, root } = folders();
   const problems: string[] = [];
-  const project = await Project.open({ id: "p", name: "project", path: root, openedAt: 0, place: "contained" }, join(base, "home/projects/p"), models, (message) => problems.push(message));
+  const project = await Project.open({ id: "p", name: "project", path: root, openedAt: 0, place: "contained" }, join(base, "home/projects/p"), models, (message) => problems.push(message), undefined, undefined, undefined, hears);
   await project.conversation(real.model);
   const exchanges = new Map<string, Exchange>();
   project.watch({
@@ -72,8 +72,8 @@ export async function openTry(fake?: (messages: Message[]) => Reply, web?: strin
     end: () => {},
   });
 
-  /** Asks and waits for the end. A question to the user gets “You decide”. Whatever needs the user's yes is refused, so nothing outside the thrown-away folder is touched. */
-  const ask = async (question: string, items: string[] = [], chosen: string[] = [], conversation?: string) => {
+  /** Asks and waits for the end. A question to the user gets “You decide”. Whatever needs the user's yes is refused, so nothing outside the thrown-away folder is touched. `yes`: which of these get it, by what is asked. */
+  const ask = async (question: string, items: string[] = [], chosen: string[] = [], conversation?: string, yes: (asks: string) => boolean = () => false) => {
     const start = requests.length;
     const earlier = new Set(requests.flat().flatMap(callsOf).map((call) => call.id));
     const id = crypto.randomUUID();
@@ -86,7 +86,7 @@ export async function openTry(fake?: (messages: Message[]) => Reply, web?: strin
       for (const part of exchanges.get(id)?.parts ?? [])
         if (part.type === "tool" && part.ask && !refused.has(part.ask.key)) {
           refused.add(part.ask.key);
-          await project.decide(of, part.ask.action, part.ask.key, false, false).catch(() => {}); // it may have ended by itself
+          await project.decide(of, part.ask.action, part.ask.key, yes(part.ask.reason ?? ""), false).catch(() => {}); // it may have ended by itself
         } else if (part.type === "tool" && part.question?.key && !answered.has(part.question.key)) {
           answered.add(part.question.key);
           await project.answerAgent(of, part.question.action!, part.question.key, { chosen: [], words: "", skip: true }).catch(() => {});
