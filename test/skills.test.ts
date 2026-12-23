@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { MAX_SKILL, MOST_TOLD, PART, Skills } from "../src/skills.ts";
+import { matching, typedName, withName } from "../src/page/slash.ts";
 import { personalHome } from "../src/store/paths.ts";
 import { folders, openProject } from "./helpers.ts";
 
@@ -323,4 +324,12 @@ test("a skill gives no right to run or change anything", async () => {
   } finally {
     await p.project.close();
   }
+});
+
+test("the list opens only for a name at the very start, and what stands behind it stays", () => {
+  for (const [text, caret, name] of [["/", 1, ""], ["/de", 3, "de"], ["/deploy now", 3, "de"], ["/deploy", 0, undefined], ["/usr/bin", 5, undefined], ["/usr/bin", 4, "usr"], ["a /x", 4, undefined], ["/x y", 4, undefined], ["", 0, undefined]] as const) expect([text, caret, typedName(text, caret)]).toEqual([text, caret, name]);
+  expect(withName("/de", "deploy")).toEqual({ text: "/deploy ", caret: 8 });
+  expect(withName("/de the site", "deploy")).toEqual({ text: "/deploy the site", caret: 8 });
+  const some = ["undeploy", "Deploy", "other"].map((name) => ({ name, description: "", from: "personal" as const, place: "", on: false }));
+  expect(matching([...some, { ...some[1]!, name: "deploy-broken", problem: "x" }], "dep").map((one) => one.name)).toEqual(["Deploy", "undeploy"]);
 });

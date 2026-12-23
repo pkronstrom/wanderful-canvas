@@ -11,6 +11,7 @@ import { isTable } from "./table.tsx";
 import { bytesOf } from "./api.ts";
 import { useCommands, useViewing } from "./commands.ts";
 import { MoreButton, RemoveButton } from "./menu.tsx";
+import { useSlash } from "./skills.tsx";
 import { TallHandle, whole } from "./tall.tsx";
 import { AskButton, useAsking, useDraft } from "./exchange.tsx";
 import { canOpen, Found, isPdf, textRef, WholeText } from "./found.tsx";
@@ -303,6 +304,7 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, act
   const pending = useRef<{ text: string; id: string }>(undefined);
   const { picked, pick, row: modelRow } = useFirstModel();
   const field = useRef<HTMLTextAreaElement>(null);
+  const slash = useSlash(text, setText, field);
   const { asked, toggle } = useAsking(active);
   // What was just added takes a question right away, except on a phone, where that would open the keyboard.
   const asking = !viewing && (asked || !!text || (focus && !TOUCH));
@@ -358,8 +360,9 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, act
           </div>
           {asking && <div className={`qa ${text || picked ? "has" : ""}`}><form className="cp" onSubmit={(event) => { event.preventDefault(); void send(); }}>
             <textarea ref={field} rows={1} name="question" value={text} aria-label={`Ask about ${title}`} placeholder="Ask about this" onChange={(event) => { delete event.target.dataset.fresh; setText(event.target.value); }}
-              onPointerDown={(event) => delete event.currentTarget.dataset.fresh} onBlur={(event) => delete event.target.dataset.fresh}
-              onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } if ((event.key === "Delete" || event.key === "Backspace") && event.currentTarget.dataset.fresh !== undefined && !text) { event.preventDefault(); act.removeItem(id); } }} />
+              {...slash.field} onPointerDown={(event) => delete event.currentTarget.dataset.fresh} onBlur={(event) => { delete event.target.dataset.fresh; slash.field.onBlur(); }}
+              onKeyDown={(event) => { if (slash.keys(event)) return; if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } if ((event.key === "Delete" || event.key === "Backspace") && event.currentTarget.dataset.fresh !== undefined && !text) { event.preventDefault(); act.removeItem(id); } }} />
+            {slash.list}
             <button className="go" aria-label="Send" title="Send" disabled={!text.trim() || sending}><Icon name="send" /></button>
           </form>{modelRow}</div>}
         </>

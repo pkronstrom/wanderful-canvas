@@ -5,6 +5,7 @@ import { useCommands, useViewing } from "./commands.ts";
 import { Attached, PickFiles, Used, useDue, useItems } from "./item.tsx";
 import { TOUCH } from "./look.ts";
 import { Icon, type Mark, Parts } from "./parts.tsx";
+import { useSlash } from "./skills.tsx";
 
 const NONE: ConversationInfo[] = [];
 
@@ -43,6 +44,7 @@ export const ExchangeView = memo(function ExchangeView({ item, open, toggle, bra
       {!open && tags.length > 0 && <div className="acts brs">{tags}</div>}
       {open && (
         <div className="bd" data-answer={item.closed && item.sent ? item.id : undefined}>
+          {item.skill && <div className="att"><span className="ac" title={`The skill “${item.skill.name}” went along, ${item.skill.from === "project" ? "from this project" : "one of your own"}`}><Icon name="agent" /><span>{item.skill.name}</span><small>skill</small></span></div>}
           {(item.used || item.told) && <Used used={item.used} told={item.told} />}
           <Parts parts={item.parts} marks={stable.current.marks} busy={false}
             decide={(tool, allow, all) => act.decide(id, tool.ask!.action, tool.ask!.key, allow, all)} />
@@ -79,6 +81,7 @@ function EditQuestion({ item, close, toBranch }: { item: Exchange; close: () => 
   // Sending it again after a lost reply finds the first one.
   const [questionId] = useState(() => crypto.randomUUID());
   const field = useRef<HTMLTextAreaElement>(null);
+  const slash = useSlash(text, setText, field);
   useLayoutEffect(() => {
     const el = field.current!;
     el.style.height = "auto";
@@ -97,11 +100,13 @@ function EditQuestion({ item, close, toBranch }: { item: Exchange; close: () => 
   };
   return (
     <form className="eq" onSubmit={(event) => { event.preventDefault(); void send(); }}>
-      <textarea ref={field} name="edit" aria-label="Edit this question" value={text} onChange={(event) => setText(event.target.value)}
+      <textarea ref={field} name="edit" aria-label="Edit this question" value={text} onChange={(event) => setText(event.target.value)} {...slash.field}
         onKeyDown={(event) => {
+          if (slash.keys(event)) return;
           if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); }
           if (event.key === "Escape") { event.stopPropagation(); close(); }
         }} />
+      {slash.list}
       <p>Replaces this answer and what follows. Changes to files stay.</p>
       <div className="acts">
         <button className="chip pri" disabled={!text.trim() || sending}>Ask again</button>
@@ -191,6 +196,7 @@ export function Composer({ conversation, working, focus, asked, sent }: { conver
   const [text, setText] = useDraft(conversation.id);
   const [sending, setSending] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
+  const slash = useSlash(text, setText, box);
   /** The same words keep the same id until they are taken, so a retry after a lost reply is not a second question. */
   const pending = useRef<{ text: string; id: string }>(undefined);
   const canAsk = !!conversation.model;
@@ -233,8 +239,9 @@ export function Composer({ conversation, working, focus, asked, sent }: { conver
     <form className="cp" onSubmit={send} data-composer={conversation.id}>
       <PickFiles className="ib clip" label="Add files to the question" take={(files) => act.addFiles(files, conversation.id)} />
       <textarea ref={box} rows={1} value={text} name="question" aria-label={`Question in ${conversation.name || "the new conversation"}`} placeholder={canAsk ? (working ? "Ask next" : "Ask") : "Pick a model first"}
-        onChange={(event) => setText(event.target.value)}
-        onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }} />
+        onChange={(event) => setText(event.target.value)} {...slash.field}
+        onKeyDown={(event) => { if (slash.keys(event)) return; if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }} />
+      {slash.list}
       {stop}
       <button className="go" aria-label="Send" title="Send" disabled={!text.trim() || sending || !canAsk}><Icon name="send" /></button>
     </form>

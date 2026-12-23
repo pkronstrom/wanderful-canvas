@@ -7,6 +7,7 @@ import { Attached, ItemsContext, Private, Pin, useDue } from "./item.tsx";
 import { MoreButton, RemoveButton } from "./menu.tsx";
 import { nameOf, statusOf } from "./model.ts";
 import { Icon, Markdown } from "./parts.tsx";
+import { useSlash } from "./skills.tsx";
 import { TallHandle, USUAL, whole } from "./tall.tsx";
 
 export const WIDTH = 330;
@@ -193,13 +194,16 @@ function useBlank({ blank, x, y, drop }: BlankParts, sent?: () => void) {
 }
 
 function BlankForm({ of: { text, setText, sending, send, row }, field, onEscape }: { of: ReturnType<typeof useBlank>; field: React.RefObject<HTMLTextAreaElement | null>; onEscape: (event: React.KeyboardEvent) => void }) {
+  const slash = useSlash(text, setText, field);
   return (
     <form className="cp bf" onSubmit={(event) => { event.preventDefault(); void send(); }}>
-      <textarea ref={field} rows={2} name="question" aria-label="First question" placeholder="What do you want to explore?" value={text} onChange={(event) => setText(event.target.value)}
+      <textarea ref={field} rows={2} name="question" aria-label="First question" placeholder="What do you want to explore?" value={text} onChange={(event) => setText(event.target.value)} {...slash.field}
         onKeyDown={(event) => {
+          if (slash.keys(event)) return;
           if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); }
           if (event.key === "Escape") onEscape(event);
         }} />
+      {slash.list}
       <div className="bb">{row || <span className="fm" />}<button className="go" aria-label="Send" title="Send" disabled={!text.trim() || sending}><Icon name="send" /></button></div>
     </form>
   );
