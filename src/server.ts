@@ -7,7 +7,7 @@ import { Plugins } from "./plugins.ts";
 import type { Projects } from "./projects.ts";
 import { Changed, UserError } from "./errors.ts";
 import { imageType } from "./items.ts";
-import { type AlwaysOffer, type ItemKind, type LiveEvent, type Mode, type ModelRef, type NodeLayout, type Place, THINKING, type Thinking } from "./shared.ts";
+import { type AlwaysOffer, type ItemKind, type LiveEvent, type Mode, type ModelRef, type NodeLayout, type Place, type PluginAnswer, THINKING, type Thinking } from "./shared.ts";
 import type { Jobs } from "./services/jobs.ts";
 import type { Services } from "./services/services.ts";
 import type { AppDb } from "./store/app-db.ts";
@@ -62,6 +62,7 @@ const MAX_JSON = 2_000_000;
 const MAX_FILE = 50_000_000;
 const KINDS = ["note", "link", "image", "file"];
 const list = (value: unknown): string[] => (Array.isArray(value) ? value.slice(0, 100).map(String) : []);
+const answerOf = (body: Body): PluginAnswer => ({ stamp: text(body, "stamp"), yes: list(body.yes), no: list(body.no), agents: typeof body.agents === "boolean" ? body.agents : undefined });
 const optional = (body: Body, key: string) => (body[key] === undefined ? undefined : text(body, key));
 const nodes = (body: Body): NodeLayout[] => {
   if (!Array.isArray(body.nodes) || body.nodes.length > 5000) throw new UserError("Nothing to place.");
@@ -195,13 +196,15 @@ export function serve({ port, secret, page, projects, access, db, services, jobs
       if (!id) return plugins.list();
       if (id === "add" && method === "POST") return heard(plugins.add(resolve(text(body, "folder").trim().replace(/^~(?=\/)/, homedir()))));
       if (id === "shelf" && !what && method === "GET") return plugins.shelf();
-      if (what === "install" && method === "POST") return heard(plugins.install(id));
+      if (what === "install" && method === "POST") return heard(plugins.install(id, body.answer ? answerOf(body.answer as Body) : undefined));
+      if (what === "allow" && method === "POST") return plugins.allow(id, answerOf(body)), heard(plugins.list());
       if (what === "page" && method === "GET") return { html: plugins.page(id) };
       if (what === "ask" && item && method === "POST") return plugins.ask(id, item, (body.values ?? {}) as Body);
       if (what === "remove" && method === "POST") return plugins.remove(id), heard(plugins.list());
       if (what === "set" && method === "POST") {
         const [want, type] = [body.want, body.type] as (Body | undefined)[];
         const yes = (value: unknown) => (typeof value === "boolean" ? value : undefined);
+        if (want?.on === true || body.agents === true) plugins.checkSeen(id, optional(body, "stamp"));
         plugins.choose(id, { enabled: yes(body.enabled), agents: yes(body.agents), want: want && { name: text(want, "name"), on: yes(want.on), address: optional(want, "address"), key: optional(want, "key") }, type: type && { id: text(type, "id"), on: type.on === true } });
         return heard(plugins.list());
       }
