@@ -225,7 +225,7 @@ function NoteBody({ item, focus, large = false }: { item: Item; focus: boolean; 
             if (!(event.target as Element).closest("a, button") && getSelection()?.isCollapsed !== false) setEditing(true); }}
           onKeyDown={(event) => { if (event.key === "Enter" && event.target === event.currentTarget) { event.preventDefault(); setEditing(true); } }}><Markdown text={text} breaks /></div>
       ) : <textarea ref={field} className="nb" data-passage={item.id} name="note" placeholder="Write a note" aria-label="Note" value={text} spellCheck={false} rows={Math.min(large ? 1000 : 12, Math.max(large ? 12 : 2, text.split("\n").length + Math.floor(text.length / (large ? 85 : 45))))} onFocus={() => setEditing(true)} onBlur={shut}
-        onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); event.currentTarget.blur(); } }}
+        onKeyDown={(event) => { if (event.key === "Escape") { if (!large) event.stopPropagation(); event.currentTarget.blur(); } }}
         onChange={(event) => { change(event.target.value); keepDraft(event.target.value); clearTimeout(timer.current); if (!theirs) timer.current = setTimeout(() => void last.current(), 800); }} />}
       {failed && <p className="what" role="alert">Not saved, so agents get the earlier words. <button className="lk" onClick={() => void save()}>Save</button></p>}
     </>
@@ -266,7 +266,7 @@ export function NoteReader({ item, exchanges, conversations, close }: { item: It
   const plugin = usePlugin(item);
   const connected = conversations.filter((one) => item.attached.includes(one.id));
   return (
-    <section className="reader" ref={root} tabIndex={-1} aria-label={item.title} onKeyDown={(event) => { if (event.key === "Escape") close(); }}>
+    <section className="reader" ref={root} tabIndex={-1} aria-label={item.title}>
       <header className="rh">
         <nav aria-label="Note"><span><button aria-current>{nameOf(item)}</button></span></nav>{item.pinned && <Pin id={item.id} />}{item.private && <Private />}
         <button className="ib" onClick={close} aria-label="Back to the map" title="Back to the map"><Icon name="close" /></button>
@@ -294,7 +294,7 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, act
   const pending = useRef<{ text: string; id: string }>(undefined);
   const { picked, pick, row: modelRow } = useFirstModel();
   const field = useRef<HTMLTextAreaElement>(null);
-  const { asked, setAsked, toggle } = useAsking(active);
+  const { asked, toggle } = useAsking(active);
   // What was just added takes a question right away, except on a phone, where that would open the keyboard.
   const asking = asked || !!text || (focus && !TOUCH);
   useLayoutEffect(() => {
@@ -350,8 +350,7 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, act
           {asking && <div className={`qa ${text || picked ? "has" : ""}`}><form className="cp" onSubmit={(event) => { event.preventDefault(); void send(); }}>
             <textarea ref={field} rows={1} name="question" value={text} aria-label={`Ask about ${title}`} placeholder="Ask about this" onChange={(event) => { delete event.target.dataset.fresh; setText(event.target.value); }}
               onPointerDown={(event) => delete event.currentTarget.dataset.fresh} onBlur={(event) => delete event.target.dataset.fresh}
-              onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } if (event.key === "Escape" && asked && !text) { event.stopPropagation(); setAsked(false); }
-                if ((event.key === "Delete" || event.key === "Backspace") && event.currentTarget.dataset.fresh !== undefined && !text) { event.preventDefault(); act.removeItem(id); } }} />
+              onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } if ((event.key === "Delete" || event.key === "Backspace") && event.currentTarget.dataset.fresh !== undefined && !text) { event.preventDefault(); act.removeItem(id); } }} />
             <button className="go" aria-label="Send" title="Send" disabled={!text.trim() || sending}><Icon name="send" /></button>
           </form>{modelRow}</div>}
         </>

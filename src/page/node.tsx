@@ -70,7 +70,7 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
   /** The question row shows without a tap only when it holds something: words, what goes along, or Stop. */
   const needed = (active && (waits || !exchanges.length || !!draft || !!localStorage.getItem(`draft:${id}`))) || ((open || active) && busy);
   const asking = !covered && (asked || needed);
-  const composer = (sent?: () => void) => <Composer conversation={conversation} working={busy} focus={focus && !exchanges.length} asked={asked} sent={() => { setAsked(true); sent?.(); }} close={() => setAsked(false)} />;
+  const composer = (sent?: () => void) => <Composer conversation={conversation} working={busy} focus={focus && !exchanges.length} asked={asked} sent={() => { setAsked(true); sent?.(); }} />;
   const expand = () => act.arrange([{ ...layout, id, open: true }]);
   const statusLine = <span className={`ns ${status.kind}`}>{status.kind === "working" && <i className="spin" />}{status.label}</span>;
   return (

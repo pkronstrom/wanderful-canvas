@@ -413,6 +413,31 @@ export function ProjectView({ id }: { id: string }) {
     document.addEventListener("keydown", keys);
     return () => document.removeEventListener("keydown", keys);
   }, []);
+  // Escape leaves the full screen, and on the map the chosen box. What is open above them takes it first.
+  const closeReader = () => { setGoal({ id: reader!.id, calm: true }); setReader(undefined); };
+  const leave = useRef(() => {});
+  leave.current = () => {
+    if (shownReader || shownNote) return closeReader();
+    // A first question over the whole page closes itself.
+    if (document.querySelector(".reader")) return;
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    setChosen(NOTHING);
+  };
+  useEffect(() => {
+    let above = false;
+    const before = (event: KeyboardEvent) => { if (event.key === "Escape") above = !!document.querySelector("[role=dialog], [role=menu], .cm"); };
+    const key = (event: KeyboardEvent) => { if (event.key === "Escape" && !above && !event.defaultPrevented && !event.isComposing) leave.current(); };
+    // Pages and plugins in frames pass theirs on.
+    const framed = (event: MessageEvent) => { if (event.data === "escape" && [...document.querySelectorAll("iframe")].some((one) => one.contentWindow === event.source)) leave.current(); };
+    document.addEventListener("keydown", before, true);
+    document.addEventListener("keydown", key);
+    addEventListener("message", framed);
+    return () => {
+      document.removeEventListener("keydown", before, true);
+      document.removeEventListener("keydown", key);
+      removeEventListener("message", framed);
+    };
+  }, []);
   // The menu closes with Escape or a press anywhere else.
   useEffect(() => {
     if (!menu) return;
@@ -544,8 +569,8 @@ export function ProjectView({ id }: { id: string }) {
         <main className="body">
           <MapView key={tab} tab={tab} first={tab === whole.tabs[0]?.id} state={state} active={active} setActive={(id) => setChosen(id ?? NOTHING)} fail={fail} goal={goal} covered={!!shownReader || !!shownNote} showContext={look.context} colours={look.colours} snap={look.snap}
             history={{ undo: past.done.length ? () => step("done") : undefined, redo: past.undone.length ? () => step("undone") : undefined }} />
-          {shownReader && <Reader key={shownReader.id} state={state} id={shownReader.id} exchange={shownReader.exchange} close={() => { setGoal({ id: shownReader.id, calm: true }); setReader(undefined); }} />}
-          {shownNote && <NoteReader key={shownNote.id} item={shownNote} exchanges={state.exchanges} conversations={visible} close={() => { setGoal({ id: shownNote.id, calm: true }); setReader(undefined); }} />}
+          {shownReader && <Reader key={shownReader.id} state={state} id={shownReader.id} exchange={shownReader.exchange} close={closeReader} />}
+          {shownNote && <NoteReader key={shownNote.id} item={shownNote} exchanges={state.exchanges} conversations={visible} close={closeReader} />}
           <div className="toasts" role="status">
             {toast && <div className="toast"><span>{toast.text}</span>{toast.run && <button onClick={() => { toast.run!(); setToast(undefined); }}>{toast.label}</button>}</div>}
           </div>

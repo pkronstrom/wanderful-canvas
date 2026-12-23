@@ -31,8 +31,8 @@ type Drag =
   | { type: "band"; x: number; y: number; from: { x: number; y: number }; to: { x: number; y: number }; before: ReadonlySet<string> }
   | { type: "size"; id: string; x: number; y: number; from: Rect; to: Rect }
   | { type: "link"; id: string; exchange?: string; x: number; y: number; from: { x: number; y: number } };
-/** Without an exchange it is on an item. */
-type Port = { id: string; exchange?: string; y: number };
+/** The dot in the middle of a box's edge, to go on from there. Without an exchange it is on an item. */
+type Port = { id: string; exchange?: string };
 
 const EMPTY: Exchange[] = [];
 const MAX_AT_ONCE = 20;
@@ -478,7 +478,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     const usable = (id ? own.get(id) : undefined)?.filter((item) => item.closed && item.sent) ?? [];
     if (node && id && items.some((item) => item.id === id)) {
       clearTimeout(portTimer.current);
-      if (port?.id !== id) setPort({ id, y: 16 });
+      if (port?.id !== id) setPort({ id });
       return;
     }
     if (!node || !id || !usable.length) {
@@ -489,10 +489,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     clearTimeout(portTimer.current);
     // The edge goes on from the newest answer, wherever in the node the pointer is. Earlier ones have a branch button of their own.
     const exchange = usable.at(-1)!;
-    // Where that answer ends. Collapsed, beside the title.
-    const line = node.querySelector(`[data-ex="${escape(exchange.id)}"]`);
-    const y = line ? offsetIn(node, endOf(line), cam.current.z) : 18;
-    if (port?.id !== id || port.exchange !== exchange.id || Math.abs(port.y - y) > 1) setPort({ id, exchange: exchange.id, y });
+    if (port?.id !== id || port.exchange !== exchange.id) setPort({ id, exchange: exchange.id });
   };
 
   // ---- dragging, panning and pinching
@@ -715,7 +712,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     const start = { x: event.clientX, y: event.clientY };
     if (target.closest(".port") && port) {
       const rect = latest.current.get(port.id)!;
-      return setDrag({ type: "link", id: port.id, exchange: port.exchange, ...start, from: { x: rect.x + rect.w, y: rect.y + port.y } });
+      return setDrag({ type: "link", id: port.id, exchange: port.exchange, ...start, from: { x: rect.x + rect.w, y: rect.y + rect.h / 2 } });
     }
     const area = target.closest<HTMLElement>("[data-frame]");
     const from = area && areas.get(area.dataset.frame!);
@@ -1060,8 +1057,8 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
           return <BlankNode key={`${blank.id} ${closings}`} {...partsOf(blank)} x={rect.x} y={rect.y} hidden={!sizes.has(blank.id)} enlarge={() => setLarge(blank.id)} />;
         })}
         {port && portRect && (
-          <button className="port" style={{ left: portRect.x + portRect.w, top: portRect.y + port.y }} onClick={() => (port.exchange ? addBlank(port.exchange) : addBlank(undefined, { x: portRect.x + portRect.w + 110, y: portRect.y }, withChosen(port.id)))}
-            title={port.exchange ? "Branch from the latest answer. Drag to choose the place" : "Ask about this. Drag to a conversation to attach it"} aria-label={!port.exchange ? "Ask about this" : `Branch from “${state.exchanges.find((item) => item.id === port.exchange)?.question.slice(0, 60)}”`}><Icon name="plus" /></button>
+          <button className="port" style={{ left: portRect.x + portRect.w, top: portRect.y + portRect.h / 2 }} onClick={() => (port.exchange ? addBlank(port.exchange) : addBlank(undefined, { x: portRect.x + portRect.w + 110, y: portRect.y }, withChosen(port.id)))}
+            title={port.exchange ? "Branch from the latest answer. Drag to choose the place" : "Ask about this. Drag to a conversation to attach it"} aria-label={!port.exchange ? "Ask about this" : `Branch from “${state.exchanges.find((item) => item.id === port.exchange)?.question.slice(0, 60)}”`} />
         )}
       </div>
       {menu && <Menu menu={menu} close={closeMenu} />}
@@ -1155,7 +1152,9 @@ function Edges({ rects, lines, world, tick, zoom, near, dim, loose }: {
   const leave = () => { clearTimeout(cooling.current); cooling.current = setTimeout(() => setHot(undefined), 500); };
   const hotAt = lines.findIndex((line) => line.cut && keyOf(line) === hot);
   void tick;
-  const ways = route(lines.map((line) => ({ from: line.from, to: line.to, y: line.exchange ? (starts[line.to]?.y ?? 16) : undefined, down: line.made })), rects);
+  const wanted = lines.map((line) => ({ from: line.from, to: line.to, y: starts[line.to]?.left !== undefined && line.exchange && !line.made ? starts[line.to]!.y : undefined }));
+  // Planned again only when a box or an end has moved, not with every word of an answer.
+  const ways = useMemo(() => route(wanted, rects), [JSON.stringify([wanted, ...rects])]);
   return (
     <>
     <svg className={`edges ${dim ? "dim" : ""}`} aria-hidden="true">
@@ -1167,7 +1166,7 @@ function Edges({ rects, lines, world, tick, zoom, near, dim, loose }: {
             <path d={way.path} />
             {line.cut && <path className="hit" d={way.path} onPointerEnter={() => point(keyOf(line))} onPointerLeave={leave} onClick={() => point(keyOf(line))} />}
             <circle cx={way.x} cy={way.y} r="4" />
-            {line.lit && line.exchange && !line.made && <circle className="turn" cx={way.x + (way.x > rects.get(line.from)!.x + 1 ? 12 : -12)} cy={way.y} r="4" />}
+            {line.lit && line.exchange && !line.made && <circle className="turn" cx={way.x} cy={way.y} r="4" />}
           </g>
         );
       })}

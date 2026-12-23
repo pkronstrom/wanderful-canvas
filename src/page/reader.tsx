@@ -38,7 +38,7 @@ export function Reader({ state, id, exchange, close }: { state: MapState; id: st
   }, []);
   const status = statusOf(conversation, own);
   return (
-    <section className="reader" ref={root} tabIndex={-1} aria-label={nameOf(conversation)} onKeyDown={(event) => { if (event.key === "Escape") close(); }}>
+    <section className="reader" ref={root} tabIndex={-1} aria-label={nameOf(conversation)}>
       <header className="rh">
         <nav aria-label="Path">
           {path.map(({ conversation: step }, index) => (

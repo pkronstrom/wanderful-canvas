@@ -27,7 +27,7 @@ const SAFE = {
  * nor reach our page: the sandbox gives it an origin of its own, also when somebody opens this address by itself.
  * Browsers do not know the rule against calls (webrtc) yet, so what makes them is taken away. That is a hurdle, not a wall.
  */
-const FRAME = `<!doctype html><meta charset="utf-8"><script>for (const name of ["RTCPeerConnection", "webkitRTCPeerConnection", "mozRTCPeerConnection"]) Object.defineProperty(window, name, { value: undefined, writable: false, configurable: false }); addEventListener("message", (event) => { if (event.source !== parent || parent === window) return; document.open(); document.write(event.data); document.close(); }, { once: true })</script>`;
+const FRAME = `<!doctype html><meta charset="utf-8"><script>for (const name of ["RTCPeerConnection", "webkitRTCPeerConnection", "mozRTCPeerConnection"]) Object.defineProperty(window, name, { value: undefined, writable: false, configurable: false }); addEventListener("message", (event) => { if (event.source !== parent || parent === window) return; document.open(); document.write(event.data); document.close(); addEventListener("keydown", (key) => { if (key.key === "Escape" && !key.defaultPrevented) parent.postMessage("escape", "*"); }); }, { once: true })</script>`;
 const FRAMED = {
   ...SAFE,
   "content-security-policy":

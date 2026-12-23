@@ -181,8 +181,8 @@ export const AskButton = ({ title, on, toggle }: { title: string; on: boolean; t
   <button className={`ib ask ${on ? "act" : ""}`} onClick={toggle} aria-expanded={on} aria-label={`Ask in ${title}`} title="Ask"><Icon name="chat" /></button>
 );
 
-/** `asked`: the user tapped to write here, so it takes the focus on a phone too. `close`: Escape in an empty field. */
-export function Composer({ conversation, working, focus, asked, sent, close }: { conversation: ConversationInfo; working: boolean; focus?: boolean; asked?: boolean; sent?: () => void; close?: () => void }) {
+/** `asked`: the user tapped to write here, so it takes the focus on a phone too. */
+export function Composer({ conversation, working, focus, asked, sent }: { conversation: ConversationInfo; working: boolean; focus?: boolean; asked?: boolean; sent?: () => void }) {
   const act = useCommands();
   const [text, setText] = useDraft(conversation.id);
   const [sending, setSending] = useState(false);
@@ -227,7 +227,7 @@ export function Composer({ conversation, working, focus, asked, sent, close }: {
       <PickFiles className="ib clip" label="Add files to the question" take={(files) => act.addFiles(files, conversation.id)} />
       <textarea ref={box} rows={1} value={text} name="question" aria-label={`Question in ${conversation.name || "the new conversation"}`} placeholder={canAsk ? (working ? "Ask next" : "Ask") : "Pick a model first"}
         onChange={(event) => setText(event.target.value)}
-        onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } if (event.key === "Escape" && !text && close) { event.stopPropagation(); close(); } }} />
+        onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }} />
       {working && <button type="button" className="go stop" onClick={() => act.stop(conversation.id)} aria-label="Stop" title="Stop"><Icon name="stop" /></button>}
       <button className="go" aria-label="Send" title="Send" disabled={!text.trim() || sending || !canAsk}><Icon name="send" /></button>
     </form>
