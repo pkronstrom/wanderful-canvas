@@ -16,13 +16,13 @@ export function AllowedList() {
   return (
     <>
       <h2>Allowed commands</h2>
-      <p>These run without a question, in their own project only, and can change files only in its folder. “…” stands for anything after it. “Always allow” in a question adds one.</p>
+      <p>These run without a question, in their own project only, and can change files only in its folder. “…” stands for more after it, such as names of files. Options that are not known to be harmless still ask. “Always allow” in a question adds one.</p>
       {(error ?? known?.trouble) && <p className="err" role="alert">{error ?? known?.trouble}</p>}
       <div className="binned">
         {projects.map((project) => (
           <section key={project}><b>{project}</b>
             {known!.rules.filter((rule) => rule.project === project).map((rule) => (
-              <div key={rule.id}><span title={`${rule.says}${rule.added && `\nSince ${rule.added}`}`}><code>{rule.says}</code></span>
+              <div key={rule.id}><span title={`${rule.says}${rule.added && `\nSince ${rule.added}`}`}><code>{rule.says}</code>{rule.idle && <small> Does not count: this can only be allowed exactly</small>}</span>
                 <button className="ib" onClick={() => show(post("allowed/remove", { id: rule.id }))} aria-label={`Do not allow ${rule.says} any more`} title="Ask again from now on"><Icon name="trash" /></button></div>
             ))}
           </section>

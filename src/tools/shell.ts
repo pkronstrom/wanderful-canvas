@@ -43,6 +43,8 @@ export function programs(line: string): string[][] | undefined {
     if (node.type === "Pipeline" && !node.prefixes.length && node.operators.every((one) => one === "|")) return node.commands.forEach(read);
     if (node.type !== "Command" || !node.name || node.prefix.length) throw new Unsure();
     const words = [wordOf(node.name)];
+    // The disk can take other letters for the plain ones, and then it is another program.
+    if (/[^\x21-\x7e]/.test(words[0]!)) throw new Unsure();
     for (const part of node.suffix) {
       if (part.type === "Word") words.push(wordOf(part));
       else if (!harmless(part as Exclude<typeof part, Word>)) throw new Unsure();

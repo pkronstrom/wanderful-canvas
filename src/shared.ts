@@ -20,7 +20,7 @@ export type AlwaysOffer = { id: "exact" | "wider"; says: string; covers: string[
 /** The reason that a call shows when a rule of the user let it run. */
 export const BY_RULE = "You always allow this.";
 /** A command that the user always allows in one project. */
-export type AllowedCommand = { id: string; project: string; says: string; added: string };
+export type AllowedCommand = { id: string; project: string; says: string; added: string; /** It is longer than what is possible, so it covers nothing. */ idle?: true };
 /** `trouble`: why none of them counts. */
 export type AllowedCommands = { file: string; rules: AllowedCommand[]; trouble?: string };
 

@@ -1,16 +1,16 @@
 import { createHash } from "node:crypto";
-import { chmodSync, closeSync, constants, existsSync, fstatSync, openSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, constants, existsSync, fstatSync, openSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { UserError } from "../errors.ts";
 import { type AllowedCommand, type AllowedCommands, type AlwaysOffer, BY_RULE } from "../shared.ts";
 import { appDir, privateDir } from "../store/paths.ts";
-import { commandRule } from "./commands.ts";
+import { commandRule, glued } from "./commands.ts";
 import { reading, realPath } from "./rules.ts";
 import { programs } from "./shell.ts";
 
 /**
- * One program that the user always allows in one project. Exactly these words, or with `more` also with others after them.
+ * One program that the user always allows in one project. Exactly these words, or with `more` also with others after them, where `LONGER` has it.
  * With `site` it is curl, reading from there.
  */
 export type AllowRule = { project: string; command: string[]; more?: true; site?: string; added: string };
@@ -20,45 +20,46 @@ export type Judged = { run: string } | { offers: Offer[]; /** Why no rule counts
 
 // ---- What the words of a command say ----
 
-/** Programs that run what they are given, or can be made to. A longer rule for one of these would allow anything. */
-const RUNS_ANYTHING = new Set(
-  ("sh bash zsh dash ksh fish csh tcsh busybox python pypy node nodejs deno perl ruby irb php lua luajit rscript julia tclsh wish expect osascript jshell groovy scala erl elixir iex ghci runghc sqlite psql mysql gdb lldb dtrace " +
-    "npx bunx pnpx uvx pipx corepack ssh make gmake just task rake cmake ninja gradle gradlew mvn mvnw ant bazel xcrun find fd xargs parallel awk gawk mawk nawk sed gsed tar gtar bsdtar cpio zip rsync tee env nohup nice time gtime timeout gtimeout stdbuf script watch watchexec entr nodemon caffeinate arch open " +
-    "ed ex vi vim nvim emacs nano less more man curl wget").split(" "),
-);
-/** Tools with many commands, so that their name alone says little. */
-const MANY = new Set("git bun npm pnpm yarn cargo gh go uv pip poetry conda brew swift dotnet bundle gem composer mix flutter dart docker podman".split(" "));
-/** Of Git, the ones that show things, or change what is easy to take back. */
-const GIT = new Set(["status", "log", "diff", "show", "blame", "ls-files", "add", "commit"]);
-/** Commands of these tools that get code from elsewhere or run what they are given. */
-const EXACT_ONLY = new Set("x exec dlx eval repl create init install i ci add update upgrade up link sync get generate tool config set pkg explore".split(" "));
-const RUNS_SCRIPTS = new Set(["bun", "npm", "pnpm", "yarn"]);
+/**
+ * After these, other words may follow. Each has the options that are known to be harmless there. Everything else can be
+ * allowed exactly: what an unknown program or option does is not guessed, because too many can run other code.
+ */
+const LONGER: Record<string, RegExp> = {
+  "bun test": /^(?:-t|--timeout|--bail|--only|--todo|--coverage)$/,
+  "cargo test": /^(?:--release|--all|--workspace|--lib|--all-targets|--locked|--offline|-q)$/,
+  "cargo check": /^(?:--release|--all|--workspace|--lib|--all-targets|--locked|--offline|-q)$/,
+  "go test": /^(?:-v|-race|-short)$/,
+  "go vet": /^(?:-v)$/,
+  pytest: /^(?:-q|-v|-x|-s|-k)$/,
+  "git status": /^(?:-s|-b|-sb|--short|--branch)$/,
+  "git log": /^(?:-\d{1,4}|-n|-p|--|--oneline|--stat|--graph|--all|--decorate|--name-only|--name-status)$/,
+  "git diff": /^(?:--|--stat|--cached|--staged|--name-only|--name-status)$/,
+  "git show": /^(?:--|--stat|--oneline|--name-only|--name-status)$/,
+  "git blame": /^(?:--)$/,
+  "git add": /^(?:--)$/,
+  "git commit": /^(?:-m|-a|-am|-q)$/,
+  ls: /^(?:-[1ahlrStR]+)$/,
+  cat: /^(?:-n)$/,
+  head: /^(?:-n|-\d{1,6})$/,
+  tail: /^(?:-n|-\d{1,6})$/,
+  wc: /^(?:-[lcwm]+)$/,
+};
+
+const isFile = (path: string) => statSync(path, { throwIfNoEntry: false })?.isFile() ?? false;
+
+/** Whether a command is one of those, with nothing after it that is not known. */
+function canGrow(root: string, words: string[]): boolean {
+  const pair = words.slice(0, 2).join(" ");
+  const name = Object.hasOwn(LONGER, pair) ? pair : words[0]!;
+  if (!Object.hasOwn(LONGER, name)) return false;
+  const after = words.slice(name.split(" ").length);
+  // A folder or a pattern would also add files that hold secrets.
+  if (name === "git add" && !after.every((word) => word === "--" || isFile(resolve(root, word)))) return false;
+  return after.every((word) => (word.startsWith("-") ? LONGER[name]!.test(word) : !word.startsWith("@")));
+}
+
 /** bash's own commands that change what the ones after them mean, or run something. echo, true, false and pwd do not. */
 const OWN = new Set(". : [ alias bg bind break builtin caller cd command compgen complete compopt continue declare dirs disown enable eval exec exit export fc fg getopts hash help history jobs kill let local logout mapfile popd printf pushd read readarray readonly return set shift shopt source suspend test times trap type typeset ulimit umask unalias unset wait".split(" "));
-
-/** The name of a program as the computer finds it: a Mac takes BASH for bash, and python3.12 is a python. */
-const nameOf = (word: string) => basename(word).toLowerCase().replace(/(?<=[a-z])[\d.]+$/, "");
-
-/** Whether "and anything after it" says what the user thinks it does. */
-function canGrow(words: string[]): boolean {
-  // Anywhere, because `bun run node` is node.
-  if (words.some((word) => RUNS_ANYTHING.has(nameOf(word)))) return false;
-  const [program, what, script] = [nameOf(words[0]!), words[1], words[2]];
-  if (!MANY.has(program)) return true;
-  if (!what || what.startsWith("-")) return false;
-  if (program === "git") return GIT.has(what);
-  if (what === "run") return RUNS_SCRIPTS.has(program) && !!script && !script.startsWith("-");
-  return !EXACT_ONLY.has(what);
-}
-
-/** Options that load or run other code, or write to a file that is named. Many tools also take the beginning of a name. */
-const POWERS = ["exec", "eval", "preload", "require", "import", "loader", "config", "command", "cmd", "shell", "program", "pager", "open-files-in-pager", "runner", "plugin", "upload-pack", "receive-pack", "hook", "output", "outfile", "outdir", "script", "ext-diff", "textconv", "tool", "env", "cwd", "prefix", "interpreter"];
-function growsBadly(word: string): boolean {
-  if (/[$`]/.test(word)) return true;
-  if (/^-[a-z]/i.test(word)) return /^-[a-z]*[ecrxo]/i.test(word);
-  const name = /^--([^=]+)/.exec(word)?.[1]?.toLowerCase();
-  return name !== undefined && POWERS.some((power) => power.startsWith(name) || name.includes(power));
-}
 
 const SITE = /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/;
 /** The sites that a curl reads from, or nothing when it could do more than read. No -L, which can lead to another site, and no headers, which can hold keys. */
@@ -100,7 +101,8 @@ function onlyReads([program, ...words]: string[]): boolean {
 function leadsAway(root: string, word: string): boolean {
   if (/^https?:\/\//i.test(word)) return false;
   const inOption = word.startsWith("-") ? word.slice(Math.max(0, word.search(/[/~]|\.\./))) : word;
-  return [word, inOption, ...word.split(/[=:,]/)].some((piece) => {
+  if (glued(word).some((rest) => reading(root, realPath(resolve(root, rest))) === "secret")) return true;
+  return [word, inOption, ...glued(word).slice(0, 1), ...word.split(/[=:,]/)].some((piece) => {
     const path = piece.replace(/^@/, "");
     return path.startsWith("~") || path.toLowerCase().split("/").includes(".git") || reading(root, realPath(resolve(root, path))) !== "allowed";
   });
@@ -119,7 +121,7 @@ function ruleFrom(value: unknown): AllowRule {
   const words = Array.isArray(command) && command.length && command.every((word) => typeof word === "string") ? (command as string[]) : undefined;
   if (Object.keys(others).length) throw trouble(`has “${Object.keys(others)[0]}”, which Wanderful does not know`);
   if (typeof project !== "string" || !project.startsWith("/") || !words || (added !== undefined && typeof added !== "string")) throw trouble("has a rule that is not complete");
-  if ((more !== undefined && typeof more !== "boolean") || (more && !canGrow(words))) throw trouble(`allows more after “${words.join(" ")}” than is possible`);
+  if (more !== undefined && typeof more !== "boolean") throw trouble("has a “more” that is neither true nor false");
   if (site !== undefined && (typeof site !== "string" || !SITE.test(site) || more || words.join() !== "curl")) throw trouble("has a site that is not right");
   return { project, command: words, ...(more ? { more } : {}), ...(site === undefined ? {} : { site }), added: added ?? "" } as AllowRule;
 }
@@ -170,7 +172,7 @@ function comesBack(text: string, rules: AllowRule[]): boolean {
 function writeRules(rules: AllowRule[]): void {
   const lines = rules.map(({ project, command, more, site, added }) =>
     ["[[allow]]", `project = ${quoted(project)}`, `command = [${command.map(quoted).join(", ")}]`, ...(more ? ["more = true"] : []), ...(site ? [`site = ${quoted(site)}`] : []), `added = ${quoted(added)}`, ""].join("\n"));
-  const text = ["# Commands that Wanderful runs without asking. Each rule is for one program in one project.", "# more = true: other words may follow. Comments that you add are lost when Wanderful changes this file.", "", ...lines].join("\n");
+  const text = ["# Commands that Wanderful runs without asking. Each rule is for one program in one project.", "# more = true: other words may follow, for a few commands where Wanderful knows which are harmless. Comments that you add are lost when Wanderful changes this file.", "", ...lines].join("\n");
   // Where a word cannot be written down exactly, there must be no rule instead of another one.
   if (!comesBack(text, rules)) throw new UserError("This command cannot be written down as a rule.");
   const fresh = join(privateDir(appDir()), "allowed.toml.new");
@@ -198,7 +200,7 @@ export function removeAllowed(id: string): void {
 
 export function listAllowed(): AllowedCommands {
   try {
-    return { file: fileName(), rules: readRules().map((one): AllowedCommand => ({ id: idOf(one), project: one.project, says: inWords(one), added: one.added })) };
+    return { file: fileName(), rules: readRules().map((one): AllowedCommand => ({ id: idOf(one), project: one.project, says: inWords(one), added: one.added, ...(one.more && !canGrow(one.project, one.command) ? { idle: true as const } : {}) })) };
   } catch (error) {
     if (error instanceof UserError) return { file: fileName(), rules: [], trouble: error.message };
     throw error;
@@ -211,10 +213,10 @@ export function listAllowed(): AllowedCommands {
 const inWords = ({ command, more, site }: AllowRule) =>
   site ? `curl https://${site}/…` : command.map((word) => (/^[\w@%+=:,./^~-]+$/.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`)).join(" ") + (more ? " …" : "");
 
-function covers(rule: AllowRule, words: string[]): boolean {
+function covers(root: string, rule: AllowRule, words: string[]): boolean {
   if (rule.site) return sitesOf(words)?.every((site) => site === rule.site) ?? false;
   if (!rule.command.every((word, at) => word === words[at])) return false;
-  return rule.command.length === words.length || (rule.more === true && !words.slice(rule.command.length).some(growsBadly));
+  return rule.more ? canGrow(root, words) : rule.command.length === words.length;
 }
 
 /** Whether a program, as the reader understood it, may be looked up at all. The fixed rules see its words here without the quotes that could hide them. */
@@ -233,10 +235,10 @@ function offersFor(root: string, missing: string[][]): Offer[] {
   const wider = exact.flatMap((rule): AllowRule[] => {
     const sites = sitesOf(rule.command);
     if (sites) return sites.length === 1 ? [{ project: root, command: ["curl"], site: sites[0]!, added }] : [];
-    return canGrow(rule.command) ? [{ ...rule, more: true }] : [];
+    return canGrow(root, rule.command) ? [{ ...rule, more: true }] : [];
   });
   const site = wider.length === 1 && wider[0]!.site;
-  const more = site ? `Read any page of ${site}` : exact.length === 1 ? "This, and anything after it" : "Each of these, and anything after it";
+  const more = site ? `Read any page of ${site}` : exact.length === 1 ? "This, also with more after it" : "Each of these, also with more after it";
   return [offer("exact", "Exactly this", exact), ...(wider.length === exact.length ? [offer("wider", more, wider)] : [])];
 }
 
@@ -257,7 +259,7 @@ export function judge(root: string, command: string, readingIsEnough: boolean): 
   } catch (error) {
     return { offers: [], trouble: error instanceof Error ? error.message : String(error) };
   }
-  const without = all.filter((words) => !rules.some((rule) => covers(rule, words)));
+  const without = all.filter((words) => !rules.some((rule) => covers(root, rule, words)));
   // Only reading is fine beside a rule, but it is not a yes of the user.
   const missing = without.filter((words) => !onlyReads(words));
   if (!missing.length && without.length < all.length) return { run: BY_RULE };
