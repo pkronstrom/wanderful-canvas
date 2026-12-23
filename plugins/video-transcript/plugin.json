@@ -65,7 +65,7 @@
     "ylesound": {
       "gives": "sound",
       "program": "yle-dl",
-      "words": ["--config", "/dev/null", "--latestepisode", "--sublang", "none", "--maxbitrate", "worst", "-o", "sound.mkv", "--", "{address}"],
+      "words": ["--config", "/dev/null", "--latestepisode", "--sublang", "none", "--maxbitrate", "600", "-o", "sound.mkv", "--", "{address}"],
       "why": "Get the sound of a programme in Yle Areena, to write down what is said",
       "learns": "which programme, as if you listened to it"
     }

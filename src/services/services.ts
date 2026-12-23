@@ -16,8 +16,8 @@ import { NotKnown, saidOf, Servers } from "./server.ts";
 /** Keys are kept with the other sign-ins, each for one host, so that no preset can have a key sent elsewhere. */
 export type Keys = { read(host: string): Promise<string | undefined>; write(host: string, key: string | undefined): Promise<void> };
 
-/** `asks`: what the user said yes to. `trusted`: what a server said that did not name its model. `hours`: the most in a month. `own`: also the user's own recordings may go out. */
-type Yes = { asks: string; trusted?: string; hours?: number; own?: boolean };
+/** `asks`: what the user said yes to. `trusted`: what a server said that did not name its model. `hours`: the most in a month. `own`: also the user's own recordings may go out. `times`: whether it said when something was said, the last time it was tried. */
+type Yes = { times?: boolean; asks: string; trusted?: string; hours?: number; own?: boolean };
 /** Kept apart from the presets, so that an update can improve one without touching a choice. `used`: seconds, by month and host. */
 type Choices = { chosen?: string; yes: Record<string, Yes>; used: Record<string, Record<string, number>> };
 
@@ -179,7 +179,7 @@ export class Services {
   /** For a job: its name, how long a part can be, and whether the user has to say yes to this one first. */
   about(id: string): { name: string; by: string; outside: boolean; ownMayGo: boolean; times: boolean; most?: number } {
     const { preset, yes, where } = this.allowed(id);
-    return { name: preset.name, by: `${preset.name}, ${preset.model}`, outside: where !== "mac", ownMayGo: where === "mac" || yes.own === true, times: preset.format !== "json", most: preset.most };
+    return { name: preset.name, by: `${preset.name}, ${preset.model}`, outside: where !== "mac", ownMayGo: where === "mac" || yes.own === true, times: yes.times ?? preset.format !== "json", most: preset.most };
   }
 
   /** Whether so many seconds still fit in this month. */
@@ -222,12 +222,14 @@ export class Services {
   }
 
   /** Has the clip of five seconds heard that comes along, to see that it works. Gives what was heard. */
-  async try(id: string): Promise<{ heard: string } | { other: string }> {
+  async try(id: string): Promise<{ heard: string; times: boolean } | { other: string }> {
     try {
       const pieces = await this.listen(id, clip, 5, AbortSignal.timeout(180_000));
       const heard = pieces.map(({ text }) => text).join(" ").replace(/\s+/g, " ").slice(0, 200);
       if (!/frog/i.test(heard) || !/bread/i.test(heard)) throw new UserError(`It answered, but heard something else: “${heard}”. It should be: “The green frog sits by the pond, and seven ducks are looking for bread.”`);
-      return { heard };
+      const times = pieces.some(({ at }) => at !== undefined);
+      this.change(({ yes }) => { if (yes[id]) yes[id].times = times; });
+      return { heard, times };
     } catch (error) {
       if (error instanceof NotKnown) return { other: error.message };
       throw error;

@@ -22,7 +22,7 @@ export function goesTo({ where, host, price }: ServiceInfo): string {
 
 type Call = (path: string, body: unknown) => Promise<boolean>;
 /** The try of one service: running, what was heard, what went wrong, or that another program may be there. */
-type Tried = { id: string; state: "trying" } | { id: string; state: "works"; says: string } | { id: string; state: "failed" | "other"; says: string };
+type Tried = { id: string; state: "trying" } | { id: string; state: "works"; says: string; times: boolean } | { id: string; state: "failed" | "other"; says: string };
 
 /** The menu for what turns sound into text. */
 export function SoundServices({ state, set, first }: { state?: ServicesState; set: (state: ServicesState) => void; /** It was opened for this. */ first: boolean }) {
@@ -44,8 +44,8 @@ export function SoundServices({ state, set, first }: { state?: ServicesState; se
   const tryIt = async (id: string) => {
     setTried({ id, state: "trying" });
     try {
-      const said = await post<{ heard?: string; other?: string }>("services/try", { id });
-      setTried(said.heard !== undefined ? { id, state: "works", says: said.heard } : { id, state: "other", says: said.other! });
+      const said = await post<{ heard?: string; times?: boolean; other?: string }>("services/try", { id });
+      setTried(said.heard !== undefined ? { id, state: "works", says: said.heard, times: said.times === true } : { id, state: "other", says: said.other! });
       set(await get<ServicesState>("services/look"));
     } catch (error) {
       setTried({ id, state: "failed", says: messageOf(error) });
@@ -85,7 +85,7 @@ function Service({ one, tried, call, tryIt }: { one: ServiceInfo; tried?: Tried;
         {one.hours !== undefined && <Hours key={one.hours} one={one} call={call} />}
       </div>}
       {tried && <p className={tried.state === "failed" || tried.state === "other" ? "err" : "tried"} role="status">
-        {tried.state === "trying" ? "Trying it with five seconds of sound. The first time can take a minute…" : tried.state === "works" ? `It works. It heard: “${tried.says}”` : tried.says}
+        {tried.state === "trying" ? "Trying it with five seconds of sound. The first time can take a minute…" : tried.state === "works" ? `It works. It heard: “${tried.says}”${tried.times ? "" : " It does not say when something is said, so a text has a time only every five minutes."}` : tried.says}
         {tried.state === "other" && <> <button className="lk" onClick={() => void call("trust", { id }).then((done) => done && tryIt())}>It is {name}, use it</button></>}
       </p>}
     </section>

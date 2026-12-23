@@ -39,7 +39,7 @@ function useText(ref: FileRef | undefined): { text?: string; failed?: boolean } 
 /** Under a card: whether its text is being fetched, what went wrong, and the way to all of it. */
 export function LinkState({ item }: { item: Item }) {
   const act = useCommands();
-  return <><Reading item={item} /><Sound item={item} />{textRef(item) && <p className="what"><button className="lk" onClick={() => act.openReader(item.id)}>Read the text</button></p>}</>;
+  return <><Reading item={item} /><Sound item={item} />{textRef(item) && <p className="what"><button className="lk" onClick={() => act.openReader(item.id)}>{item.sound?.said ? "Read what is said" : "Read the text"}</button></p>}</>;
 }
 function Reading({ item }: { item: Item }) {
   const act = useCommands();

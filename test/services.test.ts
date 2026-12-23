@@ -90,7 +90,7 @@ test("a server is started with the words that were allowed, in a folder of its o
   await expect(mine.use("mine", "something else")).rejects.toThrow("changed in the meantime");
   await mine.use("mine", before.asks);
   TIMES.idle = 0.2;
-  expect(await mine.try("mine")).toEqual({ heard: CLIP });
+  expect(await mine.try("mine")).toMatchObject({ heard: CLIP });
   expect(existsSync(join(process.env.WANDERFUL_HOME!, "services-running/mine.folder/mine.txt"))).toBe(true);
   expect(await has(5000, () => !mine.servers.running().length)).toBe(true);
   await Bun.sleep(200);
@@ -131,7 +131,10 @@ test("one that was running already is used and left alone, and another program t
   const mine = services({ mine: preset(`url = "http://127.0.0.1:${server.port}/v1"\nstart = ["hear-it"]`) });
   await mine.use("mine", await asks(mine, "mine"));
   expect((await mine.state(true)).services[0]!.answers).toBe("yes");
-  expect(await mine.try("mine")).toEqual({ heard: CLIP });
+  // Its form should have times. It has none, so from now on the parts are short.
+  expect(mine.about("mine").times).toBe(true);
+  expect(await mine.try("mine")).toEqual({ heard: CLIP, times: false });
+  expect(mine.about("mine").times).toBe(false);
   await mine.close();
   expect((await fetch(`http://127.0.0.1:${server.port}/v1/models`)).ok).toBe(true);
   expect(existsSync(join(base, "ran.txt"))).toBe(false);
@@ -142,7 +145,7 @@ test("one that was running already is used and left alone, and another program t
   }
   expect(got).toBe(1);
   await mine.trust("mine");
-  expect(await mine.try("mine")).toEqual({ heard: CLIP });
+  expect(await mine.try("mine")).toMatchObject({ heard: CLIP });
   // It says something else about itself now, so the yes is over.
   lists = ["third"];
   expect(await mine.try("mine")).toHaveProperty("other");
@@ -193,7 +196,7 @@ test("outside: a key goes only to its own host, and a limit for the month stops 
   expect([...kept]).toEqual([["hear.example", "secret-key"]]);
   expect(readFileSync(join(process.env.WANDERFUL_HOME!, "services.json"), "utf8")).not.toContain("secret-key");
   expect(JSON.stringify(await mine.state())).not.toContain("secret-key");
-  expect(await mine.try("out")).toEqual({ heard: CLIP });
+  expect(await mine.try("out")).toMatchObject({ heard: CLIP });
   expect(seen).toEqual(["Bearer secret-key"]);
   expect((await mine.state()).services[0]).toMatchObject({ hours: 10, used: 5 / 3600, where: "outside" });
   expect(() => mine.fits("out", 11 * 3600)).toThrow("This needs 11.0 hours, and 10.0 hours are left of the 10 hours");
