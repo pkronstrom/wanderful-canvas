@@ -11,6 +11,7 @@ import { isTable } from "./table.tsx";
 import { bytesOf } from "./api.ts";
 import { useCommands } from "./commands.ts";
 import { MoreButton } from "./menu.tsx";
+import { TallHandle } from "./tall.tsx";
 import { AskButton, useAsking, useDraft } from "./exchange.tsx";
 import { canOpen, Found, isPdf, textRef, WholeText } from "./found.tsx";
 import { videoOf } from "../video.ts";
@@ -355,6 +356,7 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, act
           </form>{modelRow}</div>}
         </>
       )}
+      {open && !plugin && item.kind !== "image" && !isSketch(item) && !isPage(item) && <TallHandle id={id} title={title} layout={layout} />}
       <div className={`rz ${open ? "" : "side"}`} data-size={id} />
     </section>
   );

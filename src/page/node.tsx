@@ -7,6 +7,7 @@ import { Attached, ItemsContext, Private, Pin, useDue } from "./item.tsx";
 import { MoreButton } from "./menu.tsx";
 import { nameOf, statusOf } from "./model.ts";
 import { Icon, Markdown } from "./parts.tsx";
+import { TallHandle, USUAL } from "./tall.tsx";
 
 export const WIDTH = 330;
 export type Blank = { id: string; from?: string; label: string; at?: { x: number; y: number }; items?: string[]; quote?: string; edit?: boolean };
@@ -89,7 +90,7 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
   return (
     <section ref={root}
       className={`node ${open ? "" : "low"} ${active ? "on" : ""} ${lit ? "lit" : ""}`} data-node={id} data-branch={conversation.from ? "" : undefined} tabIndex={-1} aria-label={`${title}. ${status.label}`} aria-current={active || undefined}
-      style={{ left: x, top: y, width: (open ? layout?.w : layout?.lowW) ?? WIDTH, height: open ? layout?.h : layout?.lowH, maxHeight: open && !layout?.h ? 430 : undefined, visibility: hidden ? "hidden" : undefined, ["--bc" as string]: hue }}
+      style={{ left: x, top: y, width: (open ? layout?.w : layout?.lowW) ?? WIDTH, height: open ? layout?.h : layout?.lowH, maxHeight: open && !layout?.h ? USUAL : undefined, visibility: hidden ? "hidden" : undefined, ["--bc" as string]: hue }}
     >
       <header className="hd" data-drag={id} onDoubleClick={() => !renaming && act.openReader(id)}>
         <Icon name={conversation.from ? "branch" : "agent"} />
@@ -128,6 +129,7 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
           </div>
           <Notes conversation={conversation} known />
           {asking && composer()}
+          <TallHandle id={id} title={title} layout={layout} />
           <div className="rz" data-size={id} />
         </>
       ) : (

@@ -177,7 +177,8 @@ export function useAsking(active: boolean) {
   const toggle = (on = !asked) => flushSync(() => setAsked(on));
   return { asked, setAsked, toggle };
 }
-export const AskButton = ({ title, on, toggle }: { title: string; on: boolean; toggle: () => void }) => (
+/** Only for fingers: with a mouse, choosing the box is enough. */
+export const AskButton = ({ title, on, toggle }: { title: string; on: boolean; toggle: () => void }) => TOUCH && (
   <button className={`ib ask ${on ? "act" : ""}`} onClick={toggle} aria-expanded={on} aria-label={`Ask in ${title}`} title="Ask"><Icon name="chat" /></button>
 );
 

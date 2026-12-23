@@ -26,8 +26,9 @@ const pageOf = ({ id, version }: PluginInfo) => {
 export const forgetPages = () => pages.clear();
 
 const COLOURS = ["sea", "ink", "mut", "line", "hair", "paper", "soft", "deep", "fill", "on", "mag", "grid"];
-const lookOf = () => {
-  const style = getComputedStyle(document.documentElement);
+/** The colours are those of the place where it stands: a theme may give boxes others than the page. */
+const lookOf = (at: Element) => {
+  const style = getComputedStyle(at);
   return { dark: document.documentElement.hasAttribute("data-dark"), font: getComputedStyle(document.body).fontFamily, text: Number(style.getPropertyValue("--text")) || 1, colours: Object.fromEntries(COLOURS.map((name) => [name, style.getPropertyValue(`--${name}`).trim()])) };
 };
 /** What the plugin says to us. Everything it sends is only data. */
@@ -95,7 +96,7 @@ export function PluginCard({ item, plugin, large, exchanges = [] }: { item: Item
     port.current = channel.port1;
     channel.port1.onmessage = ({ data }) => { if (data && typeof data === "object") latest.current(data as Said); };
     const may = Object.fromEntries(plugin.wants.filter((want) => want.on && want.address).map((want) => [want.name, hostOf(want.address!)]));
-    frame.current!.contentWindow!.postMessage({ type: "init", large: !!large, title: item.title, text: keeper.text, rev: keeper.rev, view: localStorage.getItem(`view:${item.id}`) ?? "", may, look: lookOf(), proposal: isNew ? proposal : undefined }, "*", [channel.port2]);
+    frame.current!.contentWindow!.postMessage({ type: "init", large: !!large, title: item.title, text: keeper.text, rev: keeper.rev, view: localStorage.getItem(`view:${item.id}`) ?? "", may, look: lookOf(frame.current!), proposal: isNew ? proposal : undefined }, "*", [channel.port2]);
   };
   useEffect(() => {
     const ready = (event: MessageEvent) => { if (event.source && event.source === frame.current?.contentWindow && event.data === "ready") start(); };
