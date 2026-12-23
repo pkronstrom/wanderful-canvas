@@ -140,6 +140,8 @@ function Group({ marks, numbers, node, z, rect, tick, zoom, open }: { marks: Mar
       x: (surface.x - surface.view.left) / z, y: (surface.y - surface.view.top) / z, unit: surface.unit / z,
       moved: Object.fromEntries(marks.flatMap(({ id, look }) => { const down = movedBy(look, surface); return down === undefined ? [] : [[id, down]]; })),
     };
+    // Before a canvas or a picture has its size there is no place yet. It is looked for again when it has.
+    if (![next.x, next.y, next.unit].every(Number.isFinite)) return setAt(undefined);
     const flat = (one: typeof at) => JSON.stringify(one, (_, value) => (typeof value === "number" ? Math.round(value * 100) / 100 : value));
     setAt((old) => (flat(old) === flat(next) ? old : next));
   }, [marks, node, rect?.w, rect?.h, tick, loaded, zoom]);

@@ -399,6 +399,8 @@ html:has(.settings[open]){overflow:hidden}.settings{margin:auto;padding:0;width:
   & .ns{order:0;flex:none;padding:0 6px;border-radius:3px;background:var(--card)}
 }
 .bare .med .ns.quiet{opacity:var(--show)}
+/* Where a branch comes from and goes to is a line in words, so it shows when the lines do. Its place stays free, so nothing shifts. */
+.bare .node .chip.br{opacity:var(--show)}
 /* A big picture can lie under everything, so the lines get an edge and the tools a ground in the colour of the canvas. */
 .bare .edges g{filter:drop-shadow(0 0 .7px var(--sea))}.bare .tools{background:color-mix(in srgb,var(--sea) 94%,transparent)}
 /* Over other boxes, but under what was put in front. */
