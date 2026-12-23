@@ -103,15 +103,26 @@ export type Item = {
 /** Bytes of a file that a plugin can change. */
 export const MAX_DATA = 1_500_000;
 
+/** Something that a plugin asks for: an `address`, or a `program` on this computer. */
+export type PluginWant = {
+  name: string; why: string; learns: string; address?: string; needsKey: boolean; hasKey: boolean; on: boolean;
+  /** `line`: the words it runs with. `found`: where it is, when it is installed. */
+  program?: { name: string; line: string; found?: string };
+};
 /** An installed plugin, as the settings show it and the page uses it. */
 export type PluginInfo = {
-  id: string; name: string; version: string; description: string; enabled: boolean;
+  id: string; name: string; version: string; description: string; readme: string; enabled: boolean;
+  /** Where it attaches, in words. */
+  does: string[];
   /** Ends of file names. */
   opens: string[];
   /** For making a new file of its kind. */
   create?: { label: string; name: string; text: string };
-  wants: { name: string; why: string; learns: string; address?: string; needsKey: boolean; hasKey: boolean; on: boolean }[];
+  wants: PluginWant[];
 };
+/** One that can be installed, or that is newer than the installed one. `before`: the version that is installed. `news`: what is different in what it may ask for. */
+export type PluginOffer = { id: string; name: string; version: string; description: string; readme: string; does: string[]; asks: string[]; installed: boolean; before?: string; news: string[] };
+export type PluginShelf = { folder: string; offers: PluginOffer[]; broken: { id: string; why: string; installed: boolean }[] };
 
 /**
  * A folder with instructions for one kind of work, as the settings and the list behind "/" show it. `from`: this project, or the

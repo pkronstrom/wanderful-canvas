@@ -8,9 +8,11 @@ import { UserError } from "./errors.ts";
 import { Plugins } from "./plugins.ts";
 import { COMMANDS, scratch, USAGE } from "./scratch.ts";
 import { READ, readOne } from "./parse.ts";
+import { SEALED, sealed } from "./sealed/child.ts";
 
 const args = process.argv.slice(2);
 if (args[0] === READ) await readOne();
+if (args[0] === SEALED) await sealed();
 if (args.includes("--help") || args.includes("-h")) {
   console.log(`Usage: wanderful [folder] [--no-open]\n\nOpens the start page, or a folder as a project. \`wanderful .\` opens the current folder.\n\n${USAGE}\n\nPlugins:\n  wanderful plugin list\n  wanderful plugin add <folder>    Copies it. It stays off until you allow it in Settings\n  wanderful plugin remove <id>     What it made stays on your canvases`);
   process.exit(0);

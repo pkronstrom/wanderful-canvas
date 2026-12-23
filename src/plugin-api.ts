@@ -1,0 +1,88 @@
+/**
+ * What a plugin and Wanderful say to each other. Plugins import only the types from here, when they are built:
+ *   import type { Init } from "../../../src/plugin-api.ts";
+ * The seams, and what a plugin may ask for, are all in this file. `src/manifest.ts` checks what a plugin.json really says.
+ */
+
+/** plugin.json. All paths are inside the folder of the plugin. */
+export type Manifest = {
+  api: 2;
+  /** Small letters, digits and `-`, and also the name of the folder. */
+  id: string;
+  name: string;
+  version: string;
+  description: string;
+  /** Where it attaches: each seam at most once. */
+  attaches: Attach[];
+  /** What it asks the user for. Each is off until the user allows it. */
+  wants?: Record<string, Want>;
+};
+
+export type Attach = FileView | LinkRead;
+
+/** Shows and changes a kind of file, in a sealed frame on the page. */
+export type FileView = {
+  to: "file.view";
+  /** One script with everything in it. */
+  run: string;
+  style?: string;
+  /** Ends of file names, such as ".geojson". */
+  for: string[];
+  /** An entry in the menu for a new file. */
+  new?: { label: string; name: string; text: string };
+};
+
+/** Gives the text behind a link, in a sealed process on the server. The script's default export is a `LinkReader`. */
+export type LinkRead = {
+  to: "link.read";
+  run: string;
+  /** Names of sites, such as "youtube.com". Those below it, such as "www.youtube.com", are meant too. */
+  for: string[];
+};
+
+/** `why` and `learns` are shown to the user. */
+export type Want = WebWant | ProgramWant;
+/**
+ * One address with {gaps}. The plugin fills them, and only Wanderful fills {key}. `true`: the user gives the address.
+ * `every`: least time between two requests, in milliseconds.
+ */
+export type WebWant = { web: string | true; why: string; learns: string; every?: number };
+/**
+ * One program that is installed on this computer, with fixed words, and only for `link.read`. A {gap} is filled by the plugin with letters,
+ * digits, `_`, `.` and `-`. {address} is the link that is being read, and only Wanderful fills it.
+ */
+export type ProgramWant = { program: string; words: string[]; why: string; learns: string };
+
+// ---- link.read
+
+export type LinkReader = (link: {
+  address: string;
+  /** Names from `wants` that the user allowed. */
+  may: string[];
+  /** Asks for one of them. Fails with words for the user. */
+  ask(what: string, values?: Record<string, string>): Promise<Answer>;
+}) => Promise<LinkText | undefined>;
+/** `text` is Markdown. Without an answer, Wanderful reads the link as if the plugin were not there. So it does after an error, which is shown in the box. */
+export type LinkText = { title: string; text: string };
+
+/** What a want gives: data or a picture from the web, or what a program printed and the text files that it wrote where it was started. */
+export type Answer = WebAnswer | ProgramAnswer;
+export type WebAnswer = { json: unknown } | { mime: string; data: string };
+export type ProgramAnswer = { printed: string; files: { name: string; text: string }[] };
+
+// ---- file.view: messages through the port that comes with `init`
+
+export type Look = { dark: boolean; font: string; text: number; colours: Record<string, string> };
+export type Proposal = { id: string; text: string };
+/** `large`: open in full, and can be changed. `may`: what is allowed, with the name of each service. `view`: what `state` kept. */
+export type Init = { type: "init"; large: boolean; title: string; text: string; rev: number; view: string; may: Record<string, string>; look: Look; proposal?: Proposal };
+/** What the plugin hears after that. */
+export type Heard = { type: "data"; text: string; rev: number } | { type: "proposal"; proposal: Proposal } | { type: "answer"; id: number; answer?: WebAnswer; error?: string };
+/** What the plugin says. */
+export type Said =
+  /** `rev`: which content it was made on, from `init` or `data`. */
+  | { type: "save"; text: string; rev: number }
+  | { type: "state"; text: string }
+  | { type: "selection"; label: string; text: string }
+  | { type: "done"; proposal: string }
+  | { type: "ask"; id: number; what: string; values: Record<string, unknown> };

@@ -156,6 +156,8 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
     if (area === "plugins") {
       if (!id) return plugins.list();
       if (id === "add" && method === "POST") return plugins.add(resolve(text(body, "folder").trim().replace(/^~(?=\/)/, homedir())));
+      if (id === "shelf" && !what && method === "GET") return plugins.shelf();
+      if (what === "install" && method === "POST") return plugins.install(id);
       if (what === "page" && method === "GET") return { html: plugins.page(id) };
       if (what === "ask" && item && method === "POST") return plugins.ask(id, item, (body.values ?? {}) as Body);
       if (what === "remove" && method === "POST") return plugins.remove(id), plugins.list();

@@ -1,8 +1,6 @@
 import L from "leaflet";
+import type { Heard, Init, WebAnswer } from "../../../src/plugin-api.ts";
 import { hitsOf, isPoint, kmText, newId, type Place, placeOf, type Plan, type Proposal, readPlan, readProposal, readSpot, stepsOf, suggest, totalOf, wayOf, withOrder, without, withPlace, wordsFor, writePlan } from "./plan.ts";
-
-type Init = { type: "init"; large: boolean; title: string; text: string; rev: number; view: string; may: Record<string, string>; look: { dark: boolean; font: string; text: number; colours: Record<string, string> }; proposal?: { id: string; text: string } };
-type Heard = Init | { type: "data"; text: string; rev: number } | { type: "proposal"; proposal: { id: string; text: string } } | { type: "answer"; id: number; answer?: { json?: unknown; mime?: string; data?: string }; error?: string };
 
 /** Makes an element. Words go in as text, never as HTML: names come from searches, files and agents. */
 function el<K extends keyof HTMLElementTagNameMap>(name: K, more: Partial<Omit<HTMLElementTagNameMap[K], "style">> & Record<string, unknown> = {}, ...inside: (Node | string | false | undefined)[]): HTMLElementTagNameMap[K] {
@@ -12,11 +10,12 @@ function el<K extends keyof HTMLElementTagNameMap>(name: K, more: Partial<Omit<H
   return made;
 }
 
+type Got = { json?: unknown; mime?: string; data?: string };
 let port: MessagePort;
 let asks = 0;
-const waiting = new Map<number, { done: (answer: { json?: unknown; mime?: string; data?: string }) => void; fail: (error: Error) => void }>();
+const waiting = new Map<number, { done: (answer: Got) => void; fail: (error: Error) => void }>();
 const ask = (what: string, values: Record<string, unknown>) =>
-  new Promise<{ json?: unknown; mime?: string; data?: string }>((done, fail) => {
+  new Promise<Got>((done, fail) => {
     waiting.set(++asks, { done, fail });
     port.postMessage({ type: "ask", id: asks, what, values });
   });
@@ -30,7 +29,7 @@ addEventListener("message", (event) => {
       const one = waiting.get(data.id);
       waiting.delete(data.id);
       if (data.error !== undefined) one?.fail(new Error(data.error));
-      else one?.done(data.answer!);
+      else one?.done(data.answer as WebAnswer);
     } else if (data.type === "data") card.data(data.text, data.rev);
     else if (data.type === "proposal") card.propose(data.proposal);
   };

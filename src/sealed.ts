@@ -1,0 +1,109 @@
+import { existsSync, realpathSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { UserError } from "./errors.ts";
+import type { Answer, LinkText } from "./plugin-api.ts";
+import { type FromSealed, SEALED, type Start, type ToSealed } from "./sealed/child.ts";
+
+const TOOL = "/usr/bin/sandbox-exec";
+/** What a sealed script may use. `seconds` includes the programs that it waits for. */
+export const SEAL = { seconds: 150, memory: 500_000_000, said: 4_000_000, asks: 20 };
+let running = 0;
+const waiting: (() => void)[] = [];
+
+const list = (paths: string[]) => paths.map((path) => `(literal ${JSON.stringify(path)})`).join(" ");
+/** Everything is closed: files, web, other programs. Only what Bun itself needs to start can be read. */
+function profile(program: string, source?: string): string {
+  const above: string[] = [];
+  if (source) for (let at = dirname(dirname(source)); at !== "/"; at = dirname(at)) above.push(at);
+  return [
+    "(version 1)",
+    "(deny default)",
+    `(allow process-exec ${list([program])})`,
+    "(allow signal (target self))",
+    "(allow sysctl-read)",
+    ...(above.length ? [`(allow file-read-metadata ${list(above)})`] : []),
+    `(allow file-read* (subpath "/usr/lib") (subpath "/System/Library") (subpath "/System/Volumes/Preboot/Cryptexes") ${list(["/", "/dev/null", "/dev/random", "/dev/urandom", program, ...(source ? [source, dirname(source)] : [])])})`,
+  ].join("\n");
+}
+
+/** Whether this computer can seal a script. Elsewhere none runs. */
+export const canSeal = () => process.platform === "darwin" && existsSync(TOOL);
+
+/** Runs the script of a plugin for one link, in a process of its own that reaches nothing. What it needs, it asks for with `answer`. */
+export async function runSealed(start: Start, answer: (what: string, values: Record<string, unknown>) => Promise<Answer>): Promise<LinkText | undefined> {
+  if (!canSeal()) throw new UserError("Plugins that read links work only on a Mac for now.");
+  if (running >= 2) await new Promise<void>((go) => waiting.push(go));
+  else running++;
+  try {
+    return await run(start, answer);
+  } finally {
+    const next = waiting.shift();
+    if (next) next();
+    else running--;
+  }
+}
+
+async function run(start: Start, answer: (what: string, values: Record<string, unknown>) => Promise<Answer>): Promise<LinkText | undefined> {
+  const program = realpathSync(process.execPath);
+  const source = import.meta.dir.startsWith("/$bunfs") ? undefined : realpathSync(join(import.meta.dir, "sealed/child.ts"));
+  const child = Bun.spawn([TOOL, "-p", profile(program, source), program, source ?? SEALED], { stdin: "pipe", stdout: "pipe", stderr: "ignore", env: {}, cwd: "/", timeout: SEAL.seconds * 1000, killSignal: "SIGKILL" });
+  const stop = () => child.kill("SIGKILL");
+  process.on("exit", stop);
+  const watch = setInterval(async () => {
+    const used = Number(await new Response(Bun.spawn(["/bin/ps", "-o", "rss=", "-p", String(child.pid)], { stdout: "pipe", stderr: "ignore" }).stdout).text()) * 1024;
+    if (used > SEAL.memory) stop();
+  }, 200);
+  const tell = (line: Start | ToSealed) => {
+    // It may be gone by now.
+    try {
+      child.stdin.write(`${JSON.stringify(line)}\n`);
+      void Promise.resolve(child.stdin.flush()).catch(() => {});
+    } catch {}
+  };
+  let asks = 0;
+  /** `done`: nothing more comes. */
+  const hear = (line: FromSealed): { done: LinkText | undefined } | undefined => {
+    if ("ask" in line) {
+      const { ask, what, values } = line;
+      if (++asks > SEAL.asks) throw new UserError("It asked for too much.");
+      answer(String(what), typeof values === "object" && values ? values : {}).then((got) => tell({ answer: ask, got }), (error) => tell({ answer: ask, error: error instanceof UserError ? error.message : "This did not work." }));
+      return undefined;
+    }
+    if ("problem" in line) throw new UserError(String(line.problem).replace(/\s+/g, " ").slice(0, 300) || "It did not work.");
+    if (!("done" in line)) return { done: undefined };
+    const { title, text } = (line.done ?? {}) as Partial<LinkText>;
+    if (typeof title !== "string" || typeof text !== "string" || !text.trim()) throw new UserError("It gave no text.");
+    return { done: { title, text } };
+  };
+  try {
+    tell(start);
+    for await (const line of linesOf(child.stdout)) {
+      const end = hear(line);
+      if (end) return end.done;
+    }
+    throw new UserError("It stopped before it was done. It may have taken too long.");
+  } finally {
+    clearInterval(watch);
+    process.off("exit", stop);
+    stop();
+  }
+}
+
+async function* linesOf(stream: ReadableStream<Uint8Array>): AsyncGenerator<FromSealed> {
+  const words = new TextDecoder();
+  let rest = "", size = 0;
+  for await (const part of stream) {
+    size += part.length;
+    if (size > SEAL.said) throw new UserError("It said too much.");
+    const lines = (rest + words.decode(part, { stream: true })).split("\n");
+    rest = lines.pop()!;
+    for (const line of lines) {
+      let said: unknown;
+      try {
+        said = JSON.parse(line);
+      } catch {}
+      if (typeof said !== "object" || said === null) throw new UserError("It said something that could not be read.");
+      yield said as FromSealed;
+    }
+  }
+}

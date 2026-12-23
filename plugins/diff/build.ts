@@ -1,0 +1,10 @@
+// Makes dist/, which is in git: what is there is what gets installed. `bun test` says when it is older than src/.
+import { join } from "node:path";
+
+const here = import.meta.dir;
+export async function files(): Promise<Record<string, string>> {
+  const built = await Bun.build({ entrypoints: [join(here, "src/main.ts")], target: "browser", format: "iife" });
+  if (!built.success) throw new AggregateError(built.logs);
+  return { "dist/view.js": await built.outputs[0]!.text(), "dist/view.css": await Bun.file(join(here, "src/main.css")).text() };
+}
+if (import.meta.main) for (const [name, text] of Object.entries(await files())) await Bun.write(join(here, name), text);
