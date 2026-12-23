@@ -125,7 +125,7 @@ export function ProjectView({ id }: { id: string }) {
   const visible = state?.conversations.filter((item) => !item.removed) ?? [];
   const items = useMemo(() => new Map(state?.items.map((item) => [item.id, item])), [state?.items]);
   const connected = state?.items.filter((item) => !item.removed && item.attached.length) ?? [];
-  const waiting = [...new Set(connected.flatMap((item) => item.attached))].map((one) => [one, dueOf(connected.filter((item) => item.attached.includes(one)), one, state!.conversations, state!.exchanges)] as const);
+  const waiting = [...new Set(connected.flatMap((item) => item.attached))].map((one) => [one, dueOf(connected.filter((item) => item.attached.includes(one)), one, state!.conversations, state!.exchanges, () => true)] as const);
   for (const { id: one } of state?.items.some((item) => item.madeBy) ? visible : []) {
     const news = newsOf(state!.items, one, state!.conversations, state!.exchanges);
     const has = waiting.find(([id]) => id === one);

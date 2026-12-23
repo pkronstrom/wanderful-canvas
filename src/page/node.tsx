@@ -81,7 +81,7 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
   };
   const busy = status.kind === "working" || status.kind === "asking";
   const { asked, setAsked, toggle } = useAsking(active);
-  const waits = useDue(id).length > 0;
+  const waits = useDue(id).some((one) => !one.had);
   const [draft] = useDraft(id);
   /** The question row shows without a tap only when it holds something: words, what goes along, or Stop. */
   const needed = (!viewing && active && (waits || !exchanges.length || !!draft || !!localStorage.getItem(`draft:${id}`))) || ((open || active) && busy);

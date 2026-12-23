@@ -383,19 +383,20 @@ function charsOf(item: Item): number {
 const cost = (chars: number) => `about ${Math.max(100, Math.round(Math.min(chars, MAX_SENT) / 400) * 100).toLocaleString("en-US")} tokens`;
 
 /** What an agent gets of a box by itself, in a word or two and in a sentence. `all`: what "All of it" gives, for a text. */
-export function givesOf(item: Item, changed = false): { say: string; more: string; all?: string; /** There is nothing to leave out. */ least?: boolean } {
+export function givesOf(item: Item, changed = false, had = false): { say: string; more: string; all?: string; /** There is nothing to leave out. */ least?: boolean } {
   if (item.kind === "image") return item.gives === "name" ? { say: "only the name", more: "This picture is too big for agents", least: true } : { say: "picture", more: "The agent sees the picture" };
   if (item.kind === "link" && !item.file) return item.reading && !item.reading.problem ? { say: "reading…", more: "The text of the page goes along once it is here" } : { say: "only the address", more: "The page was not read", least: true };
   if (item.kind === "file" && (item.gives === "name" || (isPdf(item) && !item.small))) return item.reading && !item.reading.problem ? { say: "reading…", more: "Its text goes along once it is here" } : { say: "only the name", more: "Its content cannot be read", least: true };
   const chars = charsOf(item);
   const all = `${chars > MAX_SENT ? `the first ${MAX_SENT.toLocaleString("en-US")} characters, ` : ""}${cost(chars)}`;
+  if (had) return { say: "had a preview", more: "The agent has a preview of it and opens what it needs. Nothing more goes along", all };
   if (changed) return { say: "what changed", more: "The agent has an earlier version. It gets the changed lines, or as much as of a new box when much is different", all };
   return chars > SHORT ? { say: "preview", more: "The agent gets the start and the names of the sections, and opens what it needs", all } : { say: "full text", more: "The agent gets all of it, or a preview when very much goes along", all };
 }
 
 /** Says how much of a box goes along. A click opens the choice. */
-function Gives({ item, amount, changed, choose }: { item: Item; amount?: Amount; changed?: boolean; choose(amount: Amount | undefined): void }) {
-  const { say, more, all } = givesOf(item, changed);
+function Gives({ item, amount, changed, had, choose }: { item: Item; amount?: Amount; changed?: boolean; had?: boolean; choose(amount: Amount | undefined): void }) {
+  const { say, more, all } = givesOf(item, changed, had);
   const now = amount === "name" ? "only the name" : amount === "all" && all ? "all of it" : say;
   const about = amount === "name" ? `Only the name goes along.${item.private || item.kind === "image" ? "" : " The agent can still open it."}` : amount === "all" && all ? `All of it goes along: ${all}.${changed ? " Only the changed lines when the agent has the rest." : ""}` : `${more}.`;
   return (
@@ -403,7 +404,7 @@ function Gives({ item, amount, changed, choose }: { item: Item; amount?: Amount;
       <select aria-label={`How much of ${item.title} goes along`} value={amount === "all" && !all ? "" : (amount ?? "")} onChange={(event) => choose((event.target.value || undefined) as Amount | undefined)}>
         <option value="">By itself ({say})</option>
         {all && <option value="all">All of it ({all})</option>}
-        <option value="name">Only the name</option>
+        {!had && <option value="name">Only the name</option>}
       </select>
     </span>
   );
@@ -411,9 +412,9 @@ function Gives({ item, amount, changed, choose }: { item: Item; amount?: Amount;
 
 /**
  * What goes with the next question, above the field, and how much of it. `fixed`: these go by themselves, because the
- * agent made them. `named`: what the user chose for each, which `choose` changes.
+ * agent made them. `had`: the agent has a preview, and the user may still want all of it to go. `named`: what the user chose for each, which `choose` changes.
  */
-export function Attached({ ids, changed, fixed, named, choose, detach }: { ids: string[]; changed?: ReadonlySet<string>; fixed?: ReadonlySet<string>; named: string[]; choose: (id: string, amount: Amount | undefined) => void; detach: (id: string) => void }) {
+export function Attached({ ids, changed, had, fixed, named, choose, detach }: { ids: string[]; changed?: ReadonlySet<string>; had?: ReadonlySet<string>; fixed?: ReadonlySet<string>; named: string[]; choose: (id: string, amount: Amount | undefined) => void; detach: (id: string) => void }) {
   const items = useItems();
   if (!ids.length) return null;
   return (
@@ -422,11 +423,14 @@ export function Attached({ ids, changed, fixed, named, choose, detach }: { ids: 
         const item = items.get(id);
         if (!item) return null;
         const own = !fixed?.has(id);
-        const amount = own ? amountOf(named, id) : undefined;
-        const { say, more, least } = givesOf(item, changed?.has(id));
+        const before = had?.has(id);
+        const chosen = own ? amountOf(named, id) : undefined;
+        // It has more than the name already.
+        const amount = before && chosen === "name" ? undefined : chosen;
+        const { say, more, least } = givesOf(item, changed?.has(id), before);
         return (
           <span className="ac" key={id}><Icon name={ICON[item.kind]} /><span title={item.title}>{item.title}</span>
-            {own && (amount === "name" || !least) ? <Gives item={item} amount={amount} changed={changed?.has(id)} choose={(next) => choose(id, next)} /> : <small title={more}>{say}</small>}
+            {own && (amount === "name" || !least) ? <Gives item={item} amount={amount} changed={changed?.has(id)} had={before} choose={(next) => choose(id, next)} /> : <small title={more}>{say}</small>}
             {own && <button type="button" className="ib" onClick={() => detach(id)} aria-label={`Disconnect ${item.title}`} title={item.kind === "note" ? "Disconnect this, also from later questions" : "Do not send this"}><Icon name="close" /></button>}</span>
         );
       })}

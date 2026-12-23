@@ -1032,7 +1032,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
   const itemLines: Line[] = items.flatMap((item) => [
     // One line for each conversation it was given to or is connected to: dashed while something waits to be sent.
     ...conversations.flatMap((one) => {
-      const next = item.attached.includes(one.id) && !!due.get(one.id)?.some((waits) => waits.id === item.id);
+      const next = item.attached.includes(one.id) && !!due.get(one.id)?.some((waits) => waits.id === item.id && !waits.had);
       const joined = item.attached.includes(one.id);
       // A note that is not connected any more was disconnected. A file is given once, and that stays true.
       const given = joined || item.kind !== "note" && (item.madeBy ? ownerOf(item.madeBy) : undefined) !== one.id && own.get(one.id)?.some((exchange) => exchange.sent && exchange.used?.some((used) => used.id === item.id));

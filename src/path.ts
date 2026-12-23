@@ -22,8 +22,8 @@ export function lineOf(conversationId: string, conversations: readonly Pick<Conv
 export const pathOf = (conversationId: string, conversations: readonly Pick<ConversationInfo, "id" | "from">[], exchanges: readonly Exchange[]): Exchange[] =>
   lineOf(conversationId, conversations, exchanges).filter((item) => item.sent);
 
-/** What goes with the next question. `changed`: the agent has an earlier version. */
-export type Due = { id: string; changed: boolean };
+/** What goes with the next question. `changed`: the agent has an earlier version. `had`: it has a preview of this one, so nothing goes unless the user wants all of it. */
+export type Due = { id: string; changed: boolean; had?: boolean };
 
 /**
  * Which of these items a conversation has not been given as they are now. A question in the queue counts as given, and so does
@@ -43,7 +43,7 @@ export function dueOf(items: readonly Item[], conversationId: string, conversati
         }
       for (const { id, version, all } of exchange.seen ?? []) if (all) given.set(id, version), previews.delete(id);
     }
-  return items.filter((item) => item.kind !== "note" || given.get(item.id) !== item.version || (previews.has(item.id) && whole?.(item.id))).map(({ id, version }) => ({ id, changed: given.has(id) && given.get(id) !== version }));
+  return items.filter((item) => item.kind !== "note" || given.get(item.id) !== item.version || (previews.has(item.id) && whole?.(item.id))).map(({ id, version }) => ({ id, changed: given.has(id) && given.get(id) !== version, ...(previews.has(id) && given.get(id) === version && { had: true }) }));
 }
 
 /**

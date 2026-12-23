@@ -2,6 +2,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { dueOf } from "../src/path.ts";
 import type { Item } from "../src/shared.ts";
 import { folders, openProject } from "./helpers.ts";
 
@@ -219,7 +220,11 @@ test("a long box goes as a preview, once, and the choice for it says otherwise",
   expect(sent).toContain("12 Chapter 12 (");
   expect(sent).not.toContain("The number of chapter 1 is");
   expect((await ask("LONG And now?", [plan])).end.used).toBeUndefined();
+  // The page still offers all of it, and the canvas does not show it as waiting.
+  const due = () => dueOf([item(plan)], p.id, p.map().conversations, p.map().exchanges, () => true);
+  expect(due()).toEqual([{ id: plan, changed: false, had: true }]);
   const all = await ask("LONG All of it", [plan], [`all:${plan}`]);
+  expect(due()).toEqual([]);
   expect(all.end.used).toMatchObject([{ id: plan, whole: true }]);
   expect(all.sent).toContain("The number of chapter 12 is 77.");
   expect(all.end.seen).toMatchObject([{ id: plan, all: true }]);
