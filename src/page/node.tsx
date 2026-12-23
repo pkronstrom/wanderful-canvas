@@ -12,6 +12,9 @@ import { TallHandle, USUAL, whole } from "./tall.tsx";
 export const WIDTH = 330;
 export type Blank = { id: string; from?: string; label: string; at?: { x: number; y: number }; items?: string[]; quote?: string; edit?: boolean };
 
+/** Whether there is a summary of all that was said. */
+const summed = (summary: ConversationInfo["summary"], last?: Exchange) => !!summary && summary.upTo === last?.id;
+
 /** What a collapsed box shows: the newest question and how its answer starts, formatted. Only to look at, so it can be dragged anywhere. */
 const Glimpse = memo(function Glimpse({ last, title, summary }: { last?: Exchange; title: string; summary?: ConversationInfo["summary"] }) {
   const answer = last?.parts.findLast((part) => part.type === "text" && part.text.trim());
@@ -20,7 +23,7 @@ const Glimpse = memo(function Glimpse({ last, title, summary }: { last?: Exchang
   const start = text.length > 3000 ? text.slice(0, Math.max(text.lastIndexOf("\n", 3000), 0) || 3000) : text;
   // An unnamed conversation is called after its first question.
   const repeats = last?.question.replace(/\s+/g, " ").trim().startsWith(title.replace(/…$/, "").trim());
-  if (summary && summary.upTo === last?.id) return <div className="sum" inert><Markdown text={summary.text} /></div>;
+  if (summed(summary, last)) return <div className="sum" inert><Markdown text={summary!.text} /></div>;
   return (
     <div className="look" inert>
       {last && !repeats && <p className="q">{last.question}</p>}
@@ -86,12 +89,14 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
     // The attachments and field float together, outside the measured box.
     return hiddenTheme ? <div className="qa">{field}</div> : field;
   };
+  // A summary is short, so a collapsed box is as high as all of it, also one that was given a height before.
+  const lowH = summed(conversation.summary, exchanges.at(-1)) ? undefined : layout?.lowH;
   const expand = () => (viewing ? act.openReader(id) : act.arrange([{ ...layout, id, open: true }]));
   const statusLine = <span className={`ns ${status.kind}`}>{status.kind === "working" && <i className="spin" />}{status.label}</span>;
   return (
     <section ref={root}
       className={`node ${open ? "" : "low"} ${active ? "on" : ""} ${lit ? "lit" : ""}`} data-node={id} data-branch={conversation.from ? "" : undefined} tabIndex={-1} aria-label={`${title}. ${status.label}`} aria-current={active || undefined}
-      style={{ left: x, top: y, width: (open ? layout?.w : layout?.lowW) ?? WIDTH, height: open ? layout?.h : layout?.lowH, maxHeight: open && !layout?.h ? USUAL : undefined, visibility: hidden ? "hidden" : undefined, ["--bc" as string]: hue }}
+      style={{ left: x, top: y, width: (open ? layout?.w : layout?.lowW) ?? WIDTH, height: open ? layout?.h : lowH, maxHeight: open && !layout?.h ? USUAL : undefined, visibility: hidden ? "hidden" : undefined, ["--bc" as string]: hue }}
     >
       <header className="hd" data-drag={id} onDoubleClick={() => !renaming && act.openReader(id)}>
         <Icon name={conversation.from ? "branch" : "agent"} />
@@ -136,9 +141,9 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
         </>
       ) : (
         <>
-          <div className={`med ${layout?.lowH ? "sized" : ""}`} data-drag={id} onDoubleClick={expand}><Glimpse last={exchanges.at(-1)} title={title} summary={conversation.summary} />{(hiddenTheme || !asking || busy) && <>{statusLine}{conversation.mode !== "ask" && <span className="ns may" title={MODE_SAYS[conversation.mode]}> · {conversation.mode}</span>}</>}</div>
+          <div className={`med ${lowH ? "sized" : ""}`} data-drag={id} onDoubleClick={expand}><Glimpse last={exchanges.at(-1)} title={title} summary={conversation.summary} />{(hiddenTheme || !asking || busy) && <>{statusLine}{conversation.mode !== "ask" && <span className="ns may" title={MODE_SAYS[conversation.mode]}> · {conversation.mode}</span>}</>}</div>
           {asking && composer(expand)}
-          <div className="rz" data-size={id} />
+          <div className={`rz ${summed(conversation.summary, exchanges.at(-1)) ? "side" : ""}`} data-size={id} />
         </>
       )}
     </section>

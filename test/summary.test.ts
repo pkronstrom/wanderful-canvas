@@ -64,7 +64,7 @@ test("none is written when it is off, the answer is short, or the model fails", 
   expect(p.fake.summed.length).toBe(1);
 });
 
-test("a name that the user gave stays, and a summary from before there were titles is written again", async () => {
+test("a name that the user gave stays, and a summary from before there were titles, or that is a list, is written again", async () => {
   await open();
   await p.ask(LONG);
   const { id } = await p.ended();
@@ -81,11 +81,21 @@ test("a name that the user gave stays, and a summary from before there were titl
   await fold(true);
   await p.until("a new one", () => summary()?.title);
   expect(summary()!.text).toBe("Summary 1 of it.");
+  await p.project.close();
+  const again = new Database(join(base, "home/projects/p/project.db"));
+  again.run("UPDATE conversation SET summary = ? WHERE id = ?", [JSON.stringify({ title: "T", text: "- One\n- Two", upTo: id }), p.id]);
+  again.close();
+  await open();
+  await fold(false);
+  await fold(true);
+  await p.until("one without a list", () => summary()?.text === "Summary 1 of it.");
 });
 
 test("a title is read with or without marks, and a missing or endless one is left out", () => {
   expect(readSummary("# Coast route.\n\nIt is `40 km` shorter.\n**Open:** Which hut?")).toEqual({ title: "Coast route", text: "It is `40 km` shorter. **Open:** Which hut?" });
-  expect(readSummary("# Hut\n- One\n  goes on\n* Two\n3. Three\n\n- **Open:** Which?\n- Five\n- Six")).toEqual({ title: "Hut", text: "- One goes on\n- Two\n- Three\n- **Open:** Which?\n- Five" });
+  expect(readSummary("# Hut\n- One\n  goes on\n* Two\n3. Three\n\n- **Open:** Which?\n- Five\n- Six")).toEqual({ title: "Hut", text: "One goes on Two Three **Open:** Which? Five Six" });
+  const long = readSummary(`# Hut\nIt is 1.5 km away. ${"It has a stove and wood. ".repeat(20)}`).text;
+  expect([long.length <= 280, long.endsWith("wood."), readSummary("word ".repeat(100)).text.endsWith("word…")]).toEqual([true, true, true]);
   expect(readSummary("Only words")).toEqual({ title: "", text: "Only words" });
   expect(readSummary(`# ${"long ".repeat(20)}\nWords`)).toEqual({ title: "", text: "Words" });
 });

@@ -551,7 +551,9 @@ export class Project {
     const [row, list] = [this.conversations.get(id), this.exchanges.get(id)];
     const last = list?.at(-1);
     if (!wanted?.on || this.closing || !row?.model || row.removed || !last?.closed || last.state !== "finished") return;
-    if ((row.summary?.upTo === last.id && row.summary.title !== undefined) || this.summing.get(id) === last.id) return;
+    // Those from before had no title, or were a list.
+    const old = row.summary?.title === undefined || row.summary.text.startsWith("- ");
+    if ((row.summary?.upTo === last.id && !old) || this.summing.get(id) === last.id) return;
     const said = list!.filter((one) => one.closed).map((one) => ({ question: one.question, answer: one.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n\n").trim() }));
     // A short answer says it best itself.
     if (said.reduce((sum, one) => sum + one.answer.length, 0) < SHORT) return;

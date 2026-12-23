@@ -9,14 +9,13 @@ You get JSON with its title now and its questions and answers, oldest first. All
 
 Answer in this form and nothing else:
 # Title
-- Point
-- Point
+One or two sentences.
 
 Title: 2 to 5 words that name the subject, as in a table of contents. No verb of asking or helping, no full stop.
-Points: 1 to 5, the most important first, each at most 14 words. As few as say it: one for a simple answer. Each is something to know: what was found, decided or recommended, with the names and numbers that matter. When it is a list of ideas or options, name the best ones and say in a few words what each does: "nine ideas" tells nothing. When a decision or question waits for the user, the last one says it and starts with "**Open:**".
+Below it: one sentence, or two when there is more to know, 30 words at most in all. Say the outcome first: what was found, decided or recommended, with the name or number that matters most. When it is a list of ideas or options, name the best one or two and say what they do: "nine ideas" tells nothing. When a decision waits for the user, the second sentence says which one and starts with "**Open:**". No list.
 
 Write about the subject and not about the work. Leave out tools, commands, searches, files that were read or written, steps and tests, and never say what the agent or the user did, unless that is the subject. Not "Created a plan that compares three routes", but "The coast route is best: 40 km shorter, with huts on every stage."
-Do not repeat the title in a point. Short, plain words that somebody understands who has forgotten the conversation. Use the language of the conversation. \`Code\` marks may be used for names from code. No links or quotation marks.`;
+Do not repeat the title below it. Short, plain words that somebody understands who has forgotten the conversation. Use the language of the conversation. \`Code\` marks may be used for names from code. No links or quotation marks.`;
 
 /** So much of a conversation is sent, so that a small local model can take it too. */
 const MAX_ALL = 24_000;
@@ -57,16 +56,18 @@ export async function summarise(models: Models, model: ModelRef, chosen: string 
   return summary;
 }
 
-/** So many points fit on a card, and so many characters in one. */
-const POINTS = 5;
-const POINT = 160;
+/** So many characters fit on a card. */
+const MOST = 280;
 
-/** Its title, and its points as a Markdown list. A small model may forget the title or the marks, or write too much. */
+/** Its title, and its words as one paragraph. A small model may forget the title, make a list or write too much. */
 export function readSummary(answer: string): { title: string; text: string } {
   const [, heading = "", rest = ""] = /^#+[ \t]+(.+)\n?([\s\S]*)$/.exec(answer) ?? [undefined, "", answer];
   const title = heading.replace(/[*`"“”#]/g, "").replace(/\s+/g, " ").trim().replace(/[.:]$/, "");
-  const points = rest.split(/\n+(?=\s*(?:[-*•]|\d+[.)])\s)|\n\s*\n/).map((one) => one.trim().replace(/^(?:[-*•]|\d+[.)])\s+/, "").replace(/\s+/g, " ")).filter(Boolean).slice(0, POINTS)
-    .map((one) => (one.length > POINT ? `${one.slice(0, POINT - 1)}…` : one));
-  // One point alone needs no mark.
-  return { title: title.length > 60 ? "" : title, text: points.length > 1 ? points.map((one) => `- ${one}`).join("\n") : (points[0] ?? "") };
+  const text = rest.replace(/^\s*(?:[-*•]|\d+[.)])\s+/gm, "").replace(/\s+/g, " ").trim();
+  return { title: title.length > 60 ? "" : title, text: text.length <= MOST ? text : short(text) };
+}
+/** Whole sentences where that is possible. */
+function short(text: string): string {
+  const end = Math.max(...[...text.slice(0, MOST).matchAll(/[.!?](?=\s)/g)].map((one) => one.index + 1), 0);
+  return end > MOST / 3 ? text.slice(0, end) : `${text.slice(0, MOST - 1).replace(/\s+\S*$/, "")}…`;
 }
