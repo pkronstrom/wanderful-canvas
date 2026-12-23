@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ConversationInfo, Exchange, LiveEvent, MapState, Part, Place, Helpers } from "../src/shared.ts";
 import { Project } from "../src/runs.ts";
+import type { Skills } from "../src/skills.ts";
 import { fakeModels } from "./fake.ts";
 import { UserError } from "../src/errors.ts";
 
@@ -23,11 +24,11 @@ export function folders() {
 }
 
 /** A project with the fake model, and what the page would show. */
-export async function openProject(base: string, speed?: number, onFailed?: () => void, place: Place = "contained", summaries?: Helpers) {
+export async function openProject(base: string, speed?: number, onFailed?: () => void, place: Place = "contained", summaries?: Helpers, skills?: Skills) {
   const fake = fakeModels(speed);
   const problems: string[] = [];
   const info = { id: "p", name: "project", path: join(base, "project"), openedAt: 0, place };
-  const project = await Project.open(info, join(base, "home/projects/p"), fake.models, (message) => problems.push(message), onFailed, async () => summaries);
+  const project = await Project.open(info, join(base, "home/projects/p"), fake.models, (message) => problems.push(message), onFailed, async () => summaries, skills);
   const id = await project.conversation(fake.model);
   let map!: MapState;
   const put = <T extends { id: string }>(list: T[], item: T) => {

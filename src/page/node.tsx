@@ -7,6 +7,7 @@ import { Attached, ItemsContext, Private, Pin, useDue } from "./item.tsx";
 import { MoreButton, RemoveButton } from "./menu.tsx";
 import { nameOf, statusOf } from "./model.ts";
 import { Icon, Markdown } from "./parts.tsx";
+import { useSlash } from "./skills.tsx";
 import { TallHandle, USUAL, whole } from "./tall.tsx";
 
 export const WIDTH = 330;
@@ -157,7 +158,7 @@ export function Notes({ conversation, known }: { conversation: ConversationInfo;
   if (useViewing()) return null;
   return (
     <>
-      {conversation.instructionsChanged && <div className="note"><span>The project's instruction file has changed since this conversation started.</span><button className="chip" onClick={() => act.useNewInstructions(conversation.id)}>Use the new one</button></div>}
+      {conversation.instructionsChanged && <div className="note"><span>The project's instruction file or its skills have changed since this conversation started.</span><button className="chip" onClick={() => act.useNewInstructions(conversation.id)}>Use what is there now</button></div>}
       {!known && conversation.mode !== "ask" && <div className="note calm"><span>{MODE_SAYS[conversation.mode]}</span><button className="chip" onClick={() => act.setMode(conversation.id, "ask")}>Ask me again</button></div>}
     </>
   );
@@ -193,13 +194,16 @@ function useBlank({ blank, x, y, drop }: BlankParts, sent?: () => void) {
 }
 
 function BlankForm({ of: { text, setText, sending, send, row }, field, onEscape }: { of: ReturnType<typeof useBlank>; field: React.RefObject<HTMLTextAreaElement | null>; onEscape: (event: React.KeyboardEvent) => void }) {
+  const slash = useSlash(text, setText, field);
   return (
     <form className="cp bf" onSubmit={(event) => { event.preventDefault(); void send(); }}>
-      <textarea ref={field} rows={2} name="question" aria-label="First question" placeholder="What do you want to explore?" value={text} onChange={(event) => setText(event.target.value)}
+      <textarea ref={field} rows={2} name="question" aria-label="First question" placeholder="What do you want to explore?" value={text} onChange={(event) => setText(event.target.value)} {...slash.field}
         onKeyDown={(event) => {
+          if (slash.keys(event)) return;
           if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); }
           if (event.key === "Escape") onEscape(event);
         }} />
+      {slash.list}
       <div className="bb">{row || <span className="fm" />}<button className="go" aria-label="Send" title="Send" disabled={!text.trim() || sending}><Icon name="send" /></button></div>
     </form>
   );

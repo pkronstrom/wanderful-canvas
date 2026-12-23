@@ -6,7 +6,8 @@ import { inGit } from "./canvas/folder.ts";
 import { fileName, freeName } from "./canvas/names.ts";
 import type { Models } from "./engine/models.ts";
 import { Project, UserError } from "./runs.ts";
-import type { Choice, ModelRef, Place, ProjectInfo, ProjectListItem, Helpers } from "./shared.ts";
+import type { Choice, ModelRef, Place, ProjectInfo, ProjectListItem, Helpers, SkillsState, UsedSkill } from "./shared.ts";
+import { Skills } from "./skills.ts";
 import type { AppDb } from "./store/app-db.ts";
 import { appDir, canvasesDir } from "./store/paths.ts";
 import { isInside, realPath } from "./tools/rules.ts";
@@ -29,7 +30,26 @@ export class Projects {
   private open = new Map<string, Promise<Project>>();
   private ready = new Map<string, Project>();
 
-  constructor(private dir: string, private db: AppDb, private models: Models) {}
+  private skills: Skills;
+
+  /** `home`: where the user's own skills are looked for, if anywhere. */
+  constructor(private dir: string, private db: AppDb, private models: Models, home?: string) {
+    this.skills = new Skills(home, { read: () => db.setting("skills"), write: (chosen) => db.set("skills", chosen) });
+  }
+
+  /** The skills of a project and the user's own, or only those. */
+  async skillsIn(project?: string): Promise<SkillsState> {
+    await this.skills.load();
+    return project === undefined ? this.skills.state() : (await this.get(project)).skillsState();
+  }
+  async setSkill(skill: UsedSkill & { on: boolean }, project?: string): Promise<SkillsState> {
+    if (skill.from === "project" && project === undefined) throw new UserError("Open the project first.");
+    // Before anything is stored, so a project that is not there leaves nothing behind.
+    if (project !== undefined) await this.get(project);
+    await this.skills.set(skill, project);
+    for (const one of this.ready.values()) one.skillsChanged();
+    return this.skillsIn(project);
+  }
 
   async list(): Promise<ProjectListItem[]> {
     return (await this.db.projects()).map((info) => ({
@@ -133,10 +153,11 @@ export class Projects {
     const info = await this.db.project(id);
     if (!info) throw new UserError("This project is not in the list.");
     if (!existsSync(info.path)) throw new UserError(`The folder ${info.path} is gone.`);
+    await this.skills.load();
     return Project.open(info, this.folder(id), this.models, (message) => console.error(`${info.name}: ${message}`), () => {
       this.ready.delete(id);
       this.open.delete(id);
-    }, () => this.db.setting<Helpers>("summaries"));
+    }, () => this.db.setting<Helpers>("summaries"), this.skills);
   }
 
   /** Opens the projects that were in the middle of something, so their answers go on without the page. */

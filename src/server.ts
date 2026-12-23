@@ -124,6 +124,12 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
       await access.setHelpers({ on: body.on === true, models: byProvider(body.models), check: byProvider(body.check), search: typeof body.search === "string" ? body.search : undefined });
       return access.state();
     }
+    if (area === "skills") {
+      if (method === "GET") return projects.skillsIn(id);
+      const from = text(body, "from");
+      if (from !== "project" && from !== "personal") throw new UserError("Unknown kind of skill.");
+      return projects.setSkill({ name: text(body, "name").slice(0, 100), from, on: body.on === true }, id);
+    }
     if (area === "sign-in" && method === "POST" && id) {
       const who = provider(id);
       const done = async (work: Promise<unknown>) => {

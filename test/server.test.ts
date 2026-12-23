@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync, rmSync } from "node:fs";
 import { type App, start } from "../src/app.ts";
-import type { LiveEvent, ModelsState, ProjectInfo } from "../src/shared.ts";
+import type { LiveEvent, ModelsState, ProjectInfo, SkillsState } from "../src/shared.ts";
 import { fakeModels } from "./fake.ts";
 import { folders } from "./helpers.ts";
 
@@ -134,4 +134,16 @@ test("a new folder asks where to keep the canvas, and a canvas can start without
   expect(await (await call("canvas", { about: "Heat pumps?" })).json()).toMatchObject({ name: "Heat pumps", place: "expanded" });
   expect(await (await call("settings")).json()).toEqual({ canvases: `${base}/canvases` });
   expect((await call("settings", { canvases: "relative" })).status).toBe(400);
+});
+
+test("skills are switched on in one project or for the user, and nowhere else", async () => {
+  mkdirSync(`${root}/.agents/skills/ours`, { recursive: true });
+  await Bun.write(`${root}/.agents/skills/ours/SKILL.md`, "---\nname: ours\ndescription: d\n---\nDo it.");
+  const { id } = (await (await call("projects", { path: root, place: "contained" })).json()) as ProjectInfo;
+  const names = async (path: string) => ((await (await call(path)).json()) as SkillsState).skills.map((one) => [one.name, one.on]);
+  expect(await names(`skills/${id}`)).toEqual([["ours", true]]);
+  expect(await names("skills")).toEqual([]);
+  expect((await call(`skills/${id}`, { name: "ours", from: "project", on: false })).status).toBe(200);
+  expect(await names(`skills/${id}`)).toEqual([["ours", false]]);
+  for (const [path, body] of [["skills", { name: "ours", from: "project", on: true }], ["skills/none", { name: "ours", from: "project", on: true }], [`skills/${id}`, { name: "ours", from: "x", on: true }]] as const) expect((await call(path, body)).status).toBe(400);
 });

@@ -14,3 +14,9 @@ export function privateDir(path: string): string {
   chmodSync(path, 0o700);
   return path;
 }
+
+/**
+ * Whose own skills are looked at. A copy with data of its own, as in tests, looks in nobody's: `WANDERFUL_SKILLS` names a
+ * folder that stands in for the home folder there.
+ */
+export const personalHome = (): string | undefined => process.env.WANDERFUL_SKILLS ?? (process.env.WANDERFUL_HOME === undefined ? homedir() : undefined);

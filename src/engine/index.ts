@@ -54,8 +54,8 @@ type Options = {
   onFailed(): void;
 };
 
-/** The project's instruction file, if the reading rules allow it. */
-export function projectInstructions(root: string): { text: string; hash: string } {
+/** The project's instruction file, if the reading rules allow it, and then `more`. */
+export function projectInstructions(root: string, more = ""): { text: string; hash: string } {
   let file = "";
   for (const name of ["AGENTS.md", "CLAUDE.md"]) {
     const path = join(root, name);
@@ -64,7 +64,7 @@ export function projectInstructions(root: string): { text: string; hash: string 
       break;
     }
   }
-  const text = `Project folder: ${root}${file}`;
+  const text = `Project folder: ${root}${file}${more}`;
   return { text, hash: hashOf(text) };
 }
 

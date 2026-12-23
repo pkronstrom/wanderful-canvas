@@ -20,12 +20,13 @@ import type { Models } from "./engine/models.ts";
 import { type BoxChange, type Passed, type Put, type WebPicture, REFUSED, type Waiting } from "./engine/tools.ts";
 import { markOf, MAX_MARKS } from "./marks.ts";
 import { compose, Files, give, giveName, type Given, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf, isHtml, isPdf, pageWidth } from "./items.ts";
-import { MAX_DATA, type ConversationInfo, type Exchange, type FileRef, type Frame, type Item, type LiveEvent, type MapState, type Mark, type Mode, type ModelRef, type NewItem, type NodeLayout, type Place, type ProjectInfo, type RunningCommand, type SeenItem, type Helpers, type Tab } from "./shared.ts";
+import { MAX_DATA, type ConversationInfo, type Exchange, type FileRef, type Frame, type Item, type LiveEvent, type MapState, type Mark, type Mode, type ModelRef, type NewItem, type NodeLayout, type Place, type ProjectInfo, type RunningCommand, type SeenItem, type Helpers, type Tab, type SkillsState } from "./shared.ts";
 import { type Canvas, open as openBox, overview, search, type Seen } from "./overview.ts";
 import { type Readable, readApart } from "./parse.ts";
 import { readLink } from "./readable.ts";
 import { pinsFor, pinText } from "./pins.ts";
 import { dueOf, newsOf, pathOf } from "./path.ts";
+import { Skills } from "./skills.ts";
 import { type ConversationRow, type ExchangeRow, ProjectDb } from "./store/project-db.ts";
 import { Leftovers } from "./tools/leftovers.ts";
 import { type Hidden, hiddenFiles, holdsSecrets, reading, realPath } from "./tools/rules.ts";
@@ -48,6 +49,7 @@ const toExchange = (row: ExchangeRow): Exchange => ({
   closed: row.closed,
   sent: row.firstEntry !== undefined || (!row.closed && row.state !== "queued" && row.state !== "failed"),
   used: row.used.length ? row.used.map(({ id, kind, title, version, named }) => ({ id, kind, title, version, named })) : undefined,
+  skill: row.skill && { name: row.skill.name, from: row.skill.from },
   told: row.told,
   seen: row.seen,
 });
@@ -125,9 +127,10 @@ export class Project {
     private person: string,
     private files: Files,
     private turn: Turn,
+    private skills: Skills,
   ) {}
 
-  static async open(info: ProjectInfo, dir: string, models: Models, onProblem: (message: string) => void, onFailed: () => void = () => {}, helpers?: () => Promise<Helpers | undefined>): Promise<Project> {
+  static async open(info: ProjectInfo, dir: string, models: Models, onProblem: (message: string) => void, onFailed: () => void = () => {}, helpers?: () => Promise<Helpers | undefined>, skills = new Skills()): Promise<Project> {
     const db = await ProjectDb.open(dir, ENGINE_VERSION);
     const leftovers = new Leftovers(join(dir, "commands"));
     const waiting = new Map<number, Waiting>();
@@ -175,6 +178,7 @@ export class Project {
           },
           webThrough: async (id) => Project.web.through(models, byEngine(id)?.model?.provider ?? ""),
           webSearch: async (question, signal) => Project.web.search(models, question, signal, (await project!.helpers().catch(() => undefined))?.search),
+          skill: (id, name, file, from) => project!.readSkill(byEngine(id)!.id, name, file, from),
           interrupted: async (id) => {
             const row = byEngine(id);
             if (row) await project!.setMode(row, "ask");
@@ -192,7 +196,7 @@ export class Project {
       throw error;
     }
     const files = new Files(join(dir, "files"), (hash) => project!.boxes.byHash(hash));
-    project = new Project(info, db, engine, leftovers, waiting, await db.person(), files, turn);
+    project = new Project(info, db, engine, leftovers, waiting, await db.person(), files, turn, skills);
     project.stale = stale;
     project.models = models;
     if (helpers) project.helpers = helpers;
@@ -438,7 +442,7 @@ export class Project {
       if (before) made = await this.engine.fork(row.engineId, before.lastEntry!, row.model);
       else if (origin) made = await this.engine.fork(this.conversations.get(origin.conversationId)!.engineId, origin.lastEntry!, row.model);
       else {
-        const { text, hash } = projectInstructions(realPath(this.info.path));
+        const { text, hash } = this.instructions();
         made = { id: await this.engine.create(row.model, text), instructionsHash: hash };
       }
       const moved = new Set(go.map((item) => item.id));
@@ -467,7 +471,7 @@ export class Project {
       const parent = this.get(from.exchange.conversationId);
       made = await this.engine.fork(parent.engineId, from.exchange.lastEntry!, model);
     } else {
-      const { text, hash } = projectInstructions(realPath(this.info.path));
+      const { text, hash } = this.instructions();
       made = { id: await this.engine.create(model, text), instructionsHash: hash };
     }
     const row: ConversationRow = {
@@ -1365,6 +1369,7 @@ export class Project {
       createdAt: Date.now(),
       closed: false,
       used,
+      skill: this.skills.call(question, this.where()),
       told: told.length ? told : undefined,
       seen: seen.length ? seen : undefined,
     };
@@ -1420,7 +1425,7 @@ export class Project {
   private async start(runId: string, exchange: ExchangeRow, again: boolean): Promise<void> {
     this.runExchange.set(runId, exchange.id);
     const conversation = this.conversations.get(exchange.conversationId)!;
-    const question = await compose(wording(exchange, conversation.from), exchange.used, this.files, [this.nothingElse(exchange) ? NOTHING_ELSE : "", pinText(exchange.told ?? [])].filter(Boolean).join("\n\n"));
+    const question = await compose(wording(exchange, conversation.from), exchange.used, this.files, [this.nothingElse(exchange) ? NOTHING_ELSE : "", pinText(exchange.told ?? []), exchange.skill?.sent ?? ""].filter(Boolean).join("\n\n"));
     return new Promise((placed, refused) => {
       this.engine
         .run(conversation.engineId, { id: runId, question, again, firstEntry: exchange.firstEntry }, placed)
@@ -1524,10 +1529,26 @@ export class Project {
         if (item.conversationId === conversation.engineId && item.ask && item.look !== undefined) await this.engine.look(task, item.look);
   }
 
-  /** Starts using the instruction file as it is now. */
+  private where = () => ({ id: this.info.id, root: realPath(this.info.path) });
+  /** What a new conversation starts with: the project's instruction file, and which skills there are. */
+  private instructions = () => projectInstructions(realPath(this.info.path), this.skills.told(this.where()));
+  skillsState = (): SkillsState => this.skills.state(this.where());
+  /** Skills were switched on or off, so conversations may have started with others. */
+  skillsChanged(): void {
+    for (const row of this.conversations.values()) this.tellInfo(row);
+  }
+  /** For an agent: skills that are on, and those that the user started in what it knows. */
+  private readSkill(me: string, name: string, file?: string, from?: number): string {
+    const skill = this.skills.find(name, this.where());
+    const started = () => pathOf(me, [...this.conversations.values()], [...this.exchanges.values()].flat().map(toExchange)).some((one) => one.skill?.name === skill!.name && one.skill.from === skill!.from);
+    if (!skill || !(skill.on || started())) throw new Error(`There is no skill "${name}" that is switched on. Go on without it.`);
+    return this.skills.read(skill, file, from, this.hidden(me));
+  }
+
+  /** Starts using the instruction file and the skills as they are now. */
   async useNewInstructions(conversationId: string): Promise<void> {
     const row = this.get(conversationId);
-    const { text, hash } = projectInstructions(realPath(this.info.path));
+    const { text, hash } = this.instructions();
     await this.engine.configure(row.engineId, { instructions: text });
     await this.db.setInstructions(row.id, hash);
     row.instructionsHash = hash;
@@ -1590,7 +1611,7 @@ export class Project {
   }
 
   private snapshot(): MapState {
-    const { hash } = projectInstructions(realPath(this.info.path));
+    const { hash } = this.instructions();
     const git = inGit(this.info.path);
     return {
       project: this.info,
@@ -1632,7 +1653,7 @@ export class Project {
   }
 
   private tellInfo(row: ConversationRow): void {
-    this.tell({ type: "conversation", conversation: this.describe(row, projectInstructions(realPath(this.info.path)).hash) });
+    this.tell({ type: "conversation", conversation: this.describe(row, this.instructions().hash) });
   }
 
   private tell(event: LiveEvent): void {

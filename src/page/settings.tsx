@@ -5,6 +5,7 @@ import { keepLook, type Look, nextSize, readLook } from "./look.ts";
 import { Icon } from "./parts.tsx";
 import { HelperModels } from "./picker.tsx";
 import { PluginSettings } from "./plugin.tsx";
+import { SkillSettings } from "./skills.tsx";
 import { SignIns } from "./sign-ins.tsx";
 
 /** The canvas uses these too. On the projects page they are only needed when Settings opens. */
@@ -109,6 +110,7 @@ export function Settings({ preferences, close }: { preferences: Preferences; clo
     { name: "Look", content: <LookSettings look={look} setLook={setLook} /> },
     { name: "Models", content: <ModelSettings {...preferences} /> },
     { name: "Plugins", content: <PluginSettings plugins={plugins} set={setPlugins} loadError={pluginError} /> },
+    { name: "Skills", content: <SkillSettings /> },
   ];
   const [current, setCurrent] = useState("Look");
   return (
