@@ -108,7 +108,7 @@ export function StartModel({ state, set }: { state: ModelsState; set(state: Mode
   const pick = (model?: ModelRef) => void post<ModelsState>("start", model ?? {}).then((state) => { set(state); setError(undefined); }, (error) => setError(messageOf(error)));
   return (
     <>
-      <ModelPicker name="new conversations" none="Same as the last one" model={state.start} models={state.models} pick={pick} />
+      <ModelPicker name="new conversations" none="The model I used last" model={state.start} models={state.models} pick={pick} />
       {error && <span className="err" role="alert">{error}</span>}
     </>
   );
