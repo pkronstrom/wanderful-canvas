@@ -76,7 +76,7 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
   const statusLine = <span className={`ns ${status.kind}`}>{status.kind === "working" && <i className="spin" />}{status.label}</span>;
   return (
     <section
-      className={`node ${active ? "on" : ""} ${lit ? "lit" : ""}`} data-node={id} tabIndex={-1} aria-label={`${title}. ${status.label}`} aria-current={active || undefined}
+      className={`node ${active ? "on" : ""} ${lit ? "lit" : ""}`} data-node={id} data-branch={conversation.from ? "" : undefined} tabIndex={-1} aria-label={`${title}. ${status.label}`} aria-current={active || undefined}
       style={{ left: x, top: y, width: (open ? layout?.w : layout?.lowW) ?? WIDTH, height: open ? layout?.h : layout?.lowH, maxHeight: open && !layout?.h ? 430 : undefined, visibility: hidden ? "hidden" : undefined, ["--bc" as string]: hue }}
     >
       <header className="hd" data-drag={id} onDoubleClick={() => !renaming && act.openReader(id)}>
