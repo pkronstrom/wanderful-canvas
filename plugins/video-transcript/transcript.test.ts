@@ -55,3 +55,42 @@ test("anything can come back, and nothing of it breaks", () => {
   for (const text of ["", "null", "{}", '{"id":"../../x"}', '{"id":"abcdefghijk/<b>"}']) expect(readVideo(text)).toBeUndefined();
   expect(readVideo('{"id":"abcdefghijk","title":3,"chapters":[1,{"title":"a"}],"subtitles":[],"duration":-1}')).toMatchObject({ title: "", duration: 0, chapters: [{ title: "a", at: 0 }], written: [] });
 });
+
+const about = (more: object = {}) => JSON.stringify({ title: "Ponds", uploader: "Garden", upload_date: "20260102", duration: 700, language: "en", description: "On *ponds*\n## and more", subtitles: { fi: [], en: [] }, ...more });
+const vtt = "WEBVTT\n\n00:00:00.000 --> 00:00:00.001\n\u00a0\n00:00:01.000 --> 00:00:03.000\nHello\nthere\n00:00:01.000 --> 00:00:03.000\nHello\nthere\n\n00:05:10.000 --> 00:05:12.000\n## Middle <b>x</b>\n\n00:11:00.000 --> 00:11:02.000\nBye";
+const all = ["captions", "vimeo"];
+
+test("TED: the facts first, and a heading for every five minutes when there are no chapters", async () => {
+  const at = "https://www.ted.com/talks/some_one_ponds";
+  expect(await link(at, [{ printed: about(), files: [{ name: "video.en.vtt", text: vtt }] }], all)).toEqual({
+    title: "Ponds", text: `# Ponds\n\nGarden · 2026-01-02 · 11:40\nCaptions: en\n${at}\n\nAbout it: On \\*ponds\\* \\#\\# and more\n\n## From 0:00\n\n0:01 Hello there\n\n## From 5:00\n\n5:10 \\#\\# Middle x\n\n## From 10:00\n\n11:00 Bye\n`,
+  });
+  expect(asked).toEqual([["captions", { language: "en" }]]);
+  const chapters = await link(at, [{ printed: about({ chapters: [{ title: "One", start_time: 0 }] }), files: [{ name: "video.en.vtt", text: vtt }] }], all);
+  expect(chapters!.text.match(/^## .*/gm)).toEqual(["## One"]);
+});
+
+test("Vimeo: by the number of the video, and it says when a machine made the captions", async () => {
+  const found = await link("https://vimeo.com/channels/pond/123?x=1", [{ printed: about({ subtitles: { "en-x-autogen": [] } }), files: [] }, { printed: about(), files: [{ name: "video.en-x-autogen.vtt", text: vtt }] }], all);
+  expect(found!.text).toContain("Captions: en-x-autogen, made by a machine from the sound\nhttps://vimeo.com/123\n");
+  expect(asked).toEqual([["vimeo", { language: "en", video: "123" }], ["vimeo", { language: "en-x-autogen", video: "123" }]]);
+});
+
+test("which addresses of the other sites are one video for everyone", () => {
+  expect(["https://player.vimeo.com/video/123", "https://dai.ly/x7tgad0", "https://www.dailymotion.com/video/x7tgad0_a-name", "https://ted.com/talks/a_b?language=fi"].map(videoAt)).toEqual(["vimeo", "captions", "captions", "captions"]);
+  for (const other of ["https://vimeo.com/123/abcdef", "https://player.vimeo.com/video/123?h=abcdef", "https://vimeo.com/watch", "https://vimeo.com/blog/post/123", "https://www.ted.com/talks", "https://www.ted.com/playlists/1", "https://www.dailymotion.com/garden", "https://dai.ly/", "https://api.vimeo.com/123"]) expect([other, videoAt(other)]).toEqual([other, undefined]);
+});
+
+test("the other sites say why there is no transcript, and nothing odd breaks", async () => {
+  const at = "https://dai.ly/x7tgad0";
+  for (const printed of ["", "null", "[]", '{"title":3}']) await expect(link(at, [{ printed, files: [] }], all)).rejects.toThrow("could not read this video");
+  await expect(link(at, [{ printed: about({ subtitles: { "../x": [], "-o": [] } }), files: [] }], all)).rejects.toThrow("no captions");
+  await expect(link(at, [{ printed: about({ subtitles: [] }), files: [] }], all)).rejects.toThrow("no captions");
+  await expect(link(at, [{ printed: about(), files: [] }, { printed: about(), files: [] }], all)).rejects.toThrow("could not be fetched");
+  expect(await link(at, [], ["vimeo", "youtube"])).toBeUndefined();
+  // Only one line far out in time must not make a heading for every five minutes before it.
+  const far = await link(at, [{ printed: about(), files: [{ name: "video.en.srt", text: "00:00:01,000 --> x\na\n\n00:06:01,000 --> x\nb\n\n999999:00:01,000 --> x\nc" }] }], all);
+  expect(far!.text.match(/^## /gm)).toHaveLength(3);
+  const long = await link(at, [{ printed: about({ description: "a".repeat(5000) }), files: [{ name: "video.en.vtt", text: vtt }] }], all);
+  expect(long!.text).toContain(`About it: ${"a".repeat(1000)}…\n`);
+});
