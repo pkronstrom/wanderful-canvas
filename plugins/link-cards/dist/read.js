@@ -97,6 +97,33 @@ ${address}
 `
 });
 
+// src/page.ts
+var MOST = 120;
+var cut = (text) => text.length > MOST ? `${text.slice(0, MOST).replace(/[\s,.;:\u2013\u2014-]+\S*$/, "")}\u2026` : text;
+var SIGNS = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", "#39": "'", "#039": "'", "#x27": "'" };
+var clean = (value) => line(words(value).slice(0, 5000).replace(/<\/?[a-z][^<>]*>/gi, " ").replace(/&(\w+|#\w+);/g, (all, name) => Object.hasOwn(SIGNS, name.toLowerCase()) ? SIGNS[name.toLowerCase()] : all));
+var ABOUT = /(Article|Posting|Product|Page|Recipe|Event|Course|Book|Movie|Series|Video|VideoObject|Application|Dataset|Place|Restaurant)$/;
+function aboutOf(data) {
+  const all = (Array.isArray(data) ? data : []).flatMap((block) => Array.isArray(block) ? block : [block, ...list(object(block)["@graph"])]).filter(isObject);
+  return all.find((one) => [one["@type"]].flat().some((type) => ABOUT.test(words(type)))) ?? {};
+}
+var pictureIn = (value) => {
+  const [one] = [value].flat();
+  return words(one) || words(object(one).url) || words(object(one).contentUrl);
+};
+function previewOf(raw, want) {
+  const { title: name, meta: named, data } = object(raw);
+  const [meta, about] = [object(named), aboutOf(data)];
+  const first = (...all) => all.map(clean).find(Boolean) ?? "";
+  const title = first(meta["og:title"], meta["twitter:title"], about.headline, about.name, name);
+  const says = first(meta["og:description"], meta["twitter:description"], meta.description, about.description);
+  const description = says === title ? "" : cut(says);
+  const picture = [meta["og:image:secure_url"], meta["og:image"], meta["og:image:url"], meta["twitter:image"], meta["twitter:image:src"], pictureIn(about.image)].map(words).find(Boolean);
+  if (!title || !description && !picture)
+    return;
+  return { title, text: "", card: { title, facts: [], ...description && { subtitle: description }, ...picture && { picture: { want, values: { address: picture } } } } };
+}
+
 // src/paper.ts
 function paperOf({ hostname, pathname }) {
   if (/^(www\.|export\.)?arxiv\.org$/.test(hostname)) {
@@ -327,7 +354,14 @@ async function paper(link, wanted) {
     throw error;
   }
 }
-var read = async (link) => {
+async function page(link) {
+  if (!link.types?.includes("page") || !link.may.includes("page"))
+    return;
+  return get(link, "page", {}).then((data) => previewOf(data, "page"), () => {
+    return;
+  });
+}
+async function known(link) {
   const { types = [] } = link;
   const url = new URL(link.address);
   const article = types.includes("wikipedia") && articleOf(url);
@@ -338,7 +372,8 @@ var read = async (link) => {
     return book(link, wanted);
   const one = types.includes("paper") && paperOf(url);
   return one ? paper(link, one) : undefined;
-};
+}
+var read = async (link) => await known(link) ?? page(link);
 var read_default = read;
 export {
   read_default as default

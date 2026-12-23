@@ -1,5 +1,6 @@
 import type { LinkReader, LinkText } from "../../../src/plugin-api.ts";
 import { type BookLink, bookOf, bookText, readAbout, readBooks, sameTitle, unknownBook } from "./book.ts";
+import { previewOf } from "./page.ts";
 import { type PaperLink, paperOf, paperText, readCrossref, readDataCite } from "./paper.ts";
 import { type Article, articleOf, readArticle } from "./wikipedia.ts";
 
@@ -69,7 +70,14 @@ async function paper(link: Link, wanted: PaperLink): Promise<LinkText | undefine
   }
 }
 
-const read: LinkReader = async (link) => {
+/** Any page, when nothing more is known about it. */
+async function page(link: Link): Promise<LinkText | undefined> {
+  if (!link.types?.includes("page") || !link.may.includes("page")) return undefined;
+  // A page that cannot be read is an ordinary link, and Wanderful says itself what went wrong.
+  return get(link, "page", {}).then((data) => previewOf(data, "page"), () => undefined);
+}
+
+async function known(link: Link): Promise<LinkText | undefined> {
   const { types = [] } = link;
   const url = new URL(link.address);
   const article = types.includes("wikipedia") && articleOf(url);
@@ -78,5 +86,6 @@ const read: LinkReader = async (link) => {
   if (wanted) return book(link, wanted);
   const one = types.includes("paper") && paperOf(url);
   return one ? paper(link, one) : undefined;
-};
+}
+const read: LinkReader = async (link) => (await known(link)) ?? page(link);
 export default read;
