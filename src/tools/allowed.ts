@@ -53,8 +53,8 @@ function canGrow(root: string, words: string[]): boolean {
   const name = Object.hasOwn(LONGER, pair) ? pair : words[0]!;
   if (!Object.hasOwn(LONGER, name)) return false;
   const after = words.slice(name.split(" ").length);
-  // A folder or a pattern would also add files that hold secrets.
-  if (name === "git add" && !after.every((word) => word === "--" || isFile(resolve(root, word)))) return false;
+  // A folder or a pattern would also add files that hold secrets. To Git, the name of a file called "*" is a pattern too.
+  if (name === "git add" && !after.every((word) => word === "--" || (!/[*?[\\]|^:/.test(word) && isFile(resolve(root, word))))) return false;
   return after.every((word) => (word.startsWith("-") ? LONGER[name]!.test(word) : !word.startsWith("@")));
 }
 

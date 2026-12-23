@@ -84,7 +84,8 @@ test("a longer rule allows only what is known to be harmless after it", () => {
   expect(said(known)).toEqual(all(known, true));
   // Adding everything would also add what holds secrets.
   const add = ["git add .", "git add src", "git add -A", "git add --all", "git add ':/'", "git add ':(top)src/a.ts'", "git add '*.ts'", "git add nothing", "git add .env", "git add -f src/a.ts"];
-  expect(said(add)).toEqual(all(add, false));
+  for (const name of ["*", "[a]", "a?", ":x"]) writeFileSync(join(root, name), "");
+  expect(said([...add, "git add '*'", "git add '[a]'", "git add 'a?'", "git add :x"])).toEqual(all([...add, "git add '*'", "git add '[a]'", "git add 'a?'", "git add :x"], false));
 });
 
 test("an exact rule covers only its words", () => {
@@ -223,7 +224,7 @@ test("a program whose name only looks different is not taken for another one", (
   }
   expect(programs("'bün' test")).toBeUndefined();
   expect(programs("echo 'bün'")).toEqual([["echo", "bün"]]);
-  expect(commandRule(root, "git commit -m 'Näin käy'").say).toBe("check");
+  for (const command of ["git commit -m 'Näin käy'", "git commit -m 'Fix (älä koske)'", "echo 'a; ä'", "git commit -m 'Otsikko\n\nÄlä koske'"]) expect([command, commandRule(root, command).say]).toEqual([command, "check"]);
 });
 
 test("curl is allowed by site, and only for reading", () => {

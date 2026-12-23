@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { reading, realPath } from "./rules.ts";
+import { programs } from "./shell.ts";
 
 /** What the fixed rules of Auto mode say about a command. `check`: the checker decides. */
 export type Rule = { say: "run"; why: string } | { say: "ask"; why: string } | { say: "check" };
@@ -103,7 +104,8 @@ export function commandRule(root: string, command: string): Rule {
   if (LOOKS.some((rule) => rule.test(line))) return { say: "run", why: "It only looks." };
   if (line.length > 4000) return { say: "ask", why: "It is too long to check." };
   if (/[^\t\n\x20-\x7e\u00a0-\u{10ffff}]|[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/u.test(line)) return { say: "ask", why: "It holds hidden characters." };
-  if (looksPlain(line) || /(?:^|[;&|({\n`])\s*[^\s;&|]*[^\x00-\x7f]/.test(line)) return { say: "ask", why: "It holds letters that can stand for others in the name of a program." };
+  // Where the reader understands the line, it has seen that the names of programs are plain. Elsewhere, what is in quotes counts too.
+  if (looksPlain(line) || (/(?:^|[;&|({\n`])\s*[^\s;&|]*[^\x00-\x7f]/.test(line) && !programs(line))) return { say: "ask", why: "It holds letters that can stand for others in the name of a program." };
   for (const [rule, why] of ASKS) if (rule.test(line) && !(why === PIPED && onlyReads(line))) return { say: "ask", why };
   // Every word that could be a path, also inside --option=path and "HEAD:path".
   // Two quotes with nothing between them only hide a name.

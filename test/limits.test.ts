@@ -73,6 +73,10 @@ test.if(mac)("nothing that Git runs later can be put in its folder", async () =>
     plant(".git/modules/m/hooks"), "echo x >> .git/modules/m/config", `mv .git/modules m && ${plant("m/m/hooks")} && mv m .git/modules`, "mv .git/modules/m m", "echo x > .git/worktrees/w/commondir", "mv .git/worktrees/w w", "echo x > .git/worktrees/w/config.worktree",
     plant("sub/.git/hooks"), "echo x >> sub/.git/config", "mv sub/.git s", "echo x > sub/.git/commondir",
   ]) expect([command, (await limited(command)).ok]).toEqual([command, false]);
+  // The whole project moved to where the rules for its folder do not match, changed there and moved back.
+  mkdirSync(join(base, "tmp"));
+  expect((await limited(`cd / && mv "${root}" "${join(base, "tmp/moved")}"`)).ok).toBe(false);
+  expect(existsSync(join(root, ".git/config"))).toBe(true);
   // Where there were none before, in whatever letters the disk takes for the same.
   await free("rm -rf .git/hooks sub/.git");
   for (const command of [plant(".git/hooks"), plant(".git/Hooks"), plant(".git/hoo\u212as"), plant(".git/hook\u017f"), "mkdir sub/.git", "mkdir sub/.GIT", "echo 'gitdir: ../g' > sub/.git"]) expect([command, (await limited(command)).ok]).toEqual([command, false]);

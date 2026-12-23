@@ -48,6 +48,8 @@ function profile(root: string, temporary: string[], hidden: string[], kept: stri
   const closed = [realPath(appDir()), ...inHome(PRIVATE)];
   // Without these, renaming a folder would give a hidden file another path.
   const above = new Set<string>();
+  // Elsewhere the rules for Git's folder would not match, so the project itself cannot be moved away and back.
+  for (let at = root; at !== dirname(at); at = dirname(at)) above.add(at);
   for (const path of [...hidden, ...kept]) for (let at = dirname(path); isInside(root, at); at = dirname(at)) above.add(at);
   // The same for what is closed, which can be inside any folder that may be written to.
   for (const path of closed) for (let at = dirname(path); at !== dirname(at); at = dirname(at)) above.add(at);
