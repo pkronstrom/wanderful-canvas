@@ -12,7 +12,7 @@ afterEach(async () => {
   await p?.project.close();
   rmSync(base, { recursive: true, force: true });
 });
-const open = async (on = true) => (p = await openProject(base, undefined, undefined, undefined, { on, models: {} }));
+const open = async (on = true, words?: string) => (p = await openProject(base, undefined, undefined, undefined, { on, models: {}, words }));
 const fold = (folded: boolean) => p.project.setLayout([{ id: p.id, x: 0, y: 0, open: !folded }], "page");
 const summary = () => p.view().conversation.summary;
 const LONG = "LONG one";
@@ -106,4 +106,24 @@ test("a long conversation is cut to its newest part, and only known providers ha
   expect([part.at(-1)!.question, part.at(-1)!.answer.endsWith("end29"), JSON.stringify(part).length < 26_000]).toEqual(["q29", true, true]);
   const models = { getModels: (provider?: string) => (provider === "openai" ? ["gpt-6-luna", "gpt-6.1-luna", "gpt-6.1-sol"] : ["qwen"]).map((id) => ({ id, provider })) } as never;
   expect([smallOf(models, "openai")?.id, smallOf(models, "local")?.id]).toEqual(["gpt-6.1-luna", undefined]);
+});
+
+test("the user's own instructions are used, keep their lines, and have a summary written again", async () => {
+  await open();
+  await p.ask(LONG);
+  await p.ended();
+  await fold(true);
+  await p.until("a summary", summary);
+  await p.project.close();
+  await open(true, "As a list.");
+  await fold(false);
+  await fold(true);
+  await p.until("a new one", () => summary()?.words === "As a list.");
+  expect(p.fake.summed.length).toBe(1);
+  await fold(false);
+  await fold(true);
+  await Bun.sleep(60);
+  expect(p.fake.summed.length).toBe(1);
+  expect(readSummary("# T\n- One\n- Two", true)).toEqual({ title: "T", text: "- One\n- Two" });
+  expect(readSummary("# T\n- One\n- Two").text).toBe("One Two");
 });

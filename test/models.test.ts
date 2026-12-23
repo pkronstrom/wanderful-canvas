@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ModelAccess, shortList } from "../src/engine/models.ts";
+import { helperReasoning, ModelAccess, shortList } from "../src/engine/models.ts";
 import type { ModelRef } from "../src/shared.ts";
 import { folders, openProject } from "./helpers.ts";
 
@@ -81,8 +81,17 @@ test("a local model is asked to think or not through its chat template", async (
   const answers = [await access.models.completeSimple(model, said, { reasoning: "medium" }), await access.models.completeSimple(model, said, {})];
   expect(answers.map((answer) => answer.stopReason)).toEqual(["stop", "stop"]);
   expect(asked.map((one) => one.enable_thinking)).toEqual([true, false]);
-  await access.setHelpers({ on: true, models: { local: "qwen", openai: "gone" }, check: { local: "qwen", openai: "gone" }, search: "gone" });
-  expect((await access.state()).helpers).toEqual({ on: true, models: { local: "qwen" }, check: { local: "qwen" }, search: undefined });
+  await access.setHelpers({ on: true, models: { local: "qwen", openai: "gone" }, check: { local: "qwen", openai: "gone" }, search: "gone", levels: { check: { local: "medium" } } });
+  expect((await access.state()).helpers).toEqual({ on: true, models: { local: "qwen" }, check: { local: "qwen" }, search: undefined, levels: { check: { local: "medium" } }, words: undefined });
+  // The original instructions are not kept as the user's own, so a better one in a later version counts.
+  const { words } = await access.state();
+  for (const [given, kept] of [["Mine", "Mine"], [` ${words}\n`, undefined], [" ", undefined]] as const) {
+    await access.setHelpers({ on: true, models: {}, words: given });
+    expect((await access.state()).helpers.words).toBe(kept);
+  }
+  // A local one helps without thinking, unless the user wants it.
+  expect((await access.state()).models[0]!.helps).toBe("off");
+  expect([helperReasoning(model), helperReasoning(model, "medium"), helperReasoning(model, "high")]).toEqual([undefined, "medium", "medium"]);
   await server.stop(true);
   rmSync(home, { recursive: true, force: true });
 });

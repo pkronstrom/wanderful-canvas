@@ -173,14 +173,18 @@ export class Project {
           check: async (id, command, signal) => {
             const row = byEngine(id);
             if (!row?.model) return { allow: false, why: "There is no model to check it with." };
-            const request = { model: row.model, chosen: (await project!.helpers().catch(() => undefined))?.check?.[row.model.provider], root: realPath(info.path), command, ...project!.told(row) };
+            const helpers = await project!.helpers().catch(() => undefined);
+            const request = { model: row.model, chosen: helpers?.check?.[row.model.provider], thinking: helpers?.levels?.check?.[row.model.provider], root: realPath(info.path), command, ...project!.told(row) };
             const start = Date.now();
             const checked = await check(models, request, signal);
             debug("checker", { ...request, ...checked, ms: Date.now() - start });
             return checked;
           },
           webThrough: async (id) => Project.web.through(models, byEngine(id)?.model?.provider ?? ""),
-          webSearch: async (question, signal) => Project.web.search(models, question, signal, (await project!.helpers().catch(() => undefined))?.search),
+          webSearch: async (question, signal) => {
+            const helpers = await project!.helpers().catch(() => undefined);
+            return Project.web.search(models, question, signal, helpers?.search, helpers?.levels?.search);
+          },
           skill: (id, name, file, from) => project!.readSkill(byEngine(id)!.id, name, file, from),
           interrupted: async (id) => {
             const row = byEngine(id);
@@ -562,16 +566,16 @@ export class Project {
     const [row, list] = [this.conversations.get(id), this.exchanges.get(id)];
     const last = list?.at(-1);
     if (!wanted?.on || this.closing || !row?.model || row.removed || !last?.closed || last.state !== "finished") return;
-    // Those from before had no title, or were a list.
-    const old = row.summary?.title === undefined || row.summary.text.startsWith("- ");
+    // Those from before had no title, or were a list. Others were written with other instructions.
+    const old = row.summary?.title === undefined || row.summary.words !== wanted.words || (!wanted.words && row.summary.text.startsWith("- "));
     if ((row.summary?.upTo === last.id && !old) || this.summing.get(id) === last.id) return;
     const said = list!.filter((one) => one.closed).map((one) => ({ question: one.question, answer: one.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n\n").trim() }));
     // A short answer says it best itself.
     if (said.reduce((sum, one) => sum + one.answer.length, 0) < SHORT) return;
     this.summing.set(id, last.id);
     try {
-      const written = await summarise(this.models, row.model, wanted.models[row.model.provider], row.name, said, this.left.signal);
-      const summary = { ...written, upTo: last.id };
+      const written = await summarise(this.models, row.model, { id: wanted.models[row.model.provider], thinking: wanted.levels?.models?.[row.model.provider], words: wanted.words }, row.name, said, this.left.signal);
+      const summary = { ...written, upTo: last.id, words: wanted.words };
       await this.inLine(async () => {
         // It went on, or back to an earlier question, in the meantime.
         if (this.closing || this.exchanges.get(id)?.at(-1)?.id !== last.id) return;

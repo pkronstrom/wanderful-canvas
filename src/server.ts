@@ -6,7 +6,7 @@ import { Plugins } from "./plugins.ts";
 import type { Projects } from "./projects.ts";
 import { Changed, UserError } from "./errors.ts";
 import { imageType } from "./items.ts";
-import type { AlwaysOffer, ItemKind, LiveEvent, Mode, ModelRef, NodeLayout, Place, Thinking } from "./shared.ts";
+import { type AlwaysOffer, type ItemKind, type LiveEvent, type Mode, type ModelRef, type NodeLayout, type Place, THINKING, type Thinking } from "./shared.ts";
 import type { AppDb } from "./store/app-db.ts";
 import { allowByHand, listAllowed, offersByHand, removeAllowed } from "./tools/allowed.ts";
 
@@ -136,7 +136,10 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
     if (area === "models" && method === "GET") return access.state();
     if (area === "helpers" && method === "POST") {
       const byProvider = (from: unknown) => Object.fromEntries(Object.entries((from ?? {}) as Record<string, unknown>).filter((one): one is [string, string] => typeof one[1] === "string").slice(0, 20));
-      await access.setHelpers({ on: body.on === true, models: byProvider(body.models), check: byProvider(body.check), search: typeof body.search === "string" ? body.search : undefined });
+      const levels = (body.levels ?? {}) as Record<string, unknown>;
+      const known = (level: unknown): level is Thinking => THINKING.includes(level as Thinking);
+      const levelsOf = (from: unknown) => Object.fromEntries(Object.entries(byProvider(from)).filter((one): one is [string, Thinking] => known(one[1])));
+      await access.setHelpers({ on: body.on === true, models: byProvider(body.models), check: byProvider(body.check), search: typeof body.search === "string" ? body.search : undefined, levels: { models: levelsOf(levels.models), check: levelsOf(levels.check), search: known(levels.search) ? levels.search : undefined }, words: optional(body, "words") });
       return access.state();
     }
     if (area === "skills") {

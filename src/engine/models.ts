@@ -2,11 +2,12 @@ import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from "
 import { join } from "node:path";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import { registerBunOAuthFlows } from "@earendil-works/pi-ai/bun-oauth";
-import { createModels, createProvider, getSupportedThinkingLevels, type Models, type MutableModels } from "@earendil-works/pi-ai/models";
+import { clampThinkingLevel, createModels, createProvider, getSupportedThinkingLevels, type Models, type MutableModels } from "@earendil-works/pi-ai/models";
 import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
 import type { Credential, CredentialStore } from "@earendil-works/pi-ai";
-import type { ModelInfo, ModelRef, ModelsState, Helpers } from "../shared.ts";
+import { SUMMARY_WORDS } from "./summary-words.ts";
+import type { Helpers, ModelInfo, ModelRef, ModelsState, Thinking } from "../shared.ts";
 
 export type { Models };
 
@@ -41,6 +42,14 @@ export function smallOf(models: Pick<Models, "getModels">, provider: string) {
   const known = models.getModels(provider);
   const short = shortList(known.map((item) => ({ provider: item.provider, modelId: item.id })));
   return known.find((item) => short.has(`${item.provider}/${item.id}`) && /-luna$|-haiku-/.test(item.id));
+}
+
+/** How long a model thinks when it helps along. By itself only a little, and a local one not at all, because the user waits for it. */
+export const helperLevel = (model: NonNullable<ReturnType<Models["getModel"]>>, wanted?: Thinking) => clampThinkingLevel(model, wanted ?? (model.provider === "local" ? "off" : "low"));
+/** The same for a call to the model, where not thinking is to say nothing. */
+export function helperReasoning(...given: Parameters<typeof helperLevel>) {
+  const level = helperLevel(...given);
+  return level === "off" ? undefined : level;
 }
 
 /** What to start with when nothing was chosen yet: the middle one, not the most expensive. */
@@ -147,6 +156,7 @@ export class ModelAccess {
       modelId: model.id,
       name: model.name,
       levels: getSupportedThinkingLevels(model),
+      helps: helperLevel(model),
       main: short.has(`${model.provider}/${model.id}`),
     }));
     const last = await this.settings.setting<ModelRef>("model");
@@ -155,8 +165,9 @@ export class ModelAccess {
     const helpers = await this.settings.setting<Helpers>("summaries");
     return {
       models,
-      helpers: { on: helpers?.on === true, models: helpers?.models ?? {}, check: helpers?.check ?? {}, search: helpers?.search },
-      small: Object.fromEntries([...new Set(models.map((model) => model.provider))].flatMap((provider) => smallOf(this.models, provider)?.name ? [[provider, smallOf(this.models, provider)!.name]] : [])),
+      helpers: { on: helpers?.on === true, models: helpers?.models ?? {}, check: helpers?.check ?? {}, search: helpers?.search, levels: helpers?.levels ?? {}, words: helpers?.words },
+      words: SUMMARY_WORDS,
+      small: Object.fromEntries([...new Set(models.map((model) => model.provider))].flatMap((provider) => { const small = smallOf(this.models, provider); return small ? [[provider, small.id]] : []; })),
       suggested: lastThere ? last : first && { provider: first.provider, modelId: first.modelId },
       signIn: {
         openai: has.openai ? (has.openai === "oauth" ? "plan" : "key") : undefined,
@@ -169,9 +180,9 @@ export class ModelAccess {
   }
 
   /** Which models help along, and whether collapsed conversations get a summary. Kept where only the summaries were at first. */
-  async setHelpers({ on, models, check = {}, search }: Helpers): Promise<void> {
+  async setHelpers({ on, models, check = {}, search, levels = {}, words }: Helpers): Promise<void> {
     const known = (all: Record<string, string>) => Object.fromEntries(Object.entries(all).filter(([provider, id]) => !!this.models.getModel(provider, id)));
-    await this.settings.set("summaries", { on, models: known(models), check: known(check), search: search && this.models.getModel("openai", search) ? search : undefined });
+    await this.settings.set("summaries", { on, models: known(models), check: known(check), search: search && this.models.getModel("openai", search) ? search : undefined, levels, words: words?.trim() && words.trim() !== SUMMARY_WORDS ? words.trim().slice(0, 6000) : undefined });
   }
 
   async setKey(provider: "openai" | "anthropic", key: string): Promise<void> {

@@ -179,7 +179,8 @@ export type Exchange = {
 export type Mode = "ask" | "edits" | "auto";
 
 /** How long a model thinks before it answers. */
-export type Thinking = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+export const THINKING = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+export type Thinking = (typeof THINKING)[number];
 
 export type ModelRef = { provider: string; modelId: string; thinking?: Thinking };
 
@@ -204,7 +205,7 @@ export type ConversationInfo = {
   /** Every other conversation is told that it is there. */
   pinned: boolean;
   /** What came out of it, in a few words of Markdown, and up to which question. Older than the last answer, it is not shown. `title`: missing in those from before there were titles. */
-  summary?: { title?: string; text: string; upTo: string };
+  summary?: { title?: string; text: string; upTo: string; words?: string };
   mode: Mode;
   /** AGENTS.md or CLAUDE.md is different from what this conversation was started with. */
   instructionsChanged: boolean;
@@ -280,8 +281,8 @@ export type LiveEvent =
   | { type: "layout"; nodes: NodeLayout[]; by: string }
   | { type: "ping" };
 
-/** `main`: in the short list. `levels`: the thinking levels it has. */
-export type ModelInfo = { provider: string; modelId: string; name: string; levels: Thinking[]; main: boolean };
+/** `main`: in the short list. `levels`: the thinking levels it has. `helps`: the one it helps along with when none is chosen. */
+export type ModelInfo = { provider: string; modelId: string; name: string; levels: Thinking[]; helps: Thinking; main: boolean };
 export type SignIn = {
   openai?: "plan" | "key";
   anthropic?: "key";
@@ -294,8 +295,9 @@ export type SignIn = {
 /**
  * The small models that help along. `on` and `models`: short summaries on collapsed conversations, and what writes them. `check`:
  * what judges commands in Auto. Both by provider: one without a choice uses its small model, or else the conversation's own.
- * `search`: the model of OpenAI that searches the web.
+ * `search`: the model of OpenAI that searches the web. `levels`: how long each of these thinks. Without one: a little.
  */
-export type Helpers = { on: boolean; models: Record<string, string>; check?: Record<string, string>; search?: string };
-/** `small`: the names of the small models that are known, by provider. */
-export type ModelsState = { helpers: Helpers; small: Record<string, string>; signIn: SignIn; models: ModelInfo[]; suggested?: ModelRef };
+export type Helpers = { on: boolean; models: Record<string, string>; check?: Record<string, string>; search?: string; levels?: HelperLevels; /** The user's own instructions for summaries. */ words?: string };
+export type HelperLevels = { models?: Record<string, Thinking>; check?: Record<string, Thinking>; search?: Thinking };
+/** `small`: the ids of the small models that are known, by provider. `words`: the instructions for summaries when the user has none. */
+export type ModelsState = { helpers: Helpers; words: string; small: Record<string, string>; signIn: SignIn; models: ModelInfo[]; suggested?: ModelRef };
