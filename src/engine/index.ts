@@ -27,7 +27,7 @@ import type { Content } from "../items.ts";
 import { reading, realPath } from "../tools/rules.ts";
 import { toParts, toTokens } from "./parts.ts";
 import type { SqliteDatabase } from "./sqlite.ts";
-import { Decision, GoOn, HOLD, Look, type ToolHost, wanderfulTools } from "./tools.ts";
+import { Answer, Decision, GoOn, HOLD, Look, type ToolHost, wanderfulTools } from "./tools.ts";
 
 export const ENGINE_VERSION: string = engineInfo.version;
 
@@ -235,6 +235,11 @@ export class Engine {
     return (await this.harness.signal(Number(action) as TaskId, Decision, key, { allow }, context)) === "delivered";
   }
 
+  /** Gives the agent what the user answered. False if that was done already or the question has ended. */
+  async answer(action: string, key: string, answer: string): Promise<boolean> {
+    return (await this.harness.signal(Number(action) as TaskId, Answer, key, { answer }, context)) === "delivered";
+  }
+
   /** Decides again about a call that waits, with the permissions as they are now. */
   async look(task: number, key: string): Promise<void> {
     await this.harness.signal(task as TaskId, Look, key, {}, context);
@@ -288,7 +293,7 @@ export class Engine {
           ? state.entries.filter((entry) => entry.id >= first)
           : await this.exchangeEntries(this.get(id), first);
     const { waiting, autos } = this.options.tools;
-    const asks = [...waiting.values()].some((item) => item.conversationId === id && item.ask);
+    const asks = [...waiting.values()].some((item) => item.conversationId === id && (item.ask || item.question));
     return {
       conversationId: id,
       runId,

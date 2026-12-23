@@ -5,6 +5,7 @@ import type { FileRef, Item } from "../shared.ts";
 import { bytesOf } from "./api.ts";
 import { useCommands, useViewing } from "./commands.ts";
 import { Markdown } from "./parts.tsx";
+import { beginning, factsInLines, withoutHead } from "./preview.ts";
 import { FewRows, useTable, WholeTable } from "./table.tsx";
 
 export const isPdf = (item: Item) => item.kind === "file" && (/pdf$/i.test(item.file!.mime) || /\.pdf$/i.test(item.title));
@@ -16,12 +17,11 @@ const isText = (item: Item) => item.kind === "file" && !isPdf(item) && item.give
 export const textRef = (item: Item) => (item.kind === "link" || isText(item) ? item.file : isPdf(item) ? item.small : undefined);
 /** Code, tables of data and the like are shown letter by letter. */
 const isPlain = (item: Item) => isText(item) && !/\.(md|markdown)$/i.test(item.title) && !/markdown/i.test(item.file!.mime);
-const Words = ({ item, text }: { item: Item; text: string }) => <div className="nv still" data-passage={item.id}>{isPlain(item) ? <pre className="ft">{text}</pre> : <Markdown text={text} />}</div>;
+const Words = ({ item, text }: { item: Item; text: string }) => <div className="nv still" data-passage={item.id}>{isPlain(item) ? <pre className="ft">{text}</pre> : <Markdown text={item.kind === "link" ? factsInLines(text) : text} />}</div>;
 /** Boxes that open over the whole page. */
 export const canOpen = (item: Item) => item.kind === "note" || isSketch(item) || isPage(item) || !!textRef(item);
 /** What the menu offers for the text of a link or a PDF: to get it, or a newer one of a link. */
 export const textChoice = (item: Item) => (item.reading ? undefined : item.kind === "link" ? (item.file ? "Get the text again" : "Get the text") : isPdf(item) && !item.small ? "Get the text" : undefined);
-const PREVIEW = 300;
 
 function useText(ref: FileRef | undefined): { text?: string; failed?: boolean } {
   const [got, setGot] = useState<{ hash: string; text?: string; failed?: boolean }>();
@@ -35,28 +35,37 @@ function useText(ref: FileRef | undefined): { text?: string; failed?: boolean } 
   return got && got.hash === hash ? got : {};
 }
 
+/** Under a card: whether its text is being fetched, what went wrong, and the way to all of it. */
+export function LinkState({ item }: { item: Item }) {
+  const act = useCommands();
+  return <><Reading item={item} />{textRef(item) && <p className="what"><button className="lk" onClick={() => act.openReader(item.id)}>Read the text</button></p>}</>;
+}
+function Reading({ item }: { item: Item }) {
+  const act = useCommands();
+  const viewing = useViewing();
+  if (!item.reading) return null;
+  if (!item.reading.problem) return <p className="what" role="status">Getting the text…</p>;
+  return <p className="what" role="alert">{item.reading.problem} {!viewing && <button className="lk" onClick={() => act.readItem(item.id)}>Try again</button>}</p>;
+}
+
 /** What was found behind a link, in a PDF or in a text file: its beginning, and what can be done when there is nothing. */
 export function Found({ item }: { item: Item }) {
   const act = useCommands();
-  const viewing = useViewing();
   const ref = textRef(item);
   const { text, failed } = useText(ref);
   const table = useTable(item, text);
-  if (item.reading && !item.reading.problem) return <p className="what" role="status">Getting the text…</p>;
-  const problem = item.reading && <p className="what" role="alert">{item.reading.problem} {!viewing && <button className="lk" onClick={() => act.readItem(item.id)}>Try again</button>}</p>;
+  const state = <Reading item={item} />;
+  if (item.reading && !item.reading.problem) return state;
   // Its text can be got from the menu. What agents get is said where it is attached.
-  if (!ref) return problem ?? null;
+  if (!ref) return state;
   if (text === undefined) return <p className="what">{failed ? "This text could not be loaded." : "Loading…"}</p>;
   if (table) return <FewRows table={table} more={<button className="lk" onClick={() => act.openReader(item.id)}>Open the table</button>} />;
-  // The box shows the name and the address already.
-  const parts = text.split("\n\n");
-  const body = isText(item) ? text : parts.slice(!parts[0]!.startsWith("# ") ? 0 : /\nhttps:\/\/\S+$/.test(parts[1] ?? "") ? 2 : 1).join("\n\n");
-  const end = body.length > PREVIEW ? Math.max(body.lastIndexOf("\n\n", PREVIEW), 1) > PREVIEW / 3 ? body.lastIndexOf("\n\n", PREVIEW) : Math.max(body.lastIndexOf(" ", PREVIEW), 1) : body.length;
+  const start = beginning(isText(item) ? text : withoutHead(text));
   return (
     <>
-      {problem}
-      <Words item={item} text={`${body.slice(0, end)}${end < body.length ? " …" : ""}`} />
-      {end < body.length && <p className="what"><button className="lk" onClick={() => act.openReader(item.id)}>Read all</button></p>}
+      {state}
+      {start.text && <Words item={item} text={start.text} />}
+      {start.more && <p className="what"><button className="lk" onClick={() => act.openReader(item.id)}>Read all</button></p>}
     </>
   );
 }

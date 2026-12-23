@@ -3,7 +3,7 @@ import { whichOf } from "../marks.ts";
 import type { Anchor, Drawn, Mark, NodeLayout, Note } from "../shared.ts";
 import { useCommands, useViewing } from "./commands.ts";
 import { useItems } from "./item.tsx";
-import type { Rect } from "./layout.ts";
+import { type Rect, zIndexOf } from "./layout.ts";
 import { isShape, type Paint, PaintBar, type Tool } from "./paint-bar.tsx";
 import { Icon } from "./parts.tsx";
 import { quoted, sourced } from "./quote.ts";
@@ -123,8 +123,12 @@ const Line = memo(function Line({ look, moved }: { look: Drawn; moved: number })
   return <path transform={`translate(0 ${moved})`} fill={look.colour} d={drawn.current!.path} />;
 });
 
+/** Where the pins are, from the corner of their box, or on the canvas. Those that do not show are not there. */
+export type Pins = Record<string, { x: number; y: number }>;
+type Found = (node: string, pins: Pins) => void;
+
 /** The marks on one box, or on the canvas itself. */
-function Group({ marks, numbers, node, rect, tick, zoom, open }: { marks: Mark[]; numbers: ReadonlyMap<string, number>; /** Without one: the canvas. */ node?: string; rect?: Rect; tick: number; zoom: () => number; open: Open }) {
+function Group({ marks, numbers, node, z, rect, tick, zoom, open, active, found }: { marks: Mark[]; numbers: ReadonlyMap<string, number>; /** Without one: the canvas. */ node?: string; /** The layer of the box. */ z?: number; rect?: Rect; tick: number; zoom: () => number; open: Open; active: string; found: Found }) {
   const [at, setAt] = useState<{ left: number; top: number; w: number; h: number; x: number; y: number; unit: number; moved: Record<string, number> }>();
   const [loaded, setLoaded] = useState(0);
   const layer = useRef<HTMLDivElement>(null);
@@ -140,6 +144,8 @@ function Group({ marks, numbers, node, rect, tick, zoom, open }: { marks: Mark[]
       x: (surface.x - surface.view.left) / z, y: (surface.y - surface.view.top) / z, unit: surface.unit / z,
       moved: Object.fromEntries(marks.flatMap(({ id, look }) => { const down = movedBy(look, surface); return down === undefined ? [] : [[id, down]]; })),
     };
+    // Before a canvas or a picture has its size there is no place yet. It is looked for again when it has.
+    if (![next.x, next.y, next.unit].every(Number.isFinite)) return setAt(undefined);
     const flat = (one: typeof at) => JSON.stringify(one, (_, value) => (typeof value === "number" ? Math.round(value * 100) / 100 : value));
     setAt((old) => (flat(old) === flat(next) ? old : next));
   }, [marks, node, rect?.w, rect?.h, tick, loaded, zoom]);
@@ -158,13 +164,26 @@ function Group({ marks, numbers, node, rect, tick, zoom, open }: { marks: Mark[]
   const place = node ? at : { left: 0, top: 0, w: 1, h: 1, x: 0, y: 0, unit: 1, moved: {} as Record<string, number> };
   /** Undefined: what it belongs to does not show. */
   const downOf = ({ id }: Mark) => (node ? place!.moved[id] : 0);
+  /** Where a pin is in this layer, unless it is out of sight. */
+  const pinAt = ({ id, look }: Mark) => {
+    const down = place && (node ? place.moved[id] : 0);
+    if (!place || down === undefined || !isNote(look) || look.kind !== "pin") return undefined;
+    const [x, y] = [place.x + look.x * place.unit, place.y + (look.y + down) * place.unit];
+    return node && (x < -4 || y < -4 || x > place.w + 4 || y > place.h + 4) ? undefined : { x, y };
+  };
+  useLayoutEffect(() => {
+    found(node ?? "", Object.fromEntries(marks.flatMap((mark) => {
+      const pin = pinAt(mark);
+      return pin ? [[mark.id, { x: pin.x + place!.left, y: pin.y + place!.top }]] : [];
+    })));
+  }, [marks, at, node, found]);
   const show = (mark: Mark) => (event: React.SyntheticEvent) => {
     event.stopPropagation();
     const box = event.currentTarget.getBoundingClientRect();
     open({ mark, x: box.right, y: box.top });
   };
   return (
-    <div ref={layer} className="drawn" style={{ left: (rect?.x ?? 0) + (place?.left ?? 0), top: (rect?.y ?? 0) + (place?.top ?? 0), width: place?.w ?? 0, height: place?.h ?? 0 }}>
+    <div ref={layer} className="drawn" style={{ left: (rect?.x ?? 0) + (place?.left ?? 0), top: (rect?.y ?? 0) + (place?.top ?? 0), width: place?.w ?? 0, height: place?.h ?? 0, ["--layer" as string]: node && zIndexOf(z) }}>
       {place && <svg className={node ? "" : "all"}><g transform={`translate(${place.x} ${place.y}) scale(${place.unit})`}>
         {marks.map((mark) => {
           const { id, look } = mark;
@@ -181,22 +200,20 @@ function Group({ marks, numbers, node, rect, tick, zoom, open }: { marks: Mark[]
         })}
       </g></svg>}
       {place && marks.map((mark) => {
-        if (!isNote(mark.look) || mark.look.kind !== "pin") return null;
-        const down = downOf(mark);
-        if (down === undefined) return null;
-        const [x, y] = [place.x + mark.look.x * place.unit, place.y + (mark.look.y + down) * place.unit];
-        if (node && (x < -4 || y < -4 || x > place.w + 4 || y > place.h + 4)) return null;
-        return <button key={mark.id} type="button" className="pinned" data-mark={mark.id} style={{ left: x, top: y, background: mark.look.colour }} onPointerDown={(event) => event.stopPropagation()} onClick={show(mark)} title={mark.look.text} aria-label={`Comment ${numbers.get(mark.id)}: ${mark.look.text}`}>{numbers.get(mark.id)}</button>;
+        const pin = pinAt(mark);
+        if (!pin || !isNote(mark.look)) return null;
+        const { x, y } = pin;
+        return <button key={mark.id} type="button" className={`pinned ${mark.look.asked && mark.look.asked === active ? "on" : ""}`} data-mark={mark.id} style={{ left: x, top: y, background: mark.look.colour }} onPointerDown={(event) => event.stopPropagation()} onClick={show(mark)} title={mark.look.text} aria-label={`Comment ${numbers.get(mark.id)}: ${mark.look.text}`}>{numbers.get(mark.id)}</button>;
       })}
     </div>
   );
 }
 
 /** Everything that was drawn and written on this canvas. It lies over the boxes, and only comments and words take the pointer. */
-export function Marks({ marks, rects, tick, zoom, open }: { marks: Mark[]; rects: ReadonlyMap<string, Rect>; tick: number; zoom: () => number; open: Open }) {
+export function Marks({ marks, rects, layers, tick, zoom, open, active, found }: { marks: Mark[]; rects: ReadonlyMap<string, Rect>; layers: ReadonlyMap<string, number | undefined>; tick: number; zoom: () => number; open: Open; /** The chosen conversation: its comment is marked. */ active: string; found: Found }) {
   const numbers = new Map(marks.filter(({ look }) => isNote(look) && look.kind === "pin").map((mark, i) => [mark.id, i + 1]));
   const groups = Map.groupBy(marks, (mark) => mark.on ?? "");
-  return [...groups].map(([node, some]) => (node && !rects.has(node) ? null : <Group key={node} marks={some} numbers={numbers} node={node || undefined} rect={rects.get(node)} tick={tick} zoom={zoom} open={open} />));
+  return [...groups].map(([node, some]) => (node && !rects.has(node) ? null : <Group key={node} marks={some} numbers={numbers} node={node || undefined} z={layers.get(node)} rect={rects.get(node)} tick={tick} zoom={zoom} open={open} active={active} found={found} />));
 }
 
 type Under = { on?: string; x: number; y: number; unit: number; /** One step of the canvas on the screen. */ z: number; surface?: Surface };
@@ -339,7 +356,7 @@ export function Painter({ tab, marks, paint, set, world, zoom, open, undo, redo,
 }
 
 /** The words of a comment or text, to write, change, ask or throw away. */
-export function NoteWindow({ note, live, from, close, again, beside }: { note: OpenNote; /** As it is now, unless it is new or gone. */ live?: Mark; /** The answer that a question goes on from. */ from?: string; close(): void; /** Opens it again when it could not be stored. */ again: Open; /** Where a new conversation about this box goes. */ beside: (box?: string) => NodeLayout | undefined }) {
+export function NoteWindow({ note, live, from, close, again, beside }: { note: OpenNote; /** As it is now, unless it is new or gone. */ live?: Mark; /** The answer that a question goes on from. */ from?: string; close(): void; /** Opens it again when it could not be stored. */ again: Open; /** Where the answer to it goes. */ beside: (mark: Mark, from: { x: number; y: number }) => { x: number; y: number } }) {
   const act = useCommands();
   const viewing = useViewing();
   const items = useItems();
@@ -406,8 +423,8 @@ export function NoteWindow({ note, live, from, close, again, beside }: { note: O
     const id = crypto.randomUUID();
     const item = mark.on ? items.get(mark.on) : undefined;
     const where = [look.near ? quoted(look.near) : look.spot ? quoted(`The spot ${look.spot} of it`) : "", item ? sourced(item.title) : ""].filter(Boolean).join("\n");
-    const at = beside(mark.on);
-    const done = await act.branch({ id, questionId: `${id}-1`, tab: mark.tab, ...(item ? { question: `${where}\n\n${question}`, items: [item.id] } : { question, from: talk ? from : undefined, quote: talk ? look.near : undefined }) }, at?.x !== undefined && at.y !== undefined ? { x: at.x, y: at.y } : undefined);
+    const at = beside(mark, note);
+    const done = await act.branch({ id, questionId: `${id}-1`, tab: mark.tab, ...(item ? { question: `${where}\n\n${question}`, items: [item.id] } : { question, from: talk ? from : undefined, quote: talk ? look.near : undefined }) }, at);
     setBusy(false);
     if (!done) return;
     save({ asked: id });

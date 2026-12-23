@@ -8,7 +8,8 @@ type Call = [name: string, args: Record<string, unknown>];
  * A model that does what the question says. A question of the form `DO [["bash",{"command":"ls"}]]` makes those calls
  * in one answer; `FAIL` fails; pictures it was sent show as <picture of N bytes>; `LONG` answers slowly; anything else is answered with the questions it has seen.
  */
-export function fakeModels(speed = 2000) {
+/** `says`: its answer to everything, instead of what it was sent. */
+export function fakeModels(speed = 2000, says?: string) {
   const faux = fauxProvider({ tokensPerSecond: speed });
   const checks: Check[] = [];
   /** The newest question as it was sent, with what the app says before it. */
@@ -52,7 +53,7 @@ export function fakeModels(speed = 2000) {
       if (failing || (last.role === "user" && text(last) === "FAIL")) return fauxAssistantMessage("", { stopReason: "error", errorMessage: "invalid_api_key" });
       if (last.role === "toolResult") return fauxAssistantMessage(`The tool said: ${text(last).slice(0, 300)}`);
       if (wish.startsWith("LONG")) return fauxAssistantMessage("word ".repeat(120) + "END");
-      return fauxAssistantMessage(`Seen: ${questions.join(" | ")}`);
+      return fauxAssistantMessage(says ?? `Seen: ${questions.join(" | ")}`);
     }),
   );
   const models = createModels();

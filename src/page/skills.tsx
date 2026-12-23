@@ -1,4 +1,5 @@
 import { type KeyboardEvent, type RefObject, type SyntheticEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { Icon } from "./parts.tsx";
 import { createPortal } from "react-dom";
 import type { SkillInfo, SkillsState } from "../shared.ts";
 import { get, messageOf, post } from "./api.ts";
@@ -124,11 +125,30 @@ function SlashList({ id, box, found, loading, typed, on, point, pick }: { id: st
   );
 }
 
+const BROKEN = "Cannot be used";
+/** The skills of one folder, with one tick for all of them. Half on: the first press switches the rest on. */
+function Place({ place, list, open, toggle, set }: { place: string; list: SkillInfo[]; open: boolean; toggle(): void; set(name: string | string[], on: boolean): void }) {
+  const box = useRef<HTMLInputElement>(null);
+  const on = list.filter((one) => one.on).length;
+  useEffect(() => { box.current!.indeterminate = on > 0 && on < list.length; }, [on, list.length]);
+  return (
+    <div className="place">
+      <div className="all">
+        <input ref={box} type="checkbox" checked={on === list.length} onChange={() => set(list.map((one) => one.name), on < list.length)} aria-label={`All in ${place}`} title={on === list.length ? "Switch all of these off" : "Switch all of these on"} />
+        <button type="button" aria-expanded={open} onClick={toggle}><Icon name="chev" /><code>{place}</code><small>{on} of {list.length} on</small></button>
+      </div>
+      {open && list.map((one) => <label key={one.name}><input type="checkbox" checked={one.on} onChange={() => set(one.name, !one.on)} /><span><b>{one.name}</b><small className="says" title={one.description}>{one.description}</small></span></label>)}
+    </div>
+  );
+}
+
 /** Which skills there are, and which of them agents are told about. */
 export function SkillSettings() {
   const [state, setState] = useState<SkillsState>();
   const [error, setError] = useState<string>();
   const [words, setWords] = useState("");
+  /** The folders that the user opened or closed. */
+  const [turned, setTurned] = useState<Record<string, boolean>>({});
   const here = useRef(address()).current;
   const take = (work: Promise<SkillsState>) => work.then((state) => { setState(state); setError(undefined); }, (error) => setError(messageOf(error)));
   useEffect(() => void take(get(here)), []);
@@ -137,24 +157,28 @@ export function SkillSettings() {
   const groups = [
     { title: "In this project", list: seen.filter((one) => !one.problem && one.from === "project") },
     { title: "Your own", list: seen.filter((one) => !one.problem && one.from === "personal") },
-    { title: "Cannot be used", list: seen.filter((one) => one.problem) },
+    { title: BROKEN, list: seen.filter((one) => one.problem) },
   ];
   return (
     <div className="skills">
       <h2>Skills</h2>
       <p>A skill is a folder with instructions for one kind of work. Agents know the name and description of those that are on here, and read the rest when a task needs it. Type / at the start of a question to use any of them, also one that is off. A skill gives no rights: you are asked as always.</p>
-      <p>They are looked for in <code>.agents/skills</code> and <code>.claude/skills</code>, in the project and in your home folder. Your own are off until you switch them on, for all projects.</p>
+      <p>They are looked for in <code>.agents/skills</code> and <code>.claude/skills</code>, in the project and in your home folder. Your own, from the home folder, are listed below: they are off until you tick them, and then on for all projects.</p>
       {error && <p className="err" role="alert">{error}</p>}
       {!state && !error && <p>Loading…</p>}
-      {state && !all.length && <p>There are none yet.</p>}
+      {state && !all.length && <p>None were found.</p>}
       {all.length > 8 && <input type="search" name="find-skill" value={words} onChange={(event) => setWords(event.target.value)} placeholder={`Find among ${all.length}`} aria-label="Find a skill" autoComplete="off" />}
       {!!state?.told && <p className="told">Those that are on take {state.told.toLocaleString("en")} characters of every new conversation. At {state.most.toLocaleString("en")}, their descriptions are cut shorter.</p>}
       {groups.map(({ title, list }) => list.length > 0 && (
         <section key={title} aria-label={title}>
           <h3>{title}</h3>
-          {list.map((one) => one.problem
-            ? <p key={`${one.place}/${one.name}`} className="bad"><b>{one.name}</b><small>{one.problem}</small><small className="whence">{one.place}</small></p>
-            : <label key={one.name}><input type="checkbox" checked={one.on} onChange={() => void take(post(here, { name: one.name, from: one.from, on: !one.on }))} /><span><b>{one.name}</b><small className="says" title={one.description}>{one.description}</small><small className="whence">{one.place}</small></span></label>)}
+          {title === BROKEN
+            ? list.map((one) => <p key={`${one.place}/${one.name}`} className="bad"><b>{one.name}</b><small>{one.problem}</small><small className="whence">{one.place}</small></p>)
+            : [...Map.groupBy(list, (one) => one.place)].map(([place, some]) => {
+              // What was searched for shows at once. Otherwise a long list starts closed.
+              const key = `${title} ${place}`, open = !!words.trim() || (turned[key] ?? all.length <= 8);
+              return <Place key={key} place={place} list={some} open={open} toggle={() => setTurned({ ...turned, [key]: !open })} set={(name, on) => void take(post(here, { name, from: some[0]!.from, on }))} />;
+            })}
         </section>
       ))}
       {all.length > 0 && !seen.length && <p>None with these words.</p>}

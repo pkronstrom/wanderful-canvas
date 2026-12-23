@@ -2,11 +2,11 @@ import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from "
 import { join } from "node:path";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import { registerBunOAuthFlows } from "@earendil-works/pi-ai/bun-oauth";
-import { createModels, createProvider, getSupportedThinkingLevels, type Models, type MutableModels } from "@earendil-works/pi-ai/models";
-import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
-import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
+import { clampThinkingLevel, createModels, createProvider, getSupportedThinkingLevels, type Models, type MutableModels } from "@earendil-works/pi-ai/models";
 import type { Credential, CredentialStore } from "@earendil-works/pi-ai";
-import type { ModelInfo, ModelRef, ModelsState, Helpers } from "../shared.ts";
+import { checkKey, PROVIDERS, providerOf } from "./providers.ts";
+import { SUMMARY_WORDS } from "./summary-words.ts";
+import type { Helpers, ModelInfo, ModelRef, ModelsState, Thinking } from "../shared.ts";
 
 export type { Models };
 
@@ -14,11 +14,6 @@ type Settings = { setting<T>(key: string): Promise<T | undefined>; set(key: stri
 type LocalModel = { id: string; context: number };
 type Local = { address: string; models: LocalModel[] };
 
-/** The families worth choosing between. Of each, only the newest version goes in the short list. */
-const FAMILIES: Record<string, RegExp> = {
-  openai: /^gpt-(?<version>\d+(?:\.\d+)?)-(?<family>luna|sol|astra)$/,
-  anthropic: /^claude-(?<family>haiku|sonnet|opus|fable)-(?<version>\d+(?:-\d{1,2})?)$/,
-};
 const versionOf = (text: string) => text.split(/[.-]/).reduce((sum, part, at) => sum + Number(part) / 1000 ** at, 0);
 
 /** The ids for the short list. A provider without known families shows everything. */
@@ -26,8 +21,8 @@ export function shortList(models: { provider: string; modelId: string }[]): Set<
   const best = new Map<string, { id: string; version: number }>();
   const known = new Set<string>();
   for (const { provider, modelId } of models) {
-    const { family, version } = FAMILIES[provider]?.exec(modelId)?.groups ?? {};
-    if (!family || !version) continue;
+    const { family, version = "0" } = providerOf(provider)?.families.exec(modelId)?.groups ?? {};
+    if (!family) continue;
     known.add(provider);
     const key = `${provider}/${family}`;
     if (versionOf(version) > (best.get(key)?.version ?? -1)) best.set(key, { id: `${provider}/${modelId}`, version: versionOf(version) });
@@ -38,15 +33,25 @@ export function shortList(models: { provider: string; modelId: string }[]): Set<
 
 /** The small, fast model of a provider, where we know which one that is. */
 export function smallOf(models: Pick<Models, "getModels">, provider: string) {
+  const small = providerOf(provider)?.small;
+  if (!small) return undefined;
   const known = models.getModels(provider);
   const short = shortList(known.map((item) => ({ provider: item.provider, modelId: item.id })));
-  return known.find((item) => short.has(`${item.provider}/${item.id}`) && /-luna$|-haiku-/.test(item.id));
+  return known.find((item) => short.has(`${item.provider}/${item.id}`) && small.test(item.id));
+}
+
+/** How long a model thinks when it helps along. By itself only a little, and a local one not at all, because the user waits for it. */
+export const helperLevel = (model: NonNullable<ReturnType<Models["getModel"]>>, wanted?: Thinking) => clampThinkingLevel(model, wanted ?? (model.provider === "local" ? "off" : "low"));
+/** The same for a call to the model, where not thinking is to say nothing. */
+export function helperReasoning(...given: Parameters<typeof helperLevel>) {
+  const level = helperLevel(...given);
+  return level === "off" ? undefined : level;
 }
 
 /** What to start with when nothing was chosen yet: the middle one, not the most expensive. */
 function firstChoice(models: ModelInfo[]): ModelInfo | undefined {
   const main = models.filter((model) => model.main);
-  return main.find((model) => /-sol$|-sonnet-/.test(model.modelId)) ?? main[0];
+  return main.find((model) => providerOf(model.provider)?.first.test(model.modelId)) ?? main[0];
 }
 
 /** Sign-ins in one file only this user can read. Every write waits for the one before it. */
@@ -111,23 +116,25 @@ export class ModelAccess {
   readonly models: MutableModels;
   private credentials: Credentials;
   private local?: Local & { error?: string };
-  private pending?: { url: string; cancel: AbortController };
+  private pending?: { provider: string; url: string; cancel: AbortController };
+  /** Whose key was saved without an answer on whether it is right. */
+  private unchecked = new Set<string>();
   private failed?: string;
 
-  private constructor(dir: string, private settings: Settings) {
+  private constructor(dir: string, private settings: Settings, private ask: typeof fetch) {
     this.credentials = new Credentials(join(dir, "auth.json"));
     this.models = createModels({
       credentials: this.credentials,
       // Wanderful uses only its own sign-ins, never keys that happen to be in the environment or in other apps' files.
       authContext: { env: async () => undefined, fileExists: async () => false },
     });
-    this.models.setProvider(openaiProvider());
-    this.models.setProvider(anthropicProvider());
+    for (const one of PROVIDERS) this.models.setProvider(one.make());
   }
 
-  static async open(dir: string, settings: Settings): Promise<ModelAccess> {
+  /** `ask`: how a key is checked, so that tests need no network. */
+  static async open(dir: string, settings: Settings, ask: typeof fetch = fetch): Promise<ModelAccess> {
     registerBunOAuthFlows(); // the sign-in code has to be named here to end up in the single executable
-    const access = new ModelAccess(dir, settings);
+    const access = new ModelAccess(dir, settings, ask);
     const local = await settings.setting<Local>("local");
     if (local) {
       access.useLocal(local);
@@ -144,50 +151,76 @@ export class ModelAccess {
     const short = shortList(available.map((model) => ({ provider: model.provider, modelId: model.id })));
     const models: ModelInfo[] = available.map((model) => ({
       provider: model.provider,
+      from: providerOf(model.provider)?.name ?? (model.provider === "local" ? "Local" : model.provider),
       modelId: model.id,
       name: model.name,
       levels: getSupportedThinkingLevels(model),
+      helps: helperLevel(model),
       main: short.has(`${model.provider}/${model.id}`),
     }));
-    const last = await this.settings.setting<ModelRef>("model");
-    const lastThere = last && models.some((model) => model.provider === last.provider && model.modelId === last.modelId);
+    // Only while it can be used: after signing out it is as if nothing was chosen.
+    const kept = async (key: string) => {
+      const one = await this.settings.setting<ModelRef>(key);
+      return one && models.some((model) => model.provider === one.provider && model.modelId === one.modelId) ? one : undefined;
+    };
+    const [start, last] = [await kept("start"), await kept("model")];
     const first = firstChoice(models);
     const helpers = await this.settings.setting<Helpers>("summaries");
     return {
       models,
-      helpers: { on: helpers?.on === true, models: helpers?.models ?? {}, check: helpers?.check ?? {}, search: helpers?.search },
-      small: Object.fromEntries([...new Set(models.map((model) => model.provider))].flatMap((provider) => smallOf(this.models, provider)?.name ? [[provider, smallOf(this.models, provider)!.name]] : [])),
-      suggested: lastThere ? last : first && { provider: first.provider, modelId: first.modelId },
+      helpers: { on: helpers?.on === true, models: helpers?.models ?? {}, check: helpers?.check ?? {}, search: helpers?.search, levels: helpers?.levels ?? {}, words: helpers?.words },
+      words: SUMMARY_WORDS,
+      small: Object.fromEntries([...new Set(models.map((model) => model.provider))].flatMap((provider) => { const small = smallOf(this.models, provider); return small ? [[provider, small.id]] : []; })),
+      start,
+      suggested: start ?? last ?? (first && { provider: first.provider, modelId: first.modelId }),
       signIn: {
-        openai: has.openai ? (has.openai === "oauth" ? "plan" : "key") : undefined,
-        anthropic: has.anthropic ? "key" : undefined,
+        providers: PROVIDERS.map(({ id, name, usual, browser, keyPage, note }) => ({
+          id, name, usual, browser, keyPage, note, in: has[id] && (has[id] === "oauth" ? "browser" : "key"), unchecked: this.unchecked.has(id) || undefined,
+        })),
         local: this.local && { address: this.local.address, error: this.local.error },
-        pending: this.pending && { url: this.pending.url },
+        pending: this.pending && { provider: this.pending.provider, url: this.pending.url },
         failed: this.failed,
       },
     };
   }
 
+  /** What new conversations get from now on. Nothing: the model of the one before. */
+  setStart = (model?: ModelRef): Promise<unknown> => this.settings.set("start", model);
+
   /** Which models help along, and whether collapsed conversations get a summary. Kept where only the summaries were at first. */
-  async setHelpers({ on, models, check = {}, search }: Helpers): Promise<void> {
+  async setHelpers({ on, models, check = {}, search, levels = {}, words }: Helpers): Promise<void> {
     const known = (all: Record<string, string>) => Object.fromEntries(Object.entries(all).filter(([provider, id]) => !!this.models.getModel(provider, id)));
-    await this.settings.set("summaries", { on, models: known(models), check: known(check), search: search && this.models.getModel("openai", search) ? search : undefined });
+    await this.settings.set("summaries", { on, models: known(models), check: known(check), search: search && this.models.getModel("openai", search) ? search : undefined, levels, words: words?.trim() && words.trim() !== SUMMARY_WORDS ? words.trim().slice(0, 6000) : undefined });
   }
 
-  async setKey(provider: "openai" | "anthropic", key: string): Promise<void> {
-    if (!key.trim()) throw new Error("Paste a key first.");
-    await this.credentials.modify(provider, async () => ({ type: "api_key", key: key.trim() }));
+  /** Keeps a key, unless its provider says that it is wrong. */
+  async setKey(id: string, input: string): Promise<void> {
+    const provider = providerOf(id);
+    if (!provider) throw new Error("Unknown sign-in.");
+    const key = input.trim();
+    if (!key) throw new Error("Paste a key first.");
+    if (!/^[\x21-\x7e]+$/.test(key)) throw new Error("This does not look like a key. Copy it again.");
+    const answer = await checkKey(provider, key, this.ask);
+    if (answer === "wrong") throw new Error(`${provider.name} does not accept this key. Check that you copied all of it.`);
+    await this.credentials.modify(id, async () => ({ type: "api_key", key }));
+    if (answer === "good") this.unchecked.delete(id);
+    else this.unchecked.add(id);
+    this.failed = undefined;
   }
 
-  async signOut(provider: "openai" | "anthropic" | "local"): Promise<void> {
-    if (provider !== "local") return this.credentials.delete(provider);
+  async signOut(provider: string): Promise<void> {
+    if (provider !== "local") {
+      this.unchecked.delete(provider);
+      return this.credentials.delete(provider);
+    }
     this.local = undefined;
     this.models.deleteProvider("local");
     await this.settings.set("local", undefined);
   }
 
-  /** Starts OpenAI's own sign-in for locally run apps. Resolves with the page to open; the rest happens there. */
-  async signInWithChatGPT(): Promise<string> {
+  /** Starts the provider's own sign-in for locally run apps. Resolves with the page to open; the rest happens there. */
+  async signInByBrowser(provider: string): Promise<string> {
+    if (!providerOf(provider)?.browser) throw new Error("This sign-in needs an API key.");
     this.pending?.cancel.abort();
     this.failed = undefined;
     let device = await this.settings.setting<string>("device");
@@ -197,13 +230,13 @@ export class ModelAccess {
     return new Promise((opened, refused) => {
       this.models
         .login(
-          "openai",
+          provider,
           "oauth",
           {
             signal,
             notify: (event) => {
               if (event.type !== "auth_url") return;
-              this.pending = { url: event.url, cancel };
+              this.pending = { provider, url: event.url, cancel };
               opened(event.url);
             },
             // Sign in through the browser. A code to paste is never asked for: the browser comes back to us by itself.
@@ -212,6 +245,7 @@ export class ModelAccess {
           },
           { getDeviceId: () => device, agentName: "Wanderful" },
         )
+        .then(() => this.unchecked.delete(provider))
         .catch((error) => {
           if (!cancel.signal.aborted) this.failed = error instanceof Error ? error.message : String(error);
           refused(error);

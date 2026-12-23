@@ -29,7 +29,7 @@ export type FileView = {
   /** Ends of file names, such as ".geojson". */
   for: string[];
   /** An entry in the menu for a new file. */
-  new?: { label: string; name: string; text: string };
+  new?: { label: string; name: string; text: string; /** The `d` of one SVG path, drawn as a line of 1.3 in a square of 16. */ icon?: string };
 };
 
 /** Gives the text behind a link, in a sealed process on the server. The script's default export is a `LinkReader`. */
@@ -38,7 +38,11 @@ export type LinkRead = {
   run: string;
   /** Names of sites, such as "youtube.com". Those below it, such as "www.youtube.com", are meant too. */
   for: string[];
+  /** Kinds of links that the user can switch on and off, each by itself. Without them, the plugin is on or off as a whole. */
+  types?: LinkType[];
 };
+/** `shows`: one line for the user. `uses`: names from `wants`. One that only types use that are off is refused, whatever was allowed. */
+export type LinkType = { id: string; name: string; shows: string; uses: string[] };
 
 /** `why` and `learns` are shown to the user. */
 export type Want = WebWant | ProgramWant;
@@ -59,11 +63,26 @@ export type LinkReader = (link: {
   address: string;
   /** Names from `wants` that the user allowed. */
   may: string[];
+  /** Ids from `types` in plugin.json that are on. Give nothing for a link of another type, so that it stays an ordinary link. */
+  types?: string[];
   /** Asks for one of them. Fails with words for the user. */
   ask(what: string, values?: Record<string, string>): Promise<Answer>;
 }) => Promise<LinkText | undefined>;
 /** `text` is Markdown. Without an answer, Wanderful reads the link as if the plugin were not there. So it does after an error, which is shown in the box. */
-export type LinkText = { title: string; text: string };
+export type LinkText = { title: string; text: string; card?: Card };
+/**
+ * What the box shows in place of the start of the text. It is only data, and Wanderful draws it. Agents get the text and never this, so
+ * put the facts there too. What is too long is cut, and what does not work is left out (`src/cards.ts` has the limits).
+ * `picture`: one of `wants` that gives a picture, with the values for its gaps. Wanderful gets it when the user allowed that.
+ * `links`: only https. The box shows the real site beside each.
+ */
+export type Card = {
+  title: string; subtitle?: string; facts?: { label: string; value: string }[]; summary?: string;
+  picture?: { want: string; values?: Record<string, string> };
+  links?: { label: string; address: string }[];
+};
+/** As it is kept with the box, after it was checked. */
+export type LinkCard = { title: string; subtitle?: string; facts: { label: string; value: string }[]; summary?: string; links: { label: string; address: string }[]; picture?: { hash: string; mime: string; size: number } };
 
 /** What a want gives: data or a picture from the web, or what a program printed and the text files that it wrote where it was started. */
 export type Answer = WebAnswer | ProgramAnswer;

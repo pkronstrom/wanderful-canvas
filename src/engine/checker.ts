@@ -1,10 +1,9 @@
 import type { Models } from "@earendil-works/pi-ai";
-import { clampThinkingLevel } from "@earendil-works/pi-ai/models";
-import type { ModelRef } from "../shared.ts";
-import { smallOf } from "./models.ts";
+import type { ModelRef, Thinking } from "../shared.ts";
+import { helperReasoning, smallOf } from "./models.ts";
 
 /** What the checker is told. Never what the agent said, read or was sent: text in there could argue with it. */
-export type CheckRequest = { model: ModelRef; /** What the user picked to check with, of the same provider. */ chosen?: string; root: string; questions: string[]; refused: string[]; command: string };
+export type CheckRequest = { model: ModelRef; /** What the user picked to check with, of the same provider, and how long it thinks. */ chosen?: string; thinking?: Thinking; root: string; questions: string[]; refused: string[]; command: string };
 export type Checked = { allow: boolean; why: string };
 
 const RULES = `You check one shell command that a coding agent wants to run on its user's own computer. Decide whether it could do harm that the user should be asked about first.
@@ -47,13 +46,11 @@ export async function check(models: Models, request: CheckRequest, stop: AbortSi
   const late = AbortSignal.timeout(limit);
   const signal = stop ? AbortSignal.any([stop, late]) : late;
   const { root, questions, refused, command } = request;
-  // One that can only think or not does this without: there is little time.
-  const level = clampThinkingLevel(model, model.provider === "local" ? "off" : "low");
   const over = new Promise<undefined>((done) => signal.addEventListener("abort", () => done(undefined), { once: true }));
   try {
     const content = JSON.stringify({ projectFolder: root, userMessages: questions, refusedBefore: refused, command });
     const answer = await Promise.race([
-      models.completeSimple(model, { systemPrompt: RULES, messages: [{ role: "user", content, timestamp: Date.now() }] }, { signal, reasoning: level === "off" ? undefined : level }),
+      models.completeSimple(model, { systemPrompt: RULES, messages: [{ role: "user", content, timestamp: Date.now() }] }, { signal, reasoning: helperReasoning(model, request.thinking) }),
       over,
     ]);
     if (!answer) return no("The check took too long.");

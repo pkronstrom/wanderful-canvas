@@ -133,8 +133,10 @@ function conversationDoc(canvas: Canvas, one: Canvas["conversations"][number]): 
     add(`Question ${item.number} (${STATE[item.state]}):\n`, item.question, "question");
     const answer = said(item.parts);
     if (answer) add(`Answer ${item.number}:\n`, answer, "answer");
+    // What the user answered is a decision, so all of it is here and can be found.
+    for (const { question } of item.parts.flatMap((part) => (part.type === "tool" ? [part] : []))) if (question?.answer !== undefined) add(`Asked the user: “${oneLine(question.text, 1000)}”. The user answered:\n`, question.answer, "answer of the user");
     // What commands and files gave is left out: the user may have allowed that for the other conversation only.
-    const did = item.parts.flatMap((part) => (part.type === "tool" ? [`${part.name} ${oneLine(part.subject, 100)} (${part.state})`] : []));
+    const did = item.parts.flatMap((part) => (part.type === "tool" && part.question?.answer === undefined ? [`${part.name} ${oneLine(part.subject, 100)} (${part.state})`] : []));
     if (did.length) add("Actions: ", did.join("; "));
     if (at < all.length - 1) text += BREAK;
     if (item.closed && stable === from) stable = text.length;

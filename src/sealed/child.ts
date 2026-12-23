@@ -5,7 +5,7 @@ import type { Answer, LinkReader } from "../plugin-api.ts";
  * file is the only one that the process may look into. Outside, `src/sealed.ts` starts it and answers what it asks.
  * One JSON object per line: in come the script and answers, out go questions and the end.
  */
-export type Start = { code: string; address: string; may: string[] };
+export type Start = { code: string; address: string; may: string[]; types: string[] };
 export type FromSealed = { ask: number; what: string; values: Record<string, unknown> } | { done?: unknown } | { problem: string };
 export type ToSealed = { answer: number; got?: Answer; error?: string };
 /** The word that makes the finished app run one script instead of starting. */
@@ -17,10 +17,10 @@ export async function sealed(): Promise<void> {
   const waiting = new Map<number, { done: (answer: Answer) => void; fail: (error: Error) => void }>();
   let asked = 0;
   const say = (line: FromSealed) => Bun.write(Bun.stdout, `${JSON.stringify(line)}\n`);
-  const run = async ({ code, address, may }: Start) => {
+  const run = async ({ code, address, may, types }: Start) => {
     const from = URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
     const read = ((await import(from)) as { default: LinkReader }).default;
-    return read({ address, may, ask: (what, values = {}) => new Promise((done, fail) => { waiting.set(++asked, { done, fail }); void say({ ask: asked, what, values }); }) });
+    return read({ address, may, types, ask: (what, values = {}) => new Promise((done, fail) => { waiting.set(++asked, { done, fail }); void say({ ask: asked, what, values }); }) });
   };
   let rest = "";
   let started = false;

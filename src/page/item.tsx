@@ -7,15 +7,17 @@ import type { Exchange, FileRef, Item, NodeLayout, SeenItem, Told, UsedItem } fr
 import { type Amount, amountOf, MAX_SENT, SHORT } from "../amount.ts";
 import { follow, merge } from "../merge.ts";
 import type { Due } from "../path.ts";
-import { PluginCard, usePlugin } from "./plugin.tsx";
+import { hostOf, PluginCard, usePlugin } from "./plugin.tsx";
 import { isTable } from "./table.tsx";
-import { bytesOf } from "./api.ts";
+import { useFile } from "./item-file.ts";
+import { Address, LinkCard } from "./link-card.tsx";
 import { useCommands, useViewing } from "./commands.ts";
-import { MoreButton, RemoveButton } from "./menu.tsx";
+import { zIndexOf } from "./layout.ts";
+import { LockMark, MoreButton, RemoveButton } from "./menu.tsx";
 import { useSlash } from "./skills.tsx";
 import { TallHandle, whole } from "./tall.tsx";
 import { AskButton, useAsking, useDraft } from "./exchange.tsx";
-import { canOpen, Found, isPdf, textRef, WholeText } from "./found.tsx";
+import { canOpen, Found, isPdf, LinkState, textRef, WholeText } from "./found.tsx";
 import { videoOf } from "../video.ts";
 import { TOUCH } from "./look.ts";
 import { Icon, Markdown } from "./parts.tsx";
@@ -33,30 +35,6 @@ export const useDue = (conversation: string) => useContext(DueContext).get(conve
 
 const ICON = { note: "md", link: "link", image: "image", file: "clip" } as const;
 const sizeOf = (bytes: number) => (bytes < 1e6 ? `${Math.max(1, Math.round(bytes / 1000))} kB` : `${(bytes / 1e6).toFixed(1)} MB`);
-
-/** An address for a stored file that only this page can use. */
-function useFile(file: FileRef | undefined): { address?: string; failed: boolean } {
-  const [state, setState] = useState<{ address?: string; failed: boolean }>({ failed: false });
-  const { hash, mime } = file ?? {};
-  useEffect(() => {
-    if (!hash) return;
-    let address: string | undefined;
-    let gone = false;
-    bytesOf(hash).then(
-      (bytes) => {
-        if (gone) return;
-        address = URL.createObjectURL(new Blob([bytes], { type: mime }));
-        setState({ address, failed: false });
-      },
-      () => !gone && setState({ failed: true }),
-    );
-    return () => {
-      gone = true;
-      if (address) URL.revokeObjectURL(address);
-    };
-  }, [hash, mime]);
-  return state;
-}
 
 function Picture({ item }: { item: Item }) {
   const { address, failed } = useFile(item.small ?? item.file);
@@ -78,6 +56,7 @@ function LinkBody({ item }: { item: Item }) {
   const [playing, setPlaying] = useState(false);
   const video = videoOf(item.text);
   const { address } = useFile(item.small);
+  if (item.card) return <><LinkCard item={item} /><LinkState item={item} /></>;
   return (
     <>
       {video && (playing
@@ -85,7 +64,7 @@ function LinkBody({ item }: { item: Item }) {
         : address
           ? <button className="play poster" onClick={() => setPlaying(true)} aria-label="Play from YouTube" title="Play from YouTube"><img src={address} alt="" draggable={false} /><span><Icon name="play" /></span></button>
           : <button className="play" onClick={() => setPlaying(true)}><Icon name="play" />Play from YouTube</button>)}
-      <p className="what"><a href={item.text} target="_blank" rel="noopener noreferrer">{item.text}</a></p>
+      <p className="what"><Address address={item.text} /></p>
       <Found item={item} />
     </>
   );
@@ -281,15 +260,15 @@ export function NoteReader({ item, exchanges, conversations, close }: { item: It
         <nav aria-label="Note"><span><button aria-current>{nameOf(item)}</button></span></nav>{item.pinned && <Pin id={item.id} />}{item.private && <Private />}
         <button className="ib" onClick={close} aria-label="Back to the map" title="Back to the map"><Icon name="close" /></button>
       </header>
-      <div className="rs"><div className={`col ${plugin || isSketch(item) || isPage(item) ? "paper" : isTable(item) ? "doc wide" : "doc"}`}>{item.problem ? <Trouble item={item} /> : plugin ? <PluginCard item={item} plugin={plugin} large exchanges={exchanges} /> : isSketch(item) ? <Sketch item={item} active large /> : isPage(item) ? <WebPage item={item} large /> : item.kind !== "note" ? <WholeText item={item} /> : <NoteBody item={item} focus={!item.text && !TOUCH} large />}</div></div>
+      <div className="rs"><div className={`col ${plugin || isSketch(item) || isPage(item) ? "paper" : isTable(item) ? "doc wide" : "doc"}`}>{item.problem ? <Trouble item={item} /> : plugin ? <PluginCard item={item} plugin={plugin} large exchanges={exchanges} /> : isSketch(item) ? <Sketch item={item} active large /> : isPage(item) ? <WebPage item={item} large /> : item.kind !== "note" ? <>{item.card && <LinkCard item={item} large />}<WholeText item={item} /></> : <NoteBody item={item} focus={!item.text && !TOUCH} large />}</div></div>
       {item.kind === "note" && connected.length > 0 && <div className="note calm"><span>Changes go with the next question in {connected.map((one, index) => <span key={one.id}>{index > 0 && ", "}<button className="lk" onClick={() => act.openReader(one.id)}>{one.name || "New conversation"}</button></span>)}</span></div>}
     </section>
   );
 }
 
 /** A note, picture, link or file on the map, with a field to ask about it. */
-export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, active, lit, focus }: {
-  item: Item; layout?: NodeLayout; x: number; y: number; hidden: boolean; active: boolean; lit: boolean; focus: boolean;
+export const ItemNode = memo(function ItemNode({ item, layout, x, y, z, hidden, active, lit, focus }: {
+  item: Item; layout?: NodeLayout; x: number; y: number; /** Its layer, also while it is dragged. */ z?: number; hidden: boolean; active: boolean; lit: boolean; focus: boolean;
 }) {
   const act = useCommands();
   const viewing = useViewing();
@@ -335,21 +314,23 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, hidden, act
     }
     setSending(false);
   };
+  /** Words take no more room than they need. What is drawn fills the height that it was given. */
+  const words = (item.kind === "note" && !plugin && !isPage(item) && !isSketch(item)) || (item.kind === "link" && (!!item.card || !videoOf(item.text)));
   return (
-    <section className={`node item is-${isSketch(item) ? "sketch" : isPage(item) ? "page" : item.kind} ${open ? "" : "low"} ${active ? "on" : ""} ${lit ? "lit" : ""}`} data-node={id} tabIndex={-1} aria-label={title} aria-current={active || undefined}
-      style={{ left: x, top: y, width: (open ? layout?.w : layout?.lowW) ?? (open && isPage(item) ? pageWidth(item) : ITEM_WIDTH), height: open ? layout?.h : undefined, visibility: hidden ? "hidden" : undefined }}>
+    <section className={`node item is-${isSketch(item) ? "sketch" : isPage(item) ? "page" : item.kind} ${open ? "" : "low"} ${active ? "on" : ""} ${lit ? "lit" : ""} ${layout?.locked ? "locked" : ""}`} data-node={id} tabIndex={-1} aria-label={title} aria-current={active || undefined}
+      style={{ left: x, top: y, zIndex: zIndexOf(z), width: (open ? layout?.w : layout?.lowW) ?? (open && isPage(item) ? pageWidth(item) : ITEM_WIDTH), [words ? "maxHeight" : "height"]: open ? layout?.h : undefined, visibility: hidden ? "hidden" : undefined }}>
       <header className="hd" data-drag={id} onDoubleClick={() => canOpen(item) && act.openReader(id)}>
         <Icon name={videoOf(item.text) && item.kind === "link" ? "play" : isSketch(item) ? "sketch" : isPage(item) ? "page" : ICON[item.kind]} />
-        <button className="nt" data-node-title={id} title={item.path ?? title} onClick={() => act.select(id)}>{title}</button>
+        <button className="nt" data-node-title={id} title={item.path ?? title} onClick={() => act.select(id)}>{!open && item.card ? <><span>{title}</span><small>{hostOf(item.text)}</small></> : title}</button>
         {open && item.pinned && <Pin id={id} />}
         {item.private && <Private />}
         {unsent && <span className="un" role="img" title="Changed. The agent hears of it with your next question" aria-label="Changed, not sent yet" />}
         <span className="hb">
           {!open && item.pinned && <Pin id={id} />}
-          <RemoveButton title={title} remove={() => act.removeItem(id)} />
+          {layout?.locked ? <LockMark title={title} layout={layout} /> : <RemoveButton title={title} remove={() => act.removeItem(id)} />}
           <MoreButton title={title} />
           {open && <AskButton title={title} on={asking} toggle={() => { toggle(); if (!active) act.select(id); }} />}
-          <button className={`ib fold ${open ? "op" : ""}`} onClick={() => act.arrange([{ ...layout, id, open: !open }])} aria-expanded={open} aria-label={open ? "Collapse" : "Expand"} title={open ? "Collapse" : "Expand"}><Icon name="chev" /></button>
+          {!layout?.locked && <button className={`ib fold ${open ? "op" : ""}`} onClick={() => act.arrange([{ ...layout, id, open: !open }])} aria-expanded={open} aria-label={open ? "Collapse" : "Expand"} title={open ? "Collapse" : "Expand"}><Icon name="chev" /></button>}
           {(open || viewing) && canOpen(item) && <button className="ib" onClick={() => act.openReader(id)} aria-label={`Open ${title} full screen`} title="Open full screen"><Icon name="full" /></button>}
         </span>
       </header>
@@ -442,6 +423,8 @@ export function Attached({ ids, changed, had, fixed, named, choose, detach }: { 
 export function Used({ used = [], told = [], seen = [] }: { used?: UsedItem[]; told?: Told[]; seen?: SeenItem[] }) {
   const act = useCommands();
   const items = useItems();
+  // Both are told, but "not any more" may not look like a pin.
+  const [pinned, gone] = [told.filter((one) => !one.gone), told.filter((one) => one.gone)];
   const list = (say: string, some: Told[]) => (some.length ? `${say}:\n${some.map((one) => one.title).join("\n")}` : "");
   const read = (id: string) => readOf(seen.find((one) => one.id === id));
   /** What it opened by itself. What it read all of shows with its steps, as before. */
@@ -459,7 +442,8 @@ export function Used({ used = [], told = [], seen = [] }: { used?: UsedItem[]; t
         const now = items.get(one.id);
         return <button className="ac" key={`seen ${one.id}`} disabled={now?.removed} title={`${one.title}. The agent ${readOf(one)}`} onClick={() => act.select(one.id)}><Icon name={now ? ICON[now.kind] : "agent"} /><span>{one.title}</span><small>{readOf(one)}</small></button>;
       })}
-      {told.length > 0 && <small className="told" title={[list("Told that these are pinned", told.filter((one) => !one.gone && !one.changed)), list("Told that these pinned boxes changed", told.filter((one) => one.changed)), list("Told that these are not pinned any more", told.filter((one) => one.gone))].filter(Boolean).join("\n\n")}><Icon name="pin" />{told.length}</small>}
+      {pinned.length > 0 && <small className="told" title={[list("Told that these are pinned", pinned.filter((one) => !one.changed)), list("Told that these pinned boxes changed", pinned.filter((one) => one.changed))].filter(Boolean).join("\n\n")}><Icon name="pin" />{pinned.length}</small>}
+      {gone.length > 0 && <small className="told" title={list("Told that these are not pinned any more", gone)}>{gone.length} unpinned</small>}
     </div>
   );
 }

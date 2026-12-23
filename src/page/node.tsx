@@ -1,18 +1,20 @@
 import { boxOf } from "../amount.ts";
 import { useFirstModel, NodeSettings } from "./picker.tsx";
+import { apart } from "./quote.ts";
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ConversationInfo, Exchange, NodeLayout } from "../shared.ts";
 import { useCommands, useViewing } from "./commands.ts";
 import { AskButton, Composer, ExchangeView, useAsking, useDraft, useFollow, useNamed } from "./exchange.tsx";
 import { Attached, ItemsContext, Private, Pin, useDue } from "./item.tsx";
-import { MoreButton, RemoveButton } from "./menu.tsx";
+import { WAITS, zIndexOf } from "./layout.ts";
+import { LockMark, MoreButton, RemoveButton } from "./menu.tsx";
 import { nameOf, statusOf } from "./model.ts";
 import { Icon, Markdown } from "./parts.tsx";
 import { useSlash } from "./skills.tsx";
 import { TallHandle, USUAL, whole } from "./tall.tsx";
 
 export const WIDTH = 330;
-export type Blank = { id: string; from?: string; label: string; at?: { x: number; y: number }; items?: string[]; quote?: string; edit?: boolean };
+export type Blank = { id: string; from?: string; label: string; at?: { x: number; y: number }; /** Its layer, when it was put on another box. */ z?: number; items?: string[]; quote?: string; edit?: boolean };
 
 /** Whether there is a summary of all that was said. */
 const summed = (summary: ConversationInfo["summary"], last?: Exchange) => !!summary && summary.upTo === last?.id;
@@ -24,26 +26,30 @@ const Glimpse = memo(function Glimpse({ last, title, summary }: { last?: Exchang
   // Whole lines, so no link or table row is cut in half.
   const start = text.length > 3000 ? text.slice(0, Math.max(text.lastIndexOf("\n", 3000), 0) || 3000) : text;
   // An unnamed conversation is called after its first question.
-  const repeats = last?.question.replace(/\s+/g, " ").trim().startsWith(title.replace(/…$/, "").trim());
+  const said = last && apart(last.question).said;
+  const repeats = said?.replace(/\s+/g, " ").trim().startsWith(title.replace(/…$/, "").trim());
   if (summed(summary, last)) return <div className="sum" inert><Markdown text={summary!.text} /></div>;
   return (
     <div className="look" inert>
-      {last && !repeats && <p className="q">{last.question}</p>}
+      {last && !repeats && <p className="q">{said}</p>}
       {start && <Markdown text={start} />}
     </div>
   );
 });
 
 /** One conversation on the map: a title, and either its last words or all of it. */
-export const Node = memo(function Node({ conversation, exchanges, branches, layout, x, y, hidden, hiddenTheme, active, lit, known, hue, covered, focus, onBranch, origin }: {
+export const Node = memo(function Node({ conversation, exchanges, branches, layout, x, y, z, hidden, calm, active, lit, known, hue, covered, focus, onBranch, origin }: {
   conversation: ConversationInfo;
   exchanges: Exchange[];
   branches: Map<string, ConversationInfo[]>;
   layout?: NodeLayout;
   x: number;
   y: number;
+  /** Its layer, also while it is dragged. */
+  z?: number;
   hidden: boolean;
-  hiddenTheme: boolean;
+  /** Controls come only when they are wanted, and float beside the box. */
+  calm: boolean;
   active: boolean;
   /** The current conversation knows some of this. */
   lit: boolean;
@@ -89,16 +95,16 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
   const composer = (sent?: () => void) => {
     const field = <Composer conversation={conversation} working={busy} focus={focus && !exchanges.length} asked={asked} sent={() => { setAsked(true); sent?.(); }} />;
     // The attachments and field float together, outside the measured box.
-    return hiddenTheme ? <div className="qa">{field}</div> : field;
+    return calm ? <div className="qa">{field}</div> : field;
   };
   // A summary is short, so a collapsed box is as high as all of it, also one that was given a height before.
   const lowH = summed(conversation.summary, exchanges.at(-1)) ? undefined : layout?.lowH;
-  const expand = () => (viewing ? act.openReader(id) : act.arrange([{ ...layout, id, open: true }]));
+  const expand = () => (viewing || layout?.locked ? act.openReader(id) : act.arrange([{ ...layout, id, open: true }]));
   const statusLine = <span className={`ns ${status.kind}`}>{status.kind === "working" && <i className="spin" />}{status.label}</span>;
   return (
     <section ref={root}
-      className={`node ${open ? "" : "low"} ${active ? "on" : ""} ${lit ? "lit" : ""}`} data-node={id} data-branch={conversation.from ? "" : undefined} tabIndex={-1} aria-label={`${title}. ${status.label}`} aria-current={active || undefined}
-      style={{ left: x, top: y, width: (open ? layout?.w : layout?.lowW) ?? WIDTH, height: open ? layout?.h : lowH, maxHeight: open && !layout?.h ? USUAL : undefined, visibility: hidden ? "hidden" : undefined, ["--bc" as string]: hue }}
+      className={`node ${open ? "" : "low"} ${active ? "on" : ""} ${lit ? "lit" : ""} ${layout?.locked ? "locked" : ""}`} data-node={id} data-branch={conversation.from ? "" : undefined} tabIndex={-1} aria-label={`${title}. ${status.label}`} aria-current={active || undefined}
+      style={{ left: x, top: y, zIndex: status.kind === "asking" ? WAITS : zIndexOf(z), width: (open ? layout?.w : layout?.lowW) ?? WIDTH, height: open ? undefined : lowH, maxHeight: open ? (layout?.h ?? USUAL) : undefined, visibility: hidden ? "hidden" : undefined, ["--bc" as string]: hue }}
     >
       <header className="hd" data-drag={id} onDoubleClick={() => !renaming && act.openReader(id)}>
         <Icon name={conversation.from ? "branch" : "agent"} />
@@ -115,10 +121,10 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
         {open && conversation.mode !== "ask" && <button className="md" disabled={viewing} onClick={() => setSetting(true)} title={`${MODE_SAYS[conversation.mode]} Click to change`} aria-label={`${MODE_SAYS[conversation.mode]} Change`}>{conversation.mode}</button>}
         <span className="hb">
           {!open && conversation.pinned && <Pin id={id} />}
-          <RemoveButton title={title} remove={() => act.remove(id)} />
+          {layout?.locked ? <LockMark title={title} layout={layout} /> : <RemoveButton title={title} remove={() => act.remove(id)} />}
           <MoreButton title={title} />
           {open && <AskButton title={title} on={asking} toggle={() => { toggle(); if (!active) act.select(id); }} />}
-          <button className={`ib fold ${open ? "op" : ""}`} onClick={() => act.arrange([{ ...layout, id, open: !open }])} aria-expanded={open} aria-label={open ? "Collapse" : "Expand"} title={open ? "Collapse" : "Expand"}><Icon name="chev" /></button>
+          {!layout?.locked && <button className={`ib fold ${open ? "op" : ""}`} onClick={() => act.arrange([{ ...layout, id, open: !open }])} aria-expanded={open} aria-label={open ? "Collapse" : "Expand"} title={open ? "Collapse" : "Expand"}><Icon name="chev" /></button>}
           {(open || viewing) && <button className="ib" onClick={() => act.openReader(id)} aria-label={`Open ${title} full screen`} title="Open full screen"><Icon name="full" /></button>}
         </span>
       </header>
@@ -126,7 +132,7 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
       {open ? (
         <>
           <div className="sc" {...whole()} ref={box} onScroll={onScroll}>
-            {origin && <div className="acts brs"><button className="chip br" title={`Go to “${nameOf(origin)}”, where this branched off`} onClick={() => act.select(origin.id)}><Icon name="back" />{nameOf(origin)}</button></div>}
+            {origin && <div className="acts brs"><button className="chip br" title={`Go to “${nameOf(origin)}”, where this branched off`} onClick={() => act.select(origin.id)}><Icon name="back" /><span>{nameOf(origin)}</span></button></div>}
             {exchanges.length === 0 && <p className="empty">Ask something about this project. The agent can read its files. It asks you before it changes a file or runs a command.</p>}
             {exchanges.map((item, index) => {
               const shown = folds[item.id] ?? (index === exchanges.length - 1 || !item.closed);
@@ -136,14 +142,14 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
               );
             })}
           </div>
-          <Notes conversation={conversation} known />
+          {active && <Notes conversation={conversation} known />}
           {asking && composer()}
           <TallHandle id={id} title={title} layout={layout} />
           <div className="rz" data-size={id} />
         </>
       ) : (
         <>
-          <div className={`med ${lowH ? "sized" : ""}`} data-drag={id} onDoubleClick={expand}><Glimpse last={exchanges.at(-1)} title={title} summary={conversation.summary} />{(hiddenTheme || !asking || busy) && <>{statusLine}{conversation.mode !== "ask" && <span className="ns may" title={MODE_SAYS[conversation.mode]}> · {conversation.mode}</span>}</>}</div>
+          <div className={`med ${lowH ? "sized" : ""}`} data-drag={id} onDoubleClick={expand}><Glimpse last={exchanges.at(-1)} title={title} summary={conversation.summary} />{(calm || !asking || busy) && <>{statusLine}{conversation.mode !== "ask" && <span className="ns may" title={MODE_SAYS[conversation.mode]}> · {conversation.mode}</span>}</>}</div>
           {asking && composer(expand)}
           <div className={`rz ${summed(conversation.summary, exchanges.at(-1)) ? "side" : ""}`} data-size={id} />
         </>
@@ -159,7 +165,7 @@ export function Notes({ conversation, known }: { conversation: ConversationInfo;
   if (useViewing()) return null;
   return (
     <>
-      {conversation.instructionsChanged && <div className="note"><span>The project's instruction file or its skills have changed since this conversation started.</span><button className="chip" onClick={() => act.useNewInstructions(conversation.id)}>Use what is there now</button></div>}
+      {conversation.instructionsChanged && <div className="note calm" title="Nothing breaks if you leave it. The new ones count from your next question, and what was said here stays. New conversations have them already."><span>Skills or the project's instructions changed. This conversation still uses the earlier ones.</span><button className="chip" onClick={() => act.useNewInstructions(conversation.id)}>Use the new ones</button></div>}
       {!known && conversation.mode !== "ask" && <div className="note calm"><span>{MODE_SAYS[conversation.mode]}</span><button className="chip" onClick={() => act.setMode(conversation.id, "ask")}>Ask me again</button></div>}
     </>
   );
@@ -184,7 +190,7 @@ function useBlank({ blank, x, y, drop }: BlankParts, sent?: () => void) {
     if (!text.trim() || sending) return;
     setSending(true);
     // The branch keeps this id, so sending it again after a lost reply does not make a second one.
-    if (await act.branch({ id: blank.id, from: blank.from, quote: blank.quote, question: text, questionId: `${blank.id}-1`, items: blank.items, named: named.filter((one) => blank.items?.includes(boxOf(one))), model: picked }, { x, y })) {
+    if (await act.branch({ id: blank.id, from: blank.from, quote: blank.quote, question: text, questionId: `${blank.id}-1`, items: blank.items, named: named.filter((one) => blank.items?.includes(boxOf(one))), model: picked }, { x, y, z: blank.z })) {
       sent?.();
       discard();
       // The conversation has the draft's id. Its notes stay attached, and so does what was chosen for them.
@@ -219,7 +225,7 @@ export function BlankNode({ hidden, enlarge, ...parts }: BlankParts & { hidden: 
     if (!hidden) field.current?.focus({ preventScroll: true });
   }, [hidden]);
   return (
-    <section className="node draft" data-node={blank.id} style={{ left: x, top: y, width: WIDTH, visibility: hidden ? "hidden" : undefined }} aria-label={draft.title}>
+    <section className="node draft" data-node={blank.id} style={{ left: x, top: y, zIndex: WAITS, width: WIDTH, visibility: hidden ? "hidden" : undefined }} aria-label={draft.title}>
       <header className="hd" data-drag={blank.id} onDoubleClick={enlarge}>
         <Icon name={blank.from ? "branch" : "agent"} /><strong className="nt">{draft.title}</strong>
         <button className="ib" onClick={enlarge} aria-label={`Open ${draft.title} full screen`} title="Open full screen"><Icon name="full" /></button>

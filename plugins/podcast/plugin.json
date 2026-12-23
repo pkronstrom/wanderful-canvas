@@ -1,0 +1,39 @@
+{
+  "api": 2,
+  "id": "podcast",
+  "name": "Podcasts",
+  "version": "0.2.0",
+  "description": "Reads links to podcast episodes in Pocket Casts and Apple Podcasts: the show, the date, the length, the cover and the show notes, as a card.",
+  "attaches": [
+    { "to": "link.read", "run": "dist/read.js", "for": ["pca.st", "pocketcasts.com", "podcasts.apple.com"] }
+  ],
+  "wants": {
+    "link": {
+      "web": "https://pca.st/oembed.json?url=https://pca.st/{page}",
+      "why": "Find the episode behind a shared link of Pocket Casts",
+      "learns": "which link it is"
+    },
+    "episode": {
+      "web": "https://podcast-api.pocketcasts.com/mobile/podcast/findbyepisode/{show}/{episode}",
+      "why": "Get the date and the length of an episode in Pocket Casts",
+      "learns": "which episode it is"
+    },
+    "notes": {
+      "web": "https://itunes.apple.com/search?media=podcast&entity=podcastEpisode&limit=25&term={words}",
+      "why": "Find the show notes of an episode in Pocket Casts, which only Apple gives in a form that can be read here",
+      "learns": "the names of the episode and its show",
+      "every": 3000
+    },
+    "cover": {
+      "web": "https://static.pocketcasts.com/discover/images/280/{show}.jpg",
+      "why": "Show the cover of a show in Pocket Casts",
+      "learns": "which show it is"
+    },
+    "apple": {
+      "program": "yt-dlp",
+      "words": ["--ignore-config", "--no-plugin-dirs", "--no-playlist", "--no-warnings", "--skip-download", "--dump-single-json", "--", "{address}"],
+      "why": "Get the show, the date, the length and the show notes of an episode in Apple Podcasts",
+      "learns": "which episode it is, as if you opened it"
+    }
+  }
+}

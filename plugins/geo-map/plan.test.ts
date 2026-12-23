@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { hitsOf, readPlan, readProposal, readSpot, stepsOf, suggest, totalOf, withOrder, without, withPlace, wayOf, wordsFor, writePlan } from "./src/plan.ts";
+import { creditOf, hitsOf, readPlan, readProposal, readSpot, stepsOf, suggest, totalOf, withOrder, without, withPlace, wayOf, wordsFor, writePlan } from "./src/plan.ts";
 
 const empty = () => readPlan('{"type":"FeatureCollection","features":[]}');
 const place = (id: string, lat: number, lng: number) => ({ id, name: id.toUpperCase(), lat, lng });
@@ -104,4 +104,11 @@ test("what a service sends is used only when it is a place or an amount", () => 
   const way = (distance: unknown) => ({ routes: [{ distance, duration: 60, geometry: { coordinates: [[24, 60], [25, 60]] } }] });
   expect(wayOf(way(1500))).toMatchObject({ km: 1.5, min: 1 });
   for (const bad of [null, {}, way(null), way(""), way(-1)]) expect(wayOf(bad)).toBeUndefined();
+});
+
+test("OpenStreetMap is named when directions made from it are drawn, and only then", () => {
+  const led = (by: string, line?: [number, number][]) => creditOf({ ...three(), legs: [{ from: "a", to: "b", mode: "foot", by, km: 1, min: 1, line }] });
+  const line: [number, number][] = [[24, 60], [26, 60]];
+  expect(led("routing.openstreetmap.de", line)).toBe("© OpenStreetMap contributors");
+  expect([led("routing.openstreetmap.de"), led("<b>x</b>", line), creditOf(three())]).toEqual(["", "", ""]);
 });

@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useState } from "react";
-import type { PluginInfo, PluginOffer, PluginShelf, PluginWant } from "../shared.ts";
+import type { PluginDetail, PluginInfo, PluginOffer, PluginShelf, PluginType, PluginWant } from "../shared.ts";
+import { Icon } from "./parts.tsx";
 import { get, messageOf, post } from "./api.ts";
 import { HERE } from "./look.ts";
 import { forgetPages, hostOf } from "./plugin.tsx";
@@ -43,8 +44,8 @@ export function PluginSettings({ plugins, set, loadError }: { plugins?: readonly
       {shelf && !fresh.length && <p>Nothing more in {shelf.folder}</p>}
       {!!shelf?.broken.length && <><h3>Not working</h3>
         {shelf.broken.map(({ id, why, installed }) => (
-          <section key={`${id} ${installed}`}><b>{id}</b><small>{installed ? "Installed" : `In ${shelf.folder}`}. {why}</small>
-            {installed && <div className="acts"><button className="lk" onClick={() => void call(`${id}/remove`)}>Remove the plugin</button>{shelf.offers.some((one) => one.id === id) && <button className="chip" onClick={() => void call(`${id}/install`)}>Install it again</button>}</div>}
+          <section key={`${id} ${installed}`} className="has">{installed && <Remove name={id} run={() => void call(`${id}/remove`)} />}<b>{id}</b><small>{installed ? "Installed" : `In ${shelf.folder}`}. {why}</small>
+            {installed && shelf.offers.some((one) => one.id === id) && <div className="acts"><button className="chip" onClick={() => void call(`${id}/install`)}>Install it again</button></div>}
           </section>
         ))}</>}
       <OtherFolder call={call} fail={(error) => setError(messageOf(error))} />
@@ -52,11 +53,21 @@ export function PluginSettings({ plugins, set, loadError }: { plugins?: readonly
   );
 }
 
-const About = ({ readme }: { readme: string }) => (readme ? <details><summary>Read more</summary><pre>{readme}</pre></details> : null);
+const Remove = ({ name, run }: { name: string; run: () => void }) => (
+  <button className="ib bin" onClick={run} aria-label={`Remove ${name}`} title="Remove the plugin. What it made stays on your canvases"><Icon name="trash" /></button>
+);
+
+const About = ({ of: { readme, details } }: { of: { readme: string; details: PluginDetail[] } }) => (
+  <details><summary>Details</summary>
+    <dl>{details.map(({ name, says, code }) => <div key={name}><dt>{name}</dt><dd>{says ?? <code>{code}</code>}</dd></div>)}</dl>
+    {readme && <pre>{readme}</pre>}
+  </details>
+);
 
 function Installed({ plugin: one, update, call }: { plugin: PluginInfo; update?: PluginOffer; call: Call }) {
   return (
-    <section>
+    <section className="has">
+      <Remove name={one.name} run={() => void call(`${one.id}/remove`)} />
       <label className="on"><input type="checkbox" checked={one.enabled} onChange={() => void call(`${one.id}/set`, { enabled: !one.enabled })} /><span><b>{one.name}</b> {one.version}<small>{one.description} {one.does.join(". ")}.</small></span></label>
       {update && (
         <div className="news" role="group" aria-label={`Update of ${one.name}`}>
@@ -65,10 +76,23 @@ function Installed({ plugin: one, update, call }: { plugin: PluginInfo; update?:
           <button className="chip" onClick={() => void call(`${one.id}/install`)}>Update</button>
         </div>
       )}
-      {one.wants.map((want) => <Want key={want.name} id={one.id} want={want} on={one.enabled} call={call} />)}
-      <About readme={one.readme} />
-      <button className="lk" onClick={() => void call(`${one.id}/remove`)}>Remove the plugin</button><small> What it made stays on your canvases.</small>
+      {one.types.map((type) => <Type key={type.id} plugin={one} type={type} call={call} />)}
+      {one.wants.filter(({ name }) => !one.types.some(({ uses }) => uses.includes(name))).map((want) => <Want key={want.name} id={one.id} want={want} on={one.enabled} call={call} />)}
+      <About of={one} />
     </section>
+  );
+}
+
+/** One type of link, with what it asks for below it while it is on. */
+function Type({ plugin: { id, enabled, wants }, type: { id: type, name, shows, uses, on }, call }: { plugin: PluginInfo; type: PluginType; call: Call }) {
+  const mine = wants.filter(({ name }) => uses.includes(name));
+  const nothing = mine.length > 0 && !mine.some(({ on }) => on);
+  return (
+    <div className="type" role="group" aria-label={name}>
+      <label><input type="checkbox" checked={on} disabled={!enabled} onChange={() => void call(`${id}/set`, { type: { id: type, on: !on } })} />
+        <span><b>{name}</b><small>{shows}{enabled && on && nothing && ". Allow something below first. Until then these stay ordinary links"}{!on && ". Off, so these stay ordinary links"}</small></span></label>
+      {on && mine.map((want) => <Want key={want.name} id={id} want={want} on={enabled} call={call} />)}
+    </div>
   );
 }
 
@@ -79,7 +103,8 @@ function Want({ id, want, on, call }: { id: string; want: PluginWant; on: boolea
   return (
     <div className="want">
       <label><input type="checkbox" checked={want.on} disabled={!on || !(program ? program.found : address)} onChange={() => void call(`${id}/set`, { want: { name, on: !want.on } })} />
-        <span>{why}<small>{says}</small>{program && <code>{program.found ?? program.name} {program.line}</code>}</span></label>
+        <span>{why}<small>{says}</small></span></label>
+      {program && <details className="cmdline"><summary title="The whole command"><code>{program.found ?? program.name} {program.line}</code></summary></details>}
       {!program && <Service id={id} want={want} call={call} />}
     </div>
   );
@@ -108,7 +133,7 @@ function Available({ offer: one, call }: { offer: PluginOffer; call: Call }) {
     <section>
       <span><b>{one.name}</b> {one.version}</span><small>{one.description} {one.does.join(". ")}.</small>
       {one.asks.length > 0 && <><p>It will ask for:</p><ul>{one.asks.map((ask) => <li key={ask}>{ask}</li>)}</ul></>}
-      <About readme={one.readme} />
+      <About of={one} />
       <div className="acts"><button className="chip" aria-label={`Install ${one.name}`} onClick={() => void call(`${one.id}/install`)}>Install</button><small>It stays off until you switch it on.</small></div>
     </section>
   );

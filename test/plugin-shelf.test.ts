@@ -27,7 +27,7 @@ const put = (id: string, more: object = {}, script = "1") => {
 test("what is in the folder can be installed, and is not offered again before it is different", () => {
   put("demo");
   writeFileSync(join(shelf, "demo/README.md"), "# Demo");
-  expect(plugins.shelf()).toMatchObject({ folder: shelf, broken: [], offers: [{ id: "demo", installed: false, readme: "# Demo", does: ["Opens every box whose name ends in .demo"], asks: ["Find things. find.example learns the words"], news: [] }] });
+  expect(plugins.shelf()).toMatchObject({ folder: shelf, broken: [], offers: [{ id: "demo", installed: false, readme: "# Demo", does: ["Opens every box whose name ends in .demo"], details: [{ name: "Hook file.view" }, { name: "Tools for agents" }, { code: expect.stringContaining("find.example") }], asks: ["Find things. find.example learns the words"], news: [] }] });
   expect(plugins.install("demo")).toMatchObject({ enabled: false, readme: "# Demo" });
   expect(plugins.shelf().offers).toEqual([]);
   put("demo", { version: "2" }, "2");
@@ -46,6 +46,19 @@ test("an update says what is new, and only what stayed the same stays allowed", 
   put("demo", { version: "3", attaches: [{ to: "file.view", run: "dist/view.js", for: [".demo", ".other"] }] });
   expect(plugins.shelf().offers[0]!.news.slice(0, 2)).toEqual(["New: Opens every box whose name ends in .demo, .other.", "It is switched off until you switch it on again."]);
   expect(plugins.install("demo").enabled).toBe(false);
+});
+
+test("an update names a new type of link, and a plugin that gets its first types keeps what was allowed", () => {
+  const link = (types?: object[]) => ({ attaches: [{ to: "link.read", run: "dist/view.js", for: ["site.example"], ...(types && { types }) }] });
+  const one = { id: "one", name: "One", shows: "The first", uses: ["find"] };
+  put("demo", link());
+  plugins.install("demo");
+  plugins.choose("demo", { enabled: true, want: { name: "find", on: true } });
+  put("demo", { ...link([one]), version: "2" });
+  expect(plugins.shelf().offers[0]!.news).toEqual([]);
+  expect(plugins.install("demo")).toMatchObject({ enabled: true, types: [{ id: "one", on: true }], wants: [{ on: true }] });
+  put("demo", { ...link([one, { ...one, id: "two", name: "Two", shows: "The second" }]), version: "3" });
+  expect(plugins.shelf().offers[0]!.news).toEqual(["New type of link: Two. The second."]);
 });
 
 test("a plugin from another folder gets nothing that another with its name was allowed", () => {
@@ -96,14 +109,14 @@ test("the map of before works on, is offered as an update, and keeps what was al
   mkdirSync(old, { recursive: true });
   const now = JSON.parse(readFileSync(join(own, "geo-map/plugin.json"), "utf8"));
   const wants = Object.fromEntries(Object.entries(now.wants as Record<string, { web: unknown }>).map(([name, { web, ...more }]) => [name, { ...more, ...(web === true ? {} : { address: web }) }]));
-  writeFileSync(join(old, "plugin.json"), JSON.stringify({ api: 1, id: "geo-map", name: "Map", version: "0.1.0", description: now.description, opens: [".geojson"], create: now.attaches[0].new, wants }));
+  writeFileSync(join(old, "plugin.json"), JSON.stringify({ api: 1, id: "geo-map", name: "Map", version: "0.1.0", description: now.description, opens: now.attaches[0].for, create: now.attaches[0].new, wants }));
   writeFileSync(join(old, "main.js"), "the old map");
   writeFileSync(join(old, "main.css"), "old{}");
   const route = "http://127.0.0.1:5000/{mode}/{from};{to}";
   writeFileSync(join(home, "plugins.json"), JSON.stringify({ "geo-map": { enabled: true, wants: { places: { on: true }, tiles: { on: false }, route: { on: true, address: route, key: "hush" } } } }));
   const allowed = () => plugins.list().map(({ enabled, opens, wants }) => ({ enabled, opens, wants: wants.map(({ name, on, address, hasKey }) => [name, on, address, hasKey]) }));
   const before = allowed();
-  expect(before).toMatchObject([{ enabled: true, opens: [".geojson"] }]);
+  expect(before).toMatchObject([{ enabled: true, opens: now.attaches[0].for }]);
   expect(before[0]!.wants[2]).toEqual(["route", true, route, true]);
   expect(plugins.page("geo-map")).toContain("old{}</style><body><script>the old map");
 

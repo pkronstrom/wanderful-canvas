@@ -1,7 +1,7 @@
 import { existsSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { UserError } from "./errors.ts";
-import type { Answer, LinkText } from "./plugin-api.ts";
+import type { Answer } from "./plugin-api.ts";
 import { type FromSealed, SEALED, type Start, type ToSealed } from "./sealed/child.ts";
 
 const TOOL = "/usr/bin/sandbox-exec";
@@ -30,6 +30,8 @@ function profile(program: string, source?: string): string {
   ].join("\n");
 }
 
+/** What the script gave. Its card can be anything until `readCard` has seen it. */
+export type Said = { title: string; text: string; card?: unknown };
 /** `over`: the script has ended, so nobody waits for this any more. */
 type Answers = (what: string, values: Record<string, unknown>, over: AbortSignal) => Promise<Answer>;
 
@@ -37,7 +39,7 @@ type Answers = (what: string, values: Record<string, unknown>, over: AbortSignal
 export const canSeal = () => process.platform === "darwin" && existsSync(TOOL);
 
 /** Runs the script of a plugin for one link, in a process of its own that reaches nothing. What it needs, it asks for with `answer`. */
-export async function runSealed(start: Start, answer: Answers): Promise<LinkText | undefined> {
+export async function runSealed(start: Start, answer: Answers): Promise<Said | undefined> {
   if (!canSeal()) throw new UserError("Plugins that read links work only on a Mac for now.");
   if (running >= 2) await new Promise<void>((go) => waiting.push(go));
   else running++;
@@ -50,7 +52,7 @@ export async function runSealed(start: Start, answer: Answers): Promise<LinkText
   }
 }
 
-async function run(start: Start, answer: Answers): Promise<LinkText | undefined> {
+async function run(start: Start, answer: Answers): Promise<Said | undefined> {
   const program = realpathSync(process.execPath);
   const source = import.meta.dir.startsWith("/$bunfs") ? undefined : realpathSync(join(import.meta.dir, "sealed/child.ts"));
   const child = Bun.spawn([TOOL, "-p", profile(program, source), program, source ?? SEALED], { stdin: "pipe", stdout: "pipe", stderr: "ignore", env: {}, cwd: "/", timeout: SEAL.seconds * 1000, killSignal: "SIGKILL" });
@@ -70,7 +72,7 @@ async function run(start: Start, answer: Answers): Promise<LinkText | undefined>
   const over = new AbortController();
   let asks = 0;
   /** `done`: nothing more comes. */
-  const hear = (line: FromSealed): { done: LinkText | undefined } | undefined => {
+  const hear = (line: FromSealed): { done: Said | undefined } | undefined => {
     if ("ask" in line) {
       const { ask, what, values } = line;
       if (++asks > SEAL.asks) throw new UserError("It asked for too much.");
@@ -79,9 +81,9 @@ async function run(start: Start, answer: Answers): Promise<LinkText | undefined>
     }
     if ("problem" in line) throw new UserError(String(line.problem).replace(/\s+/g, " ").slice(0, 300) || "It did not work.");
     if (!("done" in line)) return { done: undefined };
-    const { title, text } = (line.done ?? {}) as Partial<LinkText>;
+    const { title, text, card } = (line.done ?? {}) as Partial<Said>;
     if (typeof title !== "string" || typeof text !== "string" || !text.trim()) throw new UserError("It gave no text.");
-    return { done: { title, text } };
+    return { done: { title, text, ...(card !== undefined && { card }) } };
   };
   try {
     tell(start);

@@ -102,7 +102,7 @@ export function PassageAsk({ conversations, current, conversationOf }: { convers
         const range = selection.getRangeAt(0);
         const quote = selection.toString().trim();
         const start = range.commonAncestorContainer;
-        const answer = (start instanceof Element ? start : start.parentElement)?.closest(".ans, .ft")?.closest<HTMLElement>("[data-answer], [data-passage]");
+        const answer = (start instanceof Element ? start : start.parentElement)?.closest(".ans, .ft, .lcard")?.closest<HTMLElement>("[data-answer], [data-passage]");
         if (!answer || quote.length < 3) return;
         open(range, quote, answer.dataset.answer ? { exchange: answer.dataset.answer } : { item: answer.dataset.passage });
       });

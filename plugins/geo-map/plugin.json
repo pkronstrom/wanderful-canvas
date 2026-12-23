@@ -2,19 +2,21 @@
   "api": 2,
   "id": "geo-map",
   "name": "Map",
-  "version": "0.2.0",
-  "description": "Places and routes on a map, kept in a GeoJSON file.",
+  "version": "0.3.0",
+  "description": "Places and routes on a map, kept in a GeoJSON file. Also shows GPX files from watches, bike computers and hiking apps.",
   "attaches": [
     {
       "to": "file.view",
       "run": "dist/view.js",
       "style": "dist/view.css",
       "for": [
-        ".geojson"
+        ".geojson",
+        ".gpx"
       ],
       "new": {
         "label": "New map",
         "name": "Map.geojson",
+        "icon": "M2 4l4-1.500 4 1.500 4-1.500v9.500L10 13.500 6 12l-4 1.500zM6 2.500V12M10 4v9.500",
         "text": "{\n  \"type\": \"FeatureCollection\",\n  \"features\": []\n}\n"
       }
     }
@@ -35,7 +37,7 @@
       "web": true,
       "why": "Get directions between stops",
       "learns": "where your stops are",
-      "every": 250
+      "every": 1100
     }
   }
 }

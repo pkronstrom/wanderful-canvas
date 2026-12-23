@@ -2,10 +2,10 @@
   "api": 2,
   "id": "video-transcript",
   "name": "Video transcripts",
-  "version": "0.1.0",
-  "description": "Puts what is said in a video from YouTube or Yle Areena in its box, as text that agents can read.",
+  "version": "0.2.0",
+  "description": "Puts what is said in a video from YouTube, Yle Areena, TED, Vimeo or Dailymotion in its box, as text that agents can read.",
   "attaches": [
-    { "to": "link.read", "run": "dist/read.js", "for": ["youtube.com", "youtu.be", "areena.yle.fi", "arenan.yle.fi"] }
+    { "to": "link.read", "run": "dist/read.js", "for": ["youtube.com", "youtu.be", "areena.yle.fi", "arenan.yle.fi", "ted.com", "vimeo.com", "dailymotion.com", "dai.ly"] }
   ],
   "wants": {
     "youtube": {
@@ -23,6 +23,24 @@
       "words": ["--config", "/dev/null", "--latestepisode", "--subtitles-only", "--sublang", "all", "--", "{address}"],
       "why": "Get the subtitles of programmes in Yle Areena",
       "learns": "which programme, as if you opened it"
+    },
+    "captions": {
+      "program": "yt-dlp",
+      "words": [
+        "--ignore-config", "--no-plugin-dirs", "--no-playlist", "--no-warnings", "--ignore-errors", "--ignore-no-formats-error", "--skip-download", "--no-simulate",
+        "--dump-single-json", "--write-subs", "--sub-format", "vtt/srt", "--sub-langs", "{language}", "--output", "video.%(ext)s", "--", "{address}"
+      ],
+      "why": "Get the captions of videos from TED and Dailymotion",
+      "learns": "which video, as if you opened it"
+    },
+    "vimeo": {
+      "program": "yt-dlp",
+      "words": [
+        "--ignore-config", "--no-plugin-dirs", "--no-playlist", "--no-warnings", "--ignore-errors", "--ignore-no-formats-error", "--skip-download", "--no-simulate",
+        "--dump-single-json", "--write-subs", "--sub-format", "vtt/srt", "--sub-langs", "{language}", "--output", "video.%(ext)s", "--", "https://player.vimeo.com/video/{video}"
+      ],
+      "why": "Get the captions of videos from Vimeo, by way of its player, which needs no sign-in",
+      "learns": "which video, as if you opened it"
     }
   }
 }

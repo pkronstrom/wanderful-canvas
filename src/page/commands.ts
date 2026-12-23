@@ -1,7 +1,7 @@
 import type { Copy } from "./copy.ts";
 import { createContext, useContext } from "react";
 import type { Made } from "./incoming.ts";
-import type { Frame, Item, Mark, Mode, ModelRef, NodeLayout, AlwaysOffer } from "../shared.ts";
+import type { UserAnswer, Frame, Item, Mark, Mode, ModelRef, NodeLayout, AlwaysOffer } from "../shared.ts";
 
 export type Branch = { id: string; from?: string; quote?: string; question: string; questionId: string; items?: string[]; /** Of these, the agent gets only the name. */ named?: string[]; /** Another one than it would get by itself. */ model?: ModelRef; /** The canvas it goes on. The open one, when it is not given. */ tab?: string };
 
@@ -11,9 +11,11 @@ export type Commands = {
   ask(conversation: string, question: string, id: string, items: string[], named?: string[]): Promise<boolean>;
   /** Asks an earlier question again with other words, in its place. */
   rewind(exchange: string, question: string, questionId: string, items: string[], named?: string[]): Promise<boolean>;
-  branch(branch: Branch, at?: { x: number; y: number }): Promise<boolean>;
+  branch(branch: Branch, at?: { x: number; y: number; z?: number }): Promise<boolean>;
   again(conversation: string): void;
   decide(conversation: string, action: string, key: string, allow: boolean, forConversation: boolean, always?: AlwaysOffer["id"]): void;
+  /** Answers what the agent asked. True once it was taken. */
+  answer(conversation: string, action: string, key: string, answer: UserAnswer): Promise<boolean>;
   goOn(conversation: string, go: boolean): void;
   stop(conversation: string): void;
   setMode(conversation: string, mode: Mode): void;
@@ -22,7 +24,7 @@ export type Commands = {
   rename(conversation: string, name: string): void;
   remove(conversation: string): void;
   restore(conversations: string[]): void;
-  /** Can be undone, unless `silent`. */
+  /** Can be undone, unless `silent`. A locked box stays where it is. */
   arrange(nodes: NodeLayout[], options?: { silent?: boolean }): void;
   /** Adds a frame at a place, or changes its title or whether it is there. Can be undone. */
   setFrame(frame: Frame, place?: NodeLayout): void;
@@ -73,7 +75,7 @@ export const useCommands = () => useContext(CommandsContext)!;
 export const ViewingContext = createContext(false);
 export const useViewing = () => useContext(ViewingContext);
 /** What view mode leaves: reading, answering an agent that waits or stopping it, and saving words that were written before it was turned on. */
-const STAYS = new Set<keyof Commands>(["select", "openReader", "copy", "saveFile", "decide", "goOn", "stop", "editItem", "setMarks", "saveSketch", "saveData", "keepCopy"]);
+const STAYS = new Set<keyof Commands>(["select", "openReader", "copy", "saveFile", "decide", "answer", "goOn", "stop", "editItem", "setMarks", "saveSketch", "saveData", "keepCopy"]);
 /** The controls are not shown in view mode. This refuses what comes another way, such as with a key. */
 export function onlyViewing(act: Commands): Commands {
   /** Yes or no, but not what is allowed from now on. */

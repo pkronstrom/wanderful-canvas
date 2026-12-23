@@ -1,4 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { NodeLayout } from "../shared.ts";
+import { useCommands, useViewing } from "./commands.ts";
 import { TOUCH } from "./look.ts";
 import { Icon } from "./parts.tsx";
 
@@ -55,6 +57,13 @@ export const MoreButton = ({ title }: { title: string }) => (
     event.currentTarget.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: left, clientY: bottom + 4 }));
   }}><Icon name="more" /></button>
 );
+
+/** A locked box has this in the place of the bin. */
+export function LockMark({ title, layout }: { title: string; layout: NodeLayout }) {
+  const act = useCommands();
+  if (useViewing()) return <span className="ib lok" role="img" title="Locked in its place" aria-label="Locked"><Icon name="lock" /></span>;
+  return <button className="ib lok" title="Locked in its place. Click to unlock" aria-label={`Unlock ${title}`} onClick={() => act.arrange([{ ...layout, locked: false }])}><Icon name="lock" /></button>;
+}
 
 /** Off the map with one click. It can be undone and is in the bin. On a phone the row is too short, so there it is only in the menu. */
 export const RemoveButton = ({ title, remove }: { title: string; remove: () => void }) => !TOUCH && (

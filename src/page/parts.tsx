@@ -3,6 +3,7 @@ import { marked } from "marked";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useCommands, useViewing } from "./commands.ts";
 import { type AlwaysOffer, BY_RULE, type Part } from "../shared.ts";
+import { Answered, AskUser, type Reply } from "./question.tsx";
 import { dropPictures, type Pictures, showPictures } from "./pictures.ts";
 
 const ICONS = {
@@ -12,6 +13,7 @@ const ICONS = {
   send: "M8 13V3M4 7l4-4 4 4",
   stop: "M4.5 4.5h7v7h-7z",
   folder: "M2 4h4.5L8 6h6v7H2z",
+  check: "m3.5 8.5 3 3 6-7",
   close: "m4 4 8 8M12 4l-8 8",
   chat: "M3 3.5h10v7H7.5L4.5 13v-2.5H3z",
   /** An agent at work: a spark, not the bubble that opens the question field. */
@@ -25,6 +27,12 @@ const ICONS = {
   tidy: "M3 3h4v4H3zM9 3h4v4H9zM3 9h4v4H3zM9 9h4v4H9z",
   pin: "M8 10v4M5 2.500h6M6 2.500l-.3 4.500L4 8.500V10h8V8.500L10.300 7 10 2.500",
   view: "M1.500 8C2.500 5.500 5 3.500 8 3.500s5.500 2 6.500 4.500c-1 2.500-3.500 4.500-6.500 4.500S2.500 10.500 1.500 8M10 8a2 2 0 1 1-4 0 2 2 0 0 1 4 0",
+  /** Only what is in the boxes: a page of words without its frame. */
+  bare: "M2.500 5V2.500H5M11 2.500h2.500V5M13.500 11v2.500H11M5 13.500H2.500V11M5.500 6.500h5M5.500 9.500h3",
+  toFront: "M2.500 2.500h7v7h-7zM12 6.500h1.500v7h-7V12",
+  toBack: "M6.500 6.500h7v7h-7zM4 9.500H2.500v-7h7V4",
+  lock: "M4 7.500h8v6H4zM5.500 7.500V5a2.500 2.500 0 0 1 5 0v2.500",
+  unlock: "M4 7.500h8v6H4zM5.500 7.500V5a2.500 2.500 0 0 1 4.800-1",
   hidden: "M2 2l12 12M4 4.600C2.800 5.500 2 6.700 1.500 8c1 2.500 3.500 4.500 6.500 4.500 1.200 0 2.300-.3 3.300-.8M6.500 3.700C7 3.550 7.500 3.500 8 3.500c3 0 5.500 2 6.500 4.500-.3.8-.8 1.600-1.400 2.200",
   frame: "M4.500 1.500v13M11.500 1.500v13M1.500 4.500h13M1.500 11.500h13",
   note: "M3 2.5h10v11H3zM5.500 6h5M5.500 8.500h5M5.500 11h3",
@@ -49,8 +57,10 @@ const ICONS = {
   undo: "M3 8a5 5 0 1 0 1.500-3.500L3 6M3 2.500V6h3.500",
 };
 export type IconName = keyof typeof ICONS;
-export const Icon = ({ name }: { name: IconName }) => (
-  <svg className="i" viewBox="0 0 16 16" aria-hidden="true"><path d={ICONS[name]} /></svg>
+/** One of ours, or the path that a plugin brings. */
+export type AnyIcon = IconName | { path: string };
+export const Icon = ({ name }: { name: AnyIcon }) => (
+  <svg className="i" viewBox="0 0 16 16" aria-hidden="true"><path d={typeof name === "string" ? ICONS[name] : name.path} /></svg>
 );
 
 DOMPurify.addHook("afterSanitizeAttributes", (node) => {
@@ -116,17 +126,19 @@ export const Markdown = memo(({ text, marks = NO_MARKS, breaks = false }: { text
 type Tool = Extract<Part, { type: "tool" }>;
 export type Decide = (tool: Tool, allow: boolean, forConversation: boolean, always?: AlwaysOffer["id"]) => void;
 
-const VERBS: Record<string, string> = { bash: "Run", read: "Read", find: "Find", grep: "Search", web_search: "Search the web:", canvas: "Look at", canvas_open: "Read", skill: "Read the skill", canvas_put: "Put on the canvas", write: "Write", edit: "Edit" };
+const VERBS: Record<string, string> = { bash: "Run", read: "Read", find: "Find", grep: "Search", web_search: "Search the web:", ask_user: "Ask you:", canvas: "Look at", canvas_open: "Read", skill: "Read the skill", canvas_put: "Put on the canvas", write: "Write", edit: "Edit" };
 const STATES: Record<Tool["state"], string> = {
   waiting: "Waiting", running: "Working", done: "Done", failed: "Failed", refused: "Not done", interrupted: "Cut off", stopped: "Stopped",
 };
 
-export function ToolCall({ tool, decide, busy }: { tool: Tool; decide: Decide; busy: boolean }) {
+export function ToolCall({ tool, decide, reply, busy }: { tool: Tool; decide: Decide; reply: Reply; busy: boolean }) {
   const act = useCommands();
   const viewing = useViewing();
   const [choosing, setChoosing] = useState(false);
   const { box } = tool;
   const label = <><b>{VERBS[tool.name] ?? tool.name}</b> {box ? <><button className="lk" title="Show it on the canvas" onClick={(event) => { event.preventDefault(); act.select(box.id); }}>{box.title}</button>{tool.name === "canvas_open" && tool.subject.includes(" · ") && <span>{tool.subject.slice(tool.subject.indexOf(" · "))}</span>}</> : <code>{tool.subject.split("\n")[0]}</code>}</>;
+  if (tool.question?.key) return <AskUser id={tool.id} question={tool.question} send={(answer) => reply(tool, answer)} />;
+  if (tool.question?.answer !== undefined) return <Answered question={tool.question} />;
   if (tool.ask)
     return (
       <section className="askbox" aria-label={tool.ask.reason}>
@@ -161,7 +173,7 @@ export function ToolCall({ tool, decide, busy }: { tool: Tool; decide: Decide; b
 }
 
 /** What "Always allow" can cover. The server worked these out, and gets back only which one was taken. */
-const Always = ({ offers, busy, pick }: { offers: AlwaysOffer[]; busy: boolean; pick(id: AlwaysOffer["id"]): void }) => (
+export const Always = ({ offers, busy, pick }: { offers: AlwaysOffer[]; busy: boolean; pick(id: AlwaysOffer["id"]): void }) => (
   <div className="always" role="group" aria-label="Always allow">
     <p>It then runs without a question in this project, in every conversation, and can change files only in the project folder, among temporary files and in the caches of build tools. You can take it back in Settings, under Commands. Options after it that are not known to be harmless still ask.</p>
     {offers.map((offer) => (
@@ -201,7 +213,7 @@ function Thought({ text }: { text: string }) {
   return <details className="tool"><summary className="tl"><Icon name="chev" />{headline ?? "Thinking"}</summary><Markdown text={rest!} /></details>;
 }
 
-export const Parts = ({ parts, marks, ...rest }: { parts: Part[]; marks?: Mark[]; decide: Decide; busy: boolean }) => {
+export const Parts = ({ parts, marks, ...rest }: { parts: Part[]; marks?: Mark[]; decide: Decide; reply: Reply; busy: boolean }) => {
   const shown: ReactNode[] = [];
   let quiet: { part: Exclude<Part, { type: "text" }>; view: ReactNode }[] = [];
   const flush = (key: number) => {
@@ -220,7 +232,7 @@ export const Parts = ({ parts, marks, ...rest }: { parts: Part[]; marks?: Mark[]
       quiet.push({ part, view: <Thought key={index} text={part.text} /> });
     } else {
       const view = <ToolCall key={part.id} tool={part} {...rest} />;
-      if (part.ask || part.note || part.state === "waiting" || part.state === "interrupted") {
+      if (part.ask || part.question || part.note || part.state === "waiting" || part.state === "interrupted") {
         flush(first);
         shown.push(view);
       } else {

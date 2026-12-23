@@ -62,3 +62,9 @@ function tried(work: () => unknown): string {
     return (error as Error).name === "TypeError" ? String(error) : "refused";
   }
 }
+
+test("a plugin can bring an icon, which is a path and nothing else", () => {
+  const icon = (icon: unknown) => read({ attaches: [{ ...view, new: { label: "New", name: "A.demo", text: "", icon } }] });
+  expect(icon("M2 4l4-1.5 4 1.5z")).toMatchObject({ attaches: [{ new: { icon: "M2 4l4-1.5 4 1.5z" } }] });
+  for (const bad of ["", 7, "x", "url(https://a.example/)", 'M0 0"><script>', `M${"1 ".repeat(400)}`]) expect(() => icon(bad)).toThrow("icon");
+});

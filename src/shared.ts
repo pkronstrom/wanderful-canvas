@@ -1,4 +1,5 @@
 /** What the page and the backend say to each other. Neither Pi nor the database shows through here. */
+import type { LinkCard } from "./plugin-api.ts";
 
 /** A question the agent's tool call puts to the user. `key` ties a yes to exactly this action. */
 export type Ask = {
@@ -24,6 +25,11 @@ export type AllowedCommand = { id: string; project: string; says: string; added:
 /** `trouble`: why none of them counts. */
 export type AllowedCommands = { file: string; rules: AllowedCommand[]; trouble?: string };
 
+/** What an agent asks the user, and what can be picked. `several`: more than one. */
+export type Question = { text: string; options: { name: string; about?: string }[]; several: boolean };
+/** The user's answer: which options, by their place, and words of their own. `skip`: the agent decides. */
+export type UserAnswer = { chosen: number[]; words: string; skip?: boolean };
+
 export type ToolState = "waiting" | "running" | "done" | "failed" | "refused" | "interrupted" | "stopped";
 
 export type Part =
@@ -42,6 +48,8 @@ export type Part =
       action?: string;
       output: string;
       ask?: Ask;
+      /** A question of the agent to the user. With `action` and `key` while it waits, with `answer` after that. */
+      question?: Question & { action?: string; key?: string; answer?: string };
       /** The box on the canvas that it read. */
       box?: { id: string; title: string };
       /** It ran without a question, and why: Auto mode let it, or a rule of the user. */
@@ -72,6 +80,8 @@ export type Item = {
   file?: FileRef;
   /** What agents are sent instead: a smaller copy of a picture, or the text of a PDF. For a video: its still, which only the page shows. */
   small?: FileRef;
+  /** What a plugin found behind a link, for the page only. Agents get the text. */
+  card?: LinkCard;
   /** Counts up when it changes after an agent was given it. */
   version: number;
   /** How much of it an agent gets. */
@@ -110,19 +120,26 @@ export type PluginWant = {
   /** `line`: the words it runs with. `found`: where it is, when it is installed. */
   program?: { name: string; line: string; found?: string };
 };
+/** One kind of link inside a plugin. `uses`: names of what it asks for. */
+export type PluginType = { id: string; name: string; shows: string; uses: string[]; on: boolean };
 /** An installed plugin, as the settings show it and the page uses it. */
 export type PluginInfo = {
   id: string; name: string; version: string; description: string; readme: string; enabled: boolean;
   /** Where it attaches, in words. */
   does: string[];
+  details: PluginDetail[];
   /** Ends of file names. */
   opens: string[];
   /** For making a new file of its kind. */
-  create?: { label: string; name: string; text: string };
+  create?: { label: string; name: string; text: string; /** An SVG path. */ icon?: string };
   wants: PluginWant[];
+  /** Empty for a plugin that is on or off as a whole. */
+  types: PluginType[];
 };
 /** One that can be installed, or that is newer than the installed one. `before`: the version that is installed. `news`: what is different in what it may ask for. */
-export type PluginOffer = { id: string; name: string; version: string; description: string; readme: string; does: string[]; asks: string[]; installed: boolean; before?: string; news: string[] };
+/** One line about how a plugin works. `code`: an address or a command, as it is. */
+export type PluginDetail = { name: string; says?: string; code?: string };
+export type PluginOffer = { id: string; name: string; version: string; description: string; readme: string; does: string[]; details: PluginDetail[]; asks: string[]; installed: boolean; before?: string; news: string[] };
 export type PluginShelf = { folder: string; offers: PluginOffer[]; broken: { id: string; why: string; installed: boolean }[] };
 
 /**
@@ -134,6 +151,8 @@ export type SkillInfo = { name: string; description: string; from: "project" | "
 export type SkillsState = { skills: SkillInfo[]; told: number; most: number };
 /** The skill that a question was started with. */
 export type UsedSkill = Pick<SkillInfo, "name" | "from">;
+/** One skill, or several of the same place at once, to switch on or off. */
+export type SwitchSkill = { name: string | string[]; from: SkillInfo["from"]; on: boolean };
 
 /** What a question said about a pinned box. `gone`: it is not pinned any more. `changed`: the agent knew it before, and it is different now. */
 export type Told = { id: string; what: string; title: string; gone?: boolean; version?: number; changed?: boolean };
@@ -190,7 +209,8 @@ export type Exchange = {
 export type Mode = "ask" | "edits" | "auto";
 
 /** How long a model thinks before it answers. */
-export type Thinking = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+export const THINKING = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+export type Thinking = (typeof THINKING)[number];
 
 export type ModelRef = { provider: string; modelId: string; thinking?: Thinking };
 
@@ -215,7 +235,7 @@ export type ConversationInfo = {
   /** Every other conversation is told that it is there. */
   pinned: boolean;
   /** What came out of it, in a few words of Markdown, and up to which question. Older than the last answer, it is not shown. `title`: missing in those from before there were titles. */
-  summary?: { title?: string; text: string; upTo: string };
+  summary?: { title?: string; text: string; upTo: string; words?: string };
   mode: Mode;
   /** AGENTS.md or CLAUDE.md is different from what this conversation was started with. */
   instructionsChanged: boolean;
@@ -248,7 +268,12 @@ export type Frame = { id: string; tab: string; title: string; removed: boolean }
 
 /** Where a conversation is on the map. Without a place or size, the page decides. */
 /** `lowW` and `lowH`: its size while it is collapsed. */
-export type NodeLayout = { id: string; x?: number; y?: number; w?: number; h?: number; open?: boolean; lowW?: number; lowH?: number };
+/**
+ * `z`: its layer. Without one it is an ordinary box, which gives way when another grows. With one, the user put it over or
+ * under others, so it stays. Less than nothing is the background, where new boxes may lie on it.
+ * `locked`: it cannot be moved, resized or removed. False takes the lock off, and left out changes nothing.
+ */
+export type NodeLayout = { id: string; x?: number; y?: number; w?: number; h?: number; open?: boolean; lowW?: number; lowH?: number; z?: number; locked?: boolean };
 
 /** Where a canvas keeps its files: right in the project's folder, or apart in `.wanderful` inside it. */
 export type Place = "expanded" | "contained";
@@ -286,22 +311,30 @@ export type LiveEvent =
   | { type: "layout"; nodes: NodeLayout[]; by: string }
   | { type: "ping" };
 
-/** `main`: in the short list. `levels`: the thinking levels it has. */
-export type ModelInfo = { provider: string; modelId: string; name: string; levels: Thinking[]; main: boolean };
+/** `from`: what the user calls its provider. `main`: in the short list. `levels`: the thinking levels it has. `helps`: the one it helps along with when none is chosen. */
+export type ModelInfo = { provider: string; from: string; modelId: string; name: string; levels: Thinking[]; helps: Thinking; main: boolean };
+/**
+ * One provider in Settings. `usual`: shown also when it is not in use. `browser`: the words for its own sign-in, where it has one.
+ * `in`: how the user signed in. `unchecked`: the key was saved, but nobody said whether it is right.
+ */
+export type ProviderSignIn = {
+  id: string; name: string; usual?: boolean; browser?: { button: string; done: string }; keyPage: string; note?: string;
+  in?: "browser" | "key"; unchecked?: boolean;
+};
 export type SignIn = {
-  openai?: "plan" | "key";
-  anthropic?: "key";
+  providers: ProviderSignIn[];
   local?: { address: string; error?: string };
-  /** A ChatGPT sign-in waiting for the browser, or why the last one failed. */
-  pending?: { url: string };
+  /** A sign-in waiting for the browser, or why the last one failed. */
+  pending?: { provider: string; url: string };
   failed?: string;
 };
 /** `suggested`: what a conversation without a model gets, the last one used if it is still there. */
 /**
  * The small models that help along. `on` and `models`: short summaries on collapsed conversations, and what writes them. `check`:
  * what judges commands in Auto. Both by provider: one without a choice uses its small model, or else the conversation's own.
- * `search`: the model of OpenAI that searches the web.
+ * `search`: the model of OpenAI that searches the web. `levels`: how long each of these thinks. Without one: a little.
  */
-export type Helpers = { on: boolean; models: Record<string, string>; check?: Record<string, string>; search?: string };
-/** `small`: the names of the small models that are known, by provider. */
-export type ModelsState = { helpers: Helpers; small: Record<string, string>; signIn: SignIn; models: ModelInfo[]; suggested?: ModelRef };
+export type Helpers = { on: boolean; models: Record<string, string>; check?: Record<string, string>; search?: string; levels?: HelperLevels; /** The user's own instructions for summaries. */ words?: string };
+export type HelperLevels = { models?: Record<string, Thinking>; check?: Record<string, Thinking>; search?: Thinking };
+/** `small`: the ids of the small models that are known, by provider. `words`: the instructions for summaries when the user has none. */
+export type ModelsState = { helpers: Helpers; words: string; small: Record<string, string>; signIn: SignIn; models: ModelInfo[]; suggested?: ModelRef; /** What the user chose for all new conversations. Without it, they get the model of the one before. */ start?: ModelRef };

@@ -1,0 +1,53 @@
+{
+  "api": 2,
+  "id": "github",
+  "name": "GitHub",
+  "version": "0.2.0",
+  "description": "Reads repositories, issues, pull requests and discussions on GitHub, in an order that agents can find their way in.",
+  "attaches": [
+    {
+      "to": "link.read", "run": "dist/read.js", "for": ["github.com"],
+      "types": [
+        { "id": "talk", "name": "Issues, pull requests and discussions", "shows": "What was asked, how it stands and all comments", "uses": ["item", "parts", "issue", "pull"] },
+        { "id": "repo", "name": "Repositories", "shows": "A card with the description, stars, language and licence, and the README as text", "uses": ["repo", "readme"] }
+      ]
+    }
+  ],
+  "wants": {
+    "repo": {
+      "web": "https://api.github.com/repos/{owner}/{repo}",
+      "why": "Get the facts about public repositories",
+      "learns": "which one you linked to, but not who you are on GitHub"
+    },
+    "readme": {
+      "web": "https://api.github.com/repos/{owner}/{repo}/readme",
+      "why": "Get the README of public repositories",
+      "learns": "which one you linked to, but not who you are on GitHub"
+    },
+    "item": {
+      "web": "https://api.github.com/repos/{owner}/{repo}/{kind}/{number}",
+      "why": "Read public issues, pull requests and discussions",
+      "learns": "which one you linked to, but not who you are on GitHub"
+    },
+    "parts": {
+      "web": "https://api.github.com/repos/{owner}/{repo}/{kind}/{number}/{part}?per_page=100&page={page}",
+      "why": "Read the comments, the reviews and the names of changed files of public ones",
+      "learns": "which one you linked to, but not who you are on GitHub"
+    },
+    "issue": {
+      "program": "gh",
+      "words": ["issue", "view", "--json", "title,body,comments,author,createdAt,closedAt,labels,assignees,milestone,state,stateReason", "--", "{address}"],
+      "why": "Read issues in private repositories, with your sign-in of GitHub's own program. It only looks",
+      "learns": "that you read this issue"
+    },
+    "pull": {
+      "program": "gh",
+      "words": [
+        "pr", "view", "--json", "title,body,comments,reviews,files,author,createdAt,closedAt,mergedAt,mergedBy,isDraft,labels,assignees,milestone,state,headRefName,baseRefName,additions,deletions,changedFiles",
+        "--", "{address}"
+      ],
+      "why": "Read pull requests in private repositories, with your sign-in of GitHub's own program. It only looks",
+      "learns": "that you read this pull request"
+    }
+  }
+}

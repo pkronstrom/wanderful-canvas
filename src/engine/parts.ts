@@ -1,11 +1,13 @@
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { AssistantEntry, type EntryRecord, type LiveState, ToolResultEntry } from "@earendil-works/pi-durable";
 import { createEditTool } from "@earendil-works/pi-durable/tools";
-import type { Part, Tokens, ToolState } from "../shared.ts";
+import type { Part, Question, Tokens, ToolState } from "../shared.ts";
 import type { Waiting } from "./tools.ts";
 
 /** Where a result says which box it read. */
 export const BOX = "wanderful.box";
+/** Where a result says what the user was asked and answered. */
+export const ANSWER = "wanderful.answer";
 /** Marks a result whose call Auto mode let through. */
 export const AUTO = "wanderful.auto";
 const MAX_OUTPUT = 20_000;
@@ -16,7 +18,7 @@ const { prepareArguments } = createEditTool();
 export function subject(name: string, args: Record<string, unknown>): string {
   if (name === "bash") return text(args.command);
   if (name === "find") return text(args.glob) || text(args.path) || "all files";
-  if (name === "web_search") return text(args.question);
+  if (name === "web_search" || name === "ask_user") return text(args.question);
   if (name === "canvas") return args.search ? `“${text(args.search)}”` : "the whole canvas";
   if (name === "canvas_put") return text(args.path) || text(args.link) || text((args.page as { name?: unknown } | undefined)?.name) || text(args.text).trim().split("\n")[0]!.replace(/^#+\s*/, "").slice(0, 120) || (args.pictures ? "Pictures" : "");
   if (name === "skill") return [text(args.name), text(args.file)].filter(Boolean).join(": ");
@@ -73,7 +75,8 @@ export function toParts(entries: readonly EntryRecord[], live?: LiveState, waiti
                   : "done";
           const auto = (result.message.details as Record<string, string> | undefined)?.[AUTO];
           const box = (result.message.details as Record<string, { id: string; title: string }> | undefined)?.[BOX];
-          parts.push({ ...part, state, output: output.slice(-MAX_OUTPUT), auto, box });
+          const question = (result.message.details as Record<string, Question & { answer: string }> | undefined)?.[ANSWER];
+          parts.push({ ...part, state, output: output.slice(-MAX_OUTPUT), auto, box, question });
           continue;
         }
         const slot = live?.tools?.find((item) => item.callId === block.id);
@@ -82,7 +85,7 @@ export function toParts(entries: readonly EntryRecord[], live?: LiveState, waiti
         const state = !live ? "stopped" : wait || slot?.status === "sleeping" ? "waiting" : "running";
         // While it waits, show what the gate looked at. That is exactly what will run.
         if (wait) Object.assign(part, wait.shows);
-        parts.push({ ...part, state, action, output: (slot?.output ?? "").slice(-MAX_OUTPUT), ask: wait?.ask, note: wait?.note, auto: slot?.taskId === undefined ? undefined : autos?.get(slot.taskId) });
+        parts.push({ ...part, state, action, output: (slot?.output ?? "").slice(-MAX_OUTPUT), ask: wait?.ask, question: wait?.question, note: wait?.note, auto: slot?.taskId === undefined ? undefined : autos?.get(slot.taskId) });
       }
     }
   });

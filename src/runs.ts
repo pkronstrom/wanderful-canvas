@@ -20,7 +20,8 @@ import type { Models } from "./engine/models.ts";
 import { type BoxChange, type Passed, type Put, type PutDone, type WebPicture, REFUSED, type Waiting } from "./engine/tools.ts";
 import { markOf, MAX_GONE, MAX_MARKS } from "./marks.ts";
 import { compose, Files, fit, formsOf, give, giveLines, giveName, type Given, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf, isHtml, isPdf, pageWidth } from "./items.ts";
-import { MAX_DATA, type ConversationInfo, type Exchange, type FileRef, type Frame, type Item, type LiveEvent, type MapState, type Mark, type Mode, type ModelRef, type NewItem, type NodeLayout, type Place, type ProjectInfo, type RunningCommand, type SeenItem, type Helpers, type Tab, type SkillsState } from "./shared.ts";
+import { lockedSays, withLock } from "./lock.ts";
+import { type UserAnswer, MAX_DATA, type ConversationInfo, type Exchange, type FileRef, type Frame, type Item, type LiveEvent, type MapState, type Mark, type Mode, type ModelRef, type NewItem, type NodeLayout, type Place, type ProjectInfo, type RunningCommand, type SeenItem, type Helpers, type Tab, type SkillsState } from "./shared.ts";
 import { amountOf } from "./amount.ts";
 import { type Canvas, type Doc, type How, open as openBox, overview, search, type Seen } from "./overview.ts";
 import { printOf, type Range, rangesOf, seenOf, together } from "./reading.ts";
@@ -177,14 +178,18 @@ export class Project {
           check: async (id, command, signal) => {
             const row = byEngine(id);
             if (!row?.model) return { allow: false, why: "There is no model to check it with." };
-            const request = { model: row.model, chosen: (await project!.helpers().catch(() => undefined))?.check?.[row.model.provider], root: realPath(info.path), command, ...project!.told(row) };
+            const helpers = await project!.helpers().catch(() => undefined);
+            const request = { model: row.model, chosen: helpers?.check?.[row.model.provider], thinking: helpers?.levels?.check?.[row.model.provider], root: realPath(info.path), command, ...project!.told(row) };
             const start = Date.now();
             const checked = await check(models, request, signal);
             debug("checker", { ...request, ...checked, ms: Date.now() - start });
             return checked;
           },
           webThrough: async (id) => Project.web.through(models, byEngine(id)?.model?.provider ?? ""),
-          webSearch: async (question, signal) => Project.web.search(models, question, signal, (await project!.helpers().catch(() => undefined))?.search),
+          webSearch: async (question, signal) => {
+            const helpers = await project!.helpers().catch(() => undefined);
+            return Project.web.search(models, question, signal, helpers?.search, helpers?.levels?.search);
+          },
           skill: (id, name, file, from) => project!.readSkill(byEngine(id)!.id, name, file, from),
           interrupted: async (id) => {
             const row = byEngine(id);
@@ -317,7 +322,7 @@ export class Project {
     this.tell({ type: "tabs", tabs });
   }
   /** One more canvas, with an empty conversation. The page makes the id, so sending it twice is harmless. */
-  async addTab(id: string, wanted: string, defaultModel: ModelRef | undefined): Promise<void> {
+  async addTab(id: string, wanted: string, defaultModel: ModelRef | undefined, start?: ModelRef): Promise<void> {
     await this.inLine(async () => {
       if (this.tabs.some((one) => one.id === id)) return;
       if (this.tabs.length >= MAX_TABS) throw new UserError(`A project can have ${MAX_TABS} canvases.`);
@@ -325,7 +330,7 @@ export class Project {
       await this.db.addTab(tab, this.tabs.length, this.person);
       this.tabs = [...this.tabs, tab];
       this.tell({ type: "tabs", tabs: this.tabs });
-      await this.add(crypto.randomUUID(), this.usual(defaultModel), undefined, id);
+      await this.add(crypto.randomUUID(), start ?? this.usual(defaultModel), undefined, id);
     });
   }
   /** A canvas for exploring something on the side, for an agent in another program. Its brief goes with the first question, and nothing is sent. */
@@ -531,6 +536,7 @@ export class Project {
       for (const id of gone)
         if (this.exchanges.get(id)!.some((item) => !item.closed && item.state !== "failed"))
           throw new UserError("An agent is still working there. Stop it first.");
+      for (const id of gone) this.mustBeFree(id, this.conversations.get(id)!.name || "New conversation");
       await this.setRemoved([...gone], true);
       return [...gone];
     });
@@ -565,16 +571,16 @@ export class Project {
     const [row, list] = [this.conversations.get(id), this.exchanges.get(id)];
     const last = list?.at(-1);
     if (!wanted?.on || this.closing || !row?.model || row.removed || !last?.closed || last.state !== "finished") return;
-    // Those from before had no title, or were a list.
-    const old = row.summary?.title === undefined || row.summary.text.startsWith("- ");
+    // Those from before had no title, or were a list. Others were written with other instructions.
+    const old = row.summary?.title === undefined || row.summary.words !== wanted.words || (!wanted.words && row.summary.text.startsWith("- "));
     if ((row.summary?.upTo === last.id && !old) || this.summing.get(id) === last.id) return;
     const said = list!.filter((one) => one.closed).map((one) => ({ question: one.question, answer: one.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n\n").trim() }));
     // A short answer says it best itself.
     if (said.reduce((sum, one) => sum + one.answer.length, 0) < SHORT) return;
     this.summing.set(id, last.id);
     try {
-      const written = await summarise(this.models, row.model, wanted.models[row.model.provider], row.name, said, this.left.signal);
-      const summary = { ...written, upTo: last.id };
+      const written = await summarise(this.models, row.model, { id: wanted.models[row.model.provider], thinking: wanted.levels?.models?.[row.model.provider], words: wanted.words }, row.name, said, this.left.signal);
+      const summary = { ...written, upTo: last.id, words: wanted.words };
       await this.inLine(async () => {
         // It went on, or back to an earlier question, in the meantime.
         if (this.closing || this.exchanges.get(id)?.at(-1)?.id !== last.id) return;
@@ -629,9 +635,14 @@ export class Project {
     });
   }
 
+  /** A locked box is not removed, whoever asks. */
+  private mustBeFree(id: string, title: string): void {
+    if (this.layout.get(id)?.locked) throw new UserError(lockedSays(title));
+  }
+
   /** Stores where things are on the map. `by` is the page that moved them. */
   async setLayout(nodes: NodeLayout[], by: string): Promise<void> {
-    const known = nodes.filter((node) => this.conversations.has(node.id) || this.items.has(node.id) || this.frames.has(node.id));
+    const known = nodes.filter((node) => this.conversations.has(node.id) || this.items.has(node.id) || this.frames.has(node.id)).map((node) => withLock(this.layout.get(node.id), node));
     await this.db.setLayout(known, this.person);
     const folded = known.filter((node) => node.open === false && (this.layout.get(node.id)?.open ?? true) && this.conversations.has(node.id));
     for (const node of known) this.layout.set(node.id, node);
@@ -838,10 +849,10 @@ export class Project {
   private async fetchWords(item: Item, added: boolean): Promise<void> {
     const bytes = item.kind === "file" ? await this.files.read(item.file!.hash) : undefined;
     if (item.kind === "file" && !bytes) throw new UserError("The file is not there any more.");
-    const { title, text, problem }: LinkFound = bytes ? await readApart({ kind: "pdf", name: item.title }, bytes) : await this.reader(item.text);
+    const { title, text, problem, card }: LinkFound = bytes ? await readApart({ kind: "pdf", name: item.title }, bytes) : await this.reader(item.text);
     if (this.closing) return;
     // What a plugin got before is better than what is found without it.
-    await (text && !(problem && item.file) ? this.keepWords(item, title, text) : this.keepTitle(item, title));
+    await (text && !(problem && item.file) ? this.keepWords(item, title, text, card) : this.keepTitle(item, title));
     if (problem) throw new UserError(problem);
     if (!text && !added && videoOf(item.text)) throw new UserError("What is said in a video needs a plugin that is on and allowed. See Settings, Plugins.");
   }
@@ -855,7 +866,7 @@ export class Project {
       this.setItem(next);
     });
   }
-  private async keepWords(item: Item, title: string, text: string): Promise<void> {
+  private async keepWords(item: Item, title: string, text: string, found?: LinkFound["card"]): Promise<void> {
     const words = new TextEncoder().encode(text);
     await this.inLine(async () => {
       await this.boxes.check(true); // what was written in the file by hand is saved first
@@ -863,7 +874,9 @@ export class Project {
       // Removed or changed in the meantime.
       if (now.removed || (item.kind === "file" && now.file!.hash !== item.file!.hash)) return;
       const ref: FileRef = { hash: this.files.add(words), mime: "text/markdown", size: words.length, chars: text.length };
-      const next: Item = { ...now, ...(now.kind === "link" ? { file: ref, title: now.title === titleOf("link", now.text) ? titleOf("link", now.text, title) : now.title } : { small: ref }), gives: text.length > MAX_SENT ? "part" : "all", version: now.version + 1 };
+      // The card goes with this text. An earlier one would say something else.
+      const card = found && { ...found, picture: found.picture && { hash: this.files.add(found.picture), mime: imageType(found.picture)!, size: found.picture.length } };
+      const next: Item = { ...now, ...(now.kind === "link" ? { file: ref, card, title: now.title === titleOf("link", now.text) ? titleOf("link", now.text, title) : now.title } : { small: ref }), gives: text.length > MAX_SENT ? "part" : "all", version: now.version + 1 };
       if (next.kind === "link") return this.boxes.fill(next);
       await this.db.setItem(next);
       this.setItem(next);
@@ -934,7 +947,7 @@ export class Project {
       const next: Item = { ...item, file: { hash, mime: "image/svg+xml", size: bytes.length }, small: { hash: small, mime: "image/png", size: picture.length }, gives: "all", version: item.version + (known ? 1 : 0) };
       await this.boxes.redraw(next, bytes, based);
       // Nobody was given what was there before, and it would be one more copy for every pause of the pen.
-      const used = new Set([...[...this.items.values()].flatMap((one) => [one.file?.hash, one.small?.hash]), ...given.map((one) => one.image?.hash)]);
+      const used = new Set([...[...this.items.values()].flatMap((one) => [one.file?.hash, one.small?.hash, one.card?.picture?.hash]), ...given.map((one) => one.image?.hash)]);
       if (!known) for (const old of [item.file, item.small]) if (old && !used.has(old.hash)) this.files.drop(old.hash);
       return { hash };
     });
@@ -952,7 +965,7 @@ export class Project {
       if (hash === old) return { hash };
       const all = [...this.exchanges.values()].flat();
       const known = all.some((exchange) => [...exchange.used, ...(exchange.seen ?? []), ...(exchange.told ?? [])].some((one) => one.id === id && one.version === item.version));
-      const used = (one: string) => [...this.items.values()].some((item) => item.file?.hash === one || item.small?.hash === one) || all.some((exchange) => exchange.used.some(({ image }) => image?.hash === one));
+      const used = (one: string) => [...this.items.values()].some((item) => item.file?.hash === one || item.small?.hash === one || item.card?.picture?.hash === one) || all.some((exchange) => exchange.used.some(({ image }) => image?.hash === one));
       try {
         await this.boxes.redraw({ ...item, file: { ...item.file!, hash, size: bytes.length, chars: words.length }, gives: words.length > MAX_SENT ? "part" : "all", version: item.version + (known ? 1 : 0) }, bytes, based, "file");
       } catch (error) {
@@ -1080,6 +1093,7 @@ export class Project {
       const item = this.items.get(id);
       if (!item) throw new UserError("This is not here.");
       if (item.removed === removed) return;
+      if (removed) this.mustBeFree(id, item.title);
       if (item.trashed) {
         const { own, path } = this.boxes.described(item);
         if (own && path) throw new UserError("Its file is in the Trash of this computer. Put it back from there, and add it to the canvas.");
@@ -1580,6 +1594,22 @@ export class Project {
       throw new UserError("This was already answered.");
     }
     this.answered.add(`${action} ${key}`);
+  }
+
+  /** Answers a question that the agent asked with ask_user. */
+  answerAgent(conversationId: string, action: string, key: string, { chosen, words, skip }: UserAnswer): Promise<void> {
+    return this.inLine(async () => {
+      const item = this.waiting.get(Number(action));
+      const question = item?.question;
+      if (!question || question.key !== key || item.conversationId !== this.get(conversationId).engineId) throw new UserError("This question was already answered or has ended.");
+      const own = words.trim();
+      const picked = [...new Set(chosen)].sort((a, b) => a - b).map((at) => question.options[at]?.name);
+      if (picked.includes(undefined) || (picked.length > 1 && !question.several)) throw new UserError("This cannot be picked.");
+      if (own.length > 10_000) throw new UserError("This answer is too long.");
+      if (!skip && !picked.length && !own) throw new UserError("Pick an option or write an answer.");
+      const answer = skip ? "You decide. Take what you think is best and say what you took." : [picked.join(", "), own].filter(Boolean).join("\n");
+      if (!(await this.engine.answer(action, key, answer))) throw new UserError("This was already answered.");
+    });
   }
 
   async goOn(conversationId: string, go: boolean): Promise<void> {

@@ -60,6 +60,32 @@ test("a personal skill may be a link, but not to the home folder, keys or Wander
   expect(problem("gone")).toContain("not there");
 });
 
+test("a folder that holds skills is looked into, and nothing in it gets round the rules", () => {
+  const place = join(home, ".agents/skills");
+  write(join(base, "maker/one/SKILL.md"), skill("one"));
+  write(join(base, "maker/good/SKILL.md"), skill("good", "From the maker"));
+  write(join(base, "maker/bad/SKILL.md"), "no top");
+  write(join(base, "maker/docs/readme.md"), "no skill");
+  mkdirSync(place, { recursive: true });
+  symlinkSync(join(base, "maker"), join(place, "maker"));
+  write(join(home, ".claude/skills/synced/a-long-id/two/SKILL.md"), skill("two"));
+  // One that stands by itself goes first, also from the other place.
+  write(join(home, ".claude/skills/good/SKILL.md"), skill("good"));
+  expect(["one", "two", "good"].map((name) => [found(name).place, found(name).description])).toEqual([["~/.agents/skills/maker", "About one"], ["~/.claude/skills/synced", "About two"], ["~/.claude/skills", "About good"]]);
+  expect(problem("bad")).toContain("does not begin");
+  for (const name of ["maker", "docs", "synced"]) expect(skills.list(at()).some((one) => one.name === name)).toBe(false);
+  // Links in a collection are held to the same rules.
+  write(join(home, ".ssh/k/SKILL.md"), skill("keys"));
+  symlinkSync(join(home, ".ssh/k"), join(base, "maker/keys"));
+  symlinkSync(home, join(base, "maker/all"));
+  write(join(root, ".agents/skills/mix/in/SKILL.md"), skill("in"));
+  symlinkSync(join(base, "maker/one"), join(root, ".agents/skills/mix/out"));
+  expect(skills.find("in", at())?.place).toBe(".agents/skills/mix");
+  expect(skills.find("one", at())?.from).toBe("personal");
+  expect(problem("out")).toContain("leads out of the project");
+  expect(skills.find("keys", at())).toBeUndefined();
+});
+
 test("only files that are really in the skill's folder are read, checked when they are read", () => {
   const folder = join(root, ".agents/skills/a");
   write(join(folder, "SKILL.md"), skill("a"));
@@ -113,7 +139,7 @@ test("a broken skill says why in plain words, and does not take a name from one 
   write(join(place, "odd/SKILL.md"), skill("odd name/../x"));
   write(join(place, "hollow/SKILL.md"), "---\nname: hollow\ndescription: d\n---\n \n");
   write(join(place, "bytes/SKILL.md"), new Uint8Array([45, 45, 45, 0, 255]));
-  expect(problem("empty")).toBe("There is no SKILL.md in it.");
+  expect(problem("empty")).toBe("There is no SKILL.md in it, nor in the folders in it.");
   expect(problem("bare")).toContain("between two lines of ---");
   expect(problem("quiet")).toContain("no description");
   expect(problem("odd")).toContain("letters, digits");
@@ -165,6 +191,10 @@ test("the project's are on and one's own are off, until the user says otherwise"
   expect(on(at())).toEqual(["ours"]);
   await skills.set({ name: "mine", from: "personal", on: true });
   await skills.set({ name: "ours", from: "project", on: false }, "p");
+  expect(on(at())).toEqual(["mine"]);
+  await skills.set({ name: ["Mine", "other"], from: "personal", on: false });
+  expect(on(at())).toEqual([]);
+  await skills.set({ name: ["mine", "other"], from: "personal", on: true });
   expect(on(at())).toEqual(["mine"]);
   // Another project has its own say about its own.
   expect(on({ id: "other", root })).toEqual(["ours", "mine"]);

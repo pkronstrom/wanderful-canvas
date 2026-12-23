@@ -2,13 +2,14 @@ import { homedir } from "node:os";
 import { extname, resolve } from "node:path";
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { ModelAccess } from "./engine/models.ts";
+import { providerOf } from "./engine/providers.ts";
 import { Plugins } from "./plugins.ts";
 import type { Projects } from "./projects.ts";
 import { Changed, UserError } from "./errors.ts";
 import { imageType } from "./items.ts";
-import type { ItemKind, LiveEvent, Mode, ModelRef, NodeLayout, Place, Thinking } from "./shared.ts";
+import { type AlwaysOffer, type ItemKind, type LiveEvent, type Mode, type ModelRef, type NodeLayout, type Place, THINKING, type Thinking } from "./shared.ts";
 import type { AppDb } from "./store/app-db.ts";
-import { listAllowed, removeAllowed } from "./tools/allowed.ts";
+import { allowByHand, listAllowed, offersByHand, removeAllowed } from "./tools/allowed.ts";
 
 export type Page = { html: string; js: string; css: string };
 type Options = { port: number; secret: string; page: Page; projects: Projects; access: ModelAccess; db: AppDb; also?: string };
@@ -63,9 +64,11 @@ const optional = (body: Body, key: string) => (body[key] === undefined ? undefin
 const nodes = (body: Body): NodeLayout[] => {
   if (!Array.isArray(body.nodes) || body.nodes.length > 5000) throw new UserError("Nothing to place.");
   const number = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : undefined);
+  // Far less than what lies over all boxes on the page.
+  const layer = (value: unknown) => (number(value) === undefined ? undefined : Math.max(-100_000, Math.min(100_000, Math.round(value as number))));
   return body.nodes.map((node: Body) => ({
     id: text(node, "id"), x: number(node.x), y: number(node.y), w: number(node.w), h: number(node.h), lowW: number(node.lowW), lowH: number(node.lowH),
-    open: typeof node.open === "boolean" ? node.open : undefined,
+    open: typeof node.open === "boolean" ? node.open : undefined, z: layer(node.z), locked: typeof node.locked === "boolean" ? node.locked : undefined,
   }));
 };
 const placeOf = (value: string): Place => {
@@ -73,13 +76,13 @@ const placeOf = (value: string): Place => {
   return value;
 };
 const provider = (value: string) => {
-  if (value !== "openai" && value !== "anthropic" && value !== "local") throw new UserError("Unknown sign-in.");
+  if (value !== "local" && !providerOf(value)) throw new UserError("Unknown sign-in.");
   return value;
 };
 
 /**
  * `also`: one more address that is let in, for a private HTTPS proxy on this computer such as Tailscale Serve.
- * Listens on this computer only. Every call needs the secret made at startup, and other websites are refused.
+ * Listens on this computer only. Every call needs the secret of this copy, and other websites are refused.
  */
 export function serve({ port, secret, page, projects, access, db, also }: Options) {
   const fileOf = (text: string, type: string) => ({ text, type, zipped: Bun.gzipSync(text), version: createHash("sha256").update(text).digest("hex").slice(0, 16) });
@@ -120,20 +123,35 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
     }
     if (area === "allowed") {
       if (method === "POST" && id === "remove") removeAllowed(text(body, "id"));
+      if (method === "POST" && (id === "offers" || id === "add")) {
+        const wanted = text(body, "project");
+        const path = (await projects.list()).find((one) => one.id === wanted)?.path;
+        if (!path) throw new UserError("This project is not there.");
+        const command = text(body, "command").trim();
+        if (id === "offers") return offersByHand(path, command).map(({ rules, ...offer }): AlwaysOffer => offer);
+        allowByHand(path, command, text(body, "choice"));
+      }
       return listAllowed();
     }
     if (area === "pick-folder" && method === "POST") return { path: await pickFolder() };
     if (area === "models" && method === "GET") return access.state();
+    if (area === "start" && method === "POST") {
+      await access.setStart(body.provider ? await wantedModel(body) : undefined);
+      return access.state();
+    }
     if (area === "helpers" && method === "POST") {
       const byProvider = (from: unknown) => Object.fromEntries(Object.entries((from ?? {}) as Record<string, unknown>).filter((one): one is [string, string] => typeof one[1] === "string").slice(0, 20));
-      await access.setHelpers({ on: body.on === true, models: byProvider(body.models), check: byProvider(body.check), search: typeof body.search === "string" ? body.search : undefined });
+      const levels = (body.levels ?? {}) as Record<string, unknown>;
+      const known = (level: unknown): level is Thinking => THINKING.includes(level as Thinking);
+      const levelsOf = (from: unknown) => Object.fromEntries(Object.entries(byProvider(from)).filter((one): one is [string, Thinking] => known(one[1])));
+      await access.setHelpers({ on: body.on === true, models: byProvider(body.models), check: byProvider(body.check), search: typeof body.search === "string" ? body.search : undefined, levels: { models: levelsOf(levels.models), check: levelsOf(levels.check), search: known(levels.search) ? levels.search : undefined }, words: optional(body, "words") });
       return access.state();
     }
     if (area === "skills") {
       if (method === "GET") return projects.skillsIn(id);
       const from = text(body, "from");
       if (from !== "project" && from !== "personal") throw new UserError("Unknown kind of skill.");
-      return projects.setSkill({ name: text(body, "name").slice(0, 100), from, on: body.on === true }, id);
+      return projects.setSkill({ name: Array.isArray(body.name) ? body.name.slice(0, 2000).map((one) => String(one).slice(0, 100)) : text(body, "name").slice(0, 100), from, on: body.on === true }, id);
     }
     if (area === "sign-in" && method === "POST" && id) {
       const who = provider(id);
@@ -146,8 +164,8 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
       if (what === "out") return done(access.signOut(who));
       if (who === "local") return done(access.connectLocal(text(body, "address")));
       if (what === "key") return done(access.setKey(who, text(body, "key")));
-      if (who === "openai" && what === "plan") {
-        const url = await access.signInWithChatGPT().catch((error) => {
+      if (what === "browser") {
+        const url = await access.signInByBrowser(who).catch((error) => {
           throw new UserError(error instanceof Error ? error.message : String(error));
         });
         return { url };
@@ -162,9 +180,9 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
       if (what === "ask" && item && method === "POST") return plugins.ask(id, item, (body.values ?? {}) as Body);
       if (what === "remove" && method === "POST") return plugins.remove(id), plugins.list();
       if (what === "set" && method === "POST") {
-        const want = body.want as Body | undefined;
+        const [want, type] = [body.want, body.type] as (Body | undefined)[];
         const yes = (value: unknown) => (typeof value === "boolean" ? value : undefined);
-        plugins.choose(id, { enabled: yes(body.enabled), want: want && { name: text(want, "name"), on: yes(want.on), address: optional(want, "address"), key: optional(want, "key") } });
+        plugins.choose(id, { enabled: yes(body.enabled), want: want && { name: text(want, "name"), on: yes(want.on), address: optional(want, "address"), key: optional(want, "key") }, type: type && { id: text(type, "id"), on: type.on === true } });
         return plugins.list();
       }
     }
@@ -173,7 +191,7 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
       if (what === "open") return { conversation: await project.conversation(await defaultModel()) };
       if (what === "branch" && method === "POST") {
         const { id: conversation, questionId, question } = { id: text(body, "id"), questionId: text(body, "questionId"), question: text(body, "question") };
-        return project.branch({ id: conversation, tab: optional(body, "tab"), from: optional(body, "from"), quote: optional(body, "quote"), questionId, question, items: list(body.items), named: list(body.named), model: body.model ? await wantedModel(body.model as Body) : undefined }, await defaultModel());
+        return project.branch({ id: conversation, tab: optional(body, "tab"), from: optional(body, "from"), quote: optional(body, "quote"), questionId, question, items: list(body.items), named: list(body.named), model: body.model ? await wantedModel(body.model as Body) : body.from ? undefined : (await access.state()).start }, await defaultModel());
       }
       if (what === "rewind" && item && method === "POST") return project.rewind(item, { questionId: text(body, "questionId"), question: text(body, "question"), items: list(body.items), named: list(body.named) });
       if (what === "others" && method === "GET") return project.others();
@@ -183,7 +201,7 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
       if (what === "place" && method === "POST") return projects.setPlace(id, placeOf(text(body, "place")));
       if (what === "tabs" && method === "POST") return project.orderTabs(list(body.ids));
       if (what === "tab" && item && method === "POST") {
-        if (path[4] === "add") return project.addTab(item, text(body, "name"), await defaultModel());
+        if (path[4] === "add") return project.addTab(item, text(body, "name"), await defaultModel(), (await access.state()).start);
         if (path[4] === "name") return project.renameTab(item, text(body, "name"));
         if (path[4] === "remove" || path[4] === "restore") return project.removeTab(item, path[4] === "remove");
       }
@@ -237,6 +255,8 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
             return project.again(item);
           case "decide":
             return project.decide(item, text(body, "action"), text(body, "key"), body.allow === true, body.forConversation === true, optional(body, "always"));
+          case "answer":
+            return project.answerAgent(item, text(body, "action"), text(body, "key"), { chosen: Array.isArray(body.chosen) ? body.chosen.slice(0, 20).map(Number) : [], words: optional(body, "words") ?? "", skip: body.skip === true });
           case "go-on":
             return project.goOn(item, body.go === true);
           case "name":

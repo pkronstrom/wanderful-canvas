@@ -1,0 +1,91 @@
+import type { Provider } from "@earendil-works/pi-ai";
+import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
+import { googleProvider } from "@earendil-works/pi-ai/providers/google";
+import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
+import { openrouterProvider } from "@earendil-works/pi-ai/providers/openrouter";
+import { xaiProvider } from "@earendil-works/pi-ai/providers/xai";
+
+export type SignInProvider = {
+  id: string;
+  /** What the user calls it. */
+  name: string;
+  make(): Provider;
+  /** Always shown in Settings. The others are behind "Add a sign-in". */
+  usual?: boolean;
+  /** Only where the provider lets other apps offer it, and never as another app. Without it: an API key. */
+  browser?: { button: string; done: string };
+  /** Where the user gets a key. */
+  keyPage: string;
+  /** What the user should know before pasting a key. */
+  note?: string;
+  /** A free request that only works with a good key. */
+  check: { address: string; headers(key: string): Record<string, string> };
+  /** The models worth choosing between. Of each `family`, only the newest `version` goes in the short list. */
+  families: RegExp;
+  /** What a first conversation gets: the middle one, not the most expensive. */
+  first: RegExp;
+  /** The small, fast one that helps along. Without it, the conversation's own model does that. */
+  small?: RegExp;
+};
+
+const bearer = (key: string) => ({ authorization: `Bearer ${key}` });
+
+/** Everyone the user can sign in with, apart from local servers. A new one is one entry here. */
+export const PROVIDERS: SignInProvider[] = [
+  {
+    id: "openai", name: "OpenAI", make: openaiProvider, usual: true,
+    browser: { button: "Sign in with ChatGPT", done: "Signed in with ChatGPT" },
+    keyPage: "https://platform.openai.com/api-keys",
+    check: { address: "https://api.openai.com/v1/models", headers: bearer },
+    families: /^gpt-(?<version>\d+(?:\.\d+)?)-(?<family>luna|sol|astra)$/, first: /-sol$/, small: /-luna$/,
+  },
+  {
+    // Anthropic does not let other apps offer the sign-in of Claude subscriptions.
+    id: "anthropic", name: "Claude", make: anthropicProvider, usual: true,
+    keyPage: "https://platform.claude.com/settings/keys",
+    check: { address: "https://api.anthropic.com/v1/models?limit=1", headers: (key) => ({ "x-api-key": key, "anthropic-version": "2023-06-01" }) },
+    families: /^claude-(?<family>haiku|sonnet|opus|fable)-(?<version>\d+(?:-\d{1,2})?)$/, first: /-sonnet-/, small: /-haiku-/,
+  },
+  {
+    // OpenRouter's sign-in is made for any app: it needs no registration, and gives us a key that the user can take back.
+    id: "openrouter", name: "OpenRouter", make: openrouterProvider,
+    browser: { button: "Sign in with OpenRouter", done: "Signed in with OpenRouter" },
+    keyPage: "https://openrouter.ai/settings/keys",
+    note: "One account for the models of many companies.",
+    check: { address: "https://openrouter.ai/api/v1/key", headers: bearer },
+    // It has hundreds. These names always stand for the newest of their family, so they do not grow old with this app.
+    families: /^~(?<family>anthropic\/claude-(?:opus|sonnet|haiku)|openai\/gpt-(?:astra|sol|luna)|google\/gemini-(?:carbon|neon)|x-ai\/grok|deepseek\/deepseek-pro)-latest$/,
+    first: /claude-sonnet/, small: /gpt-luna/,
+  },
+  {
+    id: "google", name: "Google Gemini", make: googleProvider,
+    keyPage: "https://aistudio.google.com/apikey",
+    note: "Google may use what you send with a free key to improve its products. Use a key with billing for private work.",
+    check: { address: "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1", headers: (key) => ({ "x-goog-api-key": key }) },
+    families: /^gemini-(?:(?<version>\d+(?:\.\d+)?)-)?(?<family>carbon|neon|helium|flash-lite)$/, first: /-neon$/, small: /-flash-lite$/,
+  },
+  {
+    id: "xai", name: "xAI (Grok)", make: xaiProvider,
+    keyPage: "https://console.x.ai",
+    check: { address: "https://api.x.ai/v1/api-key", headers: bearer },
+    families: /^(?<family>grok)-(?<version>\d+(?:\.\d+)?)$/, first: /^grok-/,
+  },
+];
+export const providerOf = (id: string) => PROVIDERS.find((one) => one.id === id);
+
+/**
+ * Asks the provider whether it knows a key. "unknown" when it did not say, for example without a network: that is no reason to
+ * refuse the key. A key that may do only some things can be refused the list with 403 and still be good.
+ */
+export async function checkKey({ check }: SignInProvider, key: string, ask: typeof fetch): Promise<"good" | "wrong" | "unknown"> {
+  try {
+    // Never follows to another address, because the key would go along.
+    const answer = await ask(check.address, { headers: check.headers(key), redirect: "error", signal: AbortSignal.timeout(8000) });
+    if (answer.ok) return "good";
+    if (answer.status === 401) return "wrong";
+    // Google and xAI say it with 400.
+    return answer.status === 400 && /api[ _]key/i.test(await answer.text()) ? "wrong" : "unknown";
+  } catch {
+    return "unknown";
+  }
+}

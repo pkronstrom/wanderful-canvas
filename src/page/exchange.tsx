@@ -1,4 +1,5 @@
 import { createContext, type FormEvent, memo, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { apart } from "./quote.ts";
 import { flushSync } from "react-dom";
 import type { ConversationInfo, Exchange } from "../shared.ts";
 import { type Amount, boxOf, chosenIn, withAmount } from "../amount.ts";
@@ -32,23 +33,26 @@ export const ExchangeView = memo(function ExchangeView({ item, open, toggle, bra
   const markKey = JSON.stringify(marks);
   const stable = useRef({ key: "", marks });
   if (stable.current.key !== markKey) stable.current = { key: markKey, marks };
-  const tags = branches.map((branch) => <button key={branch.id} className="chip br" title={`Go to “${branch.name}”`} onClick={() => act.select(branch.id)}><Icon name="branch" />{branch.name}</button>);
+  const tags = branches.map((branch) => <button key={branch.id} className="chip br" title={`Go to “${branch.name}”`} onClick={() => act.select(branch.id)}><Icon name="branch" /><span>{branch.name}</span></button>);
+  const { along, said } = apart(item.question);
   return (
     <article className={`ck ${open ? "op" : ""} ${known ? "" : "out"}`} data-ex={item.id} title={known ? undefined : "The current conversation does not know this"}>
       {wanted && <EditQuestion item={item} close={() => setEditing(false)} toBranch={onBranch && ((words) => { setEditing(false); onBranch(item.id, words); })} />}
       {!editing && <button className="row" onClick={toggle} aria-expanded={open}>
         <Icon name="chev" />
-        <span className="t">{item.question}</span>
+        <span className="t">{said}</span>
         {!open && item.state !== "finished" && <span className="cnt">{STATE[item.state]}</span>}
       </button>}
-      {own && !editing && (item.closed || item.state === "failed") && <button className="ib ed" onClick={() => setEditing(true)} aria-label={`Edit “${item.question.slice(0, 60)}” and ask again`} title="Edit and ask again from here"><Icon name="edit" /></button>}
+      {own && !editing && (item.closed || item.state === "failed") && <button className="ib ed" onClick={() => setEditing(true)} aria-label={`Edit “${said.slice(0, 60)}” and ask again`} title="Edit and ask again from here"><Icon name="edit" /></button>}
       {!open && tags.length > 0 && <div className="acts brs">{tags}</div>}
       {open && (
         <div className="bd" data-answer={item.closed && item.sent ? item.id : undefined}>
+          {along && <details className="along"><summary title="What went along with the question">{along.split("\n")[0]}</summary><pre>{along}</pre></details>}
           {item.skill && <div className="att"><span className="ac" title={`The skill “${item.skill.name}” went along, ${item.skill.from === "project" ? "from this project" : "one of your own"}`}><Icon name="agent" /><span>{item.skill.name}</span><small>skill</small></span></div>}
           {(item.used || item.told || item.seen) && <Used used={item.used} told={item.told} seen={item.seen} />}
           <Parts parts={item.parts} marks={stable.current.marks} busy={false}
-            decide={(tool, allow, all, always) => act.decide(id, tool.ask!.action, tool.ask!.key, allow, all, always)} />
+            decide={(tool, allow, all, always) => act.decide(id, tool.ask!.action, tool.ask!.key, allow, all, always)}
+            reply={(tool, answer) => act.answer(id, tool.question!.action!, tool.question!.key!, answer)} />
           {item.state === "queued" && <p className="st">Waiting for its turn</p>}
           {item.state === "running" && <p className="st" role="status"><i className="spin" />Working</p>}
           {item.state === "stopped" && <p className="st">{item.error ?? "Stopped"}</p>}

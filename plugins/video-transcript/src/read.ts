@@ -1,5 +1,5 @@
 import type { LinkReader, ProgramAnswer } from "../../../src/plugin-api.ts";
-import { bestOf, captionsIn, fromYouTube, readCaptions, readSubtitles, readVideo, titleIn, transcript, videoAt } from "./transcript.ts";
+import { bestOf, captionsIn, fromOther, fromYouTube, readCaptions, readOther, readPieces, readSubtitles, readVideo, titleIn, transcript, videoAt, vimeoIn } from "./transcript.ts";
 
 type Link = Parameters<LinkReader>[0];
 const from = async ({ ask }: Link, what: string, values?: Record<string, string>): Promise<ProgramAnswer> => {
@@ -33,8 +33,24 @@ async function yle(link: Link) {
   return { title, text: transcript({ title, by: "Yle Areena", address: link.address }, lines) };
 }
 
+/** Sites whose captions are ordinary subtitles. */
+async function other(link: Link, what: "captions" | "vimeo") {
+  const video = vimeoIn(link.address);
+  const ask = (language: string) => from(link, what, { language, ...(video && { video }) });
+  const subtitles = (files: { name: string; text: string }[], language: string) => files.find(({ name }) => [`video.${language}.vtt`, `video.${language}.srt`].includes(name))?.text;
+  let got = await ask("en");
+  const about = readOther(got.printed);
+  if (!about) throw new Error("yt-dlp could not read this video. It may be private, or yt-dlp may be too old.");
+  const language = bestOf(about);
+  if (!language) throw new Error("This video has no captions.");
+  if (subtitles(got.files, language) === undefined) got = await ask(language);
+  const lines = readPieces(subtitles(got.files, language) ?? "");
+  if (!lines.length) throw new Error("The captions of this video could not be fetched. Try again later.");
+  return fromOther(about, video ? `https://vimeo.com/${video}` : link.address, language, lines);
+}
+
 const read: LinkReader = async (link) => {
   const what = videoAt(link.address);
-  return !what || !link.may.includes(what) ? undefined : what === "yle" ? yle(link) : youtube(link);
+  return !what || !link.may.includes(what) ? undefined : what === "yle" ? yle(link) : what === "youtube" ? youtube(link) : other(link, what);
 };
 export default read;

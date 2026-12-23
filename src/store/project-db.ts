@@ -3,6 +3,7 @@ import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { openSqlite, type SqliteDatabase, type SqliteExecutor } from "../engine/sqlite.ts";
 import type { Given } from "../items.ts";
+import type { LinkCard } from "../plugin-api.ts";
 import type { Tab, ExchangeState, FileRef, Frame, Item, ItemKind, Mark, Mode, ModelRef, NodeLayout, Part, SeenItem, Tokens, Told, UsedSkill } from "../shared.ts";
 import { privateDir } from "./paths.ts";
 import { schemaVersion, type Upgrade, upgrade } from "./upgrade.ts";
@@ -208,6 +209,10 @@ const UPGRADES: Upgrade[] = [
     `),
   // The skill that a question was started with, in the exact words that went along.
   (tx) => tx.exec("ALTER TABLE exchange ADD COLUMN skill TEXT"),
+  // Which box lies over another, and which the user locked in its place.
+  (tx) => tx.exec("ALTER TABLE layout ADD COLUMN z INTEGER; ALTER TABLE layout ADD COLUMN locked INTEGER NOT NULL DEFAULT 0;"),
+  // What a plugin found behind a link, for the page.
+  (tx) => tx.exec("ALTER TABLE item_version ADD COLUMN card TEXT"),
 ];
 
 /** As stored in allow_changes, which began as a yes or no. */
@@ -233,7 +238,7 @@ export type ConversationRow = {
   removed: boolean;
   private: boolean;
   pinned: boolean;
-  summary?: { title?: string; text: string; upTo: string };
+  summary?: { title?: string; text: string; upTo: string; words?: string };
 };
 
 export type ExchangeRow = {
@@ -418,7 +423,7 @@ export class ProjectDb {
   setModel(id: string, model: ModelRef) {
     return this.db.run("UPDATE conversation SET model = ? WHERE id = ?", JSON.stringify(model), id);
   }
-  setSummary(id: string, summary: { title?: string; text: string; upTo: string }) {
+  setSummary(id: string, summary: { title?: string; text: string; upTo: string; words?: string }) {
     return this.db.run("UPDATE conversation SET summary = ? WHERE id = ?", JSON.stringify(summary), id);
   }
   setName(id: string, name: string) {
@@ -435,23 +440,23 @@ export class ProjectDb {
 
   async layout(person: string): Promise<NodeLayout[]> {
     const rows = await this.db.all<Record<string, string | number | null>>(
-      "SELECT node_id AS id, x, y, w, h, open, low_w, low_h FROM layout WHERE person_id = ? AND layout = ?",
+      "SELECT node_id AS id, x, y, w, h, open, low_w, low_h, z, locked FROM layout WHERE person_id = ? AND layout = ?",
       person,
       LAYOUT,
     );
     const number = (value: unknown) => (value as number | null) ?? undefined;
     return rows.map((row) => ({
       id: row.id as string, x: number(row.x), y: number(row.y), w: number(row.w), h: number(row.h), lowW: number(row.low_w), lowH: number(row.low_h),
-      open: row.open === null ? undefined : row.open === 1,
+      open: row.open === null ? undefined : row.open === 1, z: number(row.z), locked: row.locked === 1 || undefined,
     }));
   }
 
   async setLayout(nodes: NodeLayout[], person: string): Promise<void> {
     await this.db.transaction(async (tx) => {
-      for (const { id, x, y, w, h, open, lowW, lowH } of nodes)
+      for (const { id, x, y, w, h, open, lowW, lowH, z, locked } of nodes)
         await tx.run(
-          "INSERT OR REPLACE INTO layout (person_id, layout, node_id, x, y, w, h, open, low_w, low_h) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-          person, LAYOUT, id, x ?? null, y ?? null, w ?? null, h ?? null, open === undefined ? null : open ? 1 : 0, lowW ?? null, lowH ?? null,
+          "INSERT OR REPLACE INTO layout (person_id, layout, node_id, x, y, w, h, open, low_w, low_h, z, locked) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          person, LAYOUT, id, x ?? null, y ?? null, w ?? null, h ?? null, open === undefined ? null : open ? 1 : 0, lowW ?? null, lowH ?? null, z ?? null, locked ? 1 : 0,
         );
     });
   }
@@ -464,7 +469,7 @@ export class ProjectDb {
     );
     const file = (value: unknown): FileRef | undefined => (value ? JSON.parse(value as string) : undefined);
     return rows.map((row) => ({
-      id: row.id as string, tab: row.map_id as string, kind: row.kind as ItemKind, title: row.title as string, text: row.text as string, file: file(row.file), small: file(row.small),
+      id: row.id as string, tab: row.map_id as string, kind: row.kind as ItemKind, title: row.title as string, text: row.text as string, file: file(row.file), small: file(row.small), ...(row.card ? { card: JSON.parse(row.card as string) as LinkCard } : {}),
       version: row.number as number, gives: row.gives as Item["gives"], removed: row.removed_at !== null, private: row.private === 1, pinned: row.pinned === 1,
       madeBy: (row.made_by as string) ?? undefined, suggested: row.suggested === 1, trashed: row.trashed === 1 || undefined,
       attached: attached.filter((one) => one.item_id === row.id).map((one) => one.conversation_id),
@@ -665,9 +670,9 @@ export class ProjectDb {
 async function putVersion(tx: SqliteExecutor, item: Item): Promise<void> {
   const file = (value: FileRef | undefined) => (value ? JSON.stringify(value) : null);
   await tx.run(
-    `INSERT INTO item_version VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT DO UPDATE SET title = excluded.title, text = excluded.text, file = excluded.file, small = excluded.small, gives = excluded.gives, created_at = excluded.created_at`,
-    item.id, item.version, item.title, item.text, file(item.file), file(item.small), item.gives, Date.now(),
+    `INSERT INTO item_version (item_id, number, title, text, file, small, gives, created_at, card) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT DO UPDATE SET title = excluded.title, text = excluded.text, file = excluded.file, small = excluded.small, gives = excluded.gives, created_at = excluded.created_at, card = excluded.card`,
+    item.id, item.version, item.title, item.text, file(item.file), file(item.small), item.gives, Date.now(), item.card ? JSON.stringify(item.card) : null,
   );
 }
 

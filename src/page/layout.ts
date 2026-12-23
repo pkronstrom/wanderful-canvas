@@ -1,6 +1,6 @@
 /** Where things go on the map. Plain arithmetic: no page, no conversations. */
 export type Rect = { x: number; y: number; w: number; h: number };
-export type Box = { id: string; parent?: string; w: number; h: number; at?: { x: number; y: number } };
+export type Box = { id: string; parent?: string; w: number; h: number; at?: { x: number; y: number }; /** Its layer, see `NodeLayout`. */ z?: number };
 
 const BESIDE = 110;
 /** Between boxes that make room by themselves. */
@@ -20,6 +20,53 @@ export function clear(rect: Rect, others: Rect[]): Rect {
     placed.y = other.y + other.h + GAP;
   }
   return placed;
+}
+
+/** Sent to the back: others may lie on it, so it is in nobody's way. */
+export const isBackground = (z: number | undefined) => z !== undefined && z < 0;
+/** Its place in the stack on the page. Ordinary boxes have those that the styles give them, from 0 to 6, and what lies over all boxes starts at a million. */
+export const zIndexOf = (z: number | undefined) => (!z ? undefined : z < 0 ? z : 10 + z);
+/** What waits for the user's answer lies over all other boxes until it has it. */
+export const WAITS = 900_000;
+/** Whether one box covers any of another. */
+export const covers = (a: Rect, b: Rect) => touches(a, b, 0);
+/** Whether a box was put right on another, and not only a little too close: over more than a square of the grid, or half of a small box. */
+export function isOn(a: Rect, b: Rect): boolean {
+  const over = (side: "x" | "y", size: "w" | "h") => Math.min(a[side] + a[size], b[side] + b[size]) - Math.max(a[side], b[side]) > Math.min(GRID, a[size] / 2, b[size] / 2);
+  return over("x", "w") && over("y", "h");
+}
+
+/** The boxes from the lowest to the highest. In the same layer, the later one in `boxes` is higher, as on the page. */
+const stacked = (boxes: readonly { id: string; z?: number }[]) => boxes.map((box, i) => ({ ...box, i })).sort((a, b) => (a.z ?? 0) - (b.z ?? 0) || a.i - b.i);
+/** New layers for `ids`, over or under all other boxes. Among themselves they keep their order. */
+export function restack(ids: ReadonlySet<string>, boxes: readonly { id: string; z?: number }[], to: "front" | "back"): Map<string, number> {
+  const mine = stacked(boxes).filter((box) => ids.has(box.id));
+  const others = boxes.filter((box) => !ids.has(box.id)).map((box) => box.z ?? 0);
+  const first = to === "front" ? Math.max(0, ...others) + 1 : Math.min(0, ...others) - mine.length;
+  return new Map(mine.map((box, i) => [box.id, first + i]));
+}
+/**
+ * The layers of boxes that were put down at `moved`. What is put on another box lies over it from then on, but what other
+ * boxes lay on before does not come up through them. Alone on free ground, a box is an ordinary one again.
+ */
+export function putDown(moved: ReadonlyMap<string, Rect>, before: ReadonlyMap<string, Rect>, boxes: readonly { id: string; z?: number }[]): Map<string, number | undefined> {
+  const height = new Map(stacked(boxes).map((box, i) => [box.id, i]));
+  const others = boxes.filter((box) => !moved.has(box.id) && before.has(box.id));
+  const [now, had] = [[...moved], (id: string) => before.get(id)];
+  const under = others.some(({ id }) => now.some(([one, rect]) => height.get(id)! > height.get(one)! && covers(rect, had(id)!) && !!had(one) && covers(had(one)!, had(id)!)));
+  const fresh = others.some(({ id, z }) => !isBackground(z) && now.some(([one, rect]) => covers(rect, had(id)!) && !(had(one) && covers(had(one)!, had(id)!))));
+  const front = restack(new Set(moved.keys()), boxes, "front");
+  return new Map(now.map(([id, rect]) => {
+    const z = boxes.find((box) => box.id === id)?.z;
+    if (isBackground(z)) return [id, z];
+    if (!others.some((box) => covers(rect, had(box.id)!)) && !now.some(([other, at]) => other !== id && covers(rect, at))) return [id, undefined];
+    return [id, fresh && !under ? front.get(id) : (z ?? 0)];
+  }));
+}
+/** The boxes that lie on another one or under it. */
+export function piled(boxes: ReadonlyMap<string, Rect>): Set<string> {
+  const all = [...boxes];
+  return new Set(all.flatMap(([id, rect]) => (all.some(([other, at]) => other !== id && covers(rect, at)) ? [id] : [])));
 }
 
 /** The free place closest to where `rect` was dropped, in any direction, so that nothing else has to move. */
@@ -55,11 +102,10 @@ const along = (boxes: ReadonlyMap<string, Rect>, side: Side) => [...boxes].sort(
 export function align(boxes: ReadonlyMap<string, Rect>, edge: Side): Map<string, Rect> {
   const to = Math.min(...[...boxes.values()].map((box) => box[edge]));
   const [other, done] = [edge === "x" ? "y" : "x", new Map<string, Rect>()] as const;
-  let free = -Infinity;
   for (const [id, box] of along(boxes, other)) {
-    const at = { ...box, [edge]: to, [other]: box[other] < free ? Math.ceil(free / GRID) * GRID : box[other] };
-    done.set(id, at);
-    free = at[other] + at[sizeOf[other]] + LEAST;
+    // What lay on each other before may do so after.
+    const free = Math.max(-Infinity, ...[...done].flatMap(([one, at]) => (covers(boxes.get(one)!, box) ? [] : [at[other] + at[sizeOf[other]] + LEAST])));
+    done.set(id, { ...box, [edge]: to, [other]: box[other] < free ? Math.ceil(free / GRID) * GRID : box[other] });
   }
   return done;
 }
@@ -120,9 +166,18 @@ export function nearest(rect: Rect, others: Rect[]): Rect {
   return spots.find(free) ?? clear(rect, others);
 }
 
+/**
+ * Where the answer to a comment goes: right beside its pin when it may lie on what the pin is on, or else beside that box, at the
+ * height of the pin. `others`: what it keeps clear of.
+ */
+export function besidePin(pin: { x: number; y: number }, size: { w: number; h: number }, on: Rect | undefined, others: Rect[]): Rect {
+  return nearest({ ...size, x: on ? on.x + on.w + BESIDE : pin.x + 48, y: pin.y - 24 }, others);
+}
+
 /** A place for every box that has none: beside its parent, or below everything. Parents come before their branches. */
 export function place(boxes: Box[]): Map<string, Rect> {
   const placed = new Map<string, Rect>();
+  const ground = new Set(boxes.flatMap(({ id, z }) => (isBackground(z) ? [id] : [])));
   for (const { id, w, h, at } of boxes) if (at) placed.set(id, { ...at, w, h });
   for (const { id, parent, w, h, at } of boxes) {
     if (at) continue;
@@ -133,16 +188,24 @@ export function place(boxes: Box[]): Map<string, Rect> {
       : all.length
         ? { x: Math.min(...all.map((item) => item.x)), y: Math.max(...all.map((item) => item.y + item.h)) + 60 }
         : { x: 0, y: 0 };
-    placed.set(id, clear({ ...spot, w, h }, all));
+    placed.set(id, clear({ ...spot, w, h }, [...placed].flatMap(([one, rect]) => (ground.has(one) ? [] : [rect]))));
   }
   return placed;
 }
 
-/** Pushes boxes down so none overlap. The higher ones keep their place, and before them `first`. */
-export function settle(wanted: Map<string, Rect>, first?: string): Map<string, Rect> {
+/**
+ * Pushes boxes down so none overlap. The higher ones keep their place, and before them `first`. `still`: what the user put
+ * over or under others, or locked. These are not pushed and push nothing.
+ */
+export function settle(wanted: Map<string, Rect>, first?: string, still: ReadonlySet<string> = new Set()): Map<string, Rect> {
   const order = [...wanted].sort(([a, p], [b, q]) => (a === first ? -1 : b === first ? 1 : p.y - q.y || p.x - q.x));
   const done = new Map<string, Rect>();
-  for (const [id, rect] of order) done.set(id, clear(rect, [...done.values()]));
+  const inTheWay: Rect[] = [];
+  for (const [id, rect] of order) {
+    const at = still.has(id) ? rect : clear(rect, inTheWay);
+    if (!still.has(id)) inTheWay.push(at);
+    done.set(id, at);
+  }
   return done;
 }
 
