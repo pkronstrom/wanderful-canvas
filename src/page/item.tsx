@@ -318,7 +318,7 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, z, hidden, 
       style={{ left: x, top: y, zIndex: zIndexOf(z), width: (open ? layout?.w : layout?.lowW) ?? (open && isPage(item) ? pageWidth(item) : ITEM_WIDTH), height: open ? layout?.h : undefined, visibility: hidden ? "hidden" : undefined }}>
       <header className="hd" data-drag={id} onDoubleClick={() => canOpen(item) && act.openReader(id)}>
         <Icon name={videoOf(item.text) && item.kind === "link" ? "play" : isSketch(item) ? "sketch" : isPage(item) ? "page" : ICON[item.kind]} />
-        <button className="nt" data-node-title={id} title={item.path ?? title} onClick={() => act.select(id)}>{title}{!open && item.card && <small> {hostOf(item.text)}</small>}</button>
+        <button className="nt" data-node-title={id} title={item.path ?? title} onClick={() => act.select(id)}>{!open && item.card ? <><span>{title}</span><small>{hostOf(item.text)}</small></> : title}</button>
         {open && item.pinned && <Pin id={id} />}
         {item.private && <Private />}
         {unsent && <span className="un" role="img" title="Changed. The agent hears of it with your next question" aria-label="Changed, not sent yet" />}

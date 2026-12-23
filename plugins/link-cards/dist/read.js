@@ -22,7 +22,7 @@ function textOf({ kind, title, subtitle, facts: all, summary, more, address, bod
   const lines = [`${kind}${subtitle ? `: ${plain(subtitle)}` : ""}`, ...facts.map(({ label, value }) => `${label}: ${plain(value)}`), ...more, ...(links ?? []).map((one) => `${one.label}: ${one.address}`), address];
   return {
     title,
-    text: `${[`# ${plain(title)}`, lines.filter(Boolean).join(`
+    text: `${[`# ${plain(title)}`, lines.filter(Boolean).map((one) => `- ${one}`).join(`
 `), body].filter(Boolean).join(`
 
 `)}
@@ -37,7 +37,7 @@ function bookOf({ hostname, pathname }) {
   if (/^(www\.)?openlibrary\.org$/.test(hostname)) {
     const [, work, edition, isbn] = /^\/(?:works\/(OL\d+W)|books\/(OL\d+M)|isbn\/([\dXx-]{10,17}))(?:\/[^/]*)?\/?$/.exec(pathname) ?? [];
     const question = work ? `key:"/works/${work}"` : edition ? `edition_key:${edition}` : isbn ? `isbn:${isbn.replaceAll("-", "")}` : undefined;
-    return question ? { at: "openlibrary", questions: [question], name: "" } : undefined;
+    return question ? { address: "", at: "openlibrary", questions: [question], name: "" } : undefined;
   }
   if (!/^(www\.)?goodreads\.com$/.test(hostname))
     return;
@@ -48,7 +48,7 @@ function bookOf({ hostname, pathname }) {
   try {
     name = decodeURIComponent(slug).replace(/[^\p{L}\p{N}]+/gu, " ").trim().slice(0, 150);
   } catch {}
-  return { at: "goodreads", questions: [`id_goodreads:${id}`, ...name ? [`title:(${name.toLowerCase()})`] : []], name };
+  return { address: `https://www.goodreads.com/book/show/${id}`, at: "goodreads", questions: [`id_goodreads:${id}`, ...name ? [`title:(${name.toLowerCase()})`] : []], name };
 }
 var readBooks = (raw) => list(object(raw).docs).flatMap((one) => {
   const [, work] = /^\/works\/(OL\d+W)$/.exec(words(one.key)) ?? [];
@@ -79,7 +79,7 @@ function bookText(book, { about, cover, byTitle, link }) {
     facts,
     summary: start(about),
     more: link.at === "goodreads" ? ["Goodreads was not read. All of this is from Open Library."] : ["From Open Library."],
-    address: page,
+    address: link.address || page,
     body: about ? `## What it is about
 
 ${quoted(about)}` : "",
@@ -87,7 +87,7 @@ ${quoted(about)}` : "",
     ...link.at === "goodreads" && { links: [{ label: "Open Library", address: page }] }
   });
 }
-var unknownBook = ({ name }, address) => ({
+var unknownBook = ({ name, address }) => ({
   title: name || "A book on Goodreads",
   text: `# ${name || "A book on Goodreads"}
 
@@ -292,7 +292,7 @@ async function book(link, wanted) {
     return bookText(found, { about, cover: await coverOf(link, [found.cover, ...covers].filter(Boolean)), byTitle: at > 0, link: wanted });
   }
   if (wanted.at === "goodreads")
-    return unknownBook(wanted, link.address);
+    return unknownBook(wanted);
   throw new Error("Open Library does not know this book.");
 }
 async function paper(link, wanted) {

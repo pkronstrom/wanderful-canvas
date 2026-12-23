@@ -175,7 +175,7 @@ function textOfRepo(repo, readme) {
   const words3 = "missing" in readme ? readme.missing : quote(readme.text, MOST_README, address);
   return {
     title: name,
-    text: `${[`# ${plain(name)}`, lines.join(`
+    text: `${[`# ${plain(name)}`, lines.map((one) => `- ${one}`).join(`
 `), "## README", words3].join(`
 
 `)}

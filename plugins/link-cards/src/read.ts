@@ -36,7 +36,7 @@ async function book(link: Link, wanted: BookLink): Promise<LinkText | undefined>
     const { about, covers } = link.may.includes("about") ? await get(link, "about", { work: found.work }).then(readAbout, () => readAbout(undefined)) : readAbout(undefined);
     return bookText(found, { about, cover: await coverOf(link, [found.cover, ...covers].filter(Boolean)), byTitle: at > 0, link: wanted });
   }
-  if (wanted.at === "goodreads") return unknownBook(wanted, link.address);
+  if (wanted.at === "goodreads") return unknownBook(wanted);
   throw new Error("Open Library does not know this book.");
 }
 

@@ -30,7 +30,7 @@ const frog = { query: { pages: [{ pageid: 972584, ns: 0, title: "Common frog", d
 test("an article of Wikipedia: its first words and picture on the card, all of it as text", async () => {
   expect(await link("https://en.m.wikipedia.org/wiki/Common_frog#Size", { english: frog })).toEqual({
     title: "Common frog",
-    text: "# Common frog\n\nArticle in the English Wikipedia: Species of amphibian\nText from Wikipedia, licence CC BY-SA 4.0. Tables, notes and lists of sources are not here.\nhttps://en.wikipedia.org/wiki/Common_frog\n\nThe common frog (Rana temporaria) is a semi-aquatic amphibian.\n\nIt is brown.\n\n## Description\n\n### Size\n\nThey have \\*plump\\* bodies.\n\n\\# Not a heading\n",
+    text: "# Common frog\n\n- Article in the English Wikipedia: Species of amphibian\n- Text from Wikipedia, licence CC BY-SA 4.0. Tables, notes and lists of sources are not here.\n- https://en.wikipedia.org/wiki/Common_frog\n\nThe common frog (Rana temporaria) is a semi-aquatic amphibian.\n\nIt is brown.\n\n## Description\n\n### Size\n\nThey have \\*plump\\* bodies.\n\n\\# Not a heading\n",
     card: { title: "Common frog", subtitle: "Species of amphibian", facts: [], summary: "The common frog (Rana temporaria) is a semi-aquatic amphibian.", picture: { want: "photo", values: { project: "commons", a: "3", ab: "39", file: "European_Common_Frog_(Rana).jpg", size: "330px-European_Common_Frog_(Rana).jpg" } } },
   });
   expect(asked).toEqual([["english", { title: "Common frog" }]]);
@@ -56,7 +56,7 @@ test("a link to Goodreads: found by its number at Open Library, whose rating it 
     title: "The Hobbit", subtitle: "J.R.R. Tolkien", summary: "A tale of adventure.", picture: { want: "cover", values: { cover: "14627509" } }, links: [{ label: "Open Library", address: "https://openlibrary.org/works/OL27482W" }],
     facts: [{ label: "First published", value: "1937" }, { label: "Pages", value: "about 310" }, { label: "Rating at Open Library", value: "4.3 of 5, 1,519 votes" }],
   });
-  expect(text).toBe("# The Hobbit\n\nBook: J.R.R. Tolkien\nFirst published: 1937\nPages: about 310\nRating at Open Library: 4.3 of 5, 1,519 votes\nGoodreads was not read. All of this is from Open Library.\nOpen Library: https://openlibrary.org/works/OL27482W\nhttps://openlibrary.org/works/OL27482W\n\n## What it is about\n\n> A tale of adventure.\n>\n> \\#\\# Bilbo\n");
+  expect(text).toBe("# The Hobbit\n\n- Book: J.R.R. Tolkien\n- First published: 1937\n- Pages: about 310\n- Rating at Open Library: 4.3 of 5, 1,519 votes\n- Goodreads was not read. All of this is from Open Library.\n- Open Library: https://openlibrary.org/works/OL27482W\n- https://www.goodreads.com/book/show/5907\n\n## What it is about\n\n> A tale of adventure.\n>\n> \\#\\# Bilbo\n");
 });
 
 test("by title only when the number is not known, only the same title, and the card says so", async () => {
@@ -87,7 +87,7 @@ const attention = { data: { attributes: { titles: [{ title: "Attention Is All Yo
 test("a paper on arXiv: from DataCite, with the abstract and a link to the PDF", async () => {
   expect(await link("https://arxiv.org/abs/1706.03762v7", { preprint: attention })).toEqual({
     title: "Attention Is All You Need",
-    text: "# Attention Is All You Need\n\nPaper: Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit and 1 more\nPublished: 2017-06-12\nIn: arXiv\nKind: preprint\nAll authors: Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones\nSubjects: Machine Learning (cs.LG)\nFrom DataCite. The paper itself is not here.\nPDF: https://arxiv.org/pdf/1706.03762\nhttps://arxiv.org/abs/1706.03762\n\n## Abstract\n\n> We propose x with a \\< b.\n",
+    text: "# Attention Is All You Need\n\n- Paper: Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit and 1 more\n- Published: 2017-06-12\n- In: arXiv\n- Kind: preprint\n- All authors: Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones\n- Subjects: Machine Learning (cs.LG)\n- From DataCite. The paper itself is not here.\n- PDF: https://arxiv.org/pdf/1706.03762\n- https://arxiv.org/abs/1706.03762\n\n## Abstract\n\n> We propose x with a \\< b.\n",
     card: { title: "Attention Is All You Need", subtitle: "Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit and 1 more", facts: [{ label: "Published", value: "2017-06-12" }, { label: "In", value: "arXiv" }, { label: "Kind", value: "preprint" }], summary: "We propose x with a < b.", links: [{ label: "PDF", address: "https://arxiv.org/pdf/1706.03762" }] },
   });
   expect(asked).toEqual([["preprint", { doi: "10.48550/arXiv.1706.03762" }]]);

@@ -63,7 +63,7 @@ export function textOfRepo(repo: Repo, readme: Readme): LinkText {
   const words = "missing" in readme ? readme.missing : quote(readme.text, MOST_README, address);
   return {
     title: name,
-    text: `${[`# ${plain(name)}`, lines.join("\n"), "## README", words].join("\n\n")}\n`,
+    text: `${[`# ${plain(name)}`, lines.map((one) => `- ${one}`).join("\n"), "## README", words].join("\n\n")}\n`,
     card: { title: name, ...(state && { subtitle: state[0]!.toUpperCase() + state.slice(1) }), summary: about, facts, links: home ? [{ label: "Home page", address: home }] : [] },
   };
 }

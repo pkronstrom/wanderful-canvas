@@ -37,7 +37,7 @@ export function textOf({ kind, title, subtitle, facts: all, summary, more, addre
   const facts = all.filter(({ value }) => value);
   const lines = [`${kind}${subtitle ? `: ${plain(subtitle)}` : ""}`, ...facts.map(({ label, value }) => `${label}: ${plain(value)}`), ...more, ...(links ?? []).map((one) => `${one.label}: ${one.address}`), address];
   return {
-    title, text: `${[`# ${plain(title)}`, lines.filter(Boolean).join("\n"), body].filter(Boolean).join("\n\n")}\n`,
+    title, text: `${[`# ${plain(title)}`, lines.filter(Boolean).map((one) => `- ${one}`).join("\n"), body].filter(Boolean).join("\n\n")}\n`,
     card: { title, ...(subtitle && { subtitle }), facts, ...(summary && { summary }), ...(picture && { picture }), ...(links && { links }) },
   };
 }

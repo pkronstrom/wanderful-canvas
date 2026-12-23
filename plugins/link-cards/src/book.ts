@@ -1,14 +1,14 @@
 // Books, as Open Library knows them. Goodreads does not allow programs to read its pages, so of a link there only the address itself is used.
 import { count, type Fact, grouped, line, list, names, object, quoted, some, start, textOf, words } from "./words.ts";
 
-/** `questions`: for the search of Open Library, the most certain first. `name`: the title as it stands in the link. */
-export type BookLink = { at: "openlibrary" | "goodreads"; questions: string[]; name: string };
+/** `questions`: for the search of Open Library, the most certain first. `name`: the title as it stands in the link. `address`: that of the page, without anything more. */
+export type BookLink = { address: string; at: "openlibrary" | "goodreads"; questions: string[]; name: string };
 
 export function bookOf({ hostname, pathname }: URL): BookLink | undefined {
   if (/^(www\.)?openlibrary\.org$/.test(hostname)) {
     const [, work, edition, isbn] = /^\/(?:works\/(OL\d+W)|books\/(OL\d+M)|isbn\/([\dXx-]{10,17}))(?:\/[^/]*)?\/?$/.exec(pathname) ?? [];
     const question = work ? `key:"/works/${work}"` : edition ? `edition_key:${edition}` : isbn ? `isbn:${isbn.replaceAll("-", "")}` : undefined;
-    return question ? { at: "openlibrary", questions: [question], name: "" } : undefined;
+    return question ? { address: "", at: "openlibrary", questions: [question], name: "" } : undefined;
   }
   if (!/^(www\.)?goodreads\.com$/.test(hostname)) return undefined;
   const [, id, slug = ""] = /^\/(?:[a-z]{2}\/)?book\/show\/(\d{1,12})(?:[.-]([^/]*))?\/?$/.exec(pathname) ?? [];
@@ -18,7 +18,7 @@ export function bookOf({ hostname, pathname }: URL): BookLink | undefined {
     // Only letters and digits go into the question, so that nothing in a link can change what is asked.
     name = decodeURIComponent(slug).replace(/[^\p{L}\p{N}]+/gu, " ").trim().slice(0, 150);
   } catch {}
-  return { at: "goodreads", questions: [`id_goodreads:${id}`, ...(name ? [`title:(${name.toLowerCase()})`] : [])], name };
+  return { address: `https://www.goodreads.com/book/show/${id}`, at: "goodreads", questions: [`id_goodreads:${id}`, ...(name ? [`title:(${name.toLowerCase()})`] : [])], name };
 }
 
 export type Book = { work: string; title: string; subtitle: string; by: string[]; year: number; pages: number; rating: number; votes: number; cover: number };
@@ -52,12 +52,12 @@ export function bookText(book: Book, { about, cover, byTitle, link }: { about: s
   const page = `https://openlibrary.org/works/${work}`;
   return textOf({
     kind: "Book", title: subtitle ? `${title}: ${subtitle}` : title, subtitle: some(by, 3), facts, summary: start(about), more: link.at === "goodreads" ? ["Goodreads was not read. All of this is from Open Library."] : ["From Open Library."],
-    address: page, body: about ? `## What it is about\n\n${quoted(about)}` : "", ...(cover && { picture: { want: "cover", values: { cover: String(cover) } } }),
+    address: link.address || page, body: about ? `## What it is about\n\n${quoted(about)}` : "", ...(cover && { picture: { want: "cover", values: { cover: String(cover) } } }),
     ...(link.at === "goodreads" && { links: [{ label: "Open Library", address: page }] }),
   });
 }
 /** Something to go by, without a card, when Open Library does not know the book. */
-export const unknownBook = ({ name }: BookLink, address: string) => ({
+export const unknownBook = ({ name, address }: BookLink) => ({
   title: name || "A book on Goodreads",
   text: `# ${name || "A book on Goodreads"}\n\nA book on Goodreads. The name is only from the address.\nOpen Library does not know it, and Goodreads does not allow programs to read its pages.\n${address}\n`,
 });

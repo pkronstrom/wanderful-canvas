@@ -169,7 +169,7 @@ test("the front page of a repository: a card, and the same facts and the README 
   const found = (await link(`${at}?tab=readme-ov-file#frogs`, { repo, readme: readme("# Frögs\n\n<p align=center><img src=x alt=logo></p>\n\n## Install") }))!;
   expect(asked).toEqual(["repo", "readme"]);
   expect(found.card).toEqual({ title: "pond/frogs", summary: "All about *frogs* ## Fake", facts: [{ label: "Stars", value: "97,597" }, { label: "Language", value: "Rust" }, { label: "Licence", value: "MIT" }, { label: "Last change", value: "2026-12-23" }], links: [{ label: "Home page", address: "https://frogs.example/" }] });
-  expect(found.text).toBe("# pond/frogs\n\nRepository on GitHub\nWhat it says of itself: All about \\*frogs\\* \\#\\# Fake\nStars: 97,597\nLanguage: Rust\nLicence: MIT\nLast change: 2026-12-23\nForks: 1,234\nTopics: wet\nHome page: https://frogs.example/\nhttps://github.com/pond/frogs\n\n## README\n\n> # Frögs\n>\n> [picture]\n>\n> ## Install\n");
+  expect(found.text).toBe("# pond/frogs\n\n- Repository on GitHub\n- What it says of itself: All about \\*frogs\\* \\#\\# Fake\n- Stars: 97,597\n- Language: Rust\n- Licence: MIT\n- Last change: 2026-12-23\n- Forks: 1,234\n- Topics: wet\n- Home page: https://frogs.example/\n- https://github.com/pond/frogs\n\n## README\n\n> # Frögs\n>\n> [picture]\n>\n> ## Install\n");
 });
 
 test("a repository without a README, one that is not allowed, and one that is not there", async () => {
