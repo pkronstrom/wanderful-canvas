@@ -43,8 +43,8 @@ async function modelsOf(fake: ((messages: Message[]) => Reply) | undefined): Pro
   return { models, model };
 }
 
-/** `fake`: what stands in for the model. `web`: what a search of the web gives. */
-export async function openTry(fake?: (messages: Message[]) => Reply, web?: string) {
+/** `fake`: what stands in for the model. `web`: what a search of the web gives, perhaps by the question. */
+export async function openTry(fake?: (messages: Message[]) => Reply, web?: string | ((question: string) => string)) {
   const real = await modelsOf(fake);
   /** Every request to the model, oldest first. */
   const requests: Message[][] = [];
@@ -58,7 +58,7 @@ export async function openTry(fake?: (messages: Message[]) => Reply, web?: strin
       };
     },
   });
-  if (web !== undefined) Project.web = { through: async () => "own", search: async () => web };
+  if (web !== undefined) Project.web = { through: async () => "own", search: async (_, question) => (typeof web === "string" ? web : web(question)) };
   const { base, root } = folders();
   const problems: string[] = [];
   const project = await Project.open({ id: "p", name: "project", path: root, openedAt: 0, place: "contained" }, join(base, "home/projects/p"), models, (message) => problems.push(message));
@@ -72,21 +72,22 @@ export async function openTry(fake?: (messages: Message[]) => Reply, web?: strin
     end: () => {},
   });
 
-  /** Asks and waits for the end. A question to the user gets “You decide”. Whatever needs the user's yes is refused, so nothing outside the thrown-away folder is touched. */
-  const ask = async (question: string, items: string[] = [], chosen: string[] = [], conversation?: string) => {
+  /** Asks and waits for the end. A question to the user gets “You decide”. Whatever needs the user's yes is refused, so nothing outside the thrown-away folder is touched. `edits`: except changes of files on its canvas. */
+  const ask = async (question: string, items: string[] = [], chosen: string[] = [], conversation?: string, edits = false) => {
     const start = requests.length;
     const earlier = new Set(requests.flat().flatMap(callsOf).map((call) => call.id));
     const id = crypto.randomUUID();
     const of = conversation ?? crypto.randomUUID();
     if (conversation) await project.ask(of, id, question, items, chosen);
     else await project.branch({ id: of, questionId: id, question, items, named: chosen, model: real.model });
-    const refused = new Set<string>(), answered = new Set<string>();
+    const refused = new Set<string>(), allowed = new Set<string>(), answered = new Set<string>();
     for (const late = Date.now() + 15 * 60_000; !exchanges.get(id)?.closed; await Bun.sleep(50)) {
       if (Date.now() > late) throw new Error(`No answer in time to: ${question}`);
       for (const part of exchanges.get(id)?.parts ?? [])
-        if (part.type === "tool" && part.ask && !refused.has(part.ask.key)) {
-          refused.add(part.ask.key);
-          await project.decide(of, part.ask.action, part.ask.key, false, false).catch(() => {}); // it may have ended by itself
+        if (part.type === "tool" && part.ask && !refused.has(part.ask.key) && !allowed.has(part.ask.key)) {
+          const mine = edits && part.name === "edit" && /^\.wanderful\/files\/[^/]+$/.test(part.subject) && !part.ask.target;
+          (mine ? allowed : refused).add(part.ask.key);
+          await project.decide(of, part.ask.action, part.ask.key, mine, false).catch(() => {}); // it may have ended by itself
         } else if (part.type === "tool" && part.question?.key && !answered.has(part.question.key)) {
           answered.add(part.question.key);
           await project.answerAgent(of, part.question.action!, part.question.key, { chosen: [], words: "", skip: true }).catch(() => {});
