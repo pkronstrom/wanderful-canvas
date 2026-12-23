@@ -281,14 +281,21 @@ export type LiveEvent =
   | { type: "layout"; nodes: NodeLayout[]; by: string }
   | { type: "ping" };
 
-/** `main`: in the short list. `levels`: the thinking levels it has. `helps`: the one it helps along with when none is chosen. */
-export type ModelInfo = { provider: string; modelId: string; name: string; levels: Thinking[]; helps: Thinking; main: boolean };
+/** `from`: what the user calls its provider. `main`: in the short list. `levels`: the thinking levels it has. `helps`: the one it helps along with when none is chosen. */
+export type ModelInfo = { provider: string; from: string; modelId: string; name: string; levels: Thinking[]; helps: Thinking; main: boolean };
+/**
+ * One provider in Settings. `usual`: shown also when it is not in use. `browser`: the words for its own sign-in, where it has one.
+ * `in`: how the user signed in. `unchecked`: the key was saved, but nobody said whether it is right.
+ */
+export type ProviderSignIn = {
+  id: string; name: string; usual?: boolean; browser?: { button: string; done: string }; keyPage: string; note?: string;
+  in?: "browser" | "key"; unchecked?: boolean;
+};
 export type SignIn = {
-  openai?: "plan" | "key";
-  anthropic?: "key";
+  providers: ProviderSignIn[];
   local?: { address: string; error?: string };
-  /** A ChatGPT sign-in waiting for the browser, or why the last one failed. */
-  pending?: { url: string };
+  /** A sign-in waiting for the browser, or why the last one failed. */
+  pending?: { provider: string; url: string };
   failed?: string;
 };
 /** `suggested`: what a conversation without a model gets, the last one used if it is still there. */

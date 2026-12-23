@@ -2,6 +2,7 @@ import { homedir } from "node:os";
 import { extname, resolve } from "node:path";
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { ModelAccess } from "./engine/models.ts";
+import { providerOf } from "./engine/providers.ts";
 import { Plugins } from "./plugins.ts";
 import type { Projects } from "./projects.ts";
 import { Changed, UserError } from "./errors.ts";
@@ -75,7 +76,7 @@ const placeOf = (value: string): Place => {
   return value;
 };
 const provider = (value: string) => {
-  if (value !== "openai" && value !== "anthropic" && value !== "local") throw new UserError("Unknown sign-in.");
+  if (value !== "local" && !providerOf(value)) throw new UserError("Unknown sign-in.");
   return value;
 };
 
@@ -159,8 +160,8 @@ export function serve({ port, secret, page, projects, access, db, also }: Option
       if (what === "out") return done(access.signOut(who));
       if (who === "local") return done(access.connectLocal(text(body, "address")));
       if (what === "key") return done(access.setKey(who, text(body, "key")));
-      if (who === "openai" && what === "plan") {
-        const url = await access.signInWithChatGPT().catch((error) => {
+      if (what === "browser") {
+        const url = await access.signInByBrowser(who).catch((error) => {
           throw new UserError(error instanceof Error ? error.message : String(error));
         });
         return { url };

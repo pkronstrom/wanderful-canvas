@@ -3,7 +3,6 @@ import { useCommands } from "./commands.ts";
 import { Icon } from "./parts.tsx";
 import type { ConversationInfo, Mode, ModelInfo, ModelRef, ModelsState, Helpers, Thinking } from "../shared.ts";
 
-const PROVIDERS: Record<string, string> = { openai: "OpenAI", anthropic: "Claude", local: "Local" };
 const LEVELS: Record<Thinking, string> = { off: "No thinking", minimal: "Thinking: minimal", low: "Thinking: low", medium: "Thinking: medium", high: "Thinking: high", xhigh: "Thinking: extra high", max: "Thinking: max" };
 const keyOf = (model: { provider: string; modelId: string }) => `${model.provider}/${model.modelId}`;
 
@@ -23,8 +22,8 @@ type Choice = { model?: string; level?: Thinking };
 function HelperPicker({ job, provider, state, chosen, set }: { job: string; provider: string; state: ModelsState; chosen: Choice; set(choice: Choice): void }) {
   const [all, setAll] = useState(false);
   const list = useRef<HTMLSelectElement>(null);
-  const name = PROVIDERS[provider] ?? provider;
   const own = state.models.filter((model) => model.provider === provider);
+  const name = own[0]?.from ?? provider;
   const itself = own.find((model) => model.modelId === state.small[provider]);
   const picked = own.find((model) => model.modelId === chosen.model);
   const model = picked ?? itself;
@@ -120,7 +119,7 @@ export function ModelPicker({ name, model, models, pick }: { name: string; model
         }}>
         <option value="" disabled>Pick a model</option>
         {[...new Set(shown.map((item) => item.provider))].map((provider) => (
-          <optgroup key={provider} label={PROVIDERS[provider] ?? provider}>
+          <optgroup key={provider} label={shown.find((item) => item.provider === provider)!.from}>
             {shown.filter((item) => item.provider === provider).map((item) => <option key={item.modelId} value={keyOf(item)}>{item.name}</option>)}
           </optgroup>
         ))}
