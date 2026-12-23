@@ -33,6 +33,8 @@ import type { Checked } from "./checker.ts";
 /** Tools whose effects cannot be repeated safely. Commands count, because nobody can tell in advance. */
 const CHANGES = new Set(["write", "edit", "bash"]);
 
+/** The permissions of a conversation were changed while its question waits. Each is sent once, so they are numbered. */
+export const Look = defineSignal({ name: "wanderful.look", version: 1, schema: obj({}) });
 export const Decision = defineSignal({ name: "wanderful.decision", version: 1, schema: obj({ allow: bool() }) });
 export const GoOn = defineSignal({ name: "wanderful.go-on", version: 1, schema: obj({ go: bool() }) });
 
@@ -66,7 +68,7 @@ const HoldTask = defineTask<null, { phase: "ask" } | { phase: "answered" }, { te
 
 /** A call that is not running yet: it has a question for the user, or a reason to wait. */
 /** `shows` is what the gate looked at, for the question. */
-export type Waiting = {
+export type Waiting = { /** Which signal makes it look at the permissions again. */ look?: string;
   conversationId: number;
   what: string;
   shows: { subject: string; change?: { before?: string; after: string }[] };
@@ -438,9 +440,11 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
       }
       if (!answer) {
         const ask = { action: String(api.taskId), key, reason: verdict.reason, target, canAllowAll: verdict.canAllowAll, why };
-        waiting.set(api.taskId, { conversationId, what, shows, ask });
+        let looks = 0;
+        while (await api.readSignal(Look, String(looks), context)) looks++;
+        waiting.set(api.taskId, { conversationId, what, shows, ask, look: String(looks) });
         changed(conversationId);
-        return { sleep: { signals: [Decision.key(key)] } };
+        return { sleep: { signals: [Decision.key(key), Look.key(String(looks))] } };
       }
       if (answer.kind === "value" && answer.value.allow) {
         if (searches) opened.set(conversationId, (opened.get(conversationId) ?? new Set()).add(path!));

@@ -1414,6 +1414,10 @@ export class Project {
     await this.db.setMode(conversation.id, mode);
     conversation.mode = mode;
     this.tellInfo(conversation);
+    // A question that is on the screen already may not need the user any more.
+    if (mode !== "ask")
+      for (const [task, item] of [...this.waiting])
+        if (item.conversationId === conversation.engineId && item.ask && item.look !== undefined) await this.engine.look(task, item.look);
   }
 
   /** Starts using the instruction file as it is now. */

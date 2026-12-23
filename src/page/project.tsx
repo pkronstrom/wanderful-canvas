@@ -456,13 +456,13 @@ export function ProjectView({ id }: { id: string }) {
           <a href="#">Projects</a><Icon name="chev" /><b title={state.project.path}>{state.project.name}</b>
           {tabs.length < 2 && <button className="nwt" onClick={() => void addTab()} title="New canvas in this project"><Icon name="plus" /><span className="wide">New canvas</span></button>}
           {asking.length > 0 && <button className="asks" onClick={() => act.select(asking[0]!.id)}>{asking.length === 1 ? "1 needs your answer" : `${asking.length} need your answer`}</button>}
-          {current && models && models.models.length > 0 && <ModelPicker name={nameOf(current)} model={current.model} models={models.models} pick={(model) => act.setModel(current.id, model)} />}
-          {current && <span className="wide"><ModePicker name={nameOf(current)} mode={current.mode} pick={(mode) => act.setMode(current.id, mode)} /></span>}
           <button className="cog" ref={cog} onClick={() => setMenu(!menu)} aria-expanded={menu} aria-label="Settings" title="Settings"><Icon name="cog" /></button>
         </header>
         {tabs.length > 1 && <Tabs state={whole} tabs={tabs} open={tab} go={goTab} add={() => void addTab()} rename={(one, name) => void tabCall(one, "name", { name })} remove={(one) => void removeTab(one)} order={(ids) => void post(`projects/${id}/tabs`, { ids }).catch(fail)} />}
         {menu && (
           <div className="menu" ref={menuBox} role="dialog" aria-label="Settings">
+            {current && models && models.models.length > 0 && <div className="llm" role="group" aria-label={`Model for “${nameOf(current)}”`}><ModelPicker name={nameOf(current)} model={current.model} models={models.models} pick={(model) => act.setModel(current.id, model)} /></div>}
+            {current && <label>Permissions <ModePicker name={nameOf(current)} mode={current.mode} pick={(mode) => act.setMode(current.id, mode)} /></label>}
             <div><span>Text size</span><TextSize look={look} setLook={setLook} /></div>
             <label><input type="checkbox" name="context" autoFocus checked={look.context} onChange={() => setLook({ ...look, context: !look.context })} />Show what the agent knows</label>
             <label><input type="checkbox" name="colours" checked={look.colours} onChange={() => setLook({ ...look, colours: !look.colours })} />Colour branches</label>
@@ -470,7 +470,6 @@ export function ProjectView({ id }: { id: string }) {
             <label title="Hold Option or Alt to place a box freely"><input type="checkbox" name="snap" checked={look.snap} onChange={() => setLook({ ...look, snap: !look.snap })} />Snap to grid</label>
             <label><input type="checkbox" name="debug" checked={look.debug} onChange={() => setLook({ ...look, debug: !look.debug })} />Debug info, such as tokens</label>
             <label>Theme <select name="theme" value={look.theme} onChange={(event) => setLook({ ...look, theme: event.target.value as Look["theme"] })}><option value="minimal">Minimal</option><option value="technical">Technical</option><option value="technical-dark">Technical dark</option></select></label>
-            {current && <label className="narrow">Permissions <ModePicker name={nameOf(current)} mode={current.mode} pick={(mode) => act.setMode(current.id, mode)} /></label>}
             <button className="chip" onClick={() => { setMenu(false); setSettings(!settings); }}>Sign-ins…</button>
             <PlaceChoice place={state.project.place} git={state.folder.git} pick={setPlace} />
             <p className="path" title={state.folder.path}>{state.folder.path}</p>

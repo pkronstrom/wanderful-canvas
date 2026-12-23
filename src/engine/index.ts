@@ -27,7 +27,7 @@ import type { Content } from "../items.ts";
 import { reading, realPath } from "../tools/rules.ts";
 import { toParts, toTokens } from "./parts.ts";
 import type { SqliteDatabase } from "./sqlite.ts";
-import { Decision, GoOn, HOLD, type ToolHost, wanderfulTools } from "./tools.ts";
+import { Decision, GoOn, HOLD, Look, type ToolHost, wanderfulTools } from "./tools.ts";
 
 export const ENGINE_VERSION: string = engineInfo.version;
 
@@ -233,6 +233,11 @@ export class Engine {
   /** Answers an action's question, asked with `key`. False if it was already answered or has ended. */
   async decide(action: string, key: string, allow: boolean): Promise<boolean> {
     return (await this.harness.signal(Number(action) as TaskId, Decision, key, { allow }, context)) === "delivered";
+  }
+
+  /** Decides again about a call that waits, with the permissions as they are now. */
+  async look(task: number, key: string): Promise<void> {
+    await this.harness.signal(task as TaskId, Look, key, {}, context);
   }
 
   /** Goes on after a command was cut off, or ends the exchange there. */

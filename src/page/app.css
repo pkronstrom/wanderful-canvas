@@ -225,6 +225,7 @@ button,.stage{-webkit-tap-highlight-color:transparent}button{touch-action:manipu
 .web{position:relative;flex:none;width:100%;overflow:hidden;background:#fff}.web iframe{position:absolute;left:0;top:0;border:0;background:#fff;transform-origin:0 0;pointer-events:none}.node.item[style*="height"] .web{flex:1 1 auto;aspect-ratio:auto!important;min-height:0}
 .web.large{flex:1 1 0;display:flex;justify-content:center;background:var(--soft)}.web.large iframe{position:static;width:100%;height:100%;pointer-events:auto}
 /* The settings of one conversation */
+.menu .llm{gap:6px;margin-bottom:4px}.menu .llm select{margin:0;min-width:0;flex:1 1 0}
 .hd .gear.act{width:22px;opacity:1;margin:0;color:var(--mag)}.hd+.fm{padding:4px 9px;border-bottom:1px solid var(--hair);background:var(--soft2)}
 /* What a collapsed conversation says */
 .sum{margin:0;line-height:1.45;overflow-wrap:anywhere}.sized .sum{flex:1 1 0;min-height:0;overflow:hidden}.menu .by{padding-left:25px}.menu .by select{max-width:150px}

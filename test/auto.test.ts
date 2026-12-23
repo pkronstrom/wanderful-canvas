@@ -157,3 +157,25 @@ test("a command that waited and was then approved by the user is not marked as A
   await p.ended();
   expect(tool(p.id)).toMatchObject({ state: "done", auto: undefined });
 });
+
+test("a question that is already there is decided again when the permissions change", async () => {
+  await p.do(["bash", { command: "echo fine > a.txt" }], ["write", { path: "b.txt", content: "b" }]);
+  await p.asked();
+  await p.project.setMode(p.id, "auto");
+  await p.ended();
+  expect([p.tools()[0]!.auto, existsSync(join(root, "a.txt")), existsSync(join(root, "b.txt"))]).toEqual(["It fits the question.", true, true]);
+
+  // What the checker does not let through still waits, however often the permissions change, and can be answered.
+  await p.project.setMode(p.id, "ask");
+  await p.do(["bash", { command: "touch unclear" }]);
+  await p.asked();
+  for (const mode of ["auto", "ask", "auto", "edits", "auto"] as const) {
+    await p.project.setMode(p.id, mode);
+    await Bun.sleep(40);
+  }
+  const { ask } = await p.until("the reason", () => p.tools().find((tool) => tool.ask?.why));
+  expect([ask!.why, existsSync(join(root, "unclear")), p.fake.checks.length]).toEqual(["It is not clear why.", false, 2]);
+  await p.project.decide(p.id, ask!.action, ask!.key, true, false);
+  await p.ended();
+  expect(existsSync(join(root, "unclear"))).toBe(true);
+});
