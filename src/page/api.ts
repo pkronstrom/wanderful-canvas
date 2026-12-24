@@ -87,7 +87,8 @@ export async function follow(path: string, onEvent: (event: LiveEvent) => void, 
     const timer = setInterval(look, 500);
     document.addEventListener("visibilitychange", look);
     try {
-      const response = await check(await reach(path, { headers: headers(), signal: AbortSignal.any([signal, quiet.signal]) }));
+      // Not by way of the cache: there Firefox lets a second tab wait until the first one's answer ends, which this never does.
+      const response = await check(await reach(path, { headers: headers(), cache: "no-store", signal: AbortSignal.any([signal, quiet.signal]) }));
       [heard, patience, first] = [Date.now(), 35_000, 2500];
       onLink("ok");
       const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
