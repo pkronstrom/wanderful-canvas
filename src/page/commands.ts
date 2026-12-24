@@ -1,3 +1,4 @@
+import type { Target } from "../ref-link.ts";
 import type { Copy } from "./copy.ts";
 import { createContext, useContext } from "react";
 import type { Made } from "./incoming.ts";
@@ -68,6 +69,8 @@ export type Commands = {
   copy(what: Copy): void;
   /** Makes a conversation or an item the current one. */
   select(id: string): void;
+  /** Goes to a box, an answer or a canvas anywhere in the project, or says that it is gone. */
+  goTo(to: Target): void;
   /** Full screen: a conversation, or a note. */
   openReader(conversation: string, exchange?: string): void;
 };
@@ -79,7 +82,7 @@ export const useCommands = () => useContext(CommandsContext)!;
 export const ViewingContext = createContext(false);
 export const useViewing = () => useContext(ViewingContext);
 /** What view mode leaves: reading, answering an agent that waits or stopping it, and saving words that were written before it was turned on. */
-const STAYS = new Set<keyof Commands>(["select", "openReader", "copy", "saveFile", "decide", "answer", "goOn", "stop", "editItem", "setMarks", "saveSketch", "saveData", "keepCopy"]);
+const STAYS = new Set<keyof Commands>(["select", "goTo", "openReader", "copy", "saveFile", "decide", "answer", "goOn", "stop", "editItem", "setMarks", "saveSketch", "saveData", "keepCopy"]);
 /** The controls are not shown in view mode. This refuses what comes another way, such as with a key. */
 export function onlyViewing(act: Commands): Commands {
   /** Yes or no, but not what is allowed from now on. */

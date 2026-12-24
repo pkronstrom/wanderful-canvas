@@ -1,6 +1,6 @@
 import { isBareLink, startsOpen } from "./links.ts";
 import { chosenIn } from "../amount.ts";
-import { answerOf, copiesOf, wholeOf } from "./copy.ts";
+import { answerOf, type Copy, copiesOf, referenceTo, wholeOf } from "./copy.ts";
 import { highest } from "./tall.tsx";
 import { type PointerEvent as ReactPointer, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { pathOf } from "../path.ts";
@@ -68,7 +68,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
   /** Shows an error, or without one takes the last one away. */
   fail: (error?: unknown) => void;
   /** A conversation to bring into view. A new object asks again. */
-  goal?: { id: string; calm?: boolean };
+  goal?: { id: string; calm?: boolean; /** One answer of it to show. */ answer?: string };
   covered: boolean;
   showContext: boolean;
   colours: boolean;
@@ -294,6 +294,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
   }, [reveal]);
   // A box that grows, or makes room for another, takes its field along.
   useLayoutEffect(reveal, [rects, reveal]);
+  const nodeOf = (id: string) => world.current?.querySelector(`[data-node="${escape(id)}"]`);
   const show = useCallback((id: string) => {
     const rect = latest.current.get(id);
     if (!rect) return;
@@ -320,6 +321,11 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
       if (x + (rect.x + rect.w) * z > 0 && x + rect.x * z < W && y + (rect.y + rect.h) * z > 0 && y + rect.y * z < H) return;
     }
     show(goal.id);
+    const { id, answer } = goal;
+    if (!answer) return;
+    if (!isOpen(id)) return act.openReader(id, answer);
+    // Once the box is where it can be seen.
+    setTimeout(() => nodeOf(id)?.dispatchEvent(new CustomEvent("wanderful:answer", { detail: answer })), 60);
   });
   useEffect(() => {
     const el = stage.current!;
@@ -657,6 +663,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     act.setFrame({ id, tab, title: `Frame ${number}`, removed: false }, { id, ...at });
     setNaming(id);
   };
+  const copying = (what: Copy): Choice => ({ label: what.label, icon: "copy", reads: true, run: () => act.copy(what) });
   const hide = (id: string, isPrivate: boolean): Choice => ({ label: isPrivate ? "Let agents see this" : "Hide from other agents", icon: "hidden", run: () => act.setPrivate(id, !isPrivate) });
   const lay = (nodes: NodeLayout[]) => act.arrange(nodes.map((node) => ({ ...layouts.get(node.id), ...node })));
   const order = (ids: string[]): Choice[] => (["front", "back"] as const).map((to) => ({ label: to === "front" ? "Bring to front" : "Send to back", icon: to === "front" ? "toFront" : "toBack", run: () => lay([...restack(new Set(ids), boxes, to)].map(([id, z]) => ({ id, z }))) }));
@@ -744,7 +751,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
       ], [
         textChoice(item) && { label: textChoice(item)!, icon: "file", run: () => act.readItem(id) },
         service && canHearAgain(item) && { label: `Transcribe again with ${service.name}`, icon: "file", run: () => void act.hear(id, service.id) },
-        ...copiesOf(item).map((what): Choice => ({ label: what.label, icon: "copy", reads: true, run: () => act.copy(what) })),
+        ...[...copiesOf(item), referenceTo(project, { box: id }, item.title)].map(copying),
         !!item.file && { label: "Save a copy", icon: "file", reads: true, run: () => act.saveFile(item) },
       ], [
         !item.private && pin(id, item.pinned),
@@ -760,7 +767,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     const pointed = own.get(id)?.find((one) => one.id === target.closest<HTMLElement>("[data-ex]")?.dataset.ex);
     const said = answerOf(pointed) ? pointed : own.get(id)?.findLast((one) => answerOf(one));
     const answer = own.get(id)?.findLast((one) => one.closed && one.sent);
-    const tell = (what: "rename" | "settings") => void world.current!.querySelector(`[data-node="${escape(id)}"]`)?.dispatchEvent(new CustomEvent("wanderful:change", { detail: what }));
+    const tell = (what: "rename" | "settings") => void nodeOf(id)?.dispatchEvent(new CustomEvent("wanderful:change", { detail: what }));
     return choose(nameOf(conversation), [
       { label: "Open full screen", icon: "full", reads: true, run: () => act.openReader(id) },
       fold, size,
@@ -774,8 +781,13 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
         act.saveAsNote(id, { id: crypto.randomUUID(), x: Math.round(spot.x), y: Math.round(spot.y), open: true });
       } },
     ], [
-      said && { label: said === pointed ? "Copy this answer" : "Copy the latest answer", icon: "copy", reads: true, run: () => act.copy({ label: "", said: "Copied the answer", type: "text/plain", from: () => answerOf(said) }) },
-      answer && { label: "Copy the conversation", icon: "copy", reads: true, run: () => act.copy({ label: "", said: "Copied the conversation", type: "text/plain", from: () => wholeOf(nameOf(conversation), own.get(id)!) }) },
+      // The rows open in the place of this menu.
+      { label: "Copy…", icon: "copy", reads: true, run: () => void choose(`Copy from ${nameOf(conversation)}`, [
+        said && copying({ label: said === pointed ? "This answer" : "Latest answer", said: "Copied the answer", type: "text/plain", from: () => answerOf(said) }),
+        answer && copying({ label: "Whole conversation", said: "Copied the conversation", type: "text/plain", from: () => wholeOf(nameOf(conversation), own.get(id)!) }),
+        copying(referenceTo(project, { box: id }, nameOf(conversation), "Reference")),
+        pointed?.closed && pointed.sent && copying(referenceTo(project, { box: id, answer: pointed.id }, pointed.question.replace(/\s+/g, " ").trim().slice(0, 80), "Reference to this answer")),
+      ]) },
     ], [
       { label: "Model and permissions…", icon: "cog", run: () => tell("settings") },
       { label: "Rename", icon: "edit", run: () => tell("rename") },

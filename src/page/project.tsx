@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Frame, LiveEvent, MapState, Mark, NodeLayout, Place } from "../shared.ts";
+import type { Target } from "../ref-link.ts";
 import { lockedSays, withLock } from "../lock.ts";
 import { PEEK_KEY } from "./bare.ts";
 import { bytesOf, Conflict, follow, messageOf, post, postAgain, SignedOut, upload } from "./api.ts";
 import { type Commands, CommandsContext, onlyViewing, ViewingContext } from "./commands.ts";
-import { copy } from "./copy.ts";
+import { copy, referenceTo } from "./copy.ts";
 import { dueOf, newsOf } from "../path.ts";
 import { canOpen } from "./found.tsx";
 import { DueContext, ItemsContext, NoteReader, ReaderContext } from "./item.tsx";
@@ -18,6 +19,7 @@ import { Bin } from "./bin.tsx";
 import { PluginsContext } from "./plugin.tsx";
 import { ProjectSettings } from "./place.tsx";
 import { Reader } from "./reader.tsx";
+import { placeOf } from "./refs.ts";
 import { ServicesContext } from "./services.tsx";
 import { QuickSettings, Settings, useSettings, useSettingsShortcut } from "./settings.tsx";
 import { Tabs } from "./tabs.tsx";
@@ -65,7 +67,7 @@ type Past = { done: Step[]; undone: Step[] };
 const NO_PAST: Past = { done: [], undone: [] };
 type Toast = { text: string; label?: string; run?: () => void };
 
-export function ProjectView({ id }: { id: string }) {
+export function ProjectView({ id, to }: { id: string; /** What a link points to here. A new object goes there again. */ to?: Target }) {
   /** The whole project. What is on the open canvas is `state`. */
   const [whole, setState] = useState<MapState>();
   const [wanted, setWanted] = useState(() => localStorage.getItem(`tab:${id}`) ?? "");
@@ -86,7 +88,7 @@ export function ProjectView({ id }: { id: string }) {
   const chosen = chosens[tab] ?? localStorage.getItem(`active:${tab}`) ?? (tab === whole?.tabs[0]?.id ? localStorage.getItem(`active:${id}`) : undefined) ?? "";
   const setChosen = useCallback((value: string, on = now.current.tab) => setChosens((old) => ({ ...old, [on]: value })), []);
   /** `calm`: only when it cannot be seen at all, so the view stays as it was. */
-  const [goal, setGoal] = useState<{ id: string; calm?: boolean }>();
+  const [goal, setGoal] = useState<{ id: string; calm?: boolean; answer?: string }>();
   const [jump, setJump] = useState(false);
   const [bin, setBin] = useState<false | "look" | "empty">(false);
   /** Undo is for the canvas that is open. */
@@ -183,6 +185,12 @@ export function ProjectView({ id }: { id: string }) {
       return parent ? state?.conversations.find((one) => one.id === parent)?.model : (start ?? whole?.conversations.findLast((one) => one.model)?.model ?? suggested);
     },
   }), [models, whole?.conversations, state?.conversations, state?.exchanges, start, suggested]);
+  const goTab = useCallback((to: string) => {
+    setWanted(to);
+    localStorage.setItem(`tab:${id}`, to);
+    setReader(undefined);
+    setGoal(undefined);
+  }, [id]);
   const act = useMemo<Commands>(() => {
     const send = async (path: string, body?: unknown): Promise<boolean> => {
       setError(undefined);
@@ -198,20 +206,25 @@ export function ProjectView({ id }: { id: string }) {
     let swiped: { id: string; was: Mark[]; is: Mark[]; step: Step } | undefined;
     const to = (conversation: string, what: string, body?: unknown) => send(`conversation/${conversation}/${what}`, body);
     const remember = (step: Step) => setPast(({ done }) => ({ done: [...done.slice(-99), step], undone: [] }));
-    const select = (conversation: string) => {
+    const select = (conversation: string, answer?: string) => {
       const { state, tab } = now.current;
       const on = [...(state?.conversations ?? []), ...(state?.items ?? [])].find((one) => one.id === conversation)?.tab ?? tab;
       setChosen(conversation, on);
       if (on !== tab) {
-        setReader(undefined);
-        setWanted(on);
-        localStorage.setItem(`tab:${id}`, on);
-        return setGoal({ id: conversation });
+        goTab(on);
+        return setGoal({ id: conversation, answer });
       }
       const isItem = now.current.state?.items.some((item) => item.id === conversation);
-      if (now.current.reader && !isItem) return setReader({ id: conversation });
+      if (now.current.reader && !isItem) return setReader({ id: conversation, exchange: answer });
       setReader(undefined);
-      setGoal({ id: conversation });
+      setGoal({ id: conversation, answer });
+    };
+    const goTo = (to: Target) => {
+      const found = now.current.state && placeOf(now.current.state, to);
+      if (!found) return fail(new Error("What this points to is not here any more."));
+      setError(undefined);
+      if ("canvas" in to) goTab(found.id);
+      else select(found.id, found.answer);
     };
     const lay = (nodes: NodeLayout[]) => {
       setState((old) => old && { ...old, layout: put(old.layout, nodes.map((node) => withLock(old.layout.find((one) => one.id === node.id), node))) });
@@ -448,13 +461,17 @@ export function ProjectView({ id }: { id: string }) {
       remove: (conversation) => void remove(conversation),
       restore,
       arrange,
-      select,
+      select: (box) => select(box),
+      goTo,
       openReader: (conversation, exchange) => {
         setChosen(conversation);
         setReader({ id: conversation, exchange });
       },
     };
-  }, [id, fail]);
+  }, [id, fail, goTab]);
+
+  const loaded = !!whole;
+  useEffect(() => { if (to && loaded) act.goTo(to); }, [to, loaded, act]);
 
   const allowed = useMemo(() => (viewing ? onlyViewing(act) : act), [act, viewing]);
 
@@ -564,12 +581,6 @@ export function ProjectView({ id }: { id: string }) {
   if (link === "signed-out") return <Gone />;
   if (!whole || !state) return <main className="hin">{error ? <><p className="err" role="alert">{error}</p><a href="#">Projects</a></> : <p>Opening…</p>}</main>;
 
-  const goTab = (to: string) => {
-    setWanted(to);
-    localStorage.setItem(`tab:${id}`, to);
-    setReader(undefined);
-    setGoal(undefined);
-  };
   const tabCall = (one: string, what: string, body?: unknown) => post(`projects/${id}/tab/${one}/${what}`, body).then(() => true, (error) => (fail(error), false));
   const addTab = async () => {
     const made = crypto.randomUUID();

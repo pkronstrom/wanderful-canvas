@@ -1,6 +1,7 @@
 import { boxOf } from "../amount.ts";
 import { useFirstModel, NodeSettings } from "./picker.tsx";
 import { apart } from "./quote.ts";
+import { flushSync } from "react-dom";
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ConversationInfo, Exchange, NodeLayout } from "../shared.ts";
 import { useCommands, useViewing } from "./commands.ts";
@@ -78,7 +79,22 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
     root.current!.addEventListener("wanderful:change", ask);
     return () => root.current?.removeEventListener("wanderful:change", ask);
   }, []);
-  const { box, onScroll } = useFollow(exchanges);
+  const { box, onScroll, atEnd } = useFollow(exchanges);
+  // A link to one answer opens it and brings it to the top.
+  useEffect(() => {
+    const show = (event: Event) => {
+      const answer = (event as CustomEvent<string>).detail;
+      atEnd.current = false;
+      flushSync(() => setFolds((old) => ({ ...old, [answer]: true })));
+      const [view, row] = [box.current, box.current?.querySelector(`[data-ex="${CSS.escape(answer)}"]`)];
+      if (!view || !row) return;
+      const [from, to] = [view.getBoundingClientRect(), row.getBoundingClientRect()];
+      // The map can be zoomed.
+      view.scrollTop += ((to.top - from.top) * view.offsetHeight) / from.height;
+    };
+    root.current!.addEventListener("wanderful:answer", show);
+    return () => root.current?.removeEventListener("wanderful:answer", show);
+  }, []);
   const status = statusOf(conversation, exchanges);
   const title = nameOf(conversation);
   const rename = (name: string) => {
