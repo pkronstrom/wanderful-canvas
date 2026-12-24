@@ -297,4 +297,7 @@ test("a branch of a private conversation on the same canvas is private too", asy
   await p.project.branch({ id: "br-same", from: first.id, questionId: "bs", question: "And hostas?" });
   await done("br-same");
   expect(p.map().conversations.find((one) => one.id === "br-same")!.private).toBe(true);
+  await p.project.close();
+  p = await openProject(base);
+  expect(p.map().conversations.find((one) => one.id === "br-same")!.private).toBe(true);
 });

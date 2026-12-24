@@ -11,8 +11,11 @@ This is an early version that changes fast, made for one person on one computer.
 - **Boxes beside them**: notes, links, PDFs, pictures, sketches, tables and other files. Connect one to a conversation, and the agent gets it.
 - **Agents that work in the folder.** They read files, search the web (with an OpenAI sign-in or key), change files and run commands. Each conversation has one of three modes:
   - *Ask first*: file changes and commands wait for your yes.
-  - *Allow edits*: files in the project are changed without asking, commands still ask.
+  - *Allow edits*: files in the project are changed without asking, commands still ask. So do files that steer other programs or
+    agents, such as `AGENTS.md`.
   - *Auto*: fixed rules, and then a small model, decide which commands may run without asking.
+
+  Commands that you allowed with "Always allow" run without asking in every mode, with the limits of *Auto*.
 - **Plugins** for maps, diagrams, patches, GitHub, podcasts, link cards and video transcripts. They are in `plugins/`, and off until you switch them on.
 
 ## Start
@@ -26,7 +29,7 @@ bun install
 bun run start
 ```
 
-This builds the page, starts Wanderful on `127.0.0.1:4747` and opens it in your browser. Then add a way to reach a model under
+This builds the page, starts Wanderful on `127.0.0.1:4747`, or on another port if that one is taken, and opens it in your browser. Then add a way to reach a model under
 Settings, Providers:
 
 - sign in with ChatGPT or OpenRouter,
