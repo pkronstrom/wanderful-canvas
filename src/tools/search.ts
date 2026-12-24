@@ -8,8 +8,8 @@ const MAX_FILES = 50_000;
 export type FileList = { files: string[]; secret: number; outside: number; hidden: number; cut: boolean };
 
 /** Runs a program without a shell and gives its output. Stops it at `limit` bytes or when `signal` aborts. */
-async function output(argv: string[], cwd: string, signal: AbortSignal | undefined, limit = 20_000_000) {
-  const child = Bun.spawn(argv, { cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe", signal, timeout: 30_000 });
+async function output(argv: string[], cwd: string, signal: AbortSignal | undefined, limit = 20_000_000, env: Record<string, string> = {}) {
+  const child = Bun.spawn(argv, { cwd, env: { ...process.env, ...env }, stdin: "ignore", stdout: "pipe", stderr: "pipe", signal, timeout: 30_000 });
   const errors = new Response(child.stderr).text();
   const decoder = new TextDecoder();
   let text = "";
@@ -28,6 +28,14 @@ async function output(argv: string[], cwd: string, signal: AbortSignal | undefin
   return { text, code, cut, error: await errors };
 }
 
+/**
+ * Git without what a project's own settings could start through it: a program that watches files, one that fetches what is missing, and all
+ * settings of a repository that lies among the files of another one. No way of fetching is allowed by the environment, because that is the
+ * one place that the project cannot overrule.
+ */
+const GIT = ["git", "-c", "core.fsmonitor=false", "-c", "safe.bareRepository=explicit"];
+const NO_FETCH = { GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "" };
+
 /** Every file an agent may read below `folder`, relative to `root`. Counts what the reading rules left out. */
 export async function listFiles(root: string, folder: string, signal?: AbortSignal, hidden?: Hidden): Promise<FileList> {
   const given = resolve(root, folder);
@@ -43,11 +51,13 @@ export async function listFiles(root: string, folder: string, signal?: AbortSign
 
   let found: string[];
   let cut = false;
-  // Git knows what is ignored. `core.fsmonitor` could otherwise start a program named in the project's own settings.
+  // Git knows what is ignored.
   const git = await output(
-    ["git", "-c", "core.fsmonitor=false", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+    [...GIT, "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
     start,
     signal,
+    undefined,
+    NO_FETCH,
   ).catch((error) => {
     signal?.throwIfAborted();
     if (error?.code === "ENOENT") return undefined;
