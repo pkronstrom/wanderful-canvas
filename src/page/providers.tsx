@@ -23,7 +23,7 @@ export function Providers({ models, setModels, modelError, services, setServices
       <Fold title="Add provider" says={others.join(", ")} needs={none || !!failed}>
         <Connect state={models} setState={setModels}><Row name="From a folder"><OtherFolder what="provider" call={call} fail={fail} /></Row></Connect>
       </Fold>
-      <Jobs state={models} set={setModels} services={services} setServices={setServices} sound={sound} />
+      <Jobs plugins={installed} state={models} set={setModels} services={services} setServices={setServices} sound={sound} />
     </div>
   );
 }

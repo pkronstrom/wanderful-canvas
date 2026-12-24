@@ -398,11 +398,10 @@ export type SignIn = {
 };
 /** `suggested`: what a conversation without a model gets, the last one used if it is still there. */
 /**
- * The small models that help along. `on` and `models`: short summaries on collapsed conversations, and what writes them. `check`:
- * what judges commands in Auto. Both by provider: one without a choice uses its small model, or else the conversation's own.
- * `search`: the model of OpenAI that searches the web. `levels`: how long each of these thinks. Without one: a little.
+ * What helps along. `on`: short summaries on collapsed conversations. `all`: the one model that writes them, and `judge` the one that judges
+ * commands in Auto, whatever the conversation uses. Without one, the small model of the conversation's provider does it, or else its own.
+ * `search`: the model of OpenAI that searches the web, and `levels.search` how long it thinks. `words`: the user's own instructions for summaries.
  */
-export type Helpers = { on: boolean; models: Record<string, string>; check?: Record<string, string>; search?: string; levels?: HelperLevels; /** The user's own instructions for summaries. */ words?: string; /** The one model that writes all summaries, whatever the conversation uses. */ all?: ModelRef; /** The same for what judges commands. */ judge?: ModelRef };
-export type HelperLevels = { models?: Record<string, Thinking>; check?: Record<string, Thinking>; search?: Thinking };
+export type Helpers = { on: boolean; all?: ModelRef; judge?: ModelRef; search?: string; levels?: { search?: Thinking }; words?: string };
 /** `small`: the ids of the small models that are known, by provider. `words`: the instructions for summaries when the user has none. */
 export type ModelsState = { helpers: Helpers; words: string; small: Record<string, string>; /** Those of plugins that only help along. */ here: ModelInfo[]; /** By provider with a long list: the ids that the user picked, also of those that are gone. */ picked: Record<string, string[]>; signIn: SignIn; models: ModelInfo[]; suggested?: ModelRef; /** What the user chose for all new conversations. Without it, they get the model of the one before. */ start?: ModelRef };

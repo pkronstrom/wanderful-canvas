@@ -196,7 +196,7 @@ export class ModelAccess {
     const helpers = await this.settings.setting<Helpers>("summaries");
     return {
       models,
-      helpers: { on: helpers?.on === true, models: helpers?.models ?? {}, check: helpers?.check ?? {}, search: helpers?.search, levels: helpers?.levels ?? {}, words: helpers?.words, all: helpers?.all, judge: helpers?.judge },
+      helpers: { on: helpers?.on === true, ...this.searching(helpers), words: helpers?.words, all: helpers?.all, judge: helpers?.judge },
       words: SUMMARY_WORDS,
       small: Object.fromEntries([...new Set(models.map((model) => model.provider))].flatMap((provider) => { const small = smallOf(this.models, provider); return small ? [[provider, small.id]] : []; })),
       here: every.filter(isSmall).map(infoOf),
@@ -217,8 +217,12 @@ export class ModelAccess {
   /** What new conversations get from now on. Nothing: the model of the one before. */
   setStart = (model?: ModelRef): Promise<unknown> => this.settings.set("start", model);
 
+  /** A model that is gone counts as none: every other one is OpenAI's too. Without one, there is nothing whose thinking could be chosen. */
+  private searching = ({ search, levels }: Partial<Helpers> = {}): Pick<Helpers, "search" | "levels"> =>
+    search && this.models.getModel("openai", search) ? { search, ...(levels?.search && { levels: { search: levels.search } }) } : {};
+
   /** Which models help along, and whether collapsed conversations get a summary. Kept where only the summaries were at first. */
-  async setHelpers({ on, models, check = {}, search, levels = {}, words, all, judge }: Helpers): Promise<void> {
+  async setHelpers({ on, words, all, judge, ...wanted }: Helpers): Promise<void> {
     const before = await this.settings.setting<Helpers>("summaries");
     // One that is gone stays, so that no other takes its place without a word. A new one has to be there.
     const one = (wanted?: ModelRef, old?: ModelRef): ModelRef | undefined => {
@@ -227,8 +231,8 @@ export class ModelAccess {
       if (!this.models.getModel(provider, modelId) && !(old?.provider === provider && old.modelId === modelId)) throw new UserError("This model is not available.");
       return { provider, modelId, ...(thinking && { thinking }) };
     };
-    const known = (all: Record<string, string>) => Object.fromEntries(Object.entries(all).filter(([provider, id]) => !!this.models.getModel(provider, id)));
-    await this.settings.set("summaries", { on, models: known(models), check: known(check), search: search && this.models.getModel("openai", search) ? search : undefined, levels, words: words?.trim() && words.trim() !== SUMMARY_WORDS ? words.trim().slice(0, 6000) : undefined, all: one(all, before?.all), judge: one(judge, before?.judge) });
+    // An older version had a choice for each provider in `models`, and cannot do without it.
+    await this.settings.set("summaries", { on, models: {}, ...this.searching(wanted), words: words?.trim() && words.trim() !== SUMMARY_WORDS ? words.trim().slice(0, 6000) : undefined, all: one(all, before?.all), judge: one(judge, before?.judge) });
   }
 
   /** Which models of a long list are offered. */

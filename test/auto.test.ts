@@ -51,6 +51,17 @@ test("only a clear yes from the checker counts", async () => {
   expect((await check(models, { ...request, model: { provider: "none", modelId: "x" } }, undefined)).allow).toBe(false);
 });
 
+test("a command in a chat with a local model is judged by that model, never by the one for summaries", async () => {
+  const asked: string[] = [];
+  const all = [{ provider: "plugin:box", id: "big" }, { provider: "plugin:box/small", id: "tiny" }];
+  const models = {
+    getModels: (provider: string) => all.filter((one) => one.provider === provider), getModel: (provider: string, id: string) => all.find((one) => one.provider === provider && one.id === id),
+    completeSimple: async ({ id }: { id: string }) => { asked.push(id); return { stopReason: "stop", content: [{ type: "text", text: '{"allow":true,"why":"ok"}' }] }; },
+  } as never;
+  expect((await check(models, { model: { provider: "plugin:box", modelId: "big" }, root, questions: [], refused: [], command: "ls" }, undefined)).allow).toBe(true);
+  expect(asked).toEqual(["big"]);
+});
+
 test("in Auto, edits and checked commands run and say why, and the rest asks", async () => {
   await p.project.setMode(p.id, "auto");
   await p.do(["write", { path: "a.txt", content: "a" }], ["bash", { command: "echo fine >> a.txt" }], ["bash", { command: "git status" }]);

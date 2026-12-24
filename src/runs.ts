@@ -188,7 +188,7 @@ export class Project {
             const row = byEngine(id);
             if (!row?.model) return { allow: false, why: "There is no model to check it with." };
             const helpers = await project!.helpers().catch(() => undefined);
-            const request = { model: row.model, chosen: helpers?.check?.[row.model.provider], thinking: helpers?.levels?.check?.[row.model.provider], all: helpers?.judge, root: realPath(info.path), command, ...project!.told(row) };
+            const request = { model: row.model, all: helpers?.judge, root: realPath(info.path), command, ...project!.told(row) };
             const start = Date.now();
             const checked = await check(models, request, signal);
             debug("checker", { ...request, ...checked, ms: Date.now() - start });
@@ -613,7 +613,7 @@ export class Project {
     if (said.reduce((sum, one) => sum + one.answer.length, 0) < SHORT) return;
     this.summing.set(id, last.id);
     try {
-      const written = await summarise(this.models, row.model, { all: wanted.all, id: wanted.models[row.model.provider], thinking: wanted.levels?.models?.[row.model.provider], words: wanted.words }, row.name, said, this.left.signal);
+      const written = await summarise(this.models, row.model, wanted, row.name, said, this.left.signal);
       const summary = { ...written, upTo: last.id, words: wanted.words };
       await this.inLine(async () => {
         // It went on, or back to an earlier question, in the meantime.

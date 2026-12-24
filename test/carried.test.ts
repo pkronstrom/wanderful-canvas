@@ -199,3 +199,23 @@ test("a no and a yes that was taken back stay so", async () => {
   await services.forget("groq");
   expect((await services.state()).services.find(({ id }) => id.startsWith("groq/"))!.allowed).toBe(false);
 });
+
+test("choices for each provider are dropped, what counts for all chats stays, and the older version can read what is stored", async () => {
+  await before(true);
+  const judge = { provider: "openai", modelId: "gpt-6.2-sol", thinking: "high" as const };
+  const old = { on: true, models: { openai: "gpt-6-luna" }, check: { openai: "gpt-6-luna" }, levels: { models: { openai: "high" }, check: { openai: "low" }, search: "medium" }, words: "Short, please." };
+  const store = async (more: object) => { const db = await AppDb.open(home); await db.set("summaries", { ...old, ...more }); await db.close(); };
+  await store({ all: SMALL, judge, search: "gpt-6.2-sol" });
+  const { access } = await open();
+  const { helpers } = await access.state();
+  expect(helpers).toEqual({ on: true, words: "Short, please.", all: SMALL, judge, search: "gpt-6.2-sol", levels: { search: "medium" } });
+  await access.setHelpers({ ...helpers, on: false });
+  await ends.pop()!();
+  const db = await AppDb.open(home);
+  // The older version looks into `models` without asking whether it is there.
+  expect(await db.setting<object>("summaries")).toEqual({ ...helpers, on: false, models: {} });
+  await db.close();
+  // A level for a web search without a model cannot be seen any more, so it does not count.
+  await store({});
+  expect((await (await open()).access.state()).helpers).toEqual({ on: true, words: "Short, please." });
+});

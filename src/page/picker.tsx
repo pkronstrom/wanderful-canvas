@@ -8,11 +8,11 @@ const LEVELS: Record<Thinking, string> = { off: "No thinking", minimal: "Thinkin
 export const keyOf = (model: { provider: string; modelId: string }) => `${model.provider}/${model.modelId}`;
 
 /** Opens a list again after it changed. Browsers that refuse leave it to the next click. */
-export function openWith(list: RefObject<HTMLSelectElement | null>, change: () => void) {
+function openWith(list: RefObject<HTMLSelectElement | null>, change: () => void) {
   change();
   setTimeout(() => { try { list.current?.showPicker(); } catch {} });
 }
-export const Level = ({ label, model: { levels }, value, pick }: { label: string; model: ModelInfo; value: Thinking; pick(level: Thinking): void }) => (
+const Level = ({ label, model: { levels }, value, pick }: { label: string; model: ModelInfo; value: Thinking; pick(level: Thinking): void }) => (
   <select aria-label={label} title="More thinking is slower and uses more of your plan" value={value} onChange={(event) => pick(event.target.value as Thinking)}>
     {levels.map((level) => <option key={level} value={level}>{level !== "off" && levels.length === 2 && levels[0] === "off" ? "Thinking" : LEVELS[level]}</option>)}
   </select>
