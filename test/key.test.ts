@@ -26,3 +26,10 @@ test("a key that is broken or too short is not used", () => {
     expect(keyOf(base, 2000)).toMatch(/^[\w-]{43}$/);
   }
 });
+
+test("a key that another program may know is not used again", () => {
+  const first = keyOf(base, 1000);
+  const next = keyOf(base, 2000, true);
+  expect(next).not.toBe(first);
+  expect(keyOf(base, 3000)).toBe(next);
+});

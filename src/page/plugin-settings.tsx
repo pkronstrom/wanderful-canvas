@@ -175,7 +175,7 @@ function Question({ of: plugin, says = [], act, asks = true, yes, without, stops
         <b>It asks for this</b>
         <ul>
           {linesOf(wants).map(({ who, does, learns, runs }) => <li key={who}><b>{who}</b> {does} <span>{learns.map(quoted).join(", ")}</span>
-            {runs.length > 0 && <details><summary>{runs.length > 1 ? `${runs.length} commands` : "The command"}</summary>{runs.map((line, at) => <code key={at}>{line}</code>)}</details>}</li>)}
+            {runs.length > 0 && <details open><summary>{runs.length > 1 ? `${runs.length} commands` : "The command"}</summary>{runs.map((line, at) => <code key={at}>{line}</code>)}</details>}</li>)}
           {agents && <li><b>Agents</b> are told in every conversation <span>“{plugin.agents!.says}”</span></li>}
         </ul>
         <details><summary>Choose one by one</summary>

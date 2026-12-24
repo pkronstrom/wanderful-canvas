@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import css from "../dist/page/app.css.txt" with { type: "text" };
 import js from "../dist/page/app.js.txt" with { type: "text" };
 import html from "./page/index.html.txt" with { type: "text" };
@@ -9,6 +9,7 @@ import { Plugins } from "./plugins.ts";
 import { COMMANDS, scratch, USAGE } from "./scratch.ts";
 import { READ, readOne } from "./parse.ts";
 import { SEALED, sealed } from "./sealed/child.ts";
+import { appDir } from "./store/paths.ts";
 
 const args = process.argv.slice(2);
 if (args[0] === READ) await readOne();
@@ -39,7 +40,8 @@ const folder = args.find((arg) => !arg.startsWith("-"));
 try {
   const app = await start({ html, js, css });
   const address = app.address(folder && (await app.add(resolve(folder))));
-  if (args.includes("--no-open")) console.log(address);
+  // The address holds the key, which has no place in a log.
+  if (args.includes("--no-open")) console.log(process.stdout.isTTY ? address : `Wanderful is running. Its port and key are in ${join(appDir(), "server.json")}`);
   else {
     Bun.spawn([process.platform === "darwin" ? "open" : "xdg-open", address], { stdout: "ignore", stderr: "ignore" });
     console.log(app.own ? "Wanderful is running. Press Ctrl+C to quit." : "Opened in the Wanderful that is already running.");

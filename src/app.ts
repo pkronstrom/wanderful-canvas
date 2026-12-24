@@ -37,13 +37,13 @@ function lock(dir: string): Database | undefined {
 const KEY_LASTS = 30 * 24 * 60 * 60_000;
 /**
  * The key that a page needs. It outlives a restart, so pages that are open go on working, and it is made anew after a month. Deleting
- * the file and starting again shuts out every page that knows the old one.
+ * the file and starting again shuts out every page that knows the old one. `known`: another program may have been told it.
  */
-export function keyOf(dir: string, now = Date.now()): string {
+export function keyOf(dir: string, now = Date.now(), known = false): string {
   const file = join(dir, "key.json");
   try {
     const { secret, made } = JSON.parse(readFileSync(file, "utf8"));
-    if (typeof secret === "string" && /^[\w-]{43}$/.test(secret) && made <= now && now - made < KEY_LASTS) return secret;
+    if (typeof secret === "string" && /^[\w-]{43}$/.test(secret) && made <= now && now - made < KEY_LASTS && !known) return secret;
   } catch {}
   const secret = randomBytes(32).toString("base64url");
   rmSync(file, { force: true });
@@ -54,12 +54,22 @@ export function keyOf(dir: string, now = Date.now()): string {
 const address = ({ port, secret }: Running, project?: string) =>
   `http://127.0.0.1:${port}/#key=${secret}${project ? `&project=${project}` : ""}`;
 
+const isThere = (pid: number): boolean => {
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+};
+
 /** The copy that is already running, once it answers. */
 async function other(dir: string, limit = 50): Promise<App & { call: Call }> {
   const file = join(dir, "server.json");
   for (let tries = 0; tries < limit; tries++, await Bun.sleep(100)) {
     if (!existsSync(file)) continue;
     const running = JSON.parse(readFileSync(file, "utf8")) as Running;
+    // One that was killed leaves its file, and another program can be at its port by now.
+    if (running.pid && !isThere(running.pid)) continue;
     const call = (path: string, body?: unknown) =>
       fetch(`http://127.0.0.1:${running.port}/api/${path}`, {
         method: body ? "POST" : "GET",
@@ -120,14 +130,16 @@ export async function start(page: Page, prepare?: (access: ModelAccess, db: AppD
   const projects = new Projects(dir, db, access.models, personalHome(), served.answers);
   const jobs = new Jobs(services, projects.sounds);
   projects.hearWith(jobs);
-  const secret = keyOf(dir);
+  let secret = keyOf(dir);
   const wanted = Number(process.env.WANDERFUL_PORT ?? PORT);
   const listen = (port: number) => serve({ port, secret, page, projects, access, db, services, jobs, served, also: process.env.WANDERFUL_ALSO });
   let server: ReturnType<typeof serve>;
   try {
     server = listen(wanted);
   } catch {
-    server = listen(0); // the usual port is taken
+    // The usual port is taken. Pages that are still open told their key to whoever is there now.
+    secret = keyOf(dir, undefined, true);
+    server = listen(0);
   }
   ownPorts.add(server.port!);
   // An address without a port means 443, which cannot be closed without closing the web.

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { confined } from "../src/tools/sandbox.ts";
+import { confined, ownPorts } from "../src/tools/sandbox.ts";
 import { folders } from "./helpers.ts";
 
 let base: string, root: string;
@@ -49,4 +49,18 @@ test.if(process.platform === "darwin")("a folder with something hidden in it can
   expect(run("mv apart/files w && cat w/secret.md")).toEqual([false, ""]);
   expect(run("echo fine > apart/files/new.md && cat apart/files/new.md")).toEqual([true, "fine\n"]);
   rmSync(base, { recursive: true, force: true });
+});
+
+test.if(process.platform === "darwin")("a command cannot listen where Wanderful does, and can elsewhere", () => {
+  const probe = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response() });
+  const port = probe.port!;
+  probe.stop(true);
+  const listen = `'${process.execPath}' -e 'for (const hostname of ["127.0.0.1", "0.0.0.0"]) Bun.serve({ hostname, port: ${port}, fetch: () => new Response() }).stop(true); process.exit(0)'`;
+  expect(run(listen).ok).toBe(true);
+  ownPorts.add(port);
+  try {
+    expect(run(listen).ok).toBe(false);
+  } finally {
+    ownPorts.delete(port);
+  }
 });

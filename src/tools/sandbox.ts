@@ -69,7 +69,8 @@ function profile(root: string, temporary: string[], hidden: string[], kept: stri
     "(deny lsopen)",
     "(deny appleevent-send)",
     `(deny network-outbound ${matching("^(/private)?/tmp/tmux-")} ${matching("/docker[^/]*\\.sock$")})`,
-    ...[...ownPorts].map((port) => `(deny network-outbound (remote ip "*:${port}"))`),
+    // Nor may it take Wanderful's place there after a crash: open pages would tell it the key.
+    ...[...ownPorts].map((port) => `(deny network-outbound (remote ip "*:${port}")) (deny network-bind (local ip "*:${port}"))`),
   ].join("\n");
 }
 
