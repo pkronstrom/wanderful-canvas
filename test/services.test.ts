@@ -247,7 +247,7 @@ test("own presets are files in the folder of the app, and a broken one says why"
   expect(state.services.map((one) => one.id)).toEqual(["own/my-server/whisper-large-v3"]);
   expect(state.broken.map((one) => one.file)).toEqual(["bad.toml", "link.toml"]);
   expect(() => mine.add("nothing")).toThrow();
-  await expect(mine.remove("turbollm")).rejects.toThrow("Only own");
+  await expect(mine.remove("my-models")).rejects.toThrow("Only own");
   await expect(mine.remove("own/../../x")).rejects.toThrow("Only own");
   await mine.remove(id);
   expect((await mine.state()).services).toEqual([]);

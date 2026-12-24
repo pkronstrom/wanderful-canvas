@@ -3,9 +3,6 @@ dist/
 !plugins/*/dist/
 *.log
 .DS_Store
-docs/spikes/*/node_modules/
-docs/spikes/*/out-*/
-docs/spikes/*/test-auth.json
 *.bun-build
 .env
 .env.*
@@ -13,3 +10,6 @@ docs/spikes/*/test-auth.json
 *.key
 .claude/worktrees/
 .claude/settings.local.json
+# Working notes, and what is about one computer or one person, stay on that computer.
+docs/
+CLAUDE.local.md

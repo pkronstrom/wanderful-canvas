@@ -59,7 +59,14 @@ bun run check                 # types, tests and plugins. CHECK_AT_ONCE=3 keeps 
 
 - `plugins/README.md`: how to write a plugin.
 - `skills/wanderful/SKILL.md`: lets agents in other programs start, read and change canvases.
-- `docs/plans/2026-12-22-wanderful-design.md`: the design. The other files in `docs/` are working notes from building it.
+
+What is about one site, service, file type or model server belongs in a plugin, not in the core. When a plugin needs something that
+the core lacks, the core gets a small general way to do it.
+
+To try a change without touching your own canvases, give a copy its own folders and port with `WANDERFUL_HOME`, `WANDERFUL_CANVASES`
+and `WANDERFUL_PORT`. `bun scripts/fake-app.ts <folder>` starts one with a pretend model.
+
+Notes about your own setup go in `docs/` or `CLAUDE.local.md`. Git ignores both.
 
 ## Licence
 

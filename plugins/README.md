@@ -356,4 +356,4 @@ another `readOnly`, is switched off as a whole then. A plugin that is added from
 
 ## Only ideas so far
 
-`look`, `picture.make` and `web.search`, see `docs/plans/2026-12-23-plugin-packages-design.md`. Do not write plugins for these before they exist.
+`look`, `picture.make` and `web.search` are planned. Do not write plugins for these before they exist.
