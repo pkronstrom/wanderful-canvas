@@ -397,7 +397,7 @@ export type SignIn = {
   providers: ProviderSignIn[];
   local?: { address: string; error?: string };
   /** A sign-in waiting for the browser, or why the last one failed. */
-  pending?: { provider: string; url: string };
+  pending?: { provider: string; url: string; /** To type or compare on that page. */ code?: string };
   failed?: string;
 };
 /** `suggested`: what a conversation without a model gets, the last one used if it is still there. */

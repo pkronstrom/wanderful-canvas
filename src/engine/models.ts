@@ -137,7 +137,7 @@ export class ModelAccess {
   readonly models: MutableModels;
   private credentials: Credentials;
   private local?: Local & { error?: string };
-  private pending?: { provider: string; url: string; cancel: AbortController };
+  private pending?: { provider: string; url: string; code?: string; cancel: AbortController };
   /** Whose key was saved without an answer on whether it is right. */
   private unchecked = new Set<string>();
   private failed?: string;
@@ -208,7 +208,7 @@ export class ModelAccess {
           id, name, usual, browser, keyPage, note, in: has[id] && (has[id] === "oauth" ? "browser" : "key"), unchecked: this.unchecked.has(id) || undefined,
         })),
         local: this.local && { address: this.local.address, error: this.local.error },
-        pending: this.pending && { provider: this.pending.provider, url: this.pending.url },
+        pending: this.pending && { provider: this.pending.provider, url: this.pending.url, code: this.pending.code },
         failed: this.failed,
       },
     };
@@ -304,9 +304,12 @@ export class ModelAccess {
           {
             signal,
             notify: (event) => {
-              if (event.type !== "auth_url") return;
-              this.pending = { provider, url: event.url, cancel };
-              opened(event.url);
+              if (event.type !== "auth_url" && event.type !== "device_code") return;
+              // Some show a code here that the user compares or types there.
+              const { url, code } = event.type === "auth_url" ? { url: event.url } : { url: event.verificationUri, code: event.userCode };
+              if (new URL(url).protocol !== "https:") throw new Error("The sign-in page is not safe to open.");
+              this.pending = { provider, url, code, cancel };
+              opened(url);
             },
             // Sign in through the browser. A code to paste is never asked for: the browser comes back to us by itself.
             prompt: (prompt) =>

@@ -181,7 +181,7 @@ export function serve({ port, secret, page, projects, access, db, services, jobs
         const url = await access.signInByBrowser(who).catch((error) => {
           throw new UserError(error instanceof Error ? error.message : String(error));
         });
-        return { url };
+        return { url, code: (await access.state()).signIn.pending?.code };
       }
     }
     if (area === "services") {

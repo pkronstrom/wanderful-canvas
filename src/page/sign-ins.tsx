@@ -79,8 +79,8 @@ export function Connect({ state: { signIn }, setState, children }: { state: Mode
   const { error, setError, send } = useSend(setState);
   const start = (provider: string) => {
     setError(undefined);
-    post<{ url: string }>(`sign-in/${provider}/browser`).then(({ url }) => {
-      setState((old) => old && { ...old, signIn: { ...old.signIn, pending: { provider, url }, failed: undefined } });
+    post<{ url: string; code?: string }>(`sign-in/${provider}/browser`).then(({ url, code }) => {
+      setState((old) => old && { ...old, signIn: { ...old.signIn, pending: { provider, url, code }, failed: undefined } });
     }, (error) => setError(messageOf(error)));
   };
   const fresh = !signIn.local && !signIn.providers.some((one) => one.in);
@@ -88,10 +88,10 @@ export function Connect({ state: { signIn }, setState, children }: { state: Mode
     <>
       {(error ?? signIn.failed) && <p className="err" role="alert">{error ?? signIn.failed}</p>}
       {signIn.providers.filter((one) => !one.in).map(({ id, name, usual, browser, keyPage, note }) => {
-        const address = signIn.pending?.provider === id && signIn.pending.url;
+        const pending = signIn.pending?.provider === id ? signIn.pending : undefined;
         return (
           <Row key={id} name={name} state={browser ? "Sign in, or API key" : "API key"} first={fresh && !!usual}>
-            {browser && <p>{address ? <a className="chip pri" href={address} target="_blank" rel="noopener noreferrer">Open the sign-in page</a> : <button className="chip pri" onClick={() => start(id)}>{browser.button}</button>}</p>}
+            {browser && <p>{pending ? <><a className="chip pri" href={pending.url} target="_blank" rel="noopener noreferrer">Open the sign-in page</a>{pending.code && <> The code is <b>{pending.code}</b></>}</> : <button className="chip pri" onClick={() => start(id)}>{browser.button}</button>}</p>}
             <Field send={send} path={`sign-in/${id}/key`} name="key" placeholder={browser ? "Or an API key" : "API key"} label={`${name} API key`} keyPage={keyPage} />
             {note && <small>{note}</small>}
           </Row>
