@@ -19,7 +19,7 @@ import { Bin } from "./bin.tsx";
 import { PluginsContext } from "./plugin.tsx";
 import { ProjectSettings } from "./place.tsx";
 import { Reader } from "./reader.tsx";
-import { placeOf } from "./refs.ts";
+import { named, placeOf, refInfo, RefsContext } from "./refs.ts";
 import { ServicesContext } from "./services.tsx";
 import { QuickSettings, Settings, useSettings, useSettingsShortcut } from "./settings.tsx";
 import { Tabs } from "./tabs.tsx";
@@ -69,7 +69,10 @@ type Toast = { text: string; label?: string; run?: () => void };
 
 export function ProjectView({ id, to }: { id: string; /** What a link points to here. A new object goes there again. */ to?: Target }) {
   /** The whole project. What is on the open canvas is `state`. */
-  const [whole, setState] = useState<MapState>();
+  const [stored, setState] = useState<MapState>();
+  // A reference goes by the name that its original has now.
+  const boxes = useMemo(() => stored && named(stored), [stored?.items, stored?.conversations, stored?.tabs]);
+  const whole = useMemo(() => stored && (boxes === stored.items ? stored : { ...stored, items: boxes! }), [stored, boxes]);
   const [wanted, setWanted] = useState(() => localStorage.getItem(`tab:${id}`) ?? "");
   const tabs = useMemo(() => whole?.tabs.filter((one) => !one.removed) ?? [], [whole?.tabs]);
   const tab = (tabs.find((one) => one.id === wanted) ?? tabs[0])?.id ?? "";
@@ -136,17 +139,19 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
   }, [id, fail]);
 
   const visible = state?.conversations.filter((item) => !item.removed) ?? [];
-  const items = useMemo(() => new Map(state?.items.map((item) => [item.id, item])), [state?.items]);
+  const items = useMemo(() => new Map(whole?.items.map((item) => [item.id, item])), [whole?.items]);
   const connected = state?.items.filter((item) => !item.removed && item.attached.length) ?? [];
-  const waiting = [...new Set(connected.flatMap((item) => item.attached))].map((one) => [one, dueOf(connected.filter((item) => item.attached.includes(one)), one, state!.conversations, state!.exchanges, () => true)] as const);
+  const waiting = [...new Set(connected.flatMap((item) => item.attached))].map((one) => [one, dueOf(connected.filter((item) => item.attached.includes(one)), one, whole!.conversations, whole!.exchanges, () => true)] as const);
   for (const { id: one } of state?.items.some((item) => item.madeBy) ? visible : []) {
-    const news = newsOf(state!.items, one, state!.conversations, state!.exchanges);
+    const news = newsOf(state!.items, one, whole!.conversations, whole!.exchanges);
     const has = waiting.find(([id]) => id === one);
     if (has) has[1].push(...news);
     else if (news.length) waiting.push([one, news]);
   }
   const due = useStable(new Map(waiting), JSON.stringify(waiting));
-  const chosenItem = items.get(chosen);
+  const infos = state?.items.flatMap((item) => (item.kind === "ref" && !item.removed ? [[item.id, refInfo(whole!, item)!] as const] : [])).filter(([, info]) => info) ?? [];
+  const refs = useStable(new Map(infos), JSON.stringify(infos));
+  const chosenItem = items.get(chosen)?.tab === tab ? items.get(chosen) : undefined;
   const none = chosen === NOTHING || !!chosenItem;
   const current = none ? undefined : (visible.find((item) => item.id === chosen) ?? visible[0]);
   const active = current?.id ?? (none ? chosen : "");
@@ -603,7 +608,7 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
   const asking = whole.conversations.filter((item) => !item.removed && item.id !== active && tabs.some((one) => one.id === item.tab) && statusOf(item, whole.exchanges.filter((one) => one.conversationId === item.id)).kind === "asking");
   return (
     <CommandsContext value={allowed}><ViewingContext value={viewing}><ModelsContext value={firstModels}>
-      <ItemsContext value={items}>
+      <ItemsContext value={items}><RefsContext value={refs}>
       <PluginsContext value={plugins ?? []}><ServicesContext value={sound}><DueContext value={due}><ReaderContext value={shownNote?.id}>
       <div className={`page ${viewing ? "viewing" : ""}`}>
         <header id="bar">
@@ -650,7 +655,7 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
         ))}
         {error && <div className="note" role="alert"><span className="err">{error}</span><button className="ib" onClick={() => setError(undefined)} aria-label="Dismiss"><Icon name="close" /></button></div>}
         <main className="body">
-          <MapView key={tab} tab={tab} first={tab === whole.tabs[0]?.id} state={state} active={active} setActive={(id) => setChosen(id ?? NOTHING)} fail={fail} goal={goal} covered={!!shownReader || !!shownNote} showContext={look.context} colours={look.colours} snap={look.snap} hiddenTheme={look.theme === "hidden"} bare={isBare}
+          <MapView key={tab} tab={tab} first={tab === whole.tabs[0]?.id} state={state} whole={whole} active={active} setActive={(id) => setChosen(id ?? NOTHING)} fail={fail} goal={goal} covered={!!shownReader || !!shownNote} showContext={look.context} colours={look.colours} snap={look.snap} hiddenTheme={look.theme === "hidden"} bare={isBare}
             history={{ undo: past.done.length ? () => step("done") : undefined, redo: past.undone.length ? () => step("undone") : undefined }} />
           {shownReader && <Reader key={shownReader.id} state={state} id={shownReader.id} exchange={shownReader.exchange} close={closeReader} />}
           {shownNote && <NoteReader key={shownNote.id} item={shownNote} exchanges={state.exchanges} conversations={visible} close={closeReader} />}
@@ -667,7 +672,7 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
         <GoTo select={act.select} />
       </div>
       </ReaderContext></DueContext></ServicesContext></PluginsContext>
-      </ItemsContext>
+      </RefsContext></ItemsContext>
     </ModelsContext></ViewingContext></CommandsContext>
   );
 }

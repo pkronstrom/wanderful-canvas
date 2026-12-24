@@ -1,3 +1,4 @@
+import { lasts } from "../path.ts";
 import { createContext, type FormEvent, memo, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { apart } from "./quote.ts";
 import { flushSync } from "react-dom";
@@ -227,8 +228,8 @@ export function Composer({ conversation, working, focus, asked, sent }: { conver
     setSending(true);
     if (await act.ask(conversation.id, text, pending.current.id, attached, named.filter((one) => attached.includes(boxOf(one))))) {
       pending.current = undefined;
-      // Notes stay connected, and so does what was chosen for them.
-      if (named.length) setNamed(named.filter((one) => attached.includes(boxOf(one)) && items.get(boxOf(one))?.kind === "note"));
+      // What stays connected keeps what was chosen for it.
+      if (named.length) setNamed(named.filter((one) => attached.includes(boxOf(one)) && items.has(boxOf(one)) && lasts(items.get(boxOf(one))!)));
       // Something may have been typed meanwhile, here or in the other view of this conversation.
       if (localStorage.getItem(`draft:${conversation.id}`) === text) setText("");
       sent?.();

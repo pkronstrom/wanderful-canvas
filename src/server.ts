@@ -61,7 +61,7 @@ const text = (body: Body, key: string): string => {
 };
 const MAX_JSON = 2_000_000;
 const MAX_FILE = 50_000_000;
-const KINDS = ["note", "link", "image", "file"];
+const KINDS = ["note", "link", "image", "file", "ref"];
 const list = (value: unknown): string[] => (Array.isArray(value) ? value.slice(0, 100).map(String) : []);
 const answerOf = (body: Body): PluginAnswer => ({ stamp: text(body, "stamp"), yes: list(body.yes), no: list(body.no), agents: typeof body.agents === "boolean" ? body.agents : undefined });
 const optional = (body: Body, key: string) => (body[key] === undefined ? undefined : text(body, key));

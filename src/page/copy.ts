@@ -1,6 +1,6 @@
 import { transcriptOf } from "../canvas/index-file.ts";
 import type { Exchange, Item } from "../shared.ts";
-import { addressOf, type Target } from "../ref-link.ts";
+import { addressOf, type Target, targetOf } from "../ref-link.ts";
 import { bytesOf } from "./api.ts";
 
 /** What an answer says, without the steps in between. */
@@ -16,6 +16,9 @@ export function referenceTo(project: string, to: Target, title: string, label = 
   const address = addressOf(location.origin, project, to);
   return { label, said: `Copied a reference to “${title}”`, type: "text/plain", from: () => address, html: `<a href="${inHtml(address)}">${inHtml(title)}</a>` };
 }
+
+/** That of a box. Of a reference it is what that points to. */
+export const referenceToItem = (project: string, { id, kind, text, title }: Item): Copy => referenceTo(project, (kind === "ref" && targetOf(text)) || { box: id }, title);
 
 const words = async (hash: string) => new TextDecoder().decode(await bytesOf(hash));
 

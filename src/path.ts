@@ -1,4 +1,11 @@
+import { targetOf } from "./ref-link.ts";
 import type { ConversationInfo, Exchange, Item } from "./shared.ts";
+
+/** Whether a box stays connected to a conversation, and goes again when it has changed. Others are attached to one question at a time. */
+export const lasts = ({ kind, text }: Pick<Item, "kind" | "text">): boolean => {
+  const to = kind === "ref" ? targetOf(text) : undefined;
+  return kind === "note" || (!!to && "box" in to);
+};
 
 /** Every exchange from the first conversation down to this one, oldest first, also those that were never sent. */
 export function lineOf(conversationId: string, conversations: readonly Pick<ConversationInfo, "id" | "from">[], exchanges: readonly Exchange[]): Exchange[] {
@@ -43,7 +50,7 @@ export function dueOf(items: readonly Item[], conversationId: string, conversati
         }
       for (const { id, version, all } of exchange.seen ?? []) if (all) given.set(id, version), previews.delete(id);
     }
-  return items.filter((item) => item.kind !== "note" || given.get(item.id) !== item.version || (previews.has(item.id) && whole?.(item.id))).map(({ id, kind, version }) => ({ id, changed: given.has(id) && given.get(id) !== version, ...(kind === "note" && previews.has(id) && given.get(id) === version && { had: true }) }));
+  return items.filter((item) => !lasts(item) || given.get(item.id) !== item.version || (previews.has(item.id) && whole?.(item.id))).map((item) => ({ id: item.id, changed: given.has(item.id) && given.get(item.id) !== item.version, ...(lasts(item) && previews.has(item.id) && given.get(item.id) === item.version && { had: true }) }));
 }
 
 /**

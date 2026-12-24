@@ -137,12 +137,13 @@ export function giveCard(item: Item, text: string, most: number, about: About = 
 export const giveListed = (item: Item, text: string): Given => ({ ...baseOf(item), named: true, listed: true, sent: `[Attached, but not read for lack of room: ${whatOf(item)} "${nameFor(item.title).slice(0, 80)}", ${shortId(item.id)}, ${count(text.length)} characters. canvas_open reads it]` });
 
 /** From the preview of a long text down to its name. */
-const CARDS = [2_000, 1_200, 700];
+export const CARDS = [2_000, 1_200, 700];
 /** The forms that a text can go along in by itself, longest first. */
 export function formsOf(item: Item, text: string, about: About = {}): Given[] {
-  const forms = [...(text.length <= SHORT ? [give(item, text, about)] : []), ...CARDS.map((most) => giveCard(item, text, most, about)), giveListed(item, text)];
-  return forms.filter((one, at) => forms.slice(0, at).every((before) => one.sent.length < before.sent.length));
+  return shortening([...(text.length <= SHORT ? [give(item, text, about)] : []), ...CARDS.map((most) => giveCard(item, text, most, about)), giveListed(item, text)]);
 }
+/** Without those that are no shorter than one before them. */
+export const shortening = (forms: Given[]): Given[] => forms.filter((one, at) => forms.slice(0, at).every((before) => one.sent.length < before.sent.length));
 
 /**
  * Picks a form for each text, so that they take no more than `most` together. The longest gives way first. When even their
@@ -165,7 +166,7 @@ export function fit(forms: readonly (readonly Given[])[], most = MAX_TOGETHER): 
 /** For an agent that should only know that it is there. `open`: it may read it when it needs to. */
 export const giveName = ({ id, kind, title, version, private: hidden }: Item, changed = false): Given => ({
   id, kind, title, version, named: true,
-  sent: `[${{ note: "Note", link: "Link", image: "Picture", file: "File" }[kind]} "${nameFor(title)}"]\n(Only the name goes along, and what the question quotes of it.${changed ? " It has changed since you last read it." : ""}${hidden || kind === "image" ? "" : ` If the question needs its content, canvas_open "${shortId(id)}" gives it.`})`,
+  sent: `[${{ note: "Note", link: "Link", image: "Picture", file: "File", ref: "Reference" }[kind]} "${nameFor(title)}"]\n(Only the name goes along, and what the question quotes of it.${changed ? " It has changed since you last read it." : ""}${hidden || kind === "image" ? "" : ` If the question needs its content, canvas_open "${shortId(id)}" gives it.`})`,
 });
 
 /** A question with what goes with it. Without items it is only the question. */

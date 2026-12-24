@@ -1,9 +1,9 @@
 import { isBareLink, startsOpen } from "./links.ts";
 import { chosenIn } from "../amount.ts";
-import { answerOf, type Copy, copiesOf, referenceTo, wholeOf } from "./copy.ts";
+import { answerOf, type Copy, copiesOf, referenceTo, referenceToItem, wholeOf } from "./copy.ts";
 import { highest } from "./tall.tsx";
 import { type PointerEvent as ReactPointer, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { pathOf } from "../path.ts";
+import { lasts, pathOf } from "../path.ts";
 import type { ConversationInfo, Exchange, MapState, Mark, NodeLayout, PluginInfo } from "../shared.ts";
 import { messageOf, SignedOut } from "./api.ts";
 import { type Choice, Menu, type MenuAt } from "./menu.tsx";
@@ -14,6 +14,7 @@ import { type Paint, PEN } from "./paint-bar.tsx";
 import { COLOURS } from "./strokes.ts";
 import { align, allOnGrid, around, beside, besidePin, type Box, clear, covers, fits, GRID, holds, inBand, isBackground, isOn, nearest, organize, piled, place, putDown, type Rect, restack, route, settle, shift, snapped, spread, toGrid, wire, within } from "./layout.ts";
 import { ownLines, usePeek } from "./bare.ts";
+import { pastedRef, shortly } from "./refs.ts";
 import { huesOf, nameOf, parentOf, useByConversation, useStable } from "./model.ts";
 import { TOUCH } from "./look.ts";
 import { type Blank, BlankNode, BlankReader, Node, WIDTH } from "./node.tsx";
@@ -57,11 +58,13 @@ const stored = <T,>(key: string): T | undefined => {
 };
 const escape = (id: string) => CSS.escape(id);
 
-export function MapView({ tab, first, state, active, setActive, fail, goal, covered: reading, showContext, colours, snap, history, hiddenTheme, bare }: {
+export function MapView({ tab, first, state, whole, active, setActive, fail, goal, covered: reading, showContext, colours, snap, history, hiddenTheme, bare }: {
   tab: string;
   /** The canvas from before there were tabs. Its view and drafts were kept for the project. */
   first: boolean;
   state: MapState;
+  /** With what is on the other canvases. */
+  whole: MapState;
   active: string;
   /** Without an id, nothing is chosen. */
   setActive: (id?: string) => void;
@@ -468,8 +471,12 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     const placed = new Map<string, Rect>();
     for (const [i, piece] of pieces.slice(0, MAX_AT_ONCE).entries()) {
       try {
-        const what = await makeOf(piece);
+        let what = await makeOf(piece);
         if (!what) continue;
+        const points = what.kind === "link" && !piece.plain ? pastedRef(whole, what.text ?? "") : undefined;
+        if (points) what = { kind: "ref", text: points };
+        // A conversation is not told of itself.
+        const owner = points === `box/${conversation?.id}` ? undefined : conversation?.id;
         const id = crypto.randomUUID();
         const size = { w: ITEM_WIDTH, h: what.kind === "image" || (what.kind === "link" && videoOf(what.text ?? "")) ? 240 : 150 };
         const target = to && !isBackground(layers.get(to)) && latest.current.get(to);
@@ -479,7 +486,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
         const others = [...inTheWay(), ...placed.values()];
         const rect = snap ? snapped(clear(wanted, others), others) : clear(wanted, others);
         placed.set(id, rect);
-        await act.addItem({ ...what, pin: !to && !list }, { id, x: Math.round(rect.x), y: Math.round(rect.y), open: true }, conversation?.id, tab);
+        await act.addItem({ ...what, pin: !to && !list }, { id, x: Math.round(rect.x), y: Math.round(rect.y), open: true }, owner, tab);
         made.push(id);
       } catch (error) {
         errors.push(error);
@@ -746,12 +753,12 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
       ], [
         { label: "Attach to a new agent", icon: "chat", run: () => { const rect = latest.current.get(id)!; addBlank(undefined, { x: rect.x + rect.w + 110, y: rect.y }, [id]); } },
         comment(from),
-        to && !item.attached.includes(to.id) && { label: `${item.kind === "note" ? "Connect" : "Attach"} to “${nameOf(to)}”`, icon: "link", run: () => connect([id], to.id) },
+        to && !item.attached.includes(to.id) && item.text !== `box/${to.id}` && { label: `${lasts(item) ? "Connect" : "Attach"} to “${nameOf(to)}”`, icon: "link", run: () => connect([id], to.id) },
         ...conversations.filter((one) => item.attached.includes(one.id)).slice(0, 5).map((one): Choice => ({ label: `Disconnect from “${nameOf(one)}”`, icon: "close", run: () => act.attach([id], one.id, false) })),
       ], [
         textChoice(item) && { label: textChoice(item)!, icon: "file", run: () => act.readItem(id) },
         service && canHearAgain(item) && { label: `Transcribe again with ${service.name}`, icon: "file", run: () => void act.hear(id, service.id) },
-        ...[...copiesOf(item), referenceTo(project, { box: id }, item.title)].map(copying),
+        ...[...copiesOf(item), referenceToItem(project, item)].map(copying),
         !!item.file && { label: "Save a copy", icon: "file", reads: true, run: () => act.saveFile(item) },
       ], [
         !item.private && pin(id, item.pinned),
@@ -786,7 +793,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
         said && copying({ label: said === pointed ? "This answer" : "Latest answer", said: "Copied the answer", type: "text/plain", from: () => answerOf(said) }),
         answer && copying({ label: "Whole conversation", said: "Copied the conversation", type: "text/plain", from: () => wholeOf(nameOf(conversation), own.get(id)!) }),
         copying(referenceTo(project, { box: id }, nameOf(conversation), "Reference")),
-        pointed?.closed && pointed.sent && copying(referenceTo(project, { box: id, answer: pointed.id }, pointed.question.replace(/\s+/g, " ").trim().slice(0, 80), "Reference to this answer")),
+        pointed?.closed && pointed.sent && copying(referenceTo(project, { box: id, answer: pointed.id }, shortly(pointed.question), "Reference to this answer")),
       ]) },
     ], [
       { label: "Model and permissions…", icon: "cog", run: () => tell("settings") },
@@ -1161,8 +1168,8 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     ...conversations.flatMap((one) => {
       const next = item.attached.includes(one.id) && !!due.get(one.id)?.some((waits) => waits.id === item.id && !waits.had);
       const joined = item.attached.includes(one.id);
-      // A note that is not connected any more was disconnected. A file is given once, and that stays true.
-      const given = joined || item.kind !== "note" && (item.madeBy ? ownerOf(item.madeBy) : undefined) !== one.id && own.get(one.id)?.some((exchange) => exchange.sent && exchange.used?.some((used) => used.id === item.id));
+      // One that lasts and is not connected any more was disconnected. A file is given once, and that stays true.
+      const given = joined || !lasts(item) && (item.madeBy ? ownerOf(item.madeBy) : undefined) !== one.id && own.get(one.id)?.some((exchange) => exchange.sent && exchange.used?.some((used) => used.id === item.id));
       return next || given ? [{ from: item.id, to: one.id, lit: next ? one.id === active : litNodes.has(one.id), next, cut: joined && !viewing ? () => act.attach([item.id], one.id, false) : undefined }] : [];
     }),
     ...live.filter((blank) => blank.items?.includes(item.id)).map((blank) => ({ from: item.id, to: blank.id, lit: true, next: true })),

@@ -304,7 +304,7 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
       name: "canvas_open",
       description: "Read one conversation, note, link or file from the canvas, or a web address: all of it in parts, one section, or with find only the places with some words.",
       parameters: obj({
-        id: str({ description: "Its id, as canvas gives it. Or a whole web address that you were given: the user is asked first, and it gets a box" }),
+        id: str({ description: "Its id, as canvas gives it; that of a reference opens what it points to. Or a whole web address that you were given: the user is asked first, and it gets a box" }),
         fetch: opt(bool({ description: "Get its text first: of a link that was not read, or what is said in an episode, video or recording. The user is asked, and sound takes minutes. Only when the question needs it" })),
         section: opt(num({ description: "Number of a section: of a question in a conversation, a page of a PDF, otherwise as its outline says" })),
         find: opt(str({ description: "Words to find in it" })),

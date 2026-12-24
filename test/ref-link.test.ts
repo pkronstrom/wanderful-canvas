@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { addressOf, targetInAddress } from "../src/ref-link.ts";
-import { placeOf } from "../src/page/refs.ts";
+import { named, pastedRef, placeOf } from "../src/page/refs.ts";
 import type { MapState } from "../src/shared.ts";
 
 test("the address of a box, an answer or a canvas is read back as the same", () => {
@@ -42,4 +42,19 @@ test("a target is found where it is now, and not when it or its canvas was remov
   expect(placeOf(state, { box: "talk", answer: "moved" })).toEqual({ id: "earlier", tab: "two", answer: "moved" });
   expect(placeOf(state, { canvas: "two" })).toMatchObject({ tab: "two" });
   for (const to of [{ box: "binned" }, { box: "far" }, { box: "talk", answer: "lost" }, { box: "nothing" }, { canvas: "gone" }]) expect(placeOf(state, to)).toBeUndefined();
+});
+
+test("a pasted address becomes a reference only when it is of this project and leads somewhere", () => {
+  const state = {
+    project: { id: "p" }, tabs: [{ id: "one", removed: false }], exchanges: [],
+    conversations: [{ id: "talk", tab: "one", name: "Ferns" }],
+    items: [{ id: "note", tab: "one", kind: "note", title: "Soil", text: "x" }, { id: "ref", tab: "one", kind: "ref", title: "Old name", text: "box/talk" }],
+  } as unknown as MapState;
+  const at = (ids: string) => pastedRef(state, `http://127.0.0.1:4747/#${ids}`);
+  expect(at("project=p&box=talk")).toBe("box/talk");
+  // One to a reference is one to what that points to.
+  expect(at("project=p&box=ref")).toBe("box/talk");
+  for (const ids of ["project=q&box=talk", "project=p&box=gone", "project=p"]) expect(at(ids)).toBeUndefined();
+  expect(named(state).map((one) => one.title)).toEqual(["Soil", "Ferns"]);
+  expect(named({ ...state, conversations: [] })[1]!.title).toBe("Old name");
 });

@@ -6,7 +6,9 @@ import { createContext, memo, useContext, useEffect, useLayoutEffect, useRef, us
 import type { Exchange, FileRef, Item, NodeLayout, SeenItem, Told, UsedItem } from "../shared.ts";
 import { type Amount, amountOf, MAX_SENT, partOf, readOf, SHORT } from "../amount.ts";
 import { follow, merge } from "../merge.ts";
-import type { Due } from "../path.ts";
+import { type Due, lasts } from "../path.ts";
+import { targetOf } from "../ref-link.ts";
+import { type RefInfo, RefsContext, useRefInfo } from "./refs.ts";
 import { hostOf, PluginCard, PluginsContext, usePlugin } from "./plugin.tsx";
 import { isTable } from "./table.tsx";
 import { useFile } from "./item-file.ts";
@@ -35,7 +37,7 @@ export const DueContext = createContext<ReadonlyMap<string, Due[]>>(new Map());
 const NOTHING_DUE: Due[] = [];
 export const useDue = (conversation: string) => useContext(DueContext).get(conversation) ?? NOTHING_DUE;
 
-const ICON = { note: "md", link: "link", image: "image", file: "clip" } as const;
+const ICON = { note: "md", link: "link", image: "image", file: "clip", ref: "ref" } as const;
 const sizeOf = (bytes: number) => (bytes < 1e6 ? `${Math.max(1, Math.round(bytes / 1000))} kB` : `${(bytes / 1e6).toFixed(1)} MB`);
 
 function Picture({ item }: { item: Item }) {
@@ -70,6 +72,23 @@ function LinkBody({ item }: { item: Item }) {
       {!isOnlyAddress(item) && <p className="what"><Address address={item.text} /></p>}
       <Sound item={item} />
       <Found item={item} />
+    </>
+  );
+}
+
+const WHAT = { conversation: "Conversation", answer: "Answer", canvas: "Canvas", note: "Note", link: "Link", image: "Picture", file: "File", ref: "Reference" } as const;
+/** What a reference points to, and where that is. */
+function RefBody({ item }: { item: Item }) {
+  const act = useCommands();
+  const info = useRefInfo(item.id);
+  const to = targetOf(item.text);
+  if (!to || !info) return <p className="what">This version of Wanderful cannot show what this points to.</p>;
+  if (info.gone) return <p className="what">The original was removed.</p>;
+  return (
+    <>
+      <p className="what">{WHAT[info.what]}{info.canvas && <>, on “{info.canvas}”</>} <button className="lk" onClick={() => act.goTo(to)}>Go there</button></p>
+      {info.private && <p className="what">Hidden from other agents, so they only hear that something private is here.</p>}
+      {info.summary && <div className="nv still"><Markdown text={info.summary} /></div>}
     </>
   );
 }
@@ -280,6 +299,8 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, z, hidden, 
   const title = nameOf(item);
   const plugin = usePlugin(item);
   const opens = canOpen(item, useContext(PluginsContext));
+  const info = useRefInfo(id);
+  const points = item.kind === "ref" && info && !info.gone ? targetOf(item.text) : undefined;
   const open = layout?.open ?? startsOpen(item);
   /** Always one row, whatever was chosen. It only opens for a question. */
   const slim = isBareLink(item);
@@ -329,7 +350,7 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, z, hidden, 
       style={{ left: x, top: y, zIndex: zIndexOf(z), width: (open ? layout?.w : layout?.lowW) ?? (open && isPage(item) ? pageWidth(item) : ITEM_WIDTH), [words ? "maxHeight" : "height"]: open && !slim ? layout?.h : undefined, visibility: hidden ? "hidden" : undefined }}>
       <header className="hd" data-drag={id} onDoubleClick={() => opens && act.openReader(id)}>
         <Icon name={videoOf(item.text) && item.kind === "link" ? "play" : isSketch(item) ? "sketch" : isPage(item) ? "page" : ICON[item.kind]} />
-        {isOnlyAddress(item) ? <span className="nt"><a data-node-title={id} href={item.text} target="_blank" rel="noopener noreferrer" title={item.text} draggable={false}>{title}</a></span> : <button className="nt" data-node-title={id} title={item.path ?? title} onClick={() => act.select(id)}>{!open && (item.card || item.file?.plain) ? <><span>{title}</span><small>{hostOf(item.text)}</small></> : title}</button>}
+        {isOnlyAddress(item) ? <span className="nt"><a data-node-title={id} href={item.text} target="_blank" rel="noopener noreferrer" title={item.text} draggable={false}>{title}</a></span> : <button className="nt" data-node-title={id} title={points ? `Go to “${title}”` : (item.path ?? title)} onClick={() => (points ? act.goTo(points) : act.select(id))}>{!open && (item.card || item.file?.plain) ? <><span>{title}</span><small>{hostOf(item.text)}</small></> : title}</button>}
         {open && item.pinned && <Pin id={id} />}
         {item.private && <Private />}
         {unsent && <span className="un" role="img" title="Changed. The agent hears of it with your next question" aria-label="Changed, not sent yet" />}
@@ -349,7 +370,7 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, z, hidden, 
           {slim && active && item.reading?.problem && <p className="what" role="alert">{item.reading.problem}</p>}
           {item.suggested && !viewing && <p className="what sug">Every conversation should know this? <button className="lk" onClick={() => act.setPinned(id, true)}>Pin</button> <button className="lk" onClick={() => act.setPinned(id, false)}>No</button></p>}
           {!slim && <div className="ibody" {...(plugin || isSketch(item) || isPage(item) || item.kind === "image" ? {} : whole())}>
-            {item.problem ? <Trouble item={item} /> : item.kind === "note" ? (reading ? <div className="nv" {...whole()} data-passage={item.id}><Markdown text={item.text} breaks /></div> : <NoteBody item={item} focus={focus && !hidden && !item.text} />) : isSketch(item) && !reading ? <Sketch item={item} active={active} /> : item.kind === "image" ? <Picture item={item} /> : item.kind === "link" ? <LinkBody item={item} /> : isPage(item) ? <WebPage item={item} /> : plugin ? <PluginCard item={item} plugin={plugin} covered={reading} /> : <FileBody item={item} />}
+            {item.problem ? <Trouble item={item} /> : item.kind === "note" ? (reading ? <div className="nv" {...whole()} data-passage={item.id}><Markdown text={item.text} breaks /></div> : <NoteBody item={item} focus={focus && !hidden && !item.text} />) : isSketch(item) && !reading ? <Sketch item={item} active={active} /> : item.kind === "image" ? <Picture item={item} /> : item.kind === "link" ? <LinkBody item={item} /> : item.kind === "ref" ? <RefBody item={item} /> : isPage(item) ? <WebPage item={item} /> : plugin ? <PluginCard item={item} plugin={plugin} covered={reading} /> : <FileBody item={item} />}
           </div>}
           {asking && <div className={`qa ${text || picked ? "has" : ""}`}><form className="cp" onSubmit={(event) => { event.preventDefault(); void send(); }}>
             <textarea ref={field} rows={1} name="question" value={text} aria-label={`Ask about ${title}`} placeholder="Ask about this" onChange={(event) => { delete event.target.dataset.fresh; setText(event.target.value); }}
@@ -386,9 +407,21 @@ export function givesOf(item: Item, changed = false, had = false): { say: string
   return chars > SHORT ? { say: "preview", more: "The agent gets the start and the names of the sections, and opens what it needs", all } : { say: "full text", more: "The agent gets all of it, or a preview when very much goes along", all };
 }
 
+/** The same for a reference. */
+function refGives({ what, gone, private: hidden, chars }: RefInfo, there: Item | undefined, changed = false, had = false): ReturnType<typeof givesOf> {
+  if (gone) return { say: "that it is gone", more: "The original was removed, and the agent hears only that", least: true };
+  if (hidden) return { say: "that it is private", more: "The agent hears that you have something private here, without its name", least: true };
+  if (there) return changed ? { ...givesOf(there), say: "the new version" } : givesOf(there, false, had);
+  if (what === "canvas") return { say: "an overview", more: "The agent gets the names of what is there, and opens what it needs" };
+  const all = `${chars > MAX_SENT ? `the first ${MAX_SENT.toLocaleString("en-US")} characters, ` : ""}${cost(chars)}`;
+  if (had) return { say: "had a preview", more: "The agent has a preview of it and opens what it needs. Nothing more goes along", all };
+  return what === "answer" && chars <= SHORT
+    ? { say: "full text", more: "The agent gets all of this answer, and the names of what is around it", all }
+    : { say: changed ? "a new preview" : "preview", more: "The agent gets the questions, the latest answer and the names of what is around it, and opens what it needs", all };
+}
+
 /** Says how much of a box goes along. A click opens the choice. */
-function Gives({ item, amount, changed, had, choose }: { item: Item; amount?: Amount; changed?: boolean; had?: boolean; choose(amount: Amount | undefined): void }) {
-  const { say, more, all } = givesOf(item, changed, had);
+function Gives({ item, gives: { say, more, all }, amount, changed, had, choose }: { item: Item; gives: ReturnType<typeof givesOf>; amount?: Amount; changed?: boolean; had?: boolean; choose(amount: Amount | undefined): void }) {
   const now = amount === "name" ? "only the name" : amount === "all" && all ? "all of it" : say;
   const about = amount === "name" ? `Only the name goes along.${item.private || item.kind === "image" ? "" : " The agent can still open it."}` : amount === "all" && all ? `All of it goes along: ${all}.${changed ? " Only the changed lines when the agent has the rest." : ""}` : `${more}.`;
   return (
@@ -408,6 +441,7 @@ function Gives({ item, amount, changed, had, choose }: { item: Item; amount?: Am
  */
 export function Attached({ ids, changed, had, fixed, named, choose, detach }: { ids: string[]; changed?: ReadonlySet<string>; had?: ReadonlySet<string>; fixed?: ReadonlySet<string>; named: string[]; choose: (id: string, amount: Amount | undefined) => void; detach: (id: string) => void }) {
   const items = useItems();
+  const refs = useContext(RefsContext);
   if (!ids.length) return null;
   return (
     <div className="att" role="group" aria-label="Goes with the next question">
@@ -419,11 +453,14 @@ export function Attached({ ids, changed, had, fixed, named, choose, detach }: { 
         const chosen = own ? amountOf(named, id) : undefined;
         // It has more than the name already.
         const amount = before && chosen === "name" ? undefined : chosen;
-        const { say, more, least } = givesOf(item, changed?.has(id), before);
+        const info = item.kind === "ref" ? refs.get(id) : undefined;
+        const to = info && targetOf(item.text);
+        const gives = info ? refGives(info, to && "box" in to ? items.get(to.box) : undefined, changed?.has(id), before) : givesOf(item, changed?.has(id), before);
+        const { say, more, least } = gives;
         return (
           <span className="ac" key={id}><Icon name={ICON[item.kind]} /><span title={item.title}>{item.title}</span>
-            {own && (amount === "name" || !least) ? <Gives item={item} amount={amount} changed={changed?.has(id)} had={before} choose={(next) => choose(id, next)} /> : <small title={more}>{say}</small>}
-            {own && <button type="button" className="ib" onClick={() => detach(id)} aria-label={`Disconnect ${item.title}`} title={item.kind === "note" ? "Disconnect this, also from later questions" : "Do not send this"}><Icon name="close" /></button>}</span>
+            {own && (amount === "name" || !least) ? <Gives item={item} gives={gives} amount={amount} changed={changed?.has(id)} had={before} choose={(next) => choose(id, next)} /> : <small title={more}>{say}</small>}
+            {own && <button type="button" className="ib" onClick={() => detach(id)} aria-label={`Disconnect ${item.title}`} title={lasts(item) ? "Disconnect this, also from later questions" : "Do not send this"}><Icon name="close" /></button>}</span>
         );
       })}
     </div>

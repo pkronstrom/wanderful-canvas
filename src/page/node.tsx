@@ -10,6 +10,7 @@ import { Attached, ItemsContext, Private, Pin, useDue } from "./item.tsx";
 import { WAITS, zIndexOf } from "./layout.ts";
 import { LockMark, MoreButton, RemoveButton } from "./menu.tsx";
 import { nameOf, statusOf } from "./model.ts";
+import { lasts } from "../path.ts";
 import { Icon, Markdown } from "./parts.tsx";
 import { useSlash } from "./skills.tsx";
 import { TallHandle, USUAL, whole } from "./tall.tsx";
@@ -210,7 +211,7 @@ function useBlank({ blank, x, y, drop }: BlankParts, sent?: () => void) {
       sent?.();
       discard();
       // The conversation has the draft's id. Its notes stay attached, and so does what was chosen for them.
-      setNamed(named.filter((one) => blank.items?.includes(boxOf(one)) && items.get(boxOf(one))?.kind === "note"));
+      setNamed(named.filter((one) => blank.items?.includes(boxOf(one)) && items.has(boxOf(one)) && lasts(items.get(boxOf(one))!)));
     } else setSending(false);
   };
   return { named, choose, text, setText, sending, discard, send, row, title: blank.from ? "New branch" : "New conversation", about: blank.edit ? "The old answer and its branches stay as they are." : undefined, from: blank.from && `From “${blank.label}”` };

@@ -22,3 +22,12 @@ export function targetInAddress(text: string): { project: string; to: Target } |
   const url = URL.parse(text.trim());
   return url && /^https?:$/.test(url.protocol) && url.pathname === "/" && !url.search ? targetInHash(url.hash) : undefined;
 }
+
+/** How a reference keeps its target, as the text of its box. */
+export const targetText = (to: Target): string => ("canvas" in to ? `canvas/${to.canvas}` : ["box", to.box, to.answer].filter(Boolean).join("/"));
+export function targetOf(text: string): Target | undefined {
+  const [kind, id, answer, ...rest] = text.split("/");
+  if (!id || rest.length || !ID.test(id) || (answer !== undefined && !ID.test(answer))) return undefined;
+  if (kind === "box") return { box: id, ...(answer && { answer }) };
+  return undefined;
+}
