@@ -311,9 +311,10 @@ export class ModelAccess {
               this.pending = { provider, url, code, cancel };
               opened(url);
             },
-            // Sign in through the browser. A code to paste is never asked for: the browser comes back to us by itself.
+            // Sign in through the browser. A code to paste is never asked for: the browser comes back to us by itself. On a server it cannot, so there it
+            // is the way with a code that is typed on the provider's page.
             prompt: (prompt) =>
-              prompt.type === "select" ? Promise.resolve(prompt.default ?? prompt.options[0]!.id) : new Promise(() => {}),
+              prompt.type === "select" ? Promise.resolve((process.env.WANDERFUL_LISTEN && prompt.options.find((one) => one.id === "device_code")?.id) || (prompt.default ?? prompt.options[0]!.id)) : new Promise(() => {}),
           },
           { getDeviceId: () => device, agentName: "Wanderful" },
         )

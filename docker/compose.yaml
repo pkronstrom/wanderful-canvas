@@ -1,0 +1,33 @@
+services:
+  wanderful:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    restart: unless-stopped
+    init: true
+    environment:
+      # The address that pages use. HTTPS comes from the server in front.
+      WANDERFUL_ALSO: canvas.example.com
+    volumes:
+      - data:/data
+    # Only the server in front should be in it too. No port is open on the computer itself.
+    networks: [wanderful]
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /home/bun:uid=1000,gid=1000,mode=700
+    # Only for start.sh, which gives them up. KILL lets the container stop.
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN, SETUID, SETGID, SETPCAP, KILL]
+    security_opt: ["no-new-privileges:true"]
+    sysctls:
+      net.ipv6.conf.all.disable_ipv6: 1
+    mem_limit: 3g
+    pids_limit: 512
+
+networks:
+  wanderful:
+    name: wanderful
+
+volumes:
+  data:

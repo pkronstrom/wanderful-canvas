@@ -4,6 +4,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import type { ModelAccess } from "./engine/models.ts";
 import { providerOf } from "./engine/providers.ts";
 import { Plugins } from "./plugins.ts";
+import type { Door } from "./password.ts";
 import type { Projects } from "./projects.ts";
 import { Changed, UserError } from "./errors.ts";
 import { CHANGES } from "./outside.ts";
@@ -16,7 +17,7 @@ import type { AppDb } from "./store/app-db.ts";
 import { allowByHand, listAllowed, offersByHand, removeAllowed } from "./tools/allowed.ts";
 
 export type Page = { html: string; js: string; css: string };
-type Options = { port: number; secret: string; page: Page; projects: Projects; access: ModelAccess; db: AppDb; services: Services; jobs: Jobs; served: ModelServers; also?: string };
+type Options = { port: number; secret: string; page: Page; projects: Projects; access: ModelAccess; db: AppDb; services: Services; jobs: Jobs; served: ModelServers; also?: string; /** The address of this computer to listen at. */ at?: string; door?: Door };
 type Body = Record<string, unknown>;
 
 const SAFE = {
@@ -89,7 +90,7 @@ const provider = (value: string) => {
  * `also`: one more address that is let in, for a private HTTPS proxy on this computer such as Tailscale Serve.
  * Listens on this computer only. Every call needs the secret of this copy, and other websites are refused.
  */
-export function serve({ port, secret, page, projects, access, db, services, jobs, served, also }: Options) {
+export function serve({ port, secret, page, projects, access, db, services, jobs, served, also, at = "127.0.0.1", door }: Options) {
   const fileOf = (text: string, type: string) => ({ text, type, zipped: Bun.gzipSync(text), version: createHash("sha256").update(text).digest("hex").slice(0, 16) });
   const [js, css] = [fileOf(page.js, "text/javascript; charset=utf-8"), fileOf(page.css, "text/css; charset=utf-8")];
   // The page names the exact version of its two large files, so a phone loads each of them only once.
@@ -333,7 +334,7 @@ export function serve({ port, secret, page, projects, access, db, services, jobs
   }
 
   const server = Bun.serve({
-    hostname: "127.0.0.1",
+    hostname: at,
     port,
     maxRequestBodySize: MAX_FILE,
     async fetch(request, server) {
@@ -356,6 +357,18 @@ export function serve({ port, secret, page, projects, access, db, services, jobs
       if (request.method === "GET" && url.pathname === "/video") return new Response(VIDEO, { headers: VIDEOS });
       if (request.method === "GET" && url.pathname === "/frame") return new Response(FRAME, { headers: FRAMED });
       if (!url.pathname.startsWith("/api/")) return json({ error: "Not found" }, 404);
+      // The only thing that somebody without the key may ask.
+      if (url.pathname === "/api/enter") {
+        if (request.method === "GET") return json({ password: door?.open() ?? false });
+        if (request.method !== "POST" || !door) return json({ error: "Not found" }, 404);
+        if (Number(request.headers.get("content-length") ?? Infinity) > 2000) return json({ error: "This is too long." }, 413);
+        try {
+          return json({ key: await door.enter(((await request.json().catch(() => null)) as Body | null)?.password) });
+        } catch (error) {
+          if (!(error instanceof UserError)) console.error(error);
+          return json({ error: error instanceof UserError ? error.message : "Something went wrong." }, error instanceof UserError ? 400 : 500);
+        }
+      }
       if (!same(request.headers.get("authorization") ?? "", `Bearer ${secret}`)) return json({ error: "Not signed in" }, 401);
 
       try {

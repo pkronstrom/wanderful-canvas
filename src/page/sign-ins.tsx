@@ -1,9 +1,34 @@
-import { type Dispatch, type ReactNode, type SetStateAction, useState } from "react";
+import { type Dispatch, type ReactNode, type SetStateAction, useEffect, useState } from "react";
 import type { ModelInfo, ModelsState, ProviderSignIn } from "../shared.ts";
-import { messageOf, post } from "./api.ts";
+import { enter, hasPassword, messageOf, post } from "./api.ts";
 import { Row } from "./parts.tsx";
 
-export const Gone = () => <main className="hin"><h1>This page has an old key</h1><p>Run <code>wanderful</code> again to open this page.</p></main>;
+/** For somebody without the key, or with an old one. */
+export function Gone() {
+  const [password, setPassword] = useState<boolean>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  useEffect(() => void hasPassword().then(setPassword, () => setPassword(false)), []);
+  if (password === undefined) return null;
+  if (!password) return <main className="hin"><h1>This page has an old key</h1><p>Run <code>wanderful</code> again to open this page.</p></main>;
+  return (
+    <main className="hin">
+      <h1>Wanderful</h1>
+      <form className="hs" onSubmit={(event) => {
+        event.preventDefault();
+        setBusy(true);
+        setError(undefined);
+        enter(String(new FormData(event.currentTarget).get("password"))).catch((error) => { setError(messageOf(error)); setBusy(false); });
+      }}>
+        {/* Password managers keep a password under a name. */}
+        <input name="username" defaultValue="wanderful" autoComplete="username" readOnly hidden />
+        <input name="password" type="password" placeholder="Password" aria-label="Password" autoComplete="current-password" autoFocus required />
+        <button className="chip pri" disabled={busy}>Sign in</button>
+      </form>
+      {error && <p className="err" role="alert">{error}</p>}
+    </main>
+  );
+}
 
 type SetState = Dispatch<SetStateAction<ModelsState | undefined>>;
 type Send = (path: string, body?: unknown) => Promise<boolean>;

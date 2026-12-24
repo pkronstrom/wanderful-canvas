@@ -56,6 +56,15 @@ async function again<T>(path: string, options: RequestInit): Promise<T> {
   throw new Error("unreachable");
 }
 
+/** Whether a password opens this page, for somebody without the key. */
+export const hasPassword = async (): Promise<boolean> => ((await (await check(await reach("enter", {}))).json()) as { password: boolean }).password;
+/** Gets the key, and starts the page again with it. */
+export async function enter(password: string): Promise<void> {
+  const { key } = (await (await check(await reach("enter", { method: "POST", body: JSON.stringify({ password }) }))).json()) as { key: string };
+  localStorage.setItem("key", key);
+  location.reload();
+}
+
 export const get = <T>(path: string): Promise<T> => again(path, { headers: headers() });
 /** Like `post`, for what does no harm when it arrives twice. */
 export const postAgain = <T>(path: string, body: unknown = {}): Promise<T> => again(path, { method: "POST", headers: headers(), body: JSON.stringify(body) });

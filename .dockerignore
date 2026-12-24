@@ -1,0 +1,9 @@
+.git
+.claude
+.wanderful
+**/node_modules
+dist
+docs
+test
+CLAUDE.md
+**/.env*

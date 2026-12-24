@@ -591,7 +591,8 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
           ({ offers, trouble: why } = judged);
         }
       }
-      if (!answer && call.name === "bash" && host.mode(conversationId) === "auto") {
+      if (!answer && call.name === "bash" && host.mode(conversationId) === "auto" && !confined(root, "")) why = "Auto can limit commands only on a Mac, so here you decide.";
+      else if (!answer && call.name === "bash" && host.mode(conversationId) === "auto") {
         const rule = wasStopped ? { say: "ask" as const, why: stopped } : commandRule(root, command);
         let checked: Checked = { allow: rule.say === "run", why: rule.say === "check" ? "" : rule.why };
         if (rule.say === "check") {

@@ -64,7 +64,24 @@ See `SECURITY.md` for how to report a problem.
 ## Not on a Mac
 
 The limits around commands in *Auto*, the plugins that read links, and moving files to the Trash use parts of macOS.
-Linux has not been tried, and Windows is not supported.
+On Linux, *Auto* asks before each command, and only the container below has been tried. Windows is not supported.
+
+## On a server
+
+`docker/compose.yaml` is an example of a container, to be used behind a server that does HTTPS. Set the address in it, then:
+
+```bash
+docker compose -f docker/compose.yaml up -d --build
+docker compose -f docker/compose.yaml exec -T -u bun wanderful bun src/main.ts password < file-with-the-password
+docker compose -f docker/compose.yaml restart
+```
+
+- Pages sign in with that password. Setting another one and restarting signs every page out.
+- It has a network of its own, which the server in front has to join. Nothing in the container can open a connection to private
+  addresses, so not to your other services, and not to a model server at home.
+- Commands that you allow can read all that is in the container, also the sign-ins and keys, and can use the internet. Give it only projects
+  for which that is fine.
+- `WANDERFUL_ALSO` is the address that pages use, `WANDERFUL_LISTEN` the one in the container to listen at.
 
 ## Work on it
 

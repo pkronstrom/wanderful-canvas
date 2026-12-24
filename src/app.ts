@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
 import { chmodSync, closeSync, existsSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ModelAccess } from "./engine/models.ts";
+import { Door } from "./password.ts";
 import { Projects } from "./projects.ts";
 import { type Page, serve } from "./server.ts";
 import { Plugins } from "./plugins.ts";
@@ -141,7 +142,7 @@ export async function start(page: Page, prepare?: (access: ModelAccess, db: AppD
   // One that listens on all addresses does not stop us from taking the port, and was told the key just the same.
   const taken = usual > 0 && (await answers(usual));
   let secret = keyOf(dir, undefined, taken);
-  const listen = (port: number) => serve({ port, secret, page, projects, access, db, services, jobs, served, also: process.env.WANDERFUL_ALSO });
+  const listen = (port: number) => serve({ port, secret, page, projects, access, db, services, jobs, served, also: process.env.WANDERFUL_ALSO, at: process.env.WANDERFUL_LISTEN, door: new Door(dir, secret) });
   let server: ReturnType<typeof serve>;
   try {
     server = listen(taken ? 0 : usual);

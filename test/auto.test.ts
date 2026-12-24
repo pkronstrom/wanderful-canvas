@@ -142,6 +142,23 @@ test("what Auto runs is limited to the project, and the same command again asks"
   expect(p.tools()[0]!.auto).toBeUndefined();
 });
 
+test("where nothing can limit a command, Auto asks for each one", async () => {
+  const real = process.platform;
+  Object.defineProperty(process, "platform", { value: "linux" });
+  try {
+    await p.project.setMode(p.id, "auto");
+    await p.do(["bash", { command: "echo fine > in.txt" }]);
+    const { ask } = await p.asked();
+    expect(ask!.why).toContain("here you decide");
+    expect(existsSync(join(root, "in.txt"))).toBe(false);
+    await p.project.decide(p.id, ask!.action, ask!.key, true, false);
+    await p.ended();
+    expect(existsSync(join(root, "in.txt"))).toBe(true);
+  } finally {
+    Object.defineProperty(process, "platform", { value: real });
+  }
+});
+
 test("a question that was taken back does not count as what the user wants", async () => {
   await p.do(["bash", { command: "touch started; sleep 9" }]);
   const { ask } = await p.asked();
