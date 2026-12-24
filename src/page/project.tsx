@@ -628,6 +628,7 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
             <QuickSettings preferences={preferences} viewing={viewing} />
             <div className="rows">
               {ON_THIS_MAC && <button title={state.project.path} onClick={() => { setMenu(false); post(`projects/${id}/show-folder`).catch(fail); }}><Icon name="folder" />Open project in Finder</button>}
+              <button onClick={() => { setMenu(false); act.copy(referenceTo(id, { canvas: tab }, tabs.find((one) => one.id === tab)!.name)); }}><Icon name="copy" />Copy canvas as reference</button>
               {binned > 0 && !viewing && <div className="pair">
                 <button onClick={() => { setMenu(false); setBin("look"); }}><Icon name="trash" />Bin ({binned})…</button>
                 {removed.length + removedItems.length > 0 && <button onClick={() => { setMenu(false); setBin("empty"); }} aria-label="Empty the bin…" title="Empty the bin. Asks first">Empty…</button>}

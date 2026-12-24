@@ -26,7 +26,7 @@ import { type UserAnswer, MAX_DATA, type ConversationInfo, type Exchange, type F
 import { amountOf } from "./amount.ts";
 import { type Canvas, type Doc, followed, type How, open as openBox, originalOf, overview, search, type Seen, titleNow } from "./overview.ts";
 import { targetOf, targetText } from "./ref-link.ts";
-import { fromPlace, giveLost, refForms } from "./refs.ts";
+import { canvasForms, fromPlace, giveLost, refForms } from "./refs.ts";
 import { printOf, type Range, rangesOf, seenOf, together } from "./reading.ts";
 import { type Hears, hearsWith, Texts } from "./fetch-text.ts";
 import { sectionsOf } from "./sections.ts";
@@ -840,7 +840,10 @@ export class Project {
     if (!to) throw new UserError("This is not a reference.");
     const there = (tab: string) => this.tabs.some((one) => one.id === tab && !one.removed);
     const gone = new UserError("What this points to is not here any more.");
-    if ("canvas" in to) throw gone;
+    if ("canvas" in to) {
+      if (!there(to.canvas)) throw gone;
+      return targetText(to);
+    }
     const item = to.answer === undefined ? this.items.get(to.box) : undefined;
     if (item?.kind === "ref" && !item.removed) return this.pointed(item.text);
     const exchange = to.answer === undefined ? undefined : this.find(to.answer);
@@ -1593,7 +1596,10 @@ export class Project {
         const title = titleNow(item, original);
         if (original.kind === "private" || original.kind === "gone") plans.push({ item, forms: [giveLost(canvas, item, original)], free: true });
         else if (amountOf(chosen, id) === "name") plans.push({ item, forms: [giveName({ ...item, title }, changed)], free: true });
-        else if (original.kind === "conversation") {
+        else if (original.kind === "canvas") {
+          const { forms, all } = canvasForms(canvas, item, original);
+          plans.push({ item, forms: whole(id) ? [all] : forms, free: whole(id) });
+        } else if (original.kind === "conversation") {
           const { forms, all, doc, range } = refForms(canvas, item, original, changed);
           plans.push({ item, forms: whole(id) ? [all] : forms, free: whole(id), talk: { doc, range } });
         } else {

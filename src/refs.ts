@@ -1,7 +1,7 @@
 import { SHORT } from "./amount.ts";
 import { CARDS, type Given, MAX_SENT, shortening, shortId } from "./items.ts";
 import { nameFor } from "./names.ts";
-import { type Canvas, conversationDoc, type Doc, type Original, originalOf, titleNow } from "./overview.ts";
+import { type Canvas, conversationDoc, type Doc, type Original, originalOf, shortOverview, titleNow } from "./overview.ts";
 import type { Range } from "./reading.ts";
 import { between, count, oneLine, outlineOf } from "./sections.ts";
 import type { Exchange, Item } from "./shared.ts";
@@ -58,6 +58,21 @@ export function aroundOf(canvas: Canvas, one: Talk, most: number): string {
     ...groups.flatMap(([label, names]) => (names.length ? [` ${label}: ${few ? names.slice(0, few).join(", ") : ""}${names.length > few ? `${few ? " and " : ""}${names.length - few}${few ? " more" : ""}` : ""}`] : [])),
   ].join("\n");
   return [12, 6, 3, 2, 1].map(text).find((it) => it.length <= most) ?? text(0);
+}
+
+/** The forms of a whole canvas: what is on it, by name. */
+export function canvasForms(canvas: Canvas, item: Item, original: Extract<Original, { kind: "canvas" }>): { forms: Given[]; all: Given } {
+  const { tab } = original;
+  const base = baseOf(canvas, item, original, item);
+  const name = `"${oneLine(nameFor(tab.name), 60)}", ${shortId(tab.id)}`;
+  const give = (most: number): Given => {
+    const mark = markOf();
+    const head = `[The canvas ${name}, up to the line with ${mark}. Only an overview: nothing on it was read. canvas_open reads one of these by its id]\n`;
+    const end = `\n[End of the overview ${mark}]`;
+    return { ...base, card: true, sent: `${head}${shortOverview(canvas, tab.id, most - head.length - end.length)}${end}` };
+  };
+  const listed: Given = { ...base, named: true, listed: true, sent: `[Attached, but not read for lack of room: the canvas ${name}. canvas_open gives what is on it]` };
+  return { forms: shortening([...CARDS.map(give), listed]), all: { ...give(SHORT), whole: true } };
 }
 
 const said = (exchange: Exchange) => exchange.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n\n").trim();

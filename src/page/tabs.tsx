@@ -2,6 +2,9 @@ import { useState } from "react";
 import type { MapState, Tab } from "../shared.ts";
 import { statusOf } from "./model.ts";
 import { Icon } from "./parts.tsx";
+import { useCommands } from "./commands.ts";
+import { referenceTo } from "./copy.ts";
+import { Menu, type MenuAt } from "./menu.tsx";
 
 /** What the user should know about a canvas they are not looking at. The most pressing thing only. */
 export function markOf(state: MapState, tab: string): "asking" | "failed" | "new" | "working" | undefined {
@@ -16,6 +19,8 @@ export function Tabs({ state, tabs, open, fixed, go, add, rename, remove, order 
   go(id: string): void; add(): void; rename(id: string, name: string): void; remove(id: string): void; order(ids: string[]): void;
 }) {
   const [naming, setNaming] = useState<string>();
+  const act = useCommands();
+  const [menu, setMenu] = useState<MenuAt>();
   const [held, setHeld] = useState<string>();
   const drop = (on: string) => {
     if (!held || held === on) return;
@@ -40,7 +45,11 @@ export function Tabs({ state, tabs, open, fixed, go, add, rename, remove, order 
         return (
           <span className={`tab ${tab.id === open ? "on" : ""}`} key={tab.id} draggable={!fixed} onDragStart={(event) => { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("application/x-wanderful-tab", tab.id); setHeld(tab.id); }}
             onDragEnd={() => setHeld(undefined)} onDragOver={(event) => { if (held) event.preventDefault(); }} onDrop={(event) => { if (!held) return; event.preventDefault(); drop(tab.id); setHeld(undefined); }}>
-            <button aria-current={tab.id === open || undefined} title={tab.id === open && !fixed ? "Click to rename" : mark ? `${tab.name}: ${SAYS[mark]}` : tab.name} onClick={() => (tab.id !== open ? go(tab.id) : !fixed && setNaming(tab.id))}>
+            <button onContextMenu={(event) => {
+              event.preventDefault();
+              const what = referenceTo(state.project.id, { canvas: tab.id }, tab.name, "Copy canvas as reference");
+              setMenu({ x: event.clientX, y: event.clientY, title: tab.name, groups: [[{ label: what.label, icon: "copy", run: () => act.copy(what) }]] });
+            }} aria-current={tab.id === open || undefined} title={tab.id === open && !fixed ? "Click to rename" : mark ? `${tab.name}: ${SAYS[mark]}` : tab.name} onClick={() => (tab.id !== open ? go(tab.id) : !fixed && setNaming(tab.id))}>
               {mark && <i className={`mk ${mark}`} role="img" aria-label={SAYS[mark]} />}{tab.name}
             </button>
             {tab.id === open && tabs.length > 1 && !fixed && <button className="x" onClick={() => remove(tab.id)} aria-label={`Remove the canvas ${tab.name}`} title="Remove this canvas"><Icon name="close" /></button>}
@@ -48,6 +57,7 @@ export function Tabs({ state, tabs, open, fixed, go, add, rename, remove, order 
         );
       })}
       <button className="add" onClick={add} aria-label="New canvas in this project" title="New canvas in this project"><Icon name="plus" /></button>
+      {menu && <Menu menu={menu} close={() => setMenu(undefined)} />}
     </nav>
   );
 }

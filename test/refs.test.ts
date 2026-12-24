@@ -178,3 +178,35 @@ test("references are the same after a restart", async () => {
   await ask("Again?", [box], me);
   expect(p.view(me).exchanges.at(-1)!.used).toBeUndefined();
 });
+
+test("a reference to a canvas gives what is on it by name, each time that it is attached", async () => {
+  await ask("Which ferns like shade?");
+  await p.project.rename(p.id, "Ferns");
+  await p.project.addItem({ id: "note0001", kind: "note", text: "# Soil\n\nPeat free" });
+  await p.project.addItem({ id: "secret01", kind: "note", text: "# Presents" });
+  await p.project.setPrivate("secret01", true);
+  const main = p.map().tabs[0]!.id;
+  const box = await ref(`canvas/${main}`);
+  expect(item(box)).toMatchObject({ title: "Main", text: `canvas/${main}` });
+  const me = await start("What is there?", [box]);
+  for (const words of ["Only an overview", '"Ferns"', 'note0001 note "Soil"', "Last asked: Which ferns like shade?", "1 more are private"]) expect(sent()).toContain(words);
+  for (const words of ["Presents", "Peat free"]) expect(sent()).not.toContain(words);
+  // It is for one question, like a file.
+  expect(item(box).attached).toEqual([]);
+  await ask("Again", [box], me);
+  expect(p.view(me).exchanges.at(-1)!.used).toMatchObject([{ id: box }]);
+  for (const id of [box, main]) {
+    await ask(open(id), [], me);
+    expect(outputs(me)).toContain('note0001 note "Soil"');
+  }
+  // With very much on it the names go first, and what has no room is counted.
+  for (let at = 0; at < 60; at++) await p.project.addItem({ id: `many${String(at).padStart(4, "0")}`, kind: "note", text: `# One of many notes ${at}` });
+  await ask("Now?", [box], me);
+  const given = sent().slice(sent().indexOf("[The canvas"), sent().indexOf("[End of the overview"));
+  expect(given.length).toBeLessThan(2_050);
+  expect(given).toMatch(/\[\d+ more\. canvas_open of /);
+  await p.project.removeTab(main, true);
+  await ask("And now?", [box], me);
+  expect(sent()).toContain("The original was removed");
+  await expect(ref(`canvas/${main}`)).rejects.toThrow("not here any more");
+});

@@ -28,6 +28,5 @@ export const targetText = (to: Target): string => ("canvas" in to ? `canvas/${to
 export function targetOf(text: string): Target | undefined {
   const [kind, id, answer, ...rest] = text.split("/");
   if (!id || rest.length || !ID.test(id) || (answer !== undefined && !ID.test(answer))) return undefined;
-  if (kind === "box") return { box: id, ...(answer && { answer }) };
-  return undefined;
+  return kind === "box" ? { box: id, ...(answer && { answer }) } : kind === "canvas" && answer === undefined ? { canvas: id } : undefined;
 }
