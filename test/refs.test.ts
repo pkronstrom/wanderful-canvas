@@ -301,3 +301,21 @@ test("a branch of a private conversation on the same canvas is private too", asy
   p = await openProject(base);
   expect(p.map().conversations.find((one) => one.id === "br-same")!.private).toBe(true);
 });
+
+test("a question about some boxes of one canvas gets its chats as previews beside the notes", async () => {
+  await ask("Which ferns like shade?");
+  const other = crypto.randomUUID();
+  await p.project.branch({ id: other, questionId: `${other}-1`, question: "How often do I water moss?" });
+  await done(other);
+  const { tab } = p.view(p.id).conversation;
+  const note = crypto.randomUUID();
+  await p.project.addItem({ id: note, tab, kind: "note", text: "The garden faces north." });
+  const boxes = [await ref(`box/${p.id}`, tab), await ref(`box/${other}`, tab), note];
+  const id = crypto.randomUUID();
+  await p.project.branch({ id, tab, questionId: `${id}-1`, question: "What goes together?", items: boxes });
+  await done(id);
+  for (const words of ["Which ferns like shade?", "How often do I water moss?", "The garden faces north.", "canvas_open"]) expect(sent()).toContain(words);
+  expect(p.view(id).conversation.from).toBeUndefined();
+  await ask(open(other), [], id);
+  expect(outputs(id)).toContain("How often do I water moss?");
+});

@@ -17,7 +17,7 @@ import { useSlash } from "./skills.tsx";
 import { TallHandle, USUAL, whole } from "./tall.tsx";
 
 export const WIDTH = 330;
-export type Blank = { id: string; from?: string; label: string; at?: { x: number; y: number }; /** Its layer, when it was put on another box. */ z?: number; items?: string[]; quote?: string; edit?: boolean; /** It goes on from an answer on another canvas. */ here?: boolean; /** What it says about itself. */ about?: string };
+export type Blank = { id: string; from?: string; label: string; at?: { x: number; y: number }; /** Its layer, when it was put on another box. */ z?: number; items?: string[]; /** Of these, the references that were made for it. */ made?: string[]; quote?: string; edit?: boolean; /** It goes on from an answer on another canvas. */ here?: boolean; /** What it says about itself. */ about?: string };
 
 /** Whether there is a summary of all that was said. */
 const summed = (summary: ConversationInfo["summary"], last?: Exchange) => !!summary && summary.upTo === last?.id;
@@ -193,7 +193,7 @@ export function Notes({ conversation, known }: { conversation: ConversationInfo;
   );
 }
 
-type BlankParts = { blank: Blank; x: number; y: number; drop: () => void; detach: (item: string) => void };
+type BlankParts = { blank: Blank; x: number; y: number; drop: (sent: boolean) => void; detach: (item: string) => void };
 
 /** The first question of a conversation that is not there yet. Nothing is stored until it is sent. */
 function useBlank({ blank, x, y, drop }: BlankParts, sent?: () => void) {
@@ -203,18 +203,19 @@ function useBlank({ blank, x, y, drop }: BlankParts, sent?: () => void) {
   const [sending, setSending] = useState(false);
   const items = useContext(ItemsContext);
   const { picked, row } = useFirstModel(blank.from);
-  const discard = () => {
+  const end = (sent: boolean) => {
     setText("");
     setNamed([]);
-    drop();
+    drop(sent);
   };
+  const discard = () => end(false);
   const send = async () => {
     if (!text.trim() || sending) return;
     setSending(true);
     // The branch keeps this id, so sending it again after a lost reply does not make a second one.
     if (await act.branch({ id: blank.id, from: blank.from, here: blank.here, quote: blank.quote, question: text, questionId: `${blank.id}-1`, items: blank.items, named: named.filter((one) => blank.items?.includes(boxOf(one))), model: picked }, { x, y, z: blank.z })) {
       sent?.();
-      discard();
+      end(true);
       // The conversation has the draft's id. Its notes stay attached, and so does what was chosen for them.
       setNamed(named.filter((one) => blank.items?.includes(boxOf(one)) && items.has(boxOf(one)) && lasts(items.get(boxOf(one))!)));
     } else setSending(false);

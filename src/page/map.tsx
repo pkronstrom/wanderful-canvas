@@ -4,6 +4,7 @@ import { answerOf, type Copy, copiesOf, referenceTo, referenceToItem, wholeOf } 
 import { highest } from "./tall.tsx";
 import { type PointerEvent as ReactPointer, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { lasts, pathOf } from "../path.ts";
+import { targetText } from "../ref-link.ts";
 import type { ConversationInfo, Exchange, MapState, Mark, NodeLayout, PluginInfo } from "../shared.ts";
 import { messageOf, SignedOut } from "./api.ts";
 import { type Choice, Menu, type MenuAt } from "./menu.tsx";
@@ -399,7 +400,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
   }, [move, zoom]);
 
   // ---- new branches
-  const addBlank = useCallback((from: string | undefined, at?: { x: number; y: number }, items?: string[], more?: Pick<Blank, "here" | "about">) => {
+  const addBlank = useCallback((from: string | undefined, at?: { x: number; y: number }, items?: string[], more?: Pick<Blank, "here" | "about" | "made">) => {
     if (viewing) return;
     const exchange = from && whole.exchanges.find((item) => item.id === from);
     const id = crypto.randomUUID();
@@ -410,13 +411,16 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
   const latestAdd = useRef(addBlank);
   latestAdd.current = addBlank;
   /** A new conversation on the side where the dot was clicked, with room for the line between them. */
-  const addBeside = ({ id, exchange }: Port, { x, y, w, h }: Rect, side: Side) => {
+  const addBeside = ({ id, exchange: latest }: Port, { x, y, w, h }: Rect, side: Side) => {
+    // With others chosen too, it is about all of them, and not a branch of this one.
+    const exchange = withChosen(id).length > 1 ? undefined : latest;
     const [far, high] = [110, 160];
     // A branch goes where the map puts branches, which is on the right.
     if (exchange && side === "right") return addBlank(exchange);
     const wanted = { right: { x: x + w + far, y }, left: { x: x - WIDTH - far, y }, bottom: { x, y: y + h + far }, top: { x, y: y - high - far } }[side];
     const { x: left, y: top } = side === "right" ? wanted : nearest({ ...wanted, w: WIDTH, h: high }, inTheWay());
-    addBlank(exchange, { x: left, y: top }, exchange ? undefined : withChosen(id));
+    if (exchange) addBlank(exchange, { x: left, y: top });
+    else void askAbout(withChosen(id), { x: left, y: top });
   };
   const refs = useContext(RefsContext);
   /** Goes on beside a reference with all that was said in the original, which stays where it is. */
@@ -561,15 +565,54 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     const id = nodeAt(event);
     return conversations.some((item) => item.id === id) || live.some((blank) => blank.id === id) ? id : undefined;
   };
-  const connect = (ids: string[], to: string) => {
+  const connect = async (boxes: string[], to: string) => {
+    const rect = latest.current.get(to);
+    const ids = (await forAgent(boxes.filter((id) => id !== to), { x: (rect?.x ?? 0) - ITEM_WIDTH - 110, y: rect?.y ?? 0 }, to))?.ids;
+    if (!ids) return;
     if (live.some((blank) => blank.id === to)) return setBlanks((all) => all.map((one) => (one.id === to ? { ...one, items: [...new Set([...(one.items ?? []), ...ids])] } : one)));
     const fresh = ids.filter((id) => !state.items.find((one) => one.id === id)?.attached.includes(to));
     if (fresh.length) act.attach(fresh, to, true);
   };
-  /** The notes, files, links and pictures among some boxes. Conversations cannot be attached. */
-  const itemsOf = (ids: string[]) => ids.filter((id) => items.some((item) => item.id === id));
+  /** The boxes among some that an agent can be asked about: all but drafts and conversations where nothing was asked yet. */
+  const askable = (ids: string[]) => ids.filter((id) => items.some((item) => item.id === id) || !!own.get(id)?.length);
+  /**
+   * What goes along when an agent is asked about some boxes. A conversation goes as a reference: its summary, questions and latest answer, and
+   * the agent opens the rest when it needs that. One that is on this canvas already is used again, others are made at `spot`.
+   */
+  const forAgent = async (ids: string[], spot: { x: number; y: number }, to?: string): Promise<{ ids: string[]; made: string[] } | undefined> => {
+    const all: string[] = [], made: string[] = [];
+    const placed: Rect[] = [];
+    try {
+      for (const id of ids) {
+        if (items.some((item) => item.id === id)) { all.push(id); continue; }
+        const text = targetText({ box: id });
+        // It is not told of itself.
+        if (text === targetText({ box: to ?? "" })) continue;
+        const there = items.find((item) => item.kind === "ref" && item.text === text);
+        if (there) { all.push(there.id); continue; }
+        const fresh = crypto.randomUUID();
+        const others = [...inTheWay(), ...placed];
+        const free = clear({ x: spot.x, y: spot.y + placed.length * stepOf(150), w: ITEM_WIDTH, h: 150 }, others);
+        const rect = snap ? snapped(free, others) : free;
+        await act.addItem({ kind: "ref", text }, { id: fresh, x: Math.round(rect.x), y: Math.round(rect.y), open: true }, undefined, tab);
+        placed.push(rect);
+        made.push(fresh);
+        all.push(fresh);
+      }
+    } catch (error) {
+      if (made.length) void act.removeAll([], made);
+      fail(error);
+      return undefined;
+    }
+    return { ids: [...new Set(all)], made };
+  };
+  /** A new conversation about some boxes. New references stand between them and it. */
+  const askAbout = async (ids: string[], spot: { x: number; y: number }) => {
+    const along = await forAgent(ids, spot);
+    if (along) addBlank(undefined, along.made.length ? { x: spot.x + ITEM_WIDTH + 110, y: spot.y } : spot, along.ids, { made: along.made });
+  };
   /** What the plus of a box is about: all that are chosen, when it is one of them. */
-  const withChosen = (id: string) => (group.has(id) ? itemsOf([...group]) : [id]);
+  const withChosen = (id: string) => (group.has(id) ? askable([...group]) : [id]);
 
   // ---- the plus at the edge
   const portTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -737,15 +780,14 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     const fold: Choice | false = !locked && { label: open ? "Collapse" : "Expand", icon: "chev", run: () => act.arrange([{ ...layouts.get(id), id, open: !open }]) };
     const mine = layouts.get(id);
     const size = !locked && !!(open ? mine?.w || mine?.h : mine?.lowW || mine?.lowH) && { label: "Reset its size", icon: "undo" as const, run: () => act.arrange([{ ...mine, id, ...(open ? { w: undefined, h: undefined } : { lowW: undefined, lowH: undefined }) }]) };
-    // A question can go along with boxes, but not with other conversations.
-    const asked = itemsOf(chosen);
+    const asked = askable(chosen);
     // Drafts are always in front, and are not stored.
     const real = chosen.filter((one) => layouts.has(one));
     const free = chosen.filter((one) => !isLocked(one));
     if (group.size > 1 && group.has(id)) return choose(`${group.size} boxes`, [
       asked.length > 0 && { label: `Attach ${asked.length === 1 ? "1 box" : `${asked.length} boxes`} to a new agent`, icon: "chat", run: () => {
         const all = asked.map((one) => latest.current.get(one)!);
-        addBlank(undefined, { x: Math.max(...all.map((one) => one.x + one.w)) + 110, y: Math.min(...all.map((one) => one.y)) }, asked);
+        void askAbout(asked, { x: Math.max(...all.map((one) => one.x + one.w)) + 110, y: Math.min(...all.map((one) => one.y)) });
         setGroup(new Set());
       } },
     ], [
@@ -1007,10 +1049,11 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     if (!moved.current || event.type === "pointercancel") return;
     setTimeout(() => (moved.current = false)); // after the click that may follow
     if (now.type === "link") {
-      if (now.exchange) return addBlank(now.exchange, at(event));
+      const about = withChosen(now.id);
+      if (now.exchange && about.length < 2) return addBlank(now.exchange, at(event));
       const to = targetAt(event);
-      if (to) return connect(withChosen(now.id), to);
-      return nodeAt(event) ? undefined : addBlank(undefined, at(event), withChosen(now.id));
+      if (to) return about.includes(to) ? undefined : void connect(about, to);
+      return nodeAt(event) ? undefined : void askAbout(about, at(event));
     }
     if (now.type === "area") return now.size ? act.arrange([{ id: now.id, ...spotFor(now.to), w: Math.round(now.to.w), h: Math.round(now.to.h) }]) : carry(now.along, now, [now.id, ...now.inner], event.altKey);
     if (now.type !== "node" && now.type !== "size") return;
@@ -1019,9 +1062,9 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
       const to = event.altKey ? undefined : underBox(all, event);
       if (!to) return carry(all, now, [], event.altKey);
       // Dropped on a conversation, they are connected and go back to where they were.
-      const unplaced = itemsOf(all).filter((id) => layouts.get(id)?.x === undefined);
+      const unplaced = askable(all).filter((id) => layouts.get(id)?.x === undefined);
       if (unplaced.length) keep(still.current, ...unplaced.map((id) => ({ ...layouts.get(id), id, ...spotFor(still.current.get(id)!) })));
-      return connect(itemsOf(all), to);
+      return void connect(askable(all), to);
     }
     const { x, y, w, h } = now.to;
     const layerAt = (rect: Rect) => putDown(new Map([[now.id, rect]]), held, boxes).get(now.id);
@@ -1219,7 +1262,12 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
   const wide = live.find((blank) => blank.id === large);
   const partsOf = (blank: Blank) => ({
     blank: { ...blank, items: blank.items?.filter((id) => items.some((item) => item.id === id)) },
-    drop: () => setBlanks((all) => all.filter((item) => item.id !== blank.id)),
+    drop: (sent: boolean) => {
+      setBlanks((all) => all.filter((item) => item.id !== blank.id));
+      // References that were only made for it go with it, unless they were used for something else by now.
+      const left = sent ? [] : (blank.made ?? []).filter((id) => items.some((one) => one.id === id && !one.attached.length) && !live.some((one) => one.id !== blank.id && one.items?.includes(id)));
+      if (left.length) void act.removeAll([], left);
+    },
     detach: (id: string) => setBlanks((all) => all.map((one) => (one.id === blank.id ? { ...one, items: one.items?.filter((item) => item !== id) } : one))),
   });
   return (
