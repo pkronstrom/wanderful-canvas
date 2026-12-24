@@ -176,13 +176,15 @@ export function ProjectView({ id }: { id: string }) {
   now.current = { state: whole, tab, active, past, reader: shownReader };
 
   /** The same as the server picks when nobody chose. */
+  const last = whole?.conversations.findLast((one) => one.model)?.model ?? suggested;
   const firstModels = useMemo(() => ({
     models: models?.models ?? [],
+    last,
     usual: (from?: string) => {
       const parent = from && state?.exchanges.find((one) => one.id === from)?.conversationId;
-      return parent ? state?.conversations.find((one) => one.id === parent)?.model : (start ?? whole?.conversations.findLast((one) => one.model)?.model ?? suggested);
+      return parent ? state?.conversations.find((one) => one.id === parent)?.model : (start ?? last);
     },
-  }), [models, whole?.conversations, state?.conversations, state?.exchanges, start, suggested]);
+  }), [models, last, state?.conversations, state?.exchanges, start]);
   const act = useMemo<Commands>(() => {
     const send = async (path: string, body?: unknown): Promise<boolean> => {
       setError(undefined);

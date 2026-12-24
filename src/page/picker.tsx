@@ -21,10 +21,13 @@ export const Level = ({ label, model: { levels }, value, pick }: { label: string
 /** The model of all new conversations. */
 export function StartModel({ state, set }: { state: ModelsState; set(state: ModelsState): void }) {
   const [error, setError] = useState<string>();
+  const { last } = useContext(ModelsContext);
+  // Not known outside a project, because each has its own.
+  const name = last && state.models.find((one) => keyOf(one) === keyOf(last))?.name;
   const pick = (model?: ModelRef) => void post<ModelsState>("start", model ?? {}).then((state) => { set(state); setError(undefined); }, (error) => setError(messageOf(error)));
   return (
     <>
-      <ModelPicker name="new conversations" none="The model I used last" model={state.start} models={state.models} pick={pick} />
+      <ModelPicker name="new conversations" none={name ? `${name} (last used)` : "The model I used last"} model={state.start} models={state.models} pick={pick} />
       {error && <span className="err" role="alert">{error}</span>}
     </>
   );
@@ -101,7 +104,7 @@ export function NodeSettings({ name, conversation, close }: { name: string; conv
 }
 
 /** The models there are, and which one a new conversation gets by itself. `from`: the answer it branches from. */
-export const ModelsContext = createContext<{ models: ModelInfo[]; usual(from?: string): ModelRef | undefined }>({ models: [], usual: () => undefined });
+export const ModelsContext = createContext<{ models: ModelInfo[]; /** What a new conversation gets when nothing is chosen for all. */ last?: ModelRef; usual(from?: string): ModelRef | undefined }>({ models: [], usual: () => undefined });
 /** The model for a conversation that is not there yet. `picked` is only there when the user chose one. */
 export function useFirstModel(from?: string) {
   const { models, usual } = useContext(ModelsContext);
