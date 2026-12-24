@@ -283,7 +283,10 @@ test("a small model writes summaries beside the others: it starts the server, sw
   expect(await summarise(access.models, { provider: "plugin:mine", modelId: "other" }, undefined, "t", said, new AbortController().signal)).toMatchObject({ text: "I am org/tiny" });
   expect(ran()).toEqual(["+big"]);
   const slow = sum("slow");
-  expect(await has(async () => (await served.state()).at(-1)!.answering)).toBe(true);
+  expect(await has(async () => { const one = (await served.state()).at(-1)!; return one.answering && one.now === "off"; })).toBe(true);
+  // What Settings says and offers: this one writes, and the other model would take the place of the one that runs.
+  expect(await served.state()).toMatchObject([{ now: "running" }, { now: "off", swaps: true }, { now: "off", small: true }]);
+  expect(() => served.startNow("mine/other")).toThrow("until a summary is written");
   const p = await project();
   await p.use("other");
   await p.ask("hello");

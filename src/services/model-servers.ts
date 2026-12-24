@@ -210,14 +210,16 @@ export class ModelServers {
 
   /** For Settings: every model that is allowed, and what it is doing. */
   async state(): Promise<ServedModelState[]> {
-    const [all, ours] = [this.offers().filter(({ plugin }) => plugin), this.servers.running()];
+    const [offers, ours] = [this.offers(), this.servers.running()];
+    const all = offers.filter(({ plugin }) => plugin);
     const free = [...new Set(all.map(({ address }) => address))].filter((address) => !all.some((one) => one.address === address && ours.includes(one.key)));
     const others = new Map(await Promise.all(free.map(async (address) => [address, await modelsAt({ url: address }, undefined, 800)] as const)));
     return all.map((one) => {
-      if (one.small) return { key: one.key, plugin: one.plugin, name: one.name, now: "off", answering: this.spotOf(one).beside > 0, small: true };
       const spot = this.spotOf(one);
+      if (one.small) return { key: one.key, plugin: one.plugin, name: one.name, now: spot.beside && spot.start ? "starting" : "off", answering: spot.beside > 0, small: true };
       const now = spot.start?.one.key === one.key ? "starting" : ours.includes(one.key) ? "running" : others.get(one.address)?.includes(one.id) ? "other" : "off";
-      return { key: one.key, plugin: one.plugin, name: one.title ?? one.name, now, answering: spot.now?.key === one.key && spot.going > 0, problem: this.problems.get(one.key), ...(one.sound && { sound: true as const }) };
+      const swaps = now === "off" && offers.some(({ key, address }) => key !== one.key && address === one.address && ours.includes(key));
+      return { key: one.key, plugin: one.plugin, name: one.title ?? one.name, now, ...(swaps && { swaps }), answering: spot.now?.key === one.key && spot.going > 0, problem: this.problems.get(one.key), ...(one.sound && { sound: true as const }) };
     });
   }
   private offer(key: string): Served {

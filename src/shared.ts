@@ -179,8 +179,9 @@ export type PluginInfo = {
 /**
  * One of those, while its plugin is on and its program is allowed. `other`: a server that Wanderful did not start has it. `answering`: it
  * is writing now. `problem`: why it could not be started the last time. `small`: it is loaded beside the others when it is needed. `sound`: it turns sound into text.
+ * `swaps`: another one that Wanderful started is at its address, and would be stopped for it.
  */
-export type ServedModelState = { key: string; plugin: string; name: string; now: "off" | "starting" | "running" | "other"; answering: boolean; problem?: string; small?: boolean; sound?: true };
+export type ServedModelState = { key: string; plugin: string; name: string; now: "off" | "starting" | "running" | "other"; answering: boolean; problem?: string; small?: boolean; sound?: true; swaps?: true };
 /** One line about how a plugin works. `code`: an address or a command, as it is. */
 export type PluginDetail = { name: string; says?: string; code?: string };
 /** One that can be installed, or that is newer than the installed one: as it would be then. `news`: what is different, besides what it asks for. */
