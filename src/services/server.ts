@@ -20,13 +20,6 @@ export class NotKnown extends UserError {
 }
 export const saidOf = (models: string[]) => JSON.stringify(models.toSorted().slice(0, 100));
 
-/** Everything that a process has started, and what those have. Some of them can be in groups of their own. */
-function below(pid: number): number[] {
-  const all = Bun.spawnSync(["ps", "-axo", "pid=,ppid="]).stdout.toString().trim().split("\n").map((line) => line.trim().split(/\s+/).map(Number));
-  const found = [pid];
-  for (const one of found) found.push(...all.filter(([, parent]) => parent === one).map(([id]) => id!));
-  return found.slice(1);
-}
 const isThere = (pid: number) => {
   try {
     return process.kill(pid, 0);
@@ -62,7 +55,7 @@ export class Servers {
     this.ours = new Leftovers(this.dir);
   }
 
-  private pidOf = (id: string) => this.ours.running().find((one) => one.id === fileOf(id))?.group;
+  private isOurs = (id: string) => this.running().includes(id);
 
   /** Resolves when the right one answers. `trusted`: what it said when the user said that it is the right one. `starts`: called when it is not there and has to be started. */
   async ready(id: string, preset: Server, line: string[] | undefined, over: AbortSignal, trusted?: string, starts = () => {}): Promise<void> {
@@ -74,6 +67,7 @@ export class Servers {
     this.starting.set(id, work);
     try {
       await work;
+      this.ours.processes(fileOf(id));
     } finally {
       if (this.starting.get(id) === work) this.starting.delete(id);
     }
@@ -82,7 +76,7 @@ export class Servers {
     // One that is just ending can still answer.
     await this.stopping.get(id);
     let models = await modelsAt(preset);
-    if (!models && this.pidOf(id) !== undefined) {
+    if (!models && this.isOurs(id)) {
       // Ours, and too busy to say anything. Without anybody at the address it is stuck, or from before a crash, and is started anew.
       if (await isTaken(preset.url)) return;
       await this.stop(id);
@@ -95,7 +89,7 @@ export class Servers {
     }
     if (models.includes(preset.model)) return;
     // Ours may name a model only once it was used.
-    if (!models.length && this.pidOf(id) !== undefined) return;
+    if (!models.length && this.isOurs(id)) return;
     if (trusted !== saidOf(models)) throw new NotKnown(preset.name, preset, saidOf(models));
   }
 
@@ -114,6 +108,8 @@ export class Servers {
         if (over.aborted) throw new UserError("Stopped.");
         if (gone) throw new UserError(`${preset.name} did not start. ${lastOf(join(dir, "output.txt"))}`.trim());
         const models = await modelsAt(preset, undefined, 1000);
+        // Each time, because what it starts can outlive it from the first moment on.
+        this.ours.processes(fileOf(id));
         // The answer is only worth something from one that is still there: another program can have been faster.
         if (models && !gone) return models;
       }
@@ -127,7 +123,8 @@ export class Servers {
   /** Nothing needs it for now. */
   rest(id: string, preset: Pick<Server, "stop">): void {
     clearTimeout(this.timers.get(id));
-    if (preset.stop === "never" || this.pidOf(id) === undefined) return;
+    // It may have started more for the work that is just done.
+    if (!this.ours.processes(fileOf(id)).length || preset.stop === "never") return;
     const timer = setTimeout(() => void this.stop(id).catch((error) => console.error("service", error)), this.times.idle * 1000);
     timer.unref();
     this.timers.set(id, timer);
@@ -141,14 +138,14 @@ export class Servers {
   }
   private async end(id: string): Promise<void> {
     clearTimeout(this.timers.get(id));
-    const pid = this.pidOf(id);
-    if (pid !== undefined) {
-      const all = [...below(pid), pid];
-      send(pid, "SIGTERM");
-      for (let at = 0; at < this.times.end * 10 && isThere(pid); at++) await Bun.sleep(100);
-      for (const one of all) if (isThere(one)) send(one, "SIGKILL");
-      this.ours.end(fileOf(id));
-    }
+    const pids = this.ours.processes(fileOf(id)).map(({ pid }) => pid);
+    // Without the one that started them, all of them have to be asked.
+    const first = this.ours.running().find((one) => one.id === fileOf(id))?.group;
+    const asked = first !== undefined && pids.includes(first) ? [first] : pids;
+    for (const pid of asked) send(pid, "SIGTERM");
+    for (let at = 0; at < this.times.end * 10 && asked.some(isThere); at++) await Bun.sleep(100);
+    // Looked up again, because a number can belong to somebody else by now.
+    if (pids.length) for (const { pid } of this.ours.processes(fileOf(id))) send(pid, "SIGKILL");
     this.ours.release(fileOf(id));
   }
   /** Resolves when those that are just ending are gone, with everything that they started. */
