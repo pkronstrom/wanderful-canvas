@@ -2,7 +2,10 @@ import type { Provider } from "@earendil-works/pi-ai";
 import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
 import { googleProvider } from "@earendil-works/pi-ai/providers/google";
 import { groqProvider } from "@earendil-works/pi-ai/providers/groq";
+import { kimiCodingProvider } from "@earendil-works/pi-ai/providers/kimi-coding";
+import { minimaxProvider } from "@earendil-works/pi-ai/providers/minimax";
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
+import { opencodeGoProvider } from "@earendil-works/pi-ai/providers/opencode-go";
 import { openrouterProvider } from "@earendil-works/pi-ai/providers/openrouter";
 import { xaiProvider } from "@earendil-works/pi-ai/providers/xai";
 
@@ -34,6 +37,21 @@ export type SignInProvider = {
 };
 
 const bearer = (key: string) => ({ authorization: `Bearer ${key}` });
+
+/**
+ * Says who asks, where a monthly plan is open to other apps on that condition. Never the name of another app. OpenCode also wants to know
+ * which conversation a request belongs to. The engine says it for conversations, and for a summary or a check this is one of its own.
+ */
+function openly(provider: Provider, address?: string): Provider {
+  const models = provider.getModels().map((model) => ({ ...model, headers: { ...model.headers, "User-Agent": "wanderful/0" }, ...(address && { baseUrl: address }) }));
+  const own = crypto.randomUUID();
+  return {
+    ...provider,
+    getModels: () => models,
+    stream: (model, context, options) => provider.stream(model, context, { ...options, sessionId: options?.sessionId ?? own } as typeof options),
+    streamSimple: (model, context, options) => provider.streamSimple(model, context, { ...options, sessionId: options?.sessionId ?? own }),
+  };
+}
 
 /** Everyone the user can sign in with, apart from local servers. A new one is one entry here. */
 export const PROVIDERS: SignInProvider[] = [
@@ -80,6 +98,30 @@ export const PROVIDERS: SignInProvider[] = [
     keyPage: "https://console.x.ai",
     check: { address: "https://api.x.ai/v1/api-key", headers: bearer },
     families: /^(?<family>grok)-(?<version>\d+(?:\.\d+)?)$/, first: /^grok-/,
+  },
+  // Monthly plans, with the key that the plan gives for other apps. Read on 2026-12-24: opencode.ai/docs/go, kimi.com/code/docs/en and
+  // platform.minimax.io/docs/m-plan. Not here, because their rules forbid it or they only know their own apps: the plans of Claude, Grok,
+  // Copilot, Google AI Ultra, Meta and Z.ai.
+  {
+    id: "opencode-go", name: "OpenCode Go", make: () => openly(opencodeGoProvider()),
+    keyPage: "https://opencode.ai/console",
+    note: "A monthly plan with open models of many companies. It is made for agents that work on code.",
+    check: { address: "https://opencode.ai/inference/go/v1/usage", headers: bearer },
+    families: /^(?<family>kimi-k3\.1-pro|glm-5\.4|glm-5\.3-flash|qwen4-max|minimax-m4|mimo-v2\.6-pro)$/, first: /^kimi-/, small: /-flash$/,
+  },
+  {
+    id: "kimi-coding", name: "Kimi Code", make: () => openly(kimiCodingProvider(), "https://api.kimi.ai/coding/v1"),
+    keyPage: "https://www.kimi.ai/code/console",
+    note: "A monthly plan, for your own use while you are there. With a plan from outside China.",
+    check: { address: "https://api.kimi.ai/coding/v1/models", headers: bearer },
+    families: /^(?<family>k)(?<version>\d+(?:\.\d+)?)(?:-pro)?$/, first: /^k/,
+  },
+  {
+    id: "minimax", name: "MiniMax", make: () => openly(minimaxProvider()),
+    keyPage: "https://platform.minimax.io/console/plan",
+    note: "With the key of a monthly plan, or one that is paid by use.",
+    check: { address: "https://api.minimax.io/v1/models", headers: bearer },
+    families: /^(?<family>MiniMax-M\d+|MiniMax-M[\d.]+-Flash)$/, first: /^MiniMax-M4$/, small: /-Flash$/,
   },
 ];
 export const providerOf = (id: string) => PROVIDERS.find((one) => one.id === id);

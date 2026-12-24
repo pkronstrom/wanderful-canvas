@@ -33,7 +33,8 @@ This builds the page, starts Wanderful on `127.0.0.1:4747`, or on another port i
 Settings, Providers:
 
 - sign in with ChatGPT or OpenRouter,
-- paste an API key for OpenAI, Claude, OpenRouter, Groq, Google Gemini or xAI, or
+- paste an API key for OpenAI, Claude, OpenRouter, Groq, Google Gemini or xAI,
+- paste the key of a monthly plan that is open to other apps: OpenCode Go, Kimi Code or MiniMax, or
 - give the address of a model server on your computer or your own network.
 
 `bun run build` makes one program, `dist/wanderful`. `dist/wanderful ~/some/folder` opens that folder, and `--help` shows the rest.
