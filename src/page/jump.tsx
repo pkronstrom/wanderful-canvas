@@ -3,7 +3,7 @@ import type { MapState } from "../shared.ts";
 import { type Found, findBoxes } from "./find.ts";
 import { Icon } from "./parts.tsx";
 
-const ICON: Record<Found["kind"], Parameters<typeof Icon>[0]["name"]> = { chat: "chat", note: "note", link: "link", image: "image", file: "file" };
+const ICON: Record<Found["kind"], Parameters<typeof Icon>[0]["name"]> = { chat: "chat", note: "note", link: "link", image: "image", file: "file", ref: "ref" };
 
 /** Type a few words, and Enter goes to the box. Finds conversations, notes and files on every canvas of the project. */
 export function Jump({ state, tab, go, close }: { state: MapState; tab: string; go: (id: string) => void; close: () => void }) {

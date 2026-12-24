@@ -1,7 +1,7 @@
 import type { MapState } from "../shared.ts";
 import { nameOf } from "./model.ts";
 
-export type Found = { id: string; title: string; kind: "chat" | "note" | "link" | "image" | "file"; tab: string; /** Words around what was found, when it is not in the title. */ near?: string };
+export type Found = { id: string; title: string; kind: "chat" | "note" | "link" | "image" | "file" | "ref"; tab: string; /** Words around what was found, when it is not in the title. */ near?: string };
 
 const flat = (text: string) => text.normalize("NFC").replace(/\s+/g, " ").trim();
 const plain = (text: string) => flat(text).toLocaleLowerCase();
@@ -17,7 +17,7 @@ export function findBoxes(state: MapState, words: string, open: string, most = 4
   }
   const all = [
     ...state.conversations.filter((one) => !one.removed && tabs.has(one.tab)).map((one) => ({ id: one.id, title: nameOf(one), kind: "chat" as const, tab: one.tab, text: said.get(one.id) ?? [] })),
-    ...state.items.filter((one) => !one.removed && tabs.has(one.tab)).map((one) => ({ id: one.id, title: one.title.replace(/\.(svg|html?)$/i, "") || "Empty note", kind: one.kind, tab: one.tab, text: [one.text] })),
+    ...state.items.filter((one) => !one.removed && tabs.has(one.tab)).map((one) => ({ id: one.id, title: one.title.replace(/\.(svg|html?)$/i, "") || "Empty note", kind: one.kind, tab: one.tab, text: one.kind === "ref" ? [] : [one.text] })),
   ];
   const wanted = plain(words).split(" ").filter(Boolean);
   return all

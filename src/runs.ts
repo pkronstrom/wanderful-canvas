@@ -25,7 +25,9 @@ import { compose, Files, fit, formsOf, give, giveLines, giveName, type Given, im
 import { lockedSays, withLock } from "./lock.ts";
 import { type UserAnswer, MAX_DATA, type ConversationInfo, type Exchange, type FileRef, type Frame, type Item, type LiveEvent, type MapState, type Mark, type Mode, type ModelRef, type NewItem, type NodeLayout, type Place, type ProjectInfo, type RunningCommand, type SeenItem, type Helpers, type Tab, type SkillsState, type Hearing, isSound } from "./shared.ts";
 import { amountOf } from "./amount.ts";
-import { type Canvas, type Doc, type How, open as openBox, overview, search, type Seen } from "./overview.ts";
+import { type Canvas, type Doc, followed, type How, open as openBox, originalOf, overview, search, type Seen, titleNow } from "./overview.ts";
+import { targetOf, targetText } from "./ref-link.ts";
+import { canvasForms, fromPlace, giveLost, refForms } from "./refs.ts";
 import { printOf, type Range, rangesOf, seenOf, together } from "./reading.ts";
 import { type Hears, hearsWith, Texts } from "./fetch-text.ts";
 import { sectionsOf } from "./sections.ts";
@@ -37,7 +39,7 @@ import { type LinkFound, readLink } from "./readable.ts";
 import { pinsFor, pinText } from "./pins.ts";
 import type { Source } from "./services/jobs.ts";
 import { joined, saidIn } from "./services/text.ts";
-import { dueOf, newsOf, pathOf } from "./path.ts";
+import { dueOf, lasts, newsOf, pathOf } from "./path.ts";
 import { Skills } from "./skills.ts";
 import { type ConversationRow, type ExchangeRow, ProjectDb } from "./store/project-db.ts";
 import { addAllowed } from "./tools/allowed.ts";
@@ -68,6 +70,11 @@ const toExchange = (row: ExchangeRow): Exchange => ({
   seen: row.seen,
 });
 
+/** What was read of a conversation, up to where it does not change any more. */
+const said = (doc: Doc, ranges: readonly Range[]): [Doc & { length: number }, Range[]] => {
+  const text = doc.text.slice(0, doc.stable);
+  return [{ ...doc, version: printOf(text), text, length: doc.stable }, ranges.flatMap(([from, to]): Range[] => (from < doc.stable ? [[from, Math.min(to, doc.stable)]] : []))];
+};
 const MAX_QUOTE = 4000;
 const GIT = "git";
 const OUTSIDE = "outside";
@@ -178,7 +185,7 @@ export class Project {
           },
           autos: new Map(),
           look: (id, what) => project!.look(id, what),
-          texts: { wanted: (id, call, box, more) => project!.texts.wanted(byEngine(id)!.id, call, box, more), now: (started) => project!.texts.now(started) },
+          texts: { wanted: (id, call, box, more) => project!.wantsText(byEngine(id)!.id, call, box, more), now: (started) => project!.texts.now(started) },
           hidden: (id) => project!.hidden(byEngine(id)!.id),
           boxFiles: () => project!.boxes.ownFiles(),
           keptBox: (id, path) => {
@@ -389,7 +396,11 @@ export class Project {
     const wanted = ref.trim().toLowerCase();
     const fits = (one: { id: string; tab: string; private: boolean; removed: boolean; trashed?: boolean }) => one.tab === tab && !one.private && one.removed === removed && !one.trashed && wanted.length >= 4 && one.id.toLowerCase().startsWith(wanted);
     const found = [
-      ...[...this.items.values()].filter(fits).map((item) => ({ id: item.id, title: item.title, item })),
+      ...[...this.items.values()].filter(fits).map((one) => {
+        // The name that is stored can be that of something hidden.
+        const item = one.kind === "ref" ? { ...one, title: titleNow(one, originalOf(this.canvas(), one)) } : one;
+        return { id: item.id, title: item.title, item };
+      }),
       ...[...this.conversations.values()].filter((row) => fits({ ...row, private: !!row.private, trashed: !!row.trashed })).map((row) => ({ id: row.id, title: row.name || "New conversation" })),
     ];
     if (found.length !== 1) throw new UserError(found.length ? `Several boxes start with ${ref}. Give more of the id.` : `There is no ${ref} ${removed ? "in the bin of this canvas" : "on the canvas"}.`);
@@ -445,6 +456,7 @@ export class Project {
         if (working) throw new UserError("An agent is still working there. Stop it first.");
       }
       await this.setTabs(this.tabs.map((one) => (one.id === id ? { ...one, removed } : one)));
+      await this.shownAnew([...this.conversations.values(), ...this.items.values()].flatMap((one) => (one.tab === id ? [one.id] : [])));
     });
   }
   /** Those that are not named keep their order, at the end. */
@@ -461,7 +473,7 @@ export class Project {
    * Starts a conversation with its first question: from the end of an exchange, or with no history. The page makes both
    * ids, so sending the same one twice is harmless.
    */
-  async branch(b: { id: string; from?: string; quote?: string; questionId: string; question: string; items?: string[]; named?: string[]; model?: ModelRef; tab?: string }, defaultModel?: ModelRef): Promise<void> {
+  async branch(b: { id: string; from?: string; quote?: string; questionId: string; question: string; items?: string[]; named?: string[]; model?: ModelRef; tab?: string; /** A branch goes on `tab` too, and not beside its parent. */ here?: boolean }, defaultModel?: ModelRef): Promise<void> {
     if (!b.question.trim()) throw new UserError("Write a question first.");
     // Before anything is made: a box may be removed while its text is on the way.
     await this.textsOf(b.items?.filter((one) => !b.named?.includes(one)));
@@ -483,14 +495,15 @@ export class Project {
       const quote = b.quote?.trim().slice(0, MAX_QUOTE) || undefined;
       const model = b.model ?? parent.model;
       await this.gather(b.items, model, undefined, [], b.named);
-      return this.add(b.id, model, { exchange, quote }, parent.tab);
+      // It has all of the history of a private one, so it is private too.
+      return this.add(b.id, model, { exchange, quote }, b.here ? this.tab(b.tab) : parent.tab, b.here && parent.private);
     });
     await this.ask(b.id, b.questionId, b.question, b.items, b.named);
   }
 
   /**
    * Asks a question again with other words, in its place. The conversation goes back to just before it. What was
-   * answered from there on moves to a conversation of its own: out of sight, unless something visible branched from it.
+   * answered from there on moves to a conversation of its own: out of sight, unless something visible branched from it or points to an answer in it.
    * Files that an agent changed stay changed. Sending the same one twice is harmless.
    */
   async rewind(exchangeId: string, b: { questionId: string; question: string; items?: string[]; named?: string[] }): Promise<{ earlier?: string; removed?: boolean }> {
@@ -519,7 +532,10 @@ export class Project {
         made = { id: await this.engine.create(row.model, text), instructionsHash: hash };
       }
       const moved = new Set(go.map((item) => item.id));
-      const branched = [...this.conversations.values()].some((one) => !one.removed && one.from && moved.has(one.from.exchange));
+      const branched = [...this.conversations.values()].some((one) => !one.removed && one.from && moved.has(one.from.exchange)) || [...this.items.values()].some((one) => {
+        const to = one.kind === "ref" && !one.removed ? targetOf(one.text) : undefined;
+        return !!to && "box" in to && to.answer !== undefined && moved.has(to.answer);
+      });
       const old: ConversationRow = { ...row, id: crypto.randomUUID(), name: shortName(first.question), from: before ? { exchange: before.id } : row.from, mode: "ask", unread: false, pinned: false, removed: !branched };
       // One that was named after its first question gets its name from the new one.
       const name = !stay.length && row.name === shortName(first.question) ? "" : row.name;
@@ -532,12 +548,13 @@ export class Project {
       this.exchanges.set(old.id, go);
       this.conversations = new Map([...this.conversations].flatMap(([id, one]) => (id === row.id ? [[id, one], [old.id, old]] : [[id, one]]) as [string, ConversationRow][]));
       this.tell({ type: "snapshot", ...this.snapshot() });
+      this.isNew(row.id);
       await this.takeNow(row.id, b.questionId, b.question, b.items, b.named);
       return { earlier: old.id, removed: old.removed };
     });
   }
 
-  private async add(id: string, wanted: ModelRef | undefined, from: { exchange: ExchangeRow; quote?: string } | undefined, tab: string): Promise<string> {
+  private async add(id: string, wanted: ModelRef | undefined, from: { exchange: ExchangeRow; quote?: string } | undefined, tab: string, isPrivate = false): Promise<string> {
     const model = wanted && this.engine.complete(wanted);
     let made: { id: number; instructionsHash: string };
     if (from) {
@@ -559,7 +576,7 @@ export class Project {
       mode: "ask",
       unread: false,
       removed: false,
-      private: false, pinned: false,
+      private: isPrivate, pinned: false,
     };
     await this.db.addConversation(row, this.info.path, this.person);
     this.conversations.set(row.id, row);
@@ -585,13 +602,13 @@ export class Project {
     this.tellInfo(row);
   }
 
-  /** These, and everything that branched from them, as far as `counts` says so. */
+  /** These, and everything that branched from them on the same canvas, as far as `counts` says so. One on another canvas has all of its history itself. */
   private withBranches(ids: string[], counts: (row: ConversationRow) => boolean): Set<string> {
     const all = new Set(ids);
     // Oldest first, so a branch is always reached after its parent.
     for (const row of this.conversations.values()) {
       const parent = row.from && this.find(row.from.exchange)?.conversationId;
-      if (counts(row) && parent && all.has(parent)) all.add(row.id);
+      if (counts(row) && parent && all.has(parent) && this.conversations.get(parent)!.tab === row.tab) all.add(row.id);
     }
     return all;
   }
@@ -615,7 +632,7 @@ export class Project {
     if ([...ids].some((id) => this.conversations.get(id)!.private)) throw new UserError("Conversations that the user hid from agents belong to this. Only the user can do this, in Wanderful.");
   }
 
-  /** Brings conversations back, with whatever they branched from. */
+  /** Brings conversations back, with whatever they branched from on the same canvas. */
   async restore(ids: string[], outside = false): Promise<void> {
     await this.inLine(async () => {
       const back = new Set<string>();
@@ -623,7 +640,8 @@ export class Project {
         for (let row = this.conversations.get(id); row; ) {
           if (row.removed) back.add(row.id);
           const parent: string | undefined = row.from && this.find(row.from.exchange)?.conversationId;
-          row = parent === undefined ? undefined : this.conversations.get(parent);
+          const next: ConversationRow | undefined = parent === undefined ? undefined : this.conversations.get(parent);
+          row = next?.tab === row.tab ? next : undefined;
         }
       if (outside) this.noneHidden(back);
       await this.setRemoved([...back], false);
@@ -654,6 +672,7 @@ export class Project {
       row.trashed = undefined;
       this.tellInfo(row);
     }
+    await this.shownAnew(ids);
   }
 
   /** Writes what a collapsed conversation says, when the user wants that and it is not there yet. Without one, its last answer shows. */
@@ -836,6 +855,8 @@ export class Project {
         if (!address || !/^https?:$/.test(address.protocol) || text.length > 4000) throw new UserError("This is not a web address.");
         text = address.href;
         gives = "name";
+      } else if (kind === "ref") {
+        text = this.pointed(text);
       } else {
         // A picture that can be drawn on is told apart by this word.
         text = kind === "image" && text === "sketch" && wanted.small ? text : "";
@@ -857,8 +878,9 @@ export class Project {
           if (words !== undefined && isHtml(wanted.name)) text = pageWidth(words);
         }
       }
-      if (wanted.attach) this.get(wanted.attach);
-      const item: Item = { id, tab, kind, title: titleOf(kind, text, fileName ? undefined : wanted.name), text, file, small, version: 1, gives, attached: wanted.attach ? [wanted.attach] : [], removed: false, private: false, pinned: wanted.pin === true, ...more };
+      if (wanted.attach) this.mayAttach({ kind, text }, wanted.attach);
+      const title = kind === "ref" ? titleNow({ title: "" }, originalOf(this.canvas(undefined, false, true), { text })).slice(0, 120) : titleOf(kind, text, fileName ? undefined : wanted.name);
+      const item: Item = { id, tab, kind, title, text, file, small, version: 1, gives, attached: wanted.attach ? [wanted.attach] : [], removed: false, private: false, pinned: wanted.pin === true, ...more };
       await this.db.addItem(item, this.person);
       try {
         await this.boxes.add(item, { name: fileName });
@@ -873,6 +895,70 @@ export class Project {
     // Only when the user chose it, a page behind one is read by itself too.
     const item = this.items.get(wanted.id);
     if (item?.version === 1 && !item.removed && (!more.madeBy || (item.kind === "link" && Project.previewed(item.text)?.agents))) this.readItem(wanted.id, true);
+  }
+
+  /** What a new reference points to, as its text. One to another reference points to the same as that one. */
+  private pointed(text: string): string {
+    const to = targetOf(text);
+    if (!to) throw new UserError("This is not a reference.");
+    const there = (tab: string) => this.tabs.some((one) => one.id === tab && !one.removed);
+    const gone = new UserError("What this points to is not here any more.");
+    if ("canvas" in to) {
+      if (!there(to.canvas)) throw gone;
+      return targetText(to);
+    }
+    const item = to.answer === undefined ? this.items.get(to.box) : undefined;
+    if (item?.kind === "ref" && !item.removed) return this.pointed(item.text);
+    const exchange = to.answer === undefined ? undefined : this.find(to.answer);
+    if (exchange && (!exchange.closed || exchange.lastEntry === undefined)) throw new UserError("Wait until this answer has ended.");
+    const found = item ?? this.conversations.get(to.answer === undefined ? to.box : (exchange?.conversationId ?? ""));
+    if (!found || found.removed || !there(found.tab)) throw gone;
+    return targetText({ ...to, box: found.id });
+  }
+  /** Fails when a box cannot go with the questions of a conversation. */
+  private mayAttach({ kind, text }: Pick<Item, "kind" | "text">, conversationId: string): void {
+    this.get(conversationId);
+    // It would send itself again after each of its answers.
+    if (kind === "ref" && text === targetText({ box: conversationId })) throw new UserError("This is a reference to this same conversation.");
+  }
+
+  /** Boxes and conversations with something new since the last `renew`. */
+  private outdated = new Set<string>();
+  /** A box has a new version, or a conversation a new answer. */
+  private isNew(id: string): void {
+    const text = targetText({ box: id });
+    if (![...this.items.values()].some((one) => one.kind === "ref" && one.text === text)) return;
+    this.outdated.add(id);
+    void this.inLine(() => this.renew()).catch((error) => {
+      if (!this.closing) console.error("references", error);
+    });
+  }
+  /** References to them get a new version, so that what is there now goes with the next question. One that nobody was given yet has it anyway. */
+  private async renew(): Promise<void> {
+    if (!this.outdated.size) return;
+    const changed = new Set(this.outdated);
+    this.outdated.clear();
+    for (const item of [...this.items.values()]) {
+      const to = item.kind === "ref" ? targetOf(item.text) : undefined;
+      if (!to || !("box" in to)) continue;
+      // An answer never changes, but it can be hidden or removed.
+      if (!changed.has(to.answer === undefined ? to.box : to.answer) || !this.wasGiven(item)) continue;
+      const next = { ...item, version: item.version + 1 };
+      await this.db.setItem(next);
+      this.setItem(next);
+    }
+  }
+  /** Whether an agent knows a box as it is now. */
+  private wasGiven = ({ id, version }: Item) => [...this.exchanges.values()].flat().some((exchange) => [...exchange.used, ...(exchange.seen ?? []), ...(exchange.told ?? [])].some((one) => one.id === id && one.version === version));
+  /** The same, also when it knows it by a reference. */
+  private isKnown = (item: Item) => this.wasGiven(item) || [...this.items.values()].some((one) => one.kind === "ref" && one.text === targetText({ box: item.id }) && this.wasGiven(one));
+  /** What was hidden, removed or brought back is something else for who has a reference to it. */
+  private async shownAnew(ids: Iterable<string>): Promise<void> {
+    for (const id of ids) {
+      this.outdated.add(id);
+      for (const one of this.exchanges.get(id) ?? []) this.outdated.add(one.id);
+    }
+    await this.renew();
   }
 
   /** The text of a file or of what a link leads to, when there is any. */
@@ -897,7 +983,11 @@ export class Project {
   /** What the page says about them. Kept apart, so that another change to the box cannot bring an older one back. */
   private readState = new Map<string, NonNullable<Item["reading"]>>();
   private async textsOf(items: readonly string[] = []): Promise<void> {
-    const texts = items.flatMap((one) => this.readings.get(one) ?? []);
+    const texts = items.flatMap((one) => {
+      const item = this.items.get(one);
+      const to = item?.kind === "ref" ? targetOf(item.text) : undefined;
+      return this.readings.get(to && "box" in to ? to.box : one) ?? [];
+    });
     if (texts.length) await Promise.race([Promise.all(texts), Bun.sleep(20_000)]);
   }
   /** Gets the text of a link or a PDF. Takes a while, and nothing else waits for it. `added`: by itself, for a new box. */
@@ -988,6 +1078,8 @@ export class Project {
     return { hash: this.files.add(words), mime: "text/markdown", size: words.length, chars: text.length };
   }
 
+  /** The text of what a reference leads to is asked for as that of the box itself. */
+  private wantsText = (me: string, call: string, box: string, more: boolean) => this.texts.wanted(me, call, followed(this.canvas(me), box), more);
   /** Texts that agents ask for. */
   private texts!: Texts;
   private textsWith = (hears: Hears) => new Texts({
@@ -1089,8 +1181,7 @@ export class Project {
       const text = wanted.replaceAll("\r\n", "\n");
       if (item.kind !== "note") throw new UserError("Only notes can be edited.");
       if (text === item.text && !item.problem) return { stamp: item.stamp };
-      const known = [...this.exchanges.values()].flat().some((exchange) => [...exchange.used, ...(exchange.seen ?? []), ...(exchange.told ?? [])].some((one) => one.id === id && one.version === item.version));
-      await this.write(item, text, stamp, keep || known || this.boxes.wroteElsewhere(item));
+      await this.write(item, text, stamp, keep || this.isKnown(item) || this.boxes.wroteElsewhere(item));
       return { stamp: this.items.get(id)!.stamp };
     });
   }
@@ -1104,7 +1195,7 @@ export class Project {
       if (!bytes || !picture) throw new UserError("This sketch did not arrive. Draw something to try again.");
       if (!textOf(bytes)?.startsWith("<svg ") || imageType(picture) !== "image/png" || picture.length > MAX_IMAGE) throw new UserError("This sketch cannot be saved.");
       const given = [...this.exchanges.values()].flat().flatMap((exchange) => exchange.used);
-      const known = given.some((one) => one.id === id && one.version === item.version);
+      const known = this.isKnown(item);
       const next: Item = { ...item, file: { hash, mime: "image/svg+xml", size: bytes.length }, small: { hash: small, mime: "image/png", size: picture.length }, gives: "all", version: item.version + (known ? 1 : 0) };
       await this.boxes.redraw(next, bytes, based);
       // Nobody was given what was there before, and it would be one more copy for every pause of the pen.
@@ -1126,7 +1217,7 @@ export class Project {
       const old = item.file!.hash;
       if (hash === old) return { hash };
       const all = [...this.exchanges.values()].flat();
-      const known = all.some((exchange) => [...exchange.used, ...(exchange.seen ?? []), ...(exchange.told ?? [])].some((one) => one.id === id && one.version === item.version));
+      const known = this.isKnown(item);
       const used = (one: string) => [...this.items.values()].some((item) => item.file?.hash === one || item.small?.hash === one || item.card?.picture?.hash === one) || all.some((exchange) => exchange.used.some(({ image }) => image?.hash === one));
       try {
         await this.boxes.redraw({ ...item, file: { ...item.file!, hash, size: bytes.length, chars: words.length }, gives: words.length > MAX_SENT ? "part" : "all", version: item.version + (known ? 1 : 0) }, bytes, based, "file");
@@ -1276,6 +1367,7 @@ export class Project {
         await this.db.setItemRemoved(id, false);
       }
       this.setItem({ ...this.boxes.described(this.items.get(id)!), removed });
+      await this.shownAnew([id]);
     });
   }
 
@@ -1297,9 +1389,14 @@ export class Project {
       if (!row && !item) throw new UserError("This is not here.");
       const seen = change((item ?? row)!);
       await this.db.setShown(id, seen);
-      if (item) return this.setItem({ ...item, ...seen, suggested: false });
-      Object.assign(row!, seen);
-      this.tellInfo(row!);
+      const before = (item ?? row)!.private;
+      if (item) this.setItem({ ...item, ...seen, suggested: false });
+      else {
+        Object.assign(row!, seen);
+        this.tellInfo(row!);
+      }
+      // Nothing is to be told of what is hidden now.
+      if (before && !seen.private) await this.shownAnew([id]);
     });
   }
 
@@ -1311,21 +1408,21 @@ export class Project {
   }
 
   /** The canvas as the agent of one conversation may see it, or as everybody may. */
-  /** What an agent can see: every canvas of the project. `all`: also those that were removed. */
-  private canvas(me?: string, all = false): Canvas {
+  /** What an agent can see: every canvas of the project. `all`: also those that were removed. `own`: with what is hidden, for the user. */
+  private canvas(me?: string, all = false, own = false): Canvas {
     const there = new Set(this.tabs.filter((one) => all || !one.removed).map((one) => one.id));
     const conversations = [...this.conversations.values()].filter((row) => !row.removed && there.has(row.tab));
     const items = [...this.items.values()].filter((item) => !item.removed && there.has(item.tab));
-    const seen = conversations.filter((row) => !row.private || row.id === me);
+    const seen = conversations.filter((row) => own || !row.private || row.id === me);
     // A private one that this conversation was given as it is now can be read on: long ones are sent only in part.
     const given = new Set((me === undefined ? [] : pathOf(me, [...this.conversations.values()], [...this.exchanges.values()].flat().map(toExchange))).flatMap((one) => one.used?.filter((it) => !it.named).map(({ id, version }) => `${id} ${version}`) ?? []));
-    const open = items.filter((item) => !item.private || (me !== undefined && this.makerOf(item) === me) || given.has(`${item.id} ${item.version}`));
+    const open = items.filter((item) => own || !item.private || (me !== undefined && this.makerOf(item) === me) || given.has(`${item.id} ${item.version}`));
     const hidden = new Map<string, number>();
     for (const one of [...conversations.filter((row) => !seen.includes(row)), ...items.filter((item) => !open.includes(item))]) hidden.set(one.tab, (hidden.get(one.tab) ?? 0) + 1);
-    return {
+    const canvas: Canvas = {
       name: this.info.name,
       tabs: this.tabs.filter((one) => there.has(one.id)).map(({ id, name }) => ({ id, name })),
-      conversations: seen.map(({ id, tab, name, from }) => ({ id, tab, name, from })),
+      conversations: seen.map(({ id, tab, name, from, summary }) => ({ id, tab, name, from, summary: summary && summary.upTo === this.exchanges.get(id)!.at(-1)?.id ? summary.text : undefined })),
       exchanges: seen.flatMap((row) => this.exchanges.get(row.id)!.map(toExchange)),
       items: open,
       private: hidden,
@@ -1335,7 +1432,16 @@ export class Project {
       },
       pathOf: (item) => this.pathFor(item),
       asks: true,
+      hides: (to) => {
+        if (!("box" in to)) return false;
+        const id = to.answer === undefined ? to.box : (this.find(to.answer)?.conversationId ?? to.box);
+        const one = this.conversations.get(id) ?? this.items.get(id);
+        return !!one?.private && !seen.includes(one as ConversationRow) && !open.includes(one as Item);
+      },
     };
+    // The name of a reference is that of what it points to, and that can be hidden.
+    canvas.items = open.map((item) => (item.kind === "ref" ? { ...item, title: titleNow(item, originalOf(canvas, item)) } : item));
+    return canvas;
   }
 
   /** What an agent sees when it looks over the canvas. It can only read. */
@@ -1354,10 +1460,7 @@ export class Project {
         if (doc.kind !== "conversation" && had && had.version !== doc.version && (had.all || had.read?.length || had.end)) seen.text = `[Changed since you read ${had.all ? "it" : "parts of it"}. This is how it is now]\n${seen.text}`;
         const ranges = [...this.hasRead(me, doc), read];
         if (doc.kind !== "conversation") await this.sees(me, doc, ranges);
-        else if (doc.stable) {
-          const text = doc.text.slice(0, doc.stable);
-          await this.sees(me, { ...doc, version: printOf(text), text, length: doc.stable }, ranges.flatMap(([from, to]): Range[] => (from < doc.stable ? [[from, Math.min(to, doc.stable)]] : [])));
-        }
+        else if (doc.stable) await this.sees(me, ...said(doc, ranges));
         return seen;
       });
     const canvas = this.canvas(me);
@@ -1488,6 +1591,7 @@ export class Project {
   async attach(id: string, conversationId: string, attached: boolean): Promise<void> {
     await this.inLine(async () => {
       const item = this.item(id);
+      if (attached) this.mayAttach(item, conversationId);
       this.get(conversationId);
       await this.db.setAttached(id, conversationId, attached, this.person);
       const others = item.attached.filter((one) => one !== conversationId);
@@ -1500,8 +1604,8 @@ export class Project {
     const to = exchange.conversationId;
     for (const { id } of exchange.used) {
       const item = this.items.get(id);
-      // A note stays connected, and goes again by itself while its version was not given.
-      if (!item || item.kind === "note" || item.attached.includes(to) === attached) continue;
+      // One that stays connected goes again by itself while its version was not given.
+      if (!item || lasts(item) || item.attached.includes(to) === attached) continue;
       await this.db.setAttached(id, to, attached, this.person);
       const now = this.items.get(id)!;
       this.setItem({ ...now, attached: attached ? [...now.attached, to] : now.attached.filter((one) => one !== to) });
@@ -1514,6 +1618,7 @@ export class Project {
 
   private setItem(given: Item): void {
     const item = { ...given, reading: this.readState.get(given.id), hearing: this.hearing(given.id), outside: this.outside.get(given.id) };
+    if (this.items.get(item.id)?.version !== item.version) this.isNew(item.id);
     this.items.set(item.id, item);
     this.tell({ type: "item", item });
     this.lookAtTexts(item);
@@ -1536,7 +1641,7 @@ export class Project {
   /** What a question will be sent with. `chosen`: how much of a box goes along, where the user said so (`src/amount.ts`). */
   private async gather(ids: readonly string[] | undefined, model: ModelRef | undefined, conversationId?: string, seen: SeenItem[] = [], chosen: readonly string[] = []): Promise<Given[]> {
     /** `forms`: from the fullest to the shortest. `read`: what the agent has of the text when the fullest goes. */
-    type Plan = { item: Item; forms: Given[]; text?: string; free?: boolean };
+    type Plan = { item: Item; forms: Given[]; text?: string; free?: boolean; /** What it has read of a conversation then. */ talk?: { doc: Doc; range: Range } };
     const plans: Plan[] = [];
     const items = [...new Set(ids)].map((id) => this.item(id));
     const whole = (id: string) => amountOf(chosen, id) === "all";
@@ -1545,8 +1650,30 @@ export class Project {
       ? items.map(({ id }) => ({ id, changed: false }))
       : dueOf(items, conversationId, [...this.conversations.values()], this.remembered(conversationId), whole);
     if (conversationId !== undefined) due.push(...newsOf([...this.items.values()], conversationId, [...this.conversations.values()], this.remembered(conversationId)).filter(({ id }) => !items.some((item) => item.id === id) && !this.everSaw(conversationId, this.items.get(id)!)));
+    const canvas = items.some((one) => one.kind === "ref") ? this.canvas(conversationId) : undefined;
     for (const { id, changed } of due) {
       const item = this.item(id);
+      if (canvas && item.kind === "ref") {
+        const original = originalOf(canvas, item);
+        const { version } = item;
+        const title = titleNow(item, original);
+        if (original.kind === "private" || original.kind === "gone") plans.push({ item, forms: [giveLost(canvas, item, original)], free: true });
+        else if (amountOf(chosen, id) === "name") plans.push({ item, forms: [giveName({ ...item, title }, changed)], free: true });
+        else if (original.kind === "canvas") {
+          const { forms, all } = canvasForms(canvas, item, original);
+          plans.push({ item, forms: whole(id) ? [all] : forms, free: whole(id) });
+        } else if (original.kind === "conversation") {
+          const { forms, all, doc, range } = refForms(canvas, item, original, changed);
+          plans.push({ item, forms: whole(id) ? [all] : forms, free: whole(id), talk: { doc, range } });
+        } else {
+          const { item: there } = original;
+          const text = there.kind === "note" ? there.text : await this.wordsOf(there);
+          const about = { changed, path: this.pathFor(there) };
+          const forms = text === undefined ? [give(there)] : whole(id) ? [{ ...give(there, text, about), whole: true }] : formsOf(there, text, about);
+          plans.push({ item: there, text, forms: forms.map((one): Given => ({ ...one, id, kind: "ref", title, version, sent: fromPlace(canvas, there) + one.sent })), free: text === undefined || whole(id) });
+        }
+        continue;
+      }
       if (amountOf(chosen, id) === "name") {
         plans.push({ item, forms: [giveName(item, changed)], free: true });
         continue;
@@ -1578,6 +1705,11 @@ export class Project {
         const { item, text } = plan;
         const to = one.whole ? Math.min(text.length, MAX_SENT) : text.length;
         seen.push(this.seenAs(conversationId, { ...item, text }, [[0, to], ...(conversationId === undefined ? [] : this.hasOf(conversationId, item.id, item.version))]));
+      }
+      if (plan.talk?.doc.stable && !one.named && !one.card) {
+        const { doc, range: [from, to] } = plan.talk;
+        const [of, ranges] = said(doc, [[from, Math.min(to, from + MAX_SENT)]]);
+        if (ranges.length) seen.push({ ...this.seenAs(conversationId, of, ranges), length: of.length });
       }
       return one;
     });
@@ -1613,10 +1745,14 @@ export class Project {
     if (!question.trim()) throw new UserError("Write a question first.");
     if (!row.model) throw new UserError("Sign in and pick a model first.");
     await this.boxes.check(true);
+    await this.renew();
     const seen: SeenItem[] = [];
     await this.lookForCut(row.id);
     const used = await this.gather(items, row.model, row.id, seen, named);
-    const told = pinsFor(row.id, [...this.items.values()].filter((one) => one.tab === row.tab), [...this.conversations.values()].filter((one) => one.tab === row.tab), this.remembered(row.id), new Set(used.filter((one) => !one.named).map((one) => one.id)));
+    const canvas = this.canvas(row.id);
+    // Of a reference it is told what it may know: not the name of something hidden.
+    const pinnable = [...this.items.values()].filter((one) => one.tab === row.tab).flatMap((one) => (one.kind !== "ref" || !one.pinned || one.removed ? [one] : canvas.items.filter((it) => it.id === one.id && originalOf(canvas, it).kind !== "private")));
+    const told = pinsFor(row.id, pinnable, [...this.conversations.values()].filter((one) => one.tab === row.tab), this.remembered(row.id), new Set(used.filter((one) => !one.named).map((one) => one.id)));
     const list = this.exchanges.get(conversationId)!;
     const last = list.at(-1);
     for (const failed of list.filter((item) => !item.closed && item.state === "failed")) {
@@ -1644,18 +1780,19 @@ export class Project {
       seen: seen.length ? seen : undefined,
     };
     const runId = crypto.randomUUID();
-    await this.db.addExchange(exchange, runId, this.person, new Set(items));
+    await this.db.addExchange(exchange, runId, this.person, new Set(items), (id) => lasts(this.items.get(id)!));
     list.push(exchange);
-    for (const { id } of used.filter((one) => one.kind !== "note" || items?.includes(one.id))) {
+    for (const { id } of used) {
       const item = this.items.get(id)!;
+      if (lasts(item) && !items?.includes(id)) continue;
       const others = item.attached.filter((one) => one !== conversationId);
-      const attached = item.kind === "note" ? [...others, conversationId] : others;
+      const attached = lasts(item) ? [...others, conversationId] : others;
       if (attached.length !== item.attached.length) this.setItem({ ...item, attached });
     }
-    // A note the agent already has as it is now is connected all the same, for when it changes.
+    // One that the agent already has as it is now is connected all the same, for when it changes.
     for (const id of new Set(items)) {
       const item = this.items.get(id)!;
-      if (item.kind !== "note" || item.attached.includes(conversationId)) continue;
+      if (!lasts(item) || item.attached.includes(conversationId)) continue;
       await this.db.setAttached(id, conversationId, true, this.person);
       this.setItem({ ...item, attached: [...item.attached, conversationId] });
     }
@@ -1719,6 +1856,7 @@ export class Project {
           await this.turn.end(conversation.engineId);
           // It never reached the agent, so what was attached still goes with the next question.
           if (exchange.firstEntry === undefined) await this.setAttachedAll(exchange, true);
+          if (exchange.closed) this.isNew(conversation.id);
           conversation.unread = true;
           this.tell({ type: "exchange", exchange: toExchange(exchange) });
           this.tellInfo(conversation);

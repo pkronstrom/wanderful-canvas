@@ -1,5 +1,6 @@
 import { transcriptOf } from "../canvas/index-file.ts";
 import type { Exchange, Item } from "../shared.ts";
+import { addressOf, type Target, targetOf } from "../ref-link.ts";
 import { bytesOf } from "./api.ts";
 
 /** What an answer says, without the steps in between. */
@@ -7,7 +8,17 @@ export const answerOf = (exchange: Exchange | undefined) => exchange?.parts.flat
 /** A conversation as Markdown. */
 export const wholeOf = (name: string, exchanges: Exchange[]) => transcriptOf(name, exchanges);
 
-export type Copy = { label: string; said: string; type: "text/plain" | "image/png"; from: () => string | Promise<string | Blob> };
+export type Copy = { label: string; said: string; type: "text/plain" | "image/png"; from: () => string | Promise<string | Blob>; /** The same for programs that take formatted text. */ html?: string };
+
+const inHtml = (text: string) => text.replace(/[&<>"]/g, (sign) => `&#${sign.charCodeAt(0)};`);
+/** The address of something here. Pasted on a canvas of this project it becomes a reference, and anywhere else it is a link. */
+export function referenceTo(project: string, to: Target, title: string, label = "Copy reference"): Copy {
+  const address = addressOf(location.origin, project, to);
+  return { label, said: `Copied a reference to “${title}”`, type: "text/plain", from: () => address, html: `<a href="${inHtml(address)}">${inHtml(title)}</a>` };
+}
+
+/** That of a box. Of a reference it is what that points to. */
+export const referenceToItem = (project: string, { id, kind, text, title }: Item): Copy => referenceTo(project, (kind === "ref" && targetOf(text)) || { box: id }, title);
 
 const words = async (hash: string) => new TextDecoder().decode(await bytesOf(hash));
 
@@ -35,11 +46,11 @@ export function copiesOf(item: Item): Copy[] {
 }
 
 /** To be called right from the click: Safari allows it only then, so what is still on its way is handed over as a promise. */
-export async function copy({ type, from }: Pick<Copy, "type" | "from">): Promise<void> {
+export async function copy({ type, from, html }: Pick<Copy, "type" | "from" | "html">): Promise<void> {
   if (!navigator.clipboard?.write) throw new Error("The browser does not allow copying here.");
   const content = Promise.resolve(from()).then((found) => (typeof found === "string" ? new Blob([found], { type }) : found));
   try {
-    await navigator.clipboard.write([new ClipboardItem({ [type]: content })]);
+    await navigator.clipboard.write([new ClipboardItem({ [type]: content, ...(html && { "text/html": new Blob([html], { type: "text/html" }) }) })]);
   } catch (error) {
     await content; // what went wrong with loading it says more
     throw error instanceof DOMException ? new Error("The browser did not allow copying.") : error;

@@ -1,6 +1,6 @@
 import { shortId } from "./items.ts";
 import { nameFor } from "./names.ts";
-import type { Canvas } from "./overview.ts";
+import { type Canvas, leadsTo } from "./overview.ts";
 import type { Exchange, Item } from "./shared.ts";
 
 /** The note a scratch canvas starts with. Its id follows from the canvas, so it is known later what was there at the start. */
@@ -44,9 +44,9 @@ export function treeOf(canvas: Canvas, tab: string, all: boolean): string {
     const brief = item.id === briefOf(tab);
     const did = all ? "" : item.version > 1 ? "Revised " : "Added ";
     const about = [brief ? item.outside && "changed by an agent in another program" : byWhom(item), item.pinned && !brief && "pinned by the user", item.suggested && "the agent suggests pinning it"].filter(Boolean).join(", ");
-    const words = item.kind === "note" ? line(item.text.replace(/^#+\s.*\n/, ""), 200) : item.kind === "link" ? item.text : "";
+    const words = item.kind === "note" ? line(item.text.replace(/^#+\s.*\n/, ""), 200) : item.kind === "link" ? item.text : item.kind === "ref" ? leadsTo(canvas, item) : "";
     return {
-      text: [`${did}${brief ? "brief" : item.kind} ${shortId(item.id)} "${line(nameFor(item.title), 80)}"${about ? ` [${about}]` : ""}`, ...(words ? [words] : []), ...(item.path && item.kind !== "note" ? [`File: ${item.path}`] : [])],
+      text: [`${did}${brief ? "brief" : item.kind === "ref" ? "reference" : item.kind} ${shortId(item.id)} "${line(nameFor(item.title), 80)}"${about ? ` [${about}]` : ""}`, ...(words ? [words] : []), ...(item.path && item.kind !== "note" ? [`File: ${item.path}`] : [])],
       below: [],
     };
   };

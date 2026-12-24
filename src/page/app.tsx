@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { targetInHash } from "../ref-link.ts";
 import type { Choice, Place, ProjectInfo, ProjectListItem } from "../shared.ts";
 import { get, messageOf, post, postAgain, SignedOut } from "./api.ts";
 import { followKeyboard, HERE, readLook, showLook } from "./look.ts";
@@ -9,17 +10,23 @@ import { ProjectView } from "./project.tsx";
 import { Settings, useSettings, useSettingsShortcut } from "./settings.tsx";
 import { Gone } from "./sign-ins.tsx";
 
-const projectInAddress = () => new URLSearchParams(location.hash.slice(1)).get("project");
+/** The project in the address, and what a link points to in it. That part is taken out, so loading the page again does not go there again. */
+const readAddress = () => {
+  const project = new URLSearchParams(location.hash.slice(1)).get("project");
+  const to = targetInHash(location.hash)?.to;
+  if (to) history.replaceState(null, "", `/#${new URLSearchParams({ project: project! })}`);
+  return { project, to };
+};
 
 function App() {
-  const [project, setProject] = useState(projectInAddress);
+  const [{ project, to }, setAddress] = useState(readAddress);
   useEffect(() => {
     // A link to one canvas is read when the page starts.
-    const changed = () => (new URLSearchParams(location.hash.slice(1)).has("tab") ? location.reload() : setProject(projectInAddress()));
+    const changed = () => (new URLSearchParams(location.hash.slice(1)).has("tab") ? location.reload() : setAddress(readAddress()));
     addEventListener("hashchange", changed);
     return () => removeEventListener("hashchange", changed);
   }, []);
-  return project ? <ProjectView key={project} id={project} /> : <Home />;
+  return project ? <ProjectView key={project} id={project} to={to} /> : <Home />;
 }
 
 const day = (time: number) => {

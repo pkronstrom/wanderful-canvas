@@ -411,8 +411,8 @@ export class ProjectDb {
   async addConversation(row: ConversationRow, workingCopy: string, person: string): Promise<void> {
     await this.db.transaction(async (tx) => {
       await tx.run(
-        `INSERT INTO conversation (id, map_id, name, engine_id, working_copy, model, instructions_hash, created_by, created_at, head_id, from_exchange, from_quote)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO conversation (id, map_id, name, engine_id, working_copy, model, instructions_hash, created_by, created_at, private, head_id, from_exchange, from_quote)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         row.id,
         row.tab,
         row.name,
@@ -422,6 +422,7 @@ export class ProjectDb {
         row.instructionsHash,
         person,
         Date.now(),
+        row.private ? 1 : 0,
         row.from?.exchange ?? null,
         row.from?.exchange ?? null,
         row.from?.quote ?? null,
@@ -561,8 +562,8 @@ export class ProjectDb {
   }
 
   /** Stores a question and its first run. The conversation then ends at it. */
-  /** Everything but notes has now been given. Notes in `connected` stay connected. */
-  async addExchange(row: ExchangeRow, runId: string, person: string, connected: ReadonlySet<string>): Promise<void> {
+  /** What was attached has now been given. Those that last (`src/path.ts`) stay connected when they are in `connected`. */
+  async addExchange(row: ExchangeRow, runId: string, person: string, connected: ReadonlySet<string>, lasting: (id: string) => boolean): Promise<void> {
     await this.db.transaction(async (tx) => {
       await tx.run(
         `INSERT INTO exchange (id, conversation_id, parent_id, number, question, state, asked_by, created_at, told, seen, skill)
@@ -584,8 +585,8 @@ export class ProjectDb {
           "INSERT INTO used (exchange_id, position, item_id, version, kind, title, sent, image, named) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
           row.id, position, item.id, item.version, item.kind, item.title, item.sent, item.image ? JSON.stringify(item.image) : null, howOf(item),
         );
-        if (item.kind === "note" && !connected.has(item.id)) continue;
-        if (item.kind === "note") await tx.run("INSERT OR IGNORE INTO connection VALUES (?, ?, ?)", item.id, row.conversationId, person);
+        if (lasting(item.id) && !connected.has(item.id)) continue;
+        if (lasting(item.id)) await tx.run("INSERT OR IGNORE INTO connection VALUES (?, ?, ?)", item.id, row.conversationId, person);
         else await tx.run("DELETE FROM connection WHERE item_id = ? AND conversation_id = ?", item.id, row.conversationId);
       }
       await tx.run("INSERT INTO run VALUES (?, ?, 0, 'running', ?, NULL)", runId, row.id, Date.now());

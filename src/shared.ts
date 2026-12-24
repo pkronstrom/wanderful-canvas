@@ -64,7 +64,8 @@ export type Part =
 
 export type Tokens = { fresh: number; reused: number; output: number };
 
-export type ItemKind = "note" | "link" | "image" | "file";
+/** `ref`: points to something else in the project (`src/ref-link.ts`). */
+export type ItemKind = "note" | "link" | "image" | "file" | "ref";
 /** `chars`: the length of a text. Missing for other files, and in those from before it was stored. */
 export type FileRef = { hash: string; mime: string; size: number; chars?: number; /** The text of a page that said nothing about itself for a preview. Its box starts closed. */ plain?: true };
 
@@ -78,7 +79,7 @@ export type Item = {
   tab: string;
   kind: ItemKind;
   title: string;
-  /** A note's words or a link's address. */
+  /** A note's words, a link's address, or what a reference points to. */
   text: string;
   /** What was dropped. For a link: the text that was found there. */
   file?: FileRef;
@@ -102,7 +103,7 @@ export type Item = {
   problem?: "missing" | "unreadable";
   /** The file's content hash as last seen. An edit says which one it is based on. */
   stamp?: string;
-  /** Conversations it is connected to. It goes with their next question; a note also later, each time it has changed. */
+  /** Conversations it is connected to. It goes with their next question; a note, or what a reference points to, also later, each time it has changed. */
   attached: string[];
   removed: boolean;
   /** Its file went to the computer's Trash, so it cannot be restored here. */
@@ -287,7 +288,7 @@ export type RunningCommand = { id: string; command: string; locks: boolean };
 
 export type ConversationInfo = {
   id: string;
-  /** The canvas it is on. A branch is always on that of its parent. */
+  /** The canvas it is on. A branch is on that of its parent, unless it was started from a reference. */
   tab: string;
   /** Empty until the first question. */
   name: string;

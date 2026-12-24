@@ -1,9 +1,9 @@
 import { isBareLink, startsOpen } from "./links.ts";
 import { chosenIn } from "../amount.ts";
-import { answerOf, copiesOf, wholeOf } from "./copy.ts";
+import { answerOf, type Copy, copiesOf, referenceTo, referenceToItem, wholeOf } from "./copy.ts";
 import { highest } from "./tall.tsx";
 import { type PointerEvent as ReactPointer, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { pathOf } from "../path.ts";
+import { lasts, pathOf } from "../path.ts";
 import type { ConversationInfo, Exchange, MapState, Mark, NodeLayout, PluginInfo } from "../shared.ts";
 import { messageOf, SignedOut } from "./api.ts";
 import { type Choice, Menu, type MenuAt } from "./menu.tsx";
@@ -14,6 +14,7 @@ import { type Paint, PEN } from "./paint-bar.tsx";
 import { COLOURS } from "./strokes.ts";
 import { align, allOnGrid, around, beside, besidePin, type Box, clear, covers, fits, GRID, holds, inBand, isBackground, isOn, nearest, organize, piled, place, putDown, type Rect, restack, route, settle, shift, snapped, spread, toGrid, wire, within } from "./layout.ts";
 import { ownLines, usePeek } from "./bare.ts";
+import { pastedRef, RefsContext, shortly } from "./refs.ts";
 import { huesOf, nameOf, parentOf, useByConversation, useStable } from "./model.ts";
 import { TOUCH } from "./look.ts";
 import { type Blank, BlankNode, BlankReader, Node, WIDTH } from "./node.tsx";
@@ -57,18 +58,20 @@ const stored = <T,>(key: string): T | undefined => {
 };
 const escape = (id: string) => CSS.escape(id);
 
-export function MapView({ tab, first, state, active, setActive, fail, goal, covered: reading, showContext, colours, snap, history, hiddenTheme, bare }: {
+export function MapView({ tab, first, state, whole, active, setActive, fail, goal, covered: reading, showContext, colours, snap, history, hiddenTheme, bare }: {
   tab: string;
   /** The canvas from before there were tabs. Its view and drafts were kept for the project. */
   first: boolean;
   state: MapState;
+  /** With what is on the other canvases. */
+  whole: MapState;
   active: string;
   /** Without an id, nothing is chosen. */
   setActive: (id?: string) => void;
   /** Shows an error, or without one takes the last one away. */
   fail: (error?: unknown) => void;
   /** A conversation to bring into view. A new object asks again. */
-  goal?: { id: string; calm?: boolean };
+  goal?: { id: string; calm?: boolean; /** One answer of it to show. */ answer?: string };
   covered: boolean;
   showContext: boolean;
   colours: boolean;
@@ -120,8 +123,8 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
   const talk = conversations.some((item) => item.id === active);
   // For a box that an answer made: the way to that answer.
   const madeIn = state.exchanges.find((one) => one.id === items.find((item) => item.id === active)?.madeBy);
-  const way = talk ? pathOf(active, state.conversations, state.exchanges)
-    : madeIn && conversations.some((item) => item.id === madeIn.conversationId) ? pathOf(madeIn.conversationId, state.conversations, state.exchanges).filter((one) => one.conversationId !== madeIn.conversationId || one.number <= madeIn.number) : [];
+  const way = talk ? pathOf(active, whole.conversations, whole.exchanges)
+    : madeIn && conversations.some((item) => item.id === madeIn.conversationId) ? pathOf(madeIn.conversationId, whole.conversations, whole.exchanges).filter((one) => one.conversationId !== madeIn.conversationId || one.number <= madeIn.number) : [];
   const path = showContext ? way : [];
   const known = useStable(new Set(path.map((item) => item.id)), path.map((item) => item.id).join());
   const litNodes = useStable(new Set(path.map((item) => item.conversationId)), path.map((item) => item.conversationId).join());
@@ -153,7 +156,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
 
   // ---- where it is
   const viewing = useViewing();
-  const drafts = blanks.filter((blank) => !state.conversations.some((item) => item.id === blank.id) && (!blank.from || conversations.some((item) => item.id === ownerOf(blank.from!))));
+  const drafts = blanks.filter((blank) => !state.conversations.some((item) => item.id === blank.id) && (!blank.from || blank.here || conversations.some((item) => item.id === ownerOf(blank.from!))));
   // In view mode they are out of sight but still there, with what was chosen and what is on its way.
   const live = viewing ? [] : drafts;
   const covered = reading || live.some((blank) => blank.id === large);
@@ -294,6 +297,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
   }, [reveal]);
   // A box that grows, or makes room for another, takes its field along.
   useLayoutEffect(reveal, [rects, reveal]);
+  const nodeOf = (id: string) => world.current?.querySelector(`[data-node="${escape(id)}"]`);
   const show = useCallback((id: string) => {
     const rect = latest.current.get(id);
     if (!rect) return;
@@ -320,6 +324,11 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
       if (x + (rect.x + rect.w) * z > 0 && x + rect.x * z < W && y + (rect.y + rect.h) * z > 0 && y + rect.y * z < H) return;
     }
     show(goal.id);
+    const { id, answer } = goal;
+    if (!answer) return;
+    if (!isOpen(id)) return act.openReader(id, answer);
+    // Once the box is where it can be seen.
+    setTimeout(() => nodeOf(id)?.dispatchEvent(new CustomEvent("wanderful:answer", { detail: answer })), 60);
   });
   useEffect(() => {
     const el = stage.current!;
@@ -390,14 +399,14 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
   }, [move, zoom]);
 
   // ---- new branches
-  const addBlank = useCallback((from: string | undefined, at?: { x: number; y: number }, items?: string[]) => {
+  const addBlank = useCallback((from: string | undefined, at?: { x: number; y: number }, items?: string[], more?: Pick<Blank, "here" | "about">) => {
     if (viewing) return;
-    const exchange = from && state.exchanges.find((item) => item.id === from);
+    const exchange = from && whole.exchanges.find((item) => item.id === from);
     const id = crypto.randomUUID();
-    setBlanks((all) => [...all, { id, from, at: at && snap ? { x: toGrid(at.x), y: toGrid(at.y) } : at, items, label: exchange ? exchange.question.slice(0, 80) : "" }]);
+    setBlanks((all) => [...all, { id, from, at: at && snap ? { x: toGrid(at.x), y: toGrid(at.y) } : at, items, label: exchange ? exchange.question.slice(0, 80) : "", ...more }]);
     setPort(undefined);
     setTimeout(() => show(id), 60);
-  }, [state.exchanges, show, snap, viewing]);
+  }, [whole.exchanges, show, snap, viewing]);
   const latestAdd = useRef(addBlank);
   latestAdd.current = addBlank;
   /** A new conversation on the side where the dot was clicked, with room for the line between them. */
@@ -409,6 +418,21 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     const { x: left, y: top } = side === "right" ? wanted : nearest({ ...wanted, w: WIDTH, h: high }, inTheWay());
     addBlank(exchange, { x: left, y: top }, exchange ? undefined : withChosen(id));
   };
+  const refs = useContext(RefsContext);
+  /** Goes on beside a reference with all that was said in the original, which stays where it is. */
+  const goOnHere = (id: string) => {
+    const [from, item, rect] = [refs.get(id)?.from, items.find((one) => one.id === id), latest.current.get(id)];
+    if (!from || !item || !rect) return;
+    const about = `This goes on from “${item.title}” with all that was said there, up to “${from.question}”.${from.busy ? " A newer question is still being answered there, and is not part of it." : ""}`;
+    addBlank(from.exchange, { x: rect.x + rect.w + 110, y: rect.y }, undefined, { here: true, about });
+  };
+  const latestGoOn = useRef(goOnHere);
+  latestGoOn.current = goOnHere;
+  useEffect(() => {
+    const go = (event: Event) => latestGoOn.current((event as CustomEvent<string>).detail);
+    document.addEventListener("wanderful:go-on", go);
+    return () => document.removeEventListener("wanderful:go-on", go);
+  }, []);
   /** Asks an earlier question in other words. What came of it stays, so nothing that branched off loses its place. */
   const again = (id: string, words: string) => {
     if (viewing) return;
@@ -418,7 +442,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     const from = before?.id ?? origin.from?.exchange;
     const rect = latest.current.get(origin.id)!;
     const blank: Blank = {
-      id: crypto.randomUUID(), from, edit: true, label: "", at: from === before?.id && from ? undefined : { x: rect.x + rect.w + 110, y: rect.y },
+      id: crypto.randomUUID(), from, here: !!from && !before && !ownerOf(from), edit: true, label: "", at: from === before?.id && from ? undefined : { x: rect.x + rect.w + 110, y: rect.y },
       quote: before ? undefined : origin.from?.quote, items: old.used?.map((one) => one.id).filter((one) => items.some((item) => item.id === one)),
     };
     localStorage.setItem(`draft:blank:${blank.id}`, words);
@@ -462,8 +486,12 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     const placed = new Map<string, Rect>();
     for (const [i, piece] of pieces.slice(0, MAX_AT_ONCE).entries()) {
       try {
-        const what = await makeOf(piece);
+        let what = await makeOf(piece);
         if (!what) continue;
+        const points = what.kind === "link" && !piece.plain ? pastedRef(whole, what.text ?? "") : undefined;
+        if (points) what = { kind: "ref", text: points };
+        // A conversation is not told of itself.
+        const owner = points === `box/${conversation?.id}` ? undefined : conversation?.id;
         const id = crypto.randomUUID();
         const size = { w: ITEM_WIDTH, h: what.kind === "image" || (what.kind === "link" && videoOf(what.text ?? "")) ? 240 : 150 };
         const target = to && !isBackground(layers.get(to)) && latest.current.get(to);
@@ -473,7 +501,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
         const others = [...inTheWay(), ...placed.values()];
         const rect = snap ? snapped(clear(wanted, others), others) : clear(wanted, others);
         placed.set(id, rect);
-        await act.addItem({ ...what, pin: !to && !list }, { id, x: Math.round(rect.x), y: Math.round(rect.y), open: true }, conversation?.id, tab);
+        await act.addItem({ ...what, pin: !to && !list }, { id, x: Math.round(rect.x), y: Math.round(rect.y), open: true }, owner, tab);
         made.push(id);
       } catch (error) {
         errors.push(error);
@@ -657,6 +685,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     act.setFrame({ id, tab, title: `Frame ${number}`, removed: false }, { id, ...at });
     setNaming(id);
   };
+  const copying = (what: Copy): Choice => ({ label: what.label, icon: "copy", reads: true, run: () => act.copy(what) });
   const hide = (id: string, isPrivate: boolean): Choice => ({ label: isPrivate ? "Let agents see this" : "Hide from other agents", icon: "hidden", run: () => act.setPrivate(id, !isPrivate) });
   const lay = (nodes: NodeLayout[]) => act.arrange(nodes.map((node) => ({ ...layouts.get(node.id), ...node })));
   const order = (ids: string[]): Choice[] => (["front", "back"] as const).map((to) => ({ label: to === "front" ? "Bring to front" : "Send to back", icon: to === "front" ? "toFront" : "toBack", run: () => lay([...restack(new Set(ids), boxes, to)].map(([id, z]) => ({ id, z }))) }));
@@ -737,14 +766,15 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
         item.kind === "link" && { label: "Open link", icon: "full", reads: true, run: () => void window.open(item.text, "_blank", "noopener,noreferrer") },
         !isBareLink(item) && fold, size,
       ], [
+        !!refs.get(id)?.from && { label: "Continue here", icon: "branch", run: () => goOnHere(id) },
         { label: "Attach to a new agent", icon: "chat", run: () => { const rect = latest.current.get(id)!; addBlank(undefined, { x: rect.x + rect.w + 110, y: rect.y }, [id]); } },
         comment(from),
-        to && !item.attached.includes(to.id) && { label: `${item.kind === "note" ? "Connect" : "Attach"} to “${nameOf(to)}”`, icon: "link", run: () => connect([id], to.id) },
+        to && !item.attached.includes(to.id) && item.text !== `box/${to.id}` && { label: `${lasts(item) ? "Connect" : "Attach"} to “${nameOf(to)}”`, icon: "link", run: () => connect([id], to.id) },
         ...conversations.filter((one) => item.attached.includes(one.id)).slice(0, 5).map((one): Choice => ({ label: `Disconnect from “${nameOf(one)}”`, icon: "close", run: () => act.attach([id], one.id, false) })),
       ], [
         textChoice(item) && { label: textChoice(item)!, icon: "file", run: () => act.readItem(id) },
         service && canHearAgain(item) && { label: `Transcribe again with ${service.name}`, icon: "file", run: () => void act.hear(id, service.id) },
-        ...copiesOf(item).map((what): Choice => ({ label: what.label, icon: "copy", reads: true, run: () => act.copy(what) })),
+        ...[...copiesOf(item), referenceToItem(project, item)].map(copying),
         !!item.file && { label: "Save a copy", icon: "file", reads: true, run: () => act.saveFile(item) },
       ], [
         !item.private && pin(id, item.pinned),
@@ -760,7 +790,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     const pointed = own.get(id)?.find((one) => one.id === target.closest<HTMLElement>("[data-ex]")?.dataset.ex);
     const said = answerOf(pointed) ? pointed : own.get(id)?.findLast((one) => answerOf(one));
     const answer = own.get(id)?.findLast((one) => one.closed && one.sent);
-    const tell = (what: "rename" | "settings") => void world.current!.querySelector(`[data-node="${escape(id)}"]`)?.dispatchEvent(new CustomEvent("wanderful:change", { detail: what }));
+    const tell = (what: "rename" | "settings") => void nodeOf(id)?.dispatchEvent(new CustomEvent("wanderful:change", { detail: what }));
     return choose(nameOf(conversation), [
       { label: "Open full screen", icon: "full", reads: true, run: () => act.openReader(id) },
       fold, size,
@@ -774,8 +804,13 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
         act.saveAsNote(id, { id: crypto.randomUUID(), x: Math.round(spot.x), y: Math.round(spot.y), open: true });
       } },
     ], [
-      said && { label: said === pointed ? "Copy this answer" : "Copy the latest answer", icon: "copy", reads: true, run: () => act.copy({ label: "", said: "Copied the answer", type: "text/plain", from: () => answerOf(said) }) },
-      answer && { label: "Copy the conversation", icon: "copy", reads: true, run: () => act.copy({ label: "", said: "Copied the conversation", type: "text/plain", from: () => wholeOf(nameOf(conversation), own.get(id)!) }) },
+      // The rows open in the place of this menu.
+      { label: "Copy…", icon: "copy", reads: true, run: () => void choose(`Copy from ${nameOf(conversation)}`, [
+        said && copying({ label: said === pointed ? "This answer" : "Latest answer", said: "Copied the answer", type: "text/plain", from: () => answerOf(said) }),
+        answer && copying({ label: "Whole conversation", said: "Copied the conversation", type: "text/plain", from: () => wholeOf(nameOf(conversation), own.get(id)!) }),
+        copying(referenceTo(project, { box: id }, nameOf(conversation), "Reference")),
+        pointed?.closed && pointed.sent && copying(referenceTo(project, { box: id, answer: pointed.id }, shortly(pointed.question), "Reference to this answer")),
+      ]) },
     ], [
       { label: "Model and permissions…", icon: "cog", run: () => tell("settings") },
       { label: "Rename", icon: "edit", run: () => tell("rename") },
@@ -1149,8 +1184,8 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
     ...conversations.flatMap((one) => {
       const next = item.attached.includes(one.id) && !!due.get(one.id)?.some((waits) => waits.id === item.id && !waits.had);
       const joined = item.attached.includes(one.id);
-      // A note that is not connected any more was disconnected. A file is given once, and that stays true.
-      const given = joined || item.kind !== "note" && (item.madeBy ? ownerOf(item.madeBy) : undefined) !== one.id && own.get(one.id)?.some((exchange) => exchange.sent && exchange.used?.some((used) => used.id === item.id));
+      // One that lasts and is not connected any more was disconnected. A file is given once, and that stays true.
+      const given = joined || !lasts(item) && (item.madeBy ? ownerOf(item.madeBy) : undefined) !== one.id && own.get(one.id)?.some((exchange) => exchange.sent && exchange.used?.some((used) => used.id === item.id));
       return next || given ? [{ from: item.id, to: one.id, lit: next ? one.id === active : litNodes.has(one.id), next, cut: joined && !viewing ? () => act.attach([item.id], one.id, false) : undefined }] : [];
     }),
     ...live.filter((blank) => blank.items?.includes(item.id)).map((blank) => ({ from: item.id, to: blank.id, lit: true, next: true })),
@@ -1172,8 +1207,12 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
   ];
   const fromPins = (lines: Line[]): Line[] => lines.map((line) => { const pin = pinned.get(line.to); return pin && pin.on === line.from ? { ...line, from: pin.id } : line; });
   const originOf = (item: ConversationInfo) => {
-    const parent = parentOf(item, state.exchanges);
-    return conversations.find((one) => one.id === parent);
+    const parent = parentOf(item, whole.exchanges);
+    return whole.conversations.find((one) => one.id === parent && !one.removed && whole.tabs.some((tab) => tab.id === one.tab && !tab.removed));
+  };
+  const originTab = (item: ConversationInfo) => {
+    const on = originOf(item)?.tab;
+    return on === undefined || on === tab ? undefined : whole.tabs.find((one) => one.id === on)?.name;
   };
   // It goes when something is dragged, not at a press: a tap on a phone is dropped when it comes back at the end.
   const portRect = port && shown.get(port.id);
@@ -1214,8 +1253,9 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
         ))}
         <Edges rects={ends} world={world} tick={scrolled} zoom={() => cam.current.z}
           lines={fromPins((bare && !peek ? (all: Line[]) => ownLines(all, active, wayNodes) : (all: Line[]) => all)(pinLines([
-            ...branchList.map((item) => ({ from: parentOf(item, state.exchanges)!, exchange: item.from!.exchange, to: item.id, hue: hues.get(item.id), lit: litNodes.has(item.id) && known.has(item.from!.exchange) })),
-            ...live.filter((blank) => blank.from).map((blank) => ({ from: ownerOf(blank.from!)!, exchange: blank.from!, to: blank.id, hue: undefined, lit: true })),
+            // One from another canvas says where it is from in its head.
+            ...branchList.filter((item) => parentOf(item, state.exchanges)).map((item) => ({ from: parentOf(item, state.exchanges)!, exchange: item.from!.exchange, to: item.id, hue: hues.get(item.id), lit: litNodes.has(item.id) && known.has(item.from!.exchange) })),
+            ...live.filter((blank) => blank.from && ownerOf(blank.from)).map((blank) => ({ from: ownerOf(blank.from!)!, exchange: blank.from!, to: blank.id, hue: undefined, lit: true })),
             ...madeLines,
             ...itemLines,
           ])))}
@@ -1227,7 +1267,7 @@ export function MapView({ tab, first, state, active, setActive, fail, goal, cove
             <Node key={item.id} conversation={item} exchanges={own.get(item.id) ?? EMPTY} branches={branches} x={rect.x} y={rect.y}
               layout={sizing ? sized(item.id, rect) : layouts.get(item.id)}
               hidden={!sizes.has(item.id)} calm={calm} z={layers.get(item.id)} active={item.id === active} lit={litNodes.has(item.id)} known={litNodes.has(item.id) ? known : undefined} hue={hues.get(item.id)}
-              covered={covered} focus={item.id === active && sizes.has(item.id) && !live.length} onBranch={onBranch} origin={originOf(item)} />
+              covered={covered} focus={item.id === active && sizes.has(item.id) && !live.length} onBranch={onBranch} origin={originOf(item)} originOn={originTab(item)} />
           );
         })}
         {items.map((item) => {
