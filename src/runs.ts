@@ -496,7 +496,7 @@ export class Project {
       const model = b.model ?? parent.model;
       await this.gather(b.items, model, undefined, [], b.named);
       // It has all of the history of a private one, so it is private too.
-      return this.add(b.id, model, { exchange, quote }, b.here ? this.tab(b.tab) : parent.tab, b.here && parent.private);
+      return this.add(b.id, model, { exchange, quote }, b.here ? this.tab(b.tab) : parent.tab, parent.private);
     });
     await this.ask(b.id, b.questionId, b.question, b.items, b.named);
   }

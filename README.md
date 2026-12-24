@@ -43,8 +43,18 @@ Settings, Providers:
 | `~/Wanderful` | Canvases that belong to no project |
 | `.wanderful/` in a project, or the project's folder itself | The boxes, as ordinary files |
 
-What you ask, and what you connect to a question, goes to the provider of the model you chose. Commands in *Ask first* and
-*Allow edits* run with your own rights once you allow them.
+What you ask, and what you connect to a question, goes to the provider of the model you chose.
+
+## What protects you, and what does not
+
+- A command that you allow runs with your own rights. It can read everything you can, also the keys in `~/.wanderful`.
+- In *Auto*, and with "Always allow", a command can write only in the project, in temporary folders and in the caches of build tools.
+  It cannot read the usual places of keys and sign-ins. It **can** read your other files and use the network, and so can the project's
+  own code when its tests run. Use *Ask first* for a project that you do not trust.
+- Pages that agents make run in a closed frame. That is a hurdle for sending something out, not a wall.
+- Whoever has the address with the key can do all that you can do in Wanderful, also run commands.
+
+See `SECURITY.md` for how to report a problem.
 
 ## Not on a Mac
 

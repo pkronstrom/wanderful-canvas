@@ -23,11 +23,11 @@ import type { JsonValue } from "@earendil-works/chord/json";
 import type { Ask, Mode, Question } from "../shared.ts";
 import { ANSWER, AUTO, BOX, change, subject } from "./parts.ts";
 import type { Leftovers } from "../tools/leftovers.ts";
-import { type Hidden, holdsSecrets, isInside, reading, realPath } from "../tools/rules.ts";
+import { type Hidden, holdsSecrets, isInside, reading, realPath, steers } from "../tools/rules.ts";
 import { debug } from "../debug.ts";
 import { nameFor } from "../names.ts";
 import { judge as judgeCommand, type Offer } from "../tools/allowed.ts";
-import { commandRule } from "../tools/commands.ts";
+import { commandRule, HIDES, hidesLetters } from "../tools/commands.ts";
 import { confined, wasLimited } from "../tools/sandbox.ts";
 import { findFiles, grepFiles } from "../tools/search.ts";
 import { shortId } from "../items.ts";
@@ -407,9 +407,8 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
       const reason = verdict === "secret" || holdsSecrets(path) ? "Read a file that may hold secrets" : "Read a file outside the project";
       return { kind: "ask" as const, reason, canAllowAll: false };
     }
-    // Git runs programs named in its own folder, so changing that is closer to running a command.
-    const inGit = relative(root, path).split("/").includes(".git");
-    const plain = verdict === "allowed" && !inGit;
+    // Changing these is closer to running a command.
+    const plain = verdict === "allowed" && !steers(relative(root, path));
     const where = verdict === "outside" ? " outside the project" : verdict === "secret" ? " that may hold secrets" : "";
     const box = host.keptBox(conversationId, path);
     if (box?.note) return { kind: "refuse" as const, why: `This file is the note "${nameFor(box.title)}" on the canvas. Change it with canvas_put and id ${shortId(box.id)}.` };
@@ -606,6 +605,7 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
         if (!checked.allow) why = checked.why;
       }
       if (!answer) {
+        if (call.name === "bash" && hidesLetters(command)) why = HIDES;
         const always = offers.length ? offers.map(({ rules, ...offer }) => offer) : undefined;
         const ask = { action: String(api.taskId), key, reason: verdict.reason, target, canAllowAll: verdict.canAllowAll, why, always };
         return putQuestion(ask, { offers });

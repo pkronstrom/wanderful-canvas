@@ -5,11 +5,13 @@ import { appDir } from "../store/paths.ts";
 export type Reading = "allowed" | "secret" | "outside" | "refused";
 
 const SECRET_NAME = [
-  /^\.env(\..+)?$/,
+  /^\.env(rc|[._-].+)?$/,
   /^\.(npmrc|netrc|pgpass|git-credentials|pypirc|htpasswd)$/,
   /^id_(rsa|dsa|ecdsa|ed25519)/,
   /\.(pem|key|p12|pfx|keystore|jks|kdbx|ppk)$/,
-  /^(credentials|secrets?)(\.(json|ya?ml|toml|ini|txt|env))?$/,
+  /^(credentials|secrets?)([._-][\w-]+)*\.(json|ya?ml|toml|ini|txt|env)$/,
+  /^(credentials|secrets?)$/,
+  /\.(tfstate|tfvars)(\.(json|backup))?$/,
   /^(service[-_]?account|client[-_]secret).*\.json$/,
   /^auth\.json$/,
 ];
@@ -21,8 +23,14 @@ export function holdsSecrets(path: string): boolean {
   const parts = path.toLowerCase().split(sep);
   const name = parts.pop() ?? "";
   if (NOT_SECRET.test(name)) return false;
+  // The address of a remote can have a password in it.
+  if (name === "config" && parts.includes(".git")) return true;
   return SECRET_NAME.some((rule) => rule.test(name)) || parts.some((part) => SECRET_FOLDER.has(part));
 }
+
+const STEERS = new Set([".git", ".husky", ".vscode", ".idea", ".zed", ".claude", ".codex", ".cursor", ".agents", ".mcp.json", ".envrc", "agents.md", "claude.md", "claude.local.md"]);
+/** Whether other programs run what is written here, or agents follow it from then on. `path`: within the project. */
+export const steers = (path: string) => path.toLowerCase().split(sep).some((part) => STEERS.has(part));
 
 /** How to look a file up in a list, on a disk where `Plan.md` and `plan.md` are the same one. */
 export const sameFile = (path: string) => path.normalize("NFC").toLowerCase();

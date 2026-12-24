@@ -98,12 +98,16 @@ export const ADDRESS = /^[a-z][a-z+.-]*:\/\//i;
 /** An address is also the path of a file, once there is a folder named "https:". */
 export const isPathToo = (root: string, word: string) => ADDRESS.test(word) && (word.split("/").includes("..") || existsSync(resolve(root, word.slice(0, word.indexOf(":") + 1))));
 
+export const HIDES = "It holds hidden characters.";
+/** What is shown can differ from what runs then. */
+export const hidesLetters = (line: string) => /[^\t\n\x20-\x7e\u00a0-\u{10ffff}]|[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/u.test(line);
+
 /** Applies the fixed rules. This reads the text of a command, so it is a floor under the checker and not a wall. */
 export function commandRule(root: string, command: string): Rule {
   const line = command.trim();
   if (LOOKS.some((rule) => rule.test(line))) return { say: "run", why: "It only looks." };
   if (line.length > 4000) return { say: "ask", why: "It is too long to check." };
-  if (/[^\t\n\x20-\x7e\u00a0-\u{10ffff}]|[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/u.test(line)) return { say: "ask", why: "It holds hidden characters." };
+  if (hidesLetters(line)) return { say: "ask", why: HIDES };
   // Where the reader understands the line, it has seen that the names of programs are plain. Elsewhere, what is in quotes counts too.
   if (looksPlain(line) || (/(?:^|[;&|({\n`])\s*[^\s;&|]*[^\x00-\x7f]/.test(line) && !programs(line))) return { say: "ask", why: "It holds letters that can stand for others in the name of a program." };
   for (const [rule, why] of ASKS) if (rule.test(line) && !(why === PIPED && onlyReads(line))) return { say: "ask", why };

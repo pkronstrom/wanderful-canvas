@@ -290,3 +290,11 @@ test("the preview of a long conversation stays short", async () => {
   expect(given).toContain("Question about ferns 2");
   expect(given.length).toBeLessThan(2_100);
 });
+
+test("a branch of a private conversation on the same canvas is private too", async () => {
+  const first = await ask("Which ferns like shade?");
+  await p.project.setPrivate(p.id, true);
+  await p.project.branch({ id: "br-same", from: first.id, questionId: "bs", question: "And hostas?" });
+  await done("br-same");
+  expect(p.map().conversations.find((one) => one.id === "br-same")!.private).toBe(true);
+});

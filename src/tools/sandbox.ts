@@ -17,6 +17,9 @@ const PRIVATE = [
   // What browsers and other apps keep. The page has the key to Wanderful there, and the history can have it in an address.
   "Library/Safari", "Library/WebKit", "Library/Cookies", "Library/HTTPStorages", "Library/Containers", "Library/Group Containers", "Library/Biome", "Library/Suggestions", "Library/Metadata/CoreSpotlight",
   "Library/Application Support/Google/Chrome", "Library/Application Support/Knowledge", "Library/Caches/Google/Chrome", ".mozilla", ".cache/chrome-devtools-mcp",
+  // Sign-ins of other programs, and what was typed in a terminal.
+  ".netrc", ".git-credentials", ".config/git/credentials", ".npmrc", ".pypirc", ".vault-token", ".config/op", ".cargo/credentials", ".cargo/credentials.toml", ".gem/credentials", ".terraform.d/credentials.tfrc.json",
+  ".codex/auth.json", ".claude/.credentials.json", ".zsh_history", ".bash_history", ".local/share/fish/fish_history",
 ];
 /** Browsers have a folder for each edition, so these are beginnings of names. */
 const BROWSERS = ["Google/Chrome", "Chrom", "Arc", "BraveSoftware", "Microsoft Edge", "Vivaldi", "com.operasoftware.", "Firefox", "Mozilla", "zen", "Zen", "Orion", "Dia", "Comet", "DuckDuckGo", "DuckAi", "LibreWolf", "librewolf", "Waterfox", "TorBrowser", "Thorium", "Helium",
@@ -74,10 +77,13 @@ function profile(root: string, temporary: string[], hidden: string[], kept: stri
   ].join("\n");
 }
 
+/** Variables that hold a key or a password by their name. A limited command could send them anywhere. */
+const keysIn = (env: Record<string, string | undefined>) => Object.keys(env).filter((name) => /^\w+$/.test(name) && /(KEY|TOKEN|SECRET|PASSW(OR)?D|CREDENTIALS?)S?$/i.test(name));
+
 /** `command` limited to writing in the project, without the files that are `kept`, and to reading what is not `hidden`, or undefined where this system cannot do that. */
 export function confined(root: string, command: string, hidden: Iterable<string> = [], temporary = [realPath(tmpdir()), "/private/tmp"], kept: string[] = [], home = realPath(homedir())): string | undefined {
   if (process.platform !== "darwin" || !existsSync(TOOL)) return undefined;
-  return `exec ${TOOL} -p ${shell(profile(root, temporary, [...hidden], kept, home))} /bin/bash -c ${shell(command)}`;
+  return `${keysIn(process.env).map((name) => `unset ${name}; `).join("")}exec ${TOOL} -p ${shell(profile(root, temporary, [...hidden], kept, home))} /bin/bash -c ${shell(command)}`;
 }
 
 /** Whether a command that failed was probably stopped by these limits. */
