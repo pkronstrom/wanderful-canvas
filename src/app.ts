@@ -54,6 +54,10 @@ export function keyOf(dir: string, now = Date.now(), known = false): string {
 const address = ({ port, secret }: Running, project?: string) =>
   `http://127.0.0.1:${port}/#key=${secret}${project ? `&project=${project}` : ""}`;
 
+/** Whether some program is at a port of this computer. */
+const answers = (port: number): Promise<boolean> =>
+  Bun.connect({ hostname: "127.0.0.1", port, socket: { data() {} } }).then((socket) => (socket.end(), true), () => false);
+
 const isThere = (pid: number): boolean => {
   try {
     return process.kill(pid, 0);
@@ -100,7 +104,10 @@ async function other(dir: string, limit = 50): Promise<App & { call: Call }> {
 /** The running copy. When there is none, one is started that goes on after we end. */
 export async function running(self: string[]): Promise<App & { call: Call }> {
   const dir = privateDir(appDir());
-  const there = await other(dir, 1).catch(() => undefined);
+  // While nobody holds the lock none is running, whatever the file of one that was killed says.
+  const free = lock(dir);
+  free?.close();
+  const there = free ? undefined : await other(dir, 1).catch(() => undefined);
   if (there) return there;
   // Its address holds the key, so only what goes wrong is kept.
   const log = openSync(join(dir, "server.log"), "a", 0o600);
@@ -130,18 +137,22 @@ export async function start(page: Page, prepare?: (access: ModelAccess, db: AppD
   const projects = new Projects(dir, db, access.models, personalHome(), served.answers);
   const jobs = new Jobs(services, projects.sounds);
   projects.hearWith(jobs);
-  let secret = keyOf(dir);
-  const wanted = Number(process.env.WANDERFUL_PORT ?? PORT);
+  const usual = Number(process.env.WANDERFUL_PORT ?? PORT);
+  // One that listens on all addresses does not stop us from taking the port, and was told the key just the same.
+  const taken = usual > 0 && (await answers(usual));
+  let secret = keyOf(dir, undefined, taken);
   const listen = (port: number) => serve({ port, secret, page, projects, access, db, services, jobs, served, also: process.env.WANDERFUL_ALSO });
   let server: ReturnType<typeof serve>;
   try {
-    server = listen(wanted);
+    server = listen(taken ? 0 : usual);
   } catch {
     // The usual port is taken. Pages that are still open told their key to whoever is there now.
     secret = keyOf(dir, undefined, true);
     server = listen(0);
   }
   ownPorts.add(server.port!);
+  // Also when it was taken: open pages still look for us there.
+  if (usual) ownPorts.add(usual);
   // An address without a port means 443, which cannot be closed without closing the web.
   const also = Number(/:(\d+)$/.exec(process.env.WANDERFUL_ALSO ?? "")?.[1]);
   if (also) ownPorts.add(also);

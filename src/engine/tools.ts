@@ -507,12 +507,16 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
 
       let path: string | undefined;
       let target: string | undefined;
+      let steering = false;
       if (call.name !== "bash" && typeof args.path === "string") {
         const absolute = await envPath(root, args.path, context);
         path = absolute === undefined ? undefined : realPath(absolute);
         if (path !== absolute) target = path;
+        if (absolute !== undefined) steering = steers(relative(root, absolute));
       }
       let verdict: ReturnType<typeof judge> = call.name === "web_search" ? await judgeSearch(args.question, conversationId) : judge(call.name, path, conversationId);
+      // A link can have such a name and lead to a file with another one.
+      if (verdict.kind === "ask" && steering) verdict = { ...verdict, canAllowAll: false };
       let box: string | undefined;
       if (call.name === "canvas_put" && args.id !== undefined) {
         const known = await api.memo<Passed>("wanderful.box", context);

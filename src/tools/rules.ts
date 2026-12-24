@@ -9,18 +9,22 @@ const SECRET_NAME = [
   /^\.(npmrc|netrc|pgpass|git-credentials|pypirc|htpasswd)$/,
   /^id_(rsa|dsa|ecdsa|ed25519)/,
   /\.(pem|key|p12|pfx|keystore|jks|kdbx|ppk)$/,
-  /^(credentials|secrets?)([._-][\w-]+)*\.(json|ya?ml|toml|ini|txt|env)$/,
-  /^(credentials|secrets?)$/,
+  /^([\w-]+[._-]|\.)?(credentials|secrets?)([._-][\w-]+)*\.(properties|json|ya?ml|toml|ini|txt|env)$/,
+  /^\.?(credentials|secrets?)$/,
+  /^\.dev\.vars$/,
   /\.(tfstate|tfvars)(\.(json|backup))?$/,
   /^(service[-_]?account|client[-_]secret).*\.json$/,
   /^auth\.json$/,
 ];
-const NOT_SECRET = /^\.env\.(example|sample|template|dist)$/;
+const NOT_SECRET = /^(\.env|credentials|secrets?)([._-][\w-]+)*[._-](example|sample|template|dist|schema)(\.\w+)?$|^\.env\.d\.ts$/;
 const SECRET_FOLDER = new Set([".ssh", ".aws", ".gnupg", ".gcloud", ".kube", ".docker"]);
+
+/** In the letters that a Mac's disk takes for the same: `ſ` is an `s` there. */
+const plainly = (path: string) => path.normalize("NFKC").toLowerCase();
 
 /** Whether `path`, a real path, usually holds secrets. Compared in lower case, as macOS does. */
 export function holdsSecrets(path: string): boolean {
-  const parts = path.toLowerCase().split(sep);
+  const parts = plainly(path).split(sep);
   const name = parts.pop() ?? "";
   if (NOT_SECRET.test(name)) return false;
   // The address of a remote can have a password in it.
@@ -28,9 +32,12 @@ export function holdsSecrets(path: string): boolean {
   return SECRET_NAME.some((rule) => rule.test(name)) || parts.some((part) => SECRET_FOLDER.has(part));
 }
 
-const STEERS = new Set([".git", ".husky", ".vscode", ".idea", ".zed", ".claude", ".codex", ".cursor", ".agents", ".mcp.json", ".envrc", "agents.md", "claude.md", "claude.local.md"]);
+const STEERS = new Set([".git", ".husky", ".vscode", ".idea", ".zed", ".claude", ".codex", ".cursor", ".agents", ".gemini", ".opencode", ".windsurf", ".devcontainer", ".githooks", ".mcp.json", ".envrc", ".cursorrules", ".windsurfrules", ".clinerules", "opencode.json", ".pre-commit-config.yaml", "lefthook.yml", "mise.toml", ".mise.toml", "agents.md", "agents.override.md", "gemini.md", "claude.md", "claude.local.md"]);
 /** Whether other programs run what is written here, or agents follow it from then on. `path`: within the project. */
-export const steers = (path: string) => path.toLowerCase().split(sep).some((part) => STEERS.has(part));
+export const steers = (path: string) => {
+  const parts = plainly(path).split(sep);
+  return parts.some((part) => STEERS.has(part)) || (parts.includes(".github") && /^(workflows|actions|copilot-instructions\.md)$/.test(parts[parts.indexOf(".github") + 1] ?? ""));
+};
 
 /** How to look a file up in a list, on a disk where `Plan.md` and `plan.md` are the same one. */
 export const sameFile = (path: string) => path.normalize("NFC").toLowerCase();

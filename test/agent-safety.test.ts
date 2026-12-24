@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { MAX_PINS } from "../src/pins.ts";
 import { folders, openProject } from "./helpers.ts";
@@ -146,4 +146,19 @@ test("a pinned conversation is told also when there are very many boxes, and not
   await p.ask("Hello"); // takes the news about the pins
   await p.ended();
   expect(item((await put({ text: "# Quiet", suggest_pin: true })).box!.id).suggested).toBe(false);
+});
+
+test("a file that agents follow is changed only with a yes, also through a link with its name and with edits allowed", async () => {
+  writeFileSync(join(root, "guide.md"), "the user's");
+  symlinkSync("guide.md", join(root, "CLAUDE.md"));
+  await p.project.setMode(p.id, "edits");
+  expect((await run("write", { path: "plain.md", content: "agent" })).state).toBe("done");
+  for (const path of ["CLAUDE.md", "AGENTS.md"]) {
+    await p.do(["write", { path, content: "agent" }]);
+    const { ask } = await p.asked();
+    expect(ask!.canAllowAll).toBe(false);
+    await p.project.decide(p.id, ask!.action, ask!.key, false, false);
+    await p.ended();
+  }
+  expect(words(join(root, "guide.md"))).toBe("the user's");
 });

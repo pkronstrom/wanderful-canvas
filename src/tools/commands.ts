@@ -100,7 +100,7 @@ export const isPathToo = (root: string, word: string) => ADDRESS.test(word) && (
 
 export const HIDES = "It holds hidden characters.";
 /** What is shown can differ from what runs then. */
-export const hidesLetters = (line: string) => /[^\t\n\x20-\x7e\u00a0-\u{10ffff}]|[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/u.test(line);
+export const hidesLetters = (line: string) => /[^\t\n\x20-\x7e\u00a1-\u{10ffff}]|(?!\ufe0f)[\p{Default_Ignorable_Code_Point}\p{Cf}\u2028\u2029\u2800]/u.test(line);
 
 /** Applies the fixed rules. This reads the text of a command, so it is a floor under the checker and not a wall. */
 export function commandRule(root: string, command: string): Rule {

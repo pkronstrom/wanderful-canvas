@@ -65,36 +65,38 @@ test("searching a project that came with its own Git folder starts nothing that 
 });
 
 test("sign-ins that lie in a project are secrets, and ordinary files are not", () => {
-  for (const path of [".envrc", ".env-prod", ".env.production", "secrets.prod.yaml", "credentials-old.json", "secrets", "x.tfstate", "x.tfstate.backup", "prod.tfvars", "/a/.git/config"]) expect([path, holdsSecrets(path)]).toEqual([path, true]);
-  for (const path of ["src/config", "environment.ts", "secrets-of-gardening.md", "secretary.json", "main.tf", ".environment"]) expect([path, holdsSecrets(path)]).toEqual([path, false]);
+  for (const path of [".envrc", ".env-prod", ".env.production", "secrets.prod.yaml", "credentials-old.json", "secrets", "x.tfstate", "x.tfstate.backup", "prod.tfvars", "/a/.git/config", ".dev.vars", ".secrets.json", "app-secrets.yaml", "\u017fecrets.json"]) expect([path, holdsSecrets(path)]).toEqual([path, true]);
+  for (const path of ["src/config", "environment.ts", "secrets-of-gardening.md", "secretary.json", "main.tf", ".environment", "secrets.example.yaml", "credentials.sample.json", ".env-example", ".env.local.example", ".env.d.ts"]) expect([path, holdsSecrets(path)]).toEqual([path, false]);
 });
 
 test("what other programs run or agents follow is not changed without a question", () => {
-  for (const path of ["AGENTS.md", "sub/CLAUDE.md", ".agents/skills/a/SKILL.md", ".husky/pre-commit", ".vscode/tasks.json", ".claude/settings.json", ".mcp.json", ".envrc", ".git/config", ".GIT/hooks/x"]) expect([path, steers(path)]).toEqual([path, true]);
-  for (const path of ["src/agents.ts", "README.md", "docs/git.md", ".gitignore"]) expect([path, steers(path)]).toEqual([path, false]);
+  for (const path of ["AGENTS.md", "sub/CLAUDE.md", ".agents/skills/a/SKILL.md", ".husky/pre-commit", ".vscode/tasks.json", ".claude/settings.json", ".mcp.json", ".envrc", ".git/config", ".GIT/hooks/x", "AGENT\u017f.md", ".github/workflows/ci.yml", "GEMINI.md"]) expect([path, steers(path)]).toEqual([path, true]);
+  for (const path of ["src/agents.ts", "README.md", "docs/git.md", ".gitignore", ".github/ISSUE_TEMPLATE.md", "package.json"]) expect([path, steers(path)]).toEqual([path, false]);
 });
 
 test("letters that cannot be seen are noticed in a command", () => {
-  expect(hidesLetters("echo a\u202eb")).toBe(true);
+  for (const sign of ["\u202e", "\u061c", "\u2060", "\u00ad", "\u2028", "\u3164", "\u00a0", "\u{e0041}"]) expect([sign, hidesLetters(`echo a${sign}b`)]).toEqual([sign, true]);
   expect(hidesLetters("echo päivää")).toBe(false);
 });
 
 test.if(process.platform === "darwin")("a limited command gets no sign-ins of other programs and no keys", () => {
   const home = join(base, "user");
-  const files = [".netrc", ".npmrc", ".codex/auth.json", ".zsh_history"];
+  const files = [".netrc", ".claude.json", ".codex/auth.json", ".zsh_history"];
   for (const file of files) {
     mkdirSync(join(home, file, ".."), { recursive: true });
     writeFileSync(join(home, file), "private words");
   }
   process.env.SOME_API_KEY = "private words";
+  process.env.SOME_KEY_2 = "private words";
   process.env.SOME_PLAIN = "plain words";
   try {
-    const line = `${files.map((file) => `cat ${join(home, file)}`).join("; ")}; echo "$SOME_API_KEY"; echo "$SOME_PLAIN"`;
+    const line = `${files.map((file) => `cat ${join(home, file)}`).join("; ")}; echo "$SOME_API_KEY$SOME_KEY_2"; echo "$SOME_PLAIN"`;
     const out = join(base, "out");
     Bun.spawnSync(["/bin/bash", "-c", confined(root, line, [], [], [], home)!], { cwd: root, env: process.env, stdout: Bun.file(out), stderr: "ignore" });
     expect(readFileSync(out, "utf8").trim()).toBe("plain words");
   } finally {
     delete process.env.SOME_API_KEY;
+    delete process.env.SOME_KEY_2;
     delete process.env.SOME_PLAIN;
   }
 });
