@@ -344,7 +344,7 @@ test("sound is in the same pool: it takes its turn at an address, and cuts off n
   await p.ask("slow please");
   expect(await has(() => p.text() === "I am big")).toBe(true);
   const [one] = (await all.state()).services;
-  expect(one).toMatchObject({ id: "plugin:mine/ear", title: "Ear", where: "mac", allowed: false });
+  expect(one).toMatchObject({ id: "plugin:mine/ear", title: "Ear", where: "mac", allowed: true, chosen: true });
   await all.use(one!.id, one!.asks);
   const heard = all.try("plugin:mine/ear");
   heard.catch(() => {});

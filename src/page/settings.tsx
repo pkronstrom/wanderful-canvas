@@ -34,8 +34,8 @@ export function useSettings(fail: (error: unknown) => void, needed = true) {
     const timer = setInterval(reload, 1500);
     return () => clearInterval(timer);
   }, [pending, reload]);
-  // A plugin can give models, which come and go with it.
-  const changePlugins = useCallback((all: PluginInfo[]) => { setPlugins(all); reload(); }, [reload]);
+  // A plugin can give models, also for sound, which come and go with it.
+  const changePlugins = useCallback((all: PluginInfo[]) => { setPlugins(all); reload(); get<ServicesState>("services").then(setServices, fail); }, [reload, fail]);
   return { look, setLook, models, setModels, plugins, setPlugins: changePlugins, services, setServices, modelError, pluginError };
 }
 

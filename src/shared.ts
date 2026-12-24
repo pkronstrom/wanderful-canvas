@@ -195,7 +195,7 @@ export type ServiceWhere = "mac" | "home" | "outside";
  * One way to turn sound into text. `asks`: what a yes is for, and it is sent back with that. `line`: the program that is started, with all its
  * words. `missing`: that program, when it is not installed. `answers`: whether a server is there now, and "other" when it does not name the model.
  * `title`: the name of the model. `off`: its provider is switched off, or may not start its program.
- * `allowed`: the user said yes, and nothing of that has changed. `price`: dollars for an hour of sound. `hours`: the most in a month, of which `used` are gone.
+ * `allowed`: the user said yes, and nothing of that has changed. `chosen`: by the user, or by itself as the only one, on this Mac. `price`: dollars for an hour of sound. `hours`: the most in a month, of which `used` are gone.
  */
 export type ServiceInfo = {
   id: string; name: string; own: boolean; where: ServiceWhere; host: string; title: string; asks: string; off?: true;
