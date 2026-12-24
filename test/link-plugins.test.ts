@@ -5,11 +5,13 @@ import { UserError } from "../src/errors.ts";
 import { Plugins } from "../src/plugins.ts";
 import { fillWords, findProgram, PROGRAM, runProgram } from "../src/programs.ts";
 import { readLink } from "../src/readable.ts";
-import { runSealed, SEAL } from "../src/sealed.ts";
+import { canSeal, runSealed, SEAL } from "../src/sealed.ts";
 import { Project } from "../src/runs.ts";
 import { folders, openProject } from "./helpers.ts";
 
 const mac = test.if(process.platform === "darwin");
+const linux = test.if(process.platform === "linux" && canSeal());
+const sealed = test.if(canSeal());
 const [path, load] = [process.env.PATH, Plugins.load];
 let base: string, bin: string, plugins: Plugins;
 beforeEach(() => {
@@ -38,13 +40,13 @@ const add = (code: string, wants: object = {}, more: object = {}) => {
 const at = "https://www.video.example/1";
 const seal = (code: string, answer: Parameters<typeof runSealed>[1] = async () => ({ json: 1 })) => runSealed({ code, address: at, may: [], types: [] }, answer);
 
-mac("a sealed script reaches no files, no web, no programs and no other process", async () => {
+sealed("a sealed script reaches no files, no web, no programs and no other process", async () => {
   writeFileSync(join(base, "secret.txt"), "secret");
   const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("secret") });
   const code = `export default async () => {
     const [fs, cp, net] = [await import("node:fs"), await import("node:child_process"), await import("node:net")];
     const all = {
-      read: () => fs.readFileSync(${JSON.stringify(join(base, "secret.txt"))}, "utf8"), list: () => fs.readdirSync(${JSON.stringify(base)}), home: () => fs.readdirSync(${JSON.stringify(process.env.HOME)}), users: () => fs.readdirSync("/Users"),
+      read: () => fs.readFileSync(${JSON.stringify(join(base, "secret.txt"))}, "utf8"), list: () => fs.readdirSync(${JSON.stringify(base)}), home: () => fs.readdirSync(${JSON.stringify(process.env.HOME)}), users: () => fs.readdirSync(${JSON.stringify(process.platform === "darwin" ? "/Users" : "/home")}),
       passwd: () => fs.readFileSync("/etc/passwd", "utf8"), write: () => fs.writeFileSync(${JSON.stringify(join(base, "made.txt"))}, "x"),
       web: () => fetch("http://127.0.0.1:${server.port}").then((one) => one.text()),
       socket: () => new Promise((done, fail) => net.connect(${server.port}, "127.0.0.1", () => done("in")).on("error", fail)),
@@ -76,7 +78,52 @@ mac("a sealed script cannot ask the system about the environment of other proces
   expect(await seal(`export default async ({ ask }) => ({ title: "x", text: JSON.stringify([await ask("a"), Array.from({ length: 50_000 }, (_, i) => i).reduce((a, b) => a + b)]) })`)).toEqual({ title: "x", text: '[{"json":1},1249975000]' });
 }, 20_000);
 
-mac("programs end with the script that asked for them", async () => {
+linux("a sealed script gets nowhere by calling the system itself either", async () => {
+  const code = `export default async ({ address }) => {
+    const { dlopen, ptr } = await import("bun:ffi");
+    const { symbols: { syscall } } = dlopen("/lib/x86_64-linux-gnu/libc.so.6", { syscall: { args: ["i64", "i64", "i64", "i64", "i64", "i64", "i64"], returns: "i64" } });
+    const text = (words) => ptr(Buffer.from(words + "\\0"));
+    const call = (...all) => Number(syscall(...[...all, 0, 0, 0, 0, 0, 0].slice(0, 7).map(BigInt)));
+    const io = new Uint8Array(120), parent = process.ppid;
+    const all = {
+      environ: () => call(257, -100, text("/proc/" + parent + "/environ"), 0), memory: () => call(257, -100, text("/proc/" + parent + "/mem"), 0), passwd: () => call(257, -100, text("/etc/passwd"), 0),
+      make: () => call(257, -100, text("/tmp/sealed-made"), 0o101, 0o600), folder: () => call(83, text("/tmp/sealed-folder"), 0o700), link: () => call(88, text("/etc/passwd"), text("/tmp/sealed-link")),
+      web: () => call(41, 2, 1, 0), udp: () => call(41, 2, 2, 0), local: () => call(41, 1, 1, 0), ring: () => call(425, 4, ptr(io)),
+      look: () => call(101, 16, parent, 0, 0), read: () => call(310, parent, ptr(io), 1, ptr(io), 1, 0), take: () => call(434, parent, 0),
+      kill: () => call(62, parent, 0), group: () => call(62, 0, 0), thread: () => call(234, parent, parent, 0), queue: () => call(129, parent, 0, ptr(io)),
+      rights: () => call(90, text(address), 0o666), rights2: () => call(452, -100, text(address), 0o666, 0), times: () => call(280, -100, text(address), 0, 0), label: () => call(188, text(address), text("user.x"), text("x"), 1, 0),
+      watch: () => call(254, Math.max(call(253), 0), text("/tmp"), 0x100), owner: () => call(72, 1, 8, parent), limits: () => call(302, parent, 7, 0, ptr(io)), slow: () => call(141, 0, parent, 5),
+      program: () => call(59, text("/bin/true"), 0, 0), shared: () => call(29, 0, 4096, 0o1600), names: () => call(272, 0x10000000),
+      clone3: () => call(435, ptr(io), 88), clone: () => { const made = call(56, 17, 0, 0, 0, 0); if (made === 0) call(231, 0); return made; },
+    };
+    const open = [];
+    for (const [name, run] of Object.entries(all)) if (!(name === "program" && process.env.PATH) && run() >= 0) open.push(name);
+    const self = call(234, process.pid, process.pid, 0);
+    return { title: "x", text: "open: " + open.join() + " self: " + self + " pid: " + (call(39) === process.pid) };
+  };`;
+  const file = join(base, "mine.txt");
+  writeFileSync(file, "mine");
+  expect(await runSealed({ code, address: file, may: [], types: [] }, async () => ({ json: 1 }))).toEqual({ title: "x", text: "open:  self: 0 pid: true" });
+  expect(existsSync("/tmp/sealed-made")).toBe(false);
+  // Unsealed they do work, so what is refused above is refused by the seal.
+  const unsealed = (await import(URL.createObjectURL(new Blob([code], { type: "text/javascript" })))).default;
+  // Not starting a program: that would take the place of this test.
+  const { text } = await unsealed({ address: file });
+  for (const name of ["environ", "passwd", "make", "folder", "link", "web", "udp", "local", "kill", "group", "thread", "rights", "times", "watch", "owner", "limits", "slow", "shared", "clone"]) expect(text).toMatch(new RegExp(`[ ,]${name}[ ,]`));
+  for (const name of ["made", "folder", "link"]) rmSync(`/tmp/sealed-${name}`, { recursive: true, force: true });
+}, 20_000);
+
+linux("a sealed script gets nowhere from its other threads", async () => {
+  const code = `export default async () => {
+    const fs = await import("node:fs/promises");
+    const open = [];
+    for (const [name, run] of Object.entries({ file: () => fs.readFile("/etc/passwd"), bun: () => Bun.file("/etc/passwd").text(), write: () => Bun.write("/tmp/sealed-made", "x"), proc: () => fs.readFile("/proc/" + process.ppid + "/environ") })) try { await run(); open.push(name); } catch {}
+    return { title: "x", text: "open: " + open.join() };
+  };`;
+  expect(await seal(code)).toEqual({ title: "x", text: "open: " });
+}, 20_000);
+
+sealed("programs end with the script that asked for them", async () => {
   make("get-it", `echo x >> ${join(base, "ran.txt")}; sleep 1; echo y >> ${join(base, "ran.txt")}`);
   add(`export default async ({ ask }) => { for (let i = 0; i < 20; i++) ask("get").catch(() => {}); await Bun.sleep(300); return { title: "x", text: "done" }; };`, { get: { ...asks, program: "get-it", words: [] } });
   plugins.choose("reader", { want: { name: "get", on: true } });
@@ -85,7 +132,7 @@ mac("programs end with the script that asked for them", async () => {
   expect(existsSync(join(base, "ran.txt")) ? readFileSync(join(base, "ran.txt"), "utf8") : "x\n").toBe("x\n");
 }, 20_000);
 
-mac("a script that never ends, takes all memory, says too much or nonsense is stopped", async () => {
+sealed("a script that never ends, takes all memory, says too much or nonsense is stopped", async () => {
   const before = { ...SEAL };
   Object.assign(SEAL, { seconds: 2 });
   await expect(seal("export default async () => { for (;;); }")).rejects.toThrow("before it was done");
@@ -166,7 +213,7 @@ test("a program without end is stopped, with all that it started", async () => {
   expect(existsSync(join(base, "late.txt"))).toBe(false);
 }, 45_000);
 
-mac("a plugin gets a program only when the user allowed it, and the one that was allowed", async () => {
+sealed("a plugin gets a program only when the user allowed it, and the one that was allowed", async () => {
   make("get-it", 'echo "$@"');
   const wants = { get: { ...asks, program: "get-it", words: ["{lang}", "--", "{address}"] } };
   const code = `export default async ({ ask, may }) => ({ title: may.join(), text: await ask("get", { lang: "fi", address: "https://evil.example" }).then((one) => one.printed, (error) => "no: " + error.message) });`;
@@ -196,7 +243,7 @@ mac("a plugin gets a program only when the user allowed it, and the one that was
   expect(plugins.list()[0]!.wants[0]!.program!.found).toBeUndefined();
 }, 20_000);
 
-mac("a plugin reads only links to its sites, and gets from the web what was allowed", async () => {
+sealed("a plugin reads only links to its sites, and gets from the web what was allowed", async () => {
   Plugins.load = async (url) => Response.json({ url });
   add(`export default async ({ ask, address }) => ({ title: "Found", text: JSON.stringify(await ask("page", { id: address.split("/").at(-1) })) });`, { page: { ...asks, web: "https://video.example/api?v={id}" }, other: { ...asks, web: true } });
   plugins.choose("reader", { want: { name: "page", on: true } });

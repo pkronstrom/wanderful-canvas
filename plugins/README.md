@@ -187,7 +187,7 @@ export default read;
 - When it throws, the box shows the message, and Wanderful reads the link as it does without the plugin. Give `undefined` for links that are not
   yours, such as the front page of a site. A plugin that asks for something and may do nothing of it is not called at all.
 - When two plugins read the same site, the first one that is on does it, in the order of Settings, which is by id.
-- Limits: 150 seconds with everything it waits for, 500 MB of memory, 20 questions, two links at a time. Only on a Mac for now.
+- Limits: 150 seconds with everything it waits for, 500 MB of memory, 20 questions, two links at a time. Only on a Mac, and on Linux with an Intel or AMD processor and Python 3 (version 6.7 of Linux or later).
 
 **Cards.** Beside `title` and `text`, the answer can hold a `card`. The box then shows it in place of the start of the text:
 

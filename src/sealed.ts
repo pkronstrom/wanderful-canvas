@@ -35,12 +35,22 @@ export type Said = { title: string; text: string; card?: unknown; sound?: unknow
 /** `over`: the script has ended, so nobody waits for this any more. */
 type Answers = (what: string, values: Record<string, unknown>, over: AbortSignal) => Promise<Answer>;
 
+const PYTHON = "/usr/bin/python3";
+const LINUX = join(import.meta.dir, "sealed-linux.py");
 /** Whether this computer can seal a script. Elsewhere none runs. */
-export const canSeal = () => process.platform === "darwin" && existsSync(TOOL);
+export const canSeal = () => (process.platform === "darwin" ? existsSync(TOOL) : process.platform === "linux" && process.arch === "x64" && existsSync(PYTHON) && existsSync(LINUX));
+
+/** The words that start `program` with everything closed. */
+function sealedWords(program: string, source?: string): string[] {
+  const words = [program, source ?? SEALED];
+  if (process.platform === "darwin") return [TOOL, "-p", profile(program, source), ...words];
+  // Python itself in its closed way: it takes nothing from the folder or the environment.
+  return [PYTHON, "-I", LINUX, "/usr/lib/x86_64-linux-gnu", "/etc/ld.so.cache", "/dev/urandom", ...(source ? [dirname(source)] : []), "--", ...words];
+}
 
 /** Runs the script of a plugin for one link, in a process of its own that reaches nothing. What it needs, it asks for with `answer`. */
 export async function runSealed(start: Start, answer: Answers): Promise<Said | undefined> {
-  if (!canSeal()) throw new UserError("Plugins that read links work only on a Mac for now.");
+  if (!canSeal()) throw new UserError("Plugins that read links work only on a Mac, and on Linux with an Intel or AMD processor and Python.");
   if (running >= 2) await new Promise<void>((go) => waiting.push(go));
   else running++;
   try {
@@ -55,7 +65,7 @@ export async function runSealed(start: Start, answer: Answers): Promise<Said | u
 async function run(start: Start, answer: Answers): Promise<Said | undefined> {
   const program = realpathSync(process.execPath);
   const source = import.meta.dir.startsWith("/$bunfs") ? undefined : realpathSync(join(import.meta.dir, "sealed/child.ts"));
-  const child = Bun.spawn([TOOL, "-p", profile(program, source), program, source ?? SEALED], { stdin: "pipe", stdout: "pipe", stderr: "ignore", env: {}, cwd: "/", timeout: SEAL.seconds * 1000, killSignal: "SIGKILL" });
+  const child = Bun.spawn(sealedWords(program, source), { stdin: "pipe", stdout: "pipe", stderr: "ignore", env: {}, cwd: "/", timeout: SEAL.seconds * 1000, killSignal: "SIGKILL" });
   const stop = () => child.kill("SIGKILL");
   process.on("exit", stop);
   const watch = setInterval(async () => {
