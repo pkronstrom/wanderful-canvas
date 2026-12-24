@@ -21,11 +21,18 @@ export function bookOf({ hostname, pathname }: URL): BookLink | undefined {
   return { address: `https://www.goodreads.com/book/show/${id}`, at: "goodreads", questions: [`id_goodreads:${id}`, ...(name ? [`title:(${name.toLowerCase()})`] : [])], name };
 }
 
-export type Book = { work: string; title: string; subtitle: string; by: string[]; year: number; pages: number; rating: number; votes: number; cover: number };
+/** What the card asks for as its picture. */
+export type Picture = { want: string; values: Record<string, string> };
+export type Book = { work: string; title: string; subtitle: string; by: string[]; year: number; pages: number; rating: number; votes: number; cover: number; scans: string[] };
+/** The numbers of its scans at the Internet Archive. They begin with the title, so those in this language come before translations. */
+export const scansOf = (raw: unknown, title: string): string[] => {
+  const start = tight(title.replace(/^(the|an?) /i, "")).slice(0, 12);
+  return (Array.isArray(raw) ? raw : []).filter((one): one is string => typeof one === "string" && /^[\w.-]{3,100}$/.test(one)).sort((a, b) => Number(b.startsWith(start)) - Number(a.startsWith(start)));
+};
 export const readBooks = (raw: unknown): Book[] => list(object(raw).docs).flatMap((one) => {
   const [, work] = /^\/works\/(OL\d+W)$/.exec(words(one.key)) ?? [];
   const title = line(one.title);
-  return work && title ? [{ work, title, subtitle: line(one.subtitle), by: names(one.author_name), year: count(one.first_publish_year), pages: count(one.number_of_pages_median), rating: count(one.ratings_average), votes: count(one.ratings_count), cover: count(one.cover_i) }] : [];
+  return work && title ? [{ work, title, subtitle: line(one.subtitle), by: names(one.author_name), year: count(one.first_publish_year), pages: count(one.number_of_pages_median), rating: count(one.ratings_average), votes: count(one.ratings_count), cover: count(one.cover_i), scans: scansOf(one.ia, title) }] : [];
 });
 // Not "NFKC": it needs a file of the system that a sealed script cannot read, and ends the script.
 const simple = (text: string) => text.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
@@ -41,7 +48,7 @@ export function readAbout(raw: unknown): { about: string; covers: number[] } {
   return { about: all.split(/\n\s*-{3,}/)[0]!.trim().slice(0, 20_000), covers: Array.isArray(covers) ? covers.map(count).filter(Boolean) : [] };
 }
 
-export function bookText(book: Book, { about, cover, byTitle, link }: { about: string; cover?: number; byTitle: boolean; link: BookLink }) {
+export function bookText(book: Book, { about, picture, byTitle, link }: { about: string; picture?: Picture; byTitle: boolean; link: BookLink }) {
   const { title, subtitle, by, year, pages, rating, votes, work } = book;
   const facts: Fact[] = [
     { label: "First published", value: year ? String(year) : "" },
@@ -52,7 +59,7 @@ export function bookText(book: Book, { about, cover, byTitle, link }: { about: s
   const page = `https://openlibrary.org/works/${work}`;
   return textOf({
     kind: "Book", title: subtitle ? `${title}: ${subtitle}` : title, subtitle: some(by, 3), facts, summary: start(about), more: link.at === "goodreads" ? ["Goodreads was not read. All of this is from Open Library."] : ["From Open Library."],
-    address: link.address || page, body: about ? `## What it is about\n\n${quoted(about)}` : "", ...(cover && { picture: { want: "cover", values: { cover: String(cover) } } }),
+    address: link.address || page, body: about ? `## What it is about\n\n${quoted(about)}` : "", ...(picture && { picture }),
     ...(link.at === "goodreads" && { links: [{ label: "Open Library", address: page }] }),
   });
 }

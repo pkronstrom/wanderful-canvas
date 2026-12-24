@@ -2,14 +2,14 @@
   "api": 2,
   "id": "link-cards",
   "name": "Link cards",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Shows links as small cards: Wikipedia, books, scientific papers, and a preview of any other web page.",
   "attaches": [
     {
       "to": "link.read", "run": "dist/read.js", "for": ["wikipedia.org", "openlibrary.org", "goodreads.com", "arxiv.org", "doi.org", "*"],
       "types": [
         { "id": "wikipedia", "name": "Wikipedia", "shows": "What it is, a picture and the article, in English and Finnish", "uses": ["english", "finnish", "photo"] },
-        { "id": "book", "name": "Books", "shows": "Writer, year, pages, cover and rating from Open Library, also for links to Goodreads, which is not read itself", "uses": ["book", "about", "cover"] },
+        { "id": "book", "name": "Books", "shows": "Writer, year, pages, cover and rating from Open Library, also for links to Goodreads, which is not read itself", "uses": ["book", "about", "cover", "scan"] },
         { "id": "paper", "name": "Scientific papers", "shows": "Authors, date, journal and abstract, for links to arXiv and doi.org", "uses": ["preprint", "article"] },
         { "id": "page", "name": "Previews of other web pages", "shows": "The picture, title and first words that a page gives about itself", "uses": ["page"] }
       ]
@@ -35,7 +35,7 @@
       "every": 500
     },
     "book": {
-      "web": "https://openlibrary.org/search.json?limit=5&fields=key,title,subtitle,author_name,first_publish_year,cover_i,ratings_average,ratings_count,number_of_pages_median&q={question}",
+      "web": "https://openlibrary.org/search.json?limit=5&fields=key,title,subtitle,author_name,first_publish_year,cover_i,ratings_average,ratings_count,number_of_pages_median,ia&q={question}",
       "why": "Find a book, with its writer and its rating by readers of Open Library",
       "learns": "the number of the book, or its title as it stands in the link",
       "every": 1000
@@ -49,7 +49,13 @@
     "cover": {
       "web": "https://covers.openlibrary.org/b/id/{cover}-M.jpg?default=false",
       "why": "Get the cover of a book",
-      "learns": "which cover it is",
+      "learns": "which book it is",
+      "every": 1000
+    },
+    "scan": {
+      "web": "https://archive.org/services/img/{scan}",
+      "why": "Get the cover from the Internet Archive, which runs Open Library, when that has none to give",
+      "learns": "which book it is",
       "every": 1000
     },
     "preprint": {

@@ -74,6 +74,15 @@ test("by title only when the number is not known, only the same title, and the c
   expect(bookOf(new URL("https://www.goodreads.com/book/show/1.x)%20OR%20key:*%20(%22"))!.questions).toEqual(["id_goodreads:1", "title:(x or key)"]);
 });
 
+test("without a cover at Open Library it is that of a scan, first in the language of the title", async () => {
+  const book = { docs: [{ ...hobbit, ia: ["elhobbit0000jrrt", "../x", 7, "hobbit0000jrrt"] }] };
+  const from = async (answers: object) => ((await link("https://openlibrary.org/works/OL27482W", { book, about, ...answers }))!.card as { picture?: object }).picture;
+  expect(await from({ "scan hobbit0000jrrt": "x", "scan elhobbit0000jrrt": "x" })).toEqual({ want: "scan", values: { scan: "hobbit0000jrrt" } });
+  expect(await from({ "scan elhobbit0000jrrt": "x" })).toEqual({ want: "scan", values: { scan: "elhobbit0000jrrt" } });
+  expect(await from({ cover: "x", "scan hobbit0000jrrt": "x" })).toMatchObject({ want: "cover" });
+  expect(await from({})).toBeUndefined();
+});
+
 test("links to Open Library itself, and another cover when the first is sent elsewhere", async () => {
   expect((await link("https://openlibrary.org/works/OL27482W/The_Hobbit", { book: { docs: [hobbit] }, about, "cover 240726": "x" }))!.card).toMatchObject({ picture: { values: { cover: "240726" } } });
   expect(asked.map(([what, values]) => [what, Object.values(values)[0]])).toEqual([["book", 'key:"/works/OL27482W"'], ["about", "OL27482W"], ["cover", "14627509"], ["cover", "240726"]]);

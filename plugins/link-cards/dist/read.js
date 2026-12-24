@@ -50,10 +50,14 @@ function bookOf({ hostname, pathname }) {
   } catch {}
   return { address: `https://www.goodreads.com/book/show/${id}`, at: "goodreads", questions: [`id_goodreads:${id}`, ...name ? [`title:(${name.toLowerCase()})`] : []], name };
 }
+var scansOf = (raw, title) => {
+  const start2 = tight(title.replace(/^(the|an?) /i, "")).slice(0, 12);
+  return (Array.isArray(raw) ? raw : []).filter((one) => typeof one === "string" && /^[\w.-]{3,100}$/.test(one)).sort((a, b) => Number(b.startsWith(start2)) - Number(a.startsWith(start2)));
+};
 var readBooks = (raw) => list(object(raw).docs).flatMap((one) => {
   const [, work] = /^\/works\/(OL\d+W)$/.exec(words(one.key)) ?? [];
   const title = line(one.title);
-  return work && title ? [{ work, title, subtitle: line(one.subtitle), by: names(one.author_name), year: count(one.first_publish_year), pages: count(one.number_of_pages_median), rating: count(one.ratings_average), votes: count(one.ratings_count), cover: count(one.cover_i) }] : [];
+  return work && title ? [{ work, title, subtitle: line(one.subtitle), by: names(one.author_name), year: count(one.first_publish_year), pages: count(one.number_of_pages_median), rating: count(one.ratings_average), votes: count(one.ratings_count), cover: count(one.cover_i), scans: scansOf(one.ia, title) }] : [];
 });
 var simple = (text) => text.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 var tight = (text) => simple(text).replaceAll(" ", "");
@@ -63,7 +67,7 @@ function readAbout(raw) {
   const all = words(description) || words(object(description).value);
   return { about: all.split(/\n\s*-{3,}/)[0].trim().slice(0, 20000), covers: Array.isArray(covers) ? covers.map(count).filter(Boolean) : [] };
 }
-function bookText(book, { about, cover, byTitle, link }) {
+function bookText(book, { about, picture, byTitle, link }) {
   const { title, subtitle, by, year, pages, rating, votes, work } = book;
   const facts = [
     { label: "First published", value: year ? String(year) : "" },
@@ -83,7 +87,7 @@ function bookText(book, { about, cover, byTitle, link }) {
     body: about ? `## What it is about
 
 ${quoted(about)}` : "",
-    ...cover && { picture: { want: "cover", values: { cover: String(cover) } } },
+    ...picture && { picture },
     ...link.at === "goodreads" && { links: [{ label: "Open Library", address: page }] }
   });
 }
@@ -297,13 +301,15 @@ async function wikipedia(link, article) {
     return;
   return readArticle(await get(link, article.from, { title: article.title }), article, link.may.includes("photo"));
 }
-async function coverOf(link, covers) {
-  if (!link.may.includes("cover"))
-    return;
-  for (const cover of [...new Set(covers)].slice(0, 3)) {
-    const works = await link.ask("cover", { cover: String(cover) }).then((got) => ("mime" in got), () => false);
+async function pictureOf(link, covers, scans) {
+  const all = [
+    ...[...new Set(covers)].slice(0, 3).map((cover) => ({ want: "cover", values: { cover: String(cover) } })),
+    ...scans.slice(0, 2).map((scan) => ({ want: "scan", values: { scan } }))
+  ];
+  for (const { want, values } of all.filter(({ want: want2 }) => link.may.includes(want2))) {
+    const works = await link.ask(want, values).then((got) => ("mime" in got), () => false);
     if (works)
-      return cover;
+      return { want, values };
   }
   return;
 }
@@ -316,7 +322,7 @@ async function book(link, wanted) {
     if (!found)
       continue;
     const { about, covers } = link.may.includes("about") ? await get(link, "about", { work: found.work }).then(readAbout, () => readAbout(undefined)) : readAbout(undefined);
-    return bookText(found, { about, cover: await coverOf(link, [found.cover, ...covers].filter(Boolean)), byTitle: at > 0, link: wanted });
+    return bookText(found, { about, picture: await pictureOf(link, [found.cover, ...covers].filter(Boolean), found.scans), byTitle: at > 0, link: wanted });
   }
   if (wanted.at === "goodreads")
     return unknownBook(wanted);

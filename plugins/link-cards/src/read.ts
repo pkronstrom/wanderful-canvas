@@ -1,5 +1,5 @@
 import type { LinkReader, LinkText } from "../../../src/plugin-api.ts";
-import { type BookLink, bookOf, bookText, readAbout, readBooks, sameTitle, unknownBook } from "./book.ts";
+import { type BookLink, bookOf, bookText, readAbout, readBooks, sameTitle, unknownBook, type Picture } from "./book.ts";
 import { previewOf } from "./page.ts";
 import { type PaperLink, paperOf, paperText, readCrossref, readDataCite } from "./paper.ts";
 import { type Article, articleOf, readArticle } from "./wikipedia.ts";
@@ -17,13 +17,16 @@ async function wikipedia(link: Link, article: Article): Promise<LinkText | undef
   return readArticle(await get(link, article.from, { title: article.title }), article, link.may.includes("photo"));
 }
 
-/** Open Library sends some covers on to another address, which is not followed. Then another cover of the same book may do. */
-async function coverOf(link: Link, covers: number[]): Promise<number | undefined> {
-  if (!link.may.includes("cover")) return undefined;
-  for (const cover of [...new Set(covers)].slice(0, 3)) {
+/** Open Library sends most covers on to another address, which is not followed. Then another cover of the same book may do, or that of a scan. */
+async function pictureOf(link: Link, covers: number[], scans: string[]): Promise<Picture | undefined> {
+  const all = [
+    ...[...new Set(covers)].slice(0, 3).map((cover) => ({ want: "cover", values: { cover: String(cover) } })),
+    ...scans.slice(0, 2).map((scan) => ({ want: "scan", values: { scan } })),
+  ];
+  for (const { want, values } of all.filter(({ want }) => link.may.includes(want))) {
     // Wanderful remembers the answer, so the card does not ask for it again.
-    const works = await link.ask("cover", { cover: String(cover) }).then((got) => "mime" in got, () => false);
-    if (works) return cover;
+    const works = await link.ask(want, values).then((got) => "mime" in got, () => false);
+    if (works) return { want, values };
   }
   return undefined;
 }
@@ -35,7 +38,7 @@ async function book(link: Link, wanted: BookLink): Promise<LinkText | undefined>
     if (!found) continue;
     // Without what it is about, the rest is still worth having.
     const { about, covers } = link.may.includes("about") ? await get(link, "about", { work: found.work }).then(readAbout, () => readAbout(undefined)) : readAbout(undefined);
-    return bookText(found, { about, cover: await coverOf(link, [found.cover, ...covers].filter(Boolean)), byTitle: at > 0, link: wanted });
+    return bookText(found, { about, picture: await pictureOf(link, [found.cover, ...covers].filter(Boolean), found.scans), byTitle: at > 0, link: wanted });
   }
   if (wanted.at === "goodreads") return unknownBook(wanted);
   throw new Error("Open Library does not know this book.");
