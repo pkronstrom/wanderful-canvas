@@ -68,7 +68,7 @@ export function waitingFor(plugin: Asking): string[] {
   const missing = missingOf(plugin);
   return [
     ...(missing.length ? [`${joined(missing)} ${missing.length > 1 ? "are" : "is"} not installed on this computer. All else works without ${missing.length > 1 ? "them" : "it"}.`] : []),
-    ...openOf(plugin).filter((want) => !want.program && !canWork(want)).map(({ why }) => `${quoted(why)} needs the address of a service. You can give one later, under “Choose one by one”.`),
+    ...openOf(plugin).filter((want) => !want.program && !canWork(want)).map(({ why }) => `${quoted(why)} needs the address of a service. You can give one later, on the page of the plugin.`),
   ];
 }
 

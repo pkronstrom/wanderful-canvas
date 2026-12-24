@@ -259,14 +259,16 @@ export function Fold({ title, says, needs = false, children }: { title: string; 
   );
 }
 
-/** One thing in Settings in few words. Its name opens the rest, when there is more. `state`: how it stands. `first`: open from the start. */
-export function Row({ name, about, state, control, question, error, first = false, children }: { name: string; about?: string; state?: ReactNode; control?: ReactNode; question?: ReactNode; error?: string; first?: boolean; children?: ReactNode }) {
+/**
+ * One thing in Settings in few words. Its name opens the rest, when there is more. `state`: how it stands. `first`: open from the start. `go`: the name leads somewhere
+ * else instead, and `id` is that of its button. */
+export function Row({ name, about, state, control, question, error, first = false, go, id, children }: { name: string; about?: string; state?: ReactNode; control?: ReactNode; question?: ReactNode; error?: string; first?: boolean; go?: () => void; id?: string; children?: ReactNode }) {
   const [open, setOpen] = useState(first);
   return (
     <section aria-label={name}>
       <div className="plug">
         <div>
-          {children ? <button className="name" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="chev" /><b>{name}</b></button> : <b className="name">{name}</b>}{state && <span className="state">{state}</span>}
+          {go ? <button className="name" id={id} onClick={go}><Icon name="chev" /><b>{name}</b></button> : children ? <button className="name" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="chev" /><b>{name}</b></button> : <b className="name">{name}</b>}{state && <span className="state">{state}</span>}
           {about && <small className={open ? undefined : "short"}>{about}</small>}
         </div>
         {control}

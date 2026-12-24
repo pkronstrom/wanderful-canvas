@@ -8,6 +8,34 @@ Read `README.md` here first. It says what a plugin can do today.
 - The core never names a plugin, a service or a file format of one. No `if (plugin.id === "…")`, and no import from `plugins/` in `src/`.
 - A plugin imports only types, and only from `src/plugin-api.ts` (`import type`). It meets Wanderful through `plugin.json` and what that file describes.
 
+## The idea behind it
+Wanderful is a small core with general places to attach, and plugins that fill them. The core knows the places. Only the plugin knows the
+service, the format or the company. If a plugin is deleted, nothing of it is left in the core, and nothing there breaks.
+
+**Seams and hooks**
+- A seam is named for the job (`file.view`, `link.read`, `provider`), never for who uses it first. It has to make sense for a second plugin
+  that has nothing in common with the first.
+- Say it in `plugin.json` where that is enough. Code is for what cannot be said there. A seam does one thing, and has the smallest interface
+  that works: plain data in, plain data out, no view into the core.
+- The core checks everything that comes back, sets the limits (size, time, how often), and goes on when a plugin is slow, wrong or gone.
+- Quirks of a service stay in its plugin. If the core needs an `if` for one of them, the seam is wrong.
+- One plugin for one service. Not one that collects several, and none that needs another plugin.
+
+**What a plugin adds to Settings**
+- It draws nothing there. Wanderful makes everything from `plugin.json`, so all plugins look alike and none can fake a question.
+- Each plugin has one page, with all that is about it: what it adds, permissions, addresses and keys, how it works, and Delete.
+- On and off is one switch, and the same wherever the plugin stands. Off keeps every choice. Delete is something else: only on the page, after
+  a question that says what is lost.
+- What it adds to a list of the core, such as a provider, is a row like all others there, with the general tag (`AddedBy`) that names the plugin
+  and opens its page. The list shows only what the list is about. Permissions are on the page.
+- The row and the tag come from the data (`plugin` on the entry). No list names a plugin or keeps a place free for one.
+- Options of its own, such as a choice between two styles, do not exist yet. That is a missing seam: see below. First ask if a good default
+  makes the option unnecessary.
+
+**What it may do**
+- Nothing until the user allowed it, in words that they can judge. More than before means a new question.
+- It works with nothing allowed, as far as it can, and never asks for something that it might need later.
+
 ## When a seam is missing
 Stop and ask the user before you write any of it. Say:
 1. what the plugin needs and cannot do now,

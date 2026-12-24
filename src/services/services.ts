@@ -119,7 +119,7 @@ export class Services {
   }
   private listener(id: string): { id: string; listener: Listener; folder?: FolderSound; yes?: Yes } {
     const { listener, ...found } = this.find(id);
-    if (!listener) throw new UserError("What turned sound into text is not there any more. Choose another in Settings, Providers.");
+    if (!listener) throw new UserError("What turned sound into text is not there any more. Choose another in Settings, Jobs.");
     return { ...found, listener };
   }
 
@@ -153,7 +153,7 @@ export class Services {
         answers: models && (right ? "yes" : "other"),
         needsKey: !!listener.key, hasKey: !!listener.key && !!(await this.keys.read(host)), keys: listener.keys, price: listener.price,
         ...(where === "outside" && { hours: mine?.hours ?? HOURS, used: (used[month()]?.[host] ?? 0) / 3600 }),
-        allowed: !off && mine?.asks === asks, chosen: chosen === id,
+        ...(folder && { plugin: folder.plugin }), allowed: !off && mine?.asks === asks, chosen: chosen === id,
       };
     }));
     // What is there comes first, and what would still need something comes last.
@@ -165,7 +165,7 @@ export class Services {
   async use(name: string, asks: string, key?: string): Promise<void> {
     const { id, listener, folder } = this.listener(name);
     if (asks !== asksOf(listener)) throw new UserError("This was changed in the meantime. Look at it again.");
-    if (folder && !folder.allowed) throw new UserError(`${listener.name} is off, or may not start its program. See Settings, Providers.`);
+    if (folder && !folder.allowed) throw new UserError(`${listener.name} is off, or may not start its program. See Settings, Jobs.`);
     if (listener.start && !placeOf(listener.start) && !(await modelsAt(listener))) throw new UserError(`${listener.start[0]} is not installed on this computer.`);
     if (listener.key && key?.trim()) await this.keys.write(hostOf(listener), key);
     if (listener.key && !(await this.keys.read(hostOf(listener)))) throw new UserError(`${listener.name} needs a key.`);
@@ -223,16 +223,16 @@ export class Services {
   /** What was allowed, as it is now. Asked again before each part, because the user may have taken it back. */
   private allowed(name: string): { id: string; listener: Listener; folder?: FolderSound; yes: Yes; where: ReturnType<typeof whereOf> } {
     const { id, listener, folder, yes } = this.listener(name);
-    if (yes?.asks !== asksOf(listener) || (folder && !folder.allowed)) throw new UserError(`${listener.name} is not allowed, or it was changed since then. Choose it again in Settings, Providers.`);
+    if (yes?.asks !== asksOf(listener) || (folder && !folder.allowed)) throw new UserError(`${listener.name} is not allowed, or it was changed since then. Choose it again in Settings, Jobs.`);
     return { id, listener, folder, yes, where: whereOf(listener.url) };
   }
   /** The one that is in use, for a question about it. Throws, with words for the user, when it could not hear anything now. */
   async inUse(): Promise<Pick<ServiceInfo, "id" | "name" | "where" | "host" | "price">> {
     const all = this.all();
     const chosen = this.using(all, this.choices(all));
-    if (!chosen) throw new UserError("Nothing is chosen yet that turns sound into text. Choose it in Settings, Providers.");
+    if (!chosen) throw new UserError("Nothing is chosen yet that turns sound into text. Choose it in Settings, Jobs.");
     const { listener, where } = this.allowed(chosen);
-    if (listener.key && !(await this.keys.read(hostOf(listener)))) throw new UserError(`${listener.name} needs a key. See Settings, Providers.`);
+    if (listener.key && !(await this.keys.read(hostOf(listener)))) throw new UserError(`${listener.name} needs a key. See Settings, Jobs.`);
     if (listener.start && !placeOf(listener.start) && !(await modelsAt(listener, undefined, 800))) throw new UserError(`${listener.start[0]} is not installed on this computer.`);
     return { id: chosen, name: listener.name, where, host: hostOf(listener), price: listener.price };
   }
@@ -249,7 +249,7 @@ export class Services {
     const hours = yes.hours ?? HOURS;
     const left = hours * 3600 - (this.choices().used[month()]?.[hostOf(listener)] ?? 0);
     const says = (time: number) => (time >= 5400 ? `${(time / 3600).toFixed(1)} hours` : `${Math.max(0, Math.round(time / 60))} minutes`);
-    if (seconds > left) throw new UserError(`This needs ${says(seconds)}, and ${says(left)} are left of the ${hours} hours for ${listener.name} this month. You can raise that in Settings, Providers.`);
+    if (seconds > left) throw new UserError(`This needs ${says(seconds)}, and ${says(left)} are left of the ${hours} hours for ${listener.name} this month. You can raise that in Settings, Jobs.`);
   }
   private count(listener: Listener, seconds: number): void {
     this.change(({ used }) => {
@@ -263,7 +263,7 @@ export class Services {
     const { id: now, listener, folder, yes, where } = this.allowed(id);
     this.fits(id, seconds);
     const key = listener.key ? await this.keys.read(hostOf(listener)) : undefined;
-    if (listener.key && !key) throw new UserError(`${listener.name} needs a key. See Settings, Providers.`);
+    if (listener.key && !key) throw new UserError(`${listener.name} needs a key. See Settings, Jobs.`);
     const turn = where === "outside" ? undefined : await this.pool.take(servedOf(now, listener, placeOf(listener.start), folder), over, yes.trusted);
     // Counted before, so that one that is cut off and may still cost something is not forgotten.
     if (where === "outside") this.count(listener, seconds);

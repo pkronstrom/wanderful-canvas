@@ -3,6 +3,7 @@ import { goesTo, money } from "../says.ts";
 import type { ServiceInfo, ServicesState } from "../shared.ts";
 import { get, messageOf, post } from "./api.ts";
 import { Icon } from "./parts.tsx";
+import { AddedBy } from "./plugin-settings.tsx";
 
 /** What turns sound into text, for the boxes, and the way to where it is chosen. */
 export const ServicesContext = createContext<{ services?: ServicesState; choose(): void }>({ choose: () => {} });
@@ -66,12 +67,12 @@ function Service({ one, tried, call, tryIt }: { one: ServiceInfo; tried?: Tried;
   return (
     <section className="has" aria-label={name}>
       <div className="svc">
-        <span><b>{one.name}</b> {title}{inUse && <em>In use</em>}<small>{[goesTo(one), there].filter(Boolean).join(". ")}.</small></span>
+        <span><b>{one.name}</b> {title} <AddedBy plugin={one.plugin} beside={one.name} />{inUse && <em>In use</em>}<small>{[goesTo(one), there].filter(Boolean).join(". ")}.</small></span>
         {!inUse && !off && (!needsKey || hasKey) && <button className="chip" disabled={!!missing && answers !== "yes"} aria-label={`Use for sound: ${name}`} onClick={() => void use()}>Use for sound</button>}
         {one.own && <button className="ib" onClick={() => void call("remove", { id })} aria-label={`Remove ${name}`} title="Remove this file"><Icon name="trash" /></button>}
       </div>
       {line && !missing && <details className="cmdline"><summary title="The whole command, started with your own rights when it is needed"><code>{line}</code></summary></details>}
-      {chosen && !allowed && <p className="err">{off ? `${one.name} is off, or may not start this. See above.` : "It was changed since you chose it. Look at it, and press “Use for sound”."}</p>}
+      {chosen && !allowed && <p className="err">{off ? `${one.name} is off, or may not start this. Its page under Plugins says more.` : "It was changed since you chose it. Look at it, and press “Use for sound”."}</p>}
       {!inUse && needsKey && !hasKey && <Key name={name} page={one.keys} use={use} />}
       {inUse && <div className="acts">
         <button className="chip" disabled={tried?.state === "trying"} onClick={tryIt}>Try it</button>

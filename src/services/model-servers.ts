@@ -115,7 +115,7 @@ export class ModelServers {
       if (signal?.aborted || this.closed) throw stopped();
       const mine = this.offers().filter(({ plugin, address, small: other, sound }) => plugin === small.plugin && address === small.address && !other && !sound);
       one = [spot.start?.one, spot.now].map((there) => mine.find(({ key }) => key === there?.key)).find(Boolean) ?? mine[0];
-      if (!one) throw new UserError(`${small.name} may not be started. See Settings, Providers.`);
+      if (!one) throw new UserError(`${small.name} may not be started. See Settings, Plugins.`);
       // Another provider, or sound, can be at the same address.
       if (!spot.start?.cancel.signal.aborted && !this.busy(spot, one)) break;
     }
@@ -190,7 +190,7 @@ export class ModelServers {
     const all = this.offers();
     // Only now, because the user may have taken it back, or the program may be somewhere else.
     const one = all.find((other) => other.key === key);
-    if (!one) throw new UserError(`${name} may not be started. See Settings, Providers.`);
+    if (!one) throw new UserError(`${name} may not be started. See Settings, Plugins.`);
     const { host } = new URL(one.address);
     const starts = may && one.line.length > 0;
     if (starts) for (const other of this.servers.running()) if (other !== key && (all.find((it) => it.key === other)?.address ?? one.address) === one.address) await this.servers.stop(other);

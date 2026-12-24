@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ModelsState, PluginInfo, ServicesState } from "../shared.ts";
 import { AllowedList } from "./allowed.tsx";
 import { get, messageOf } from "./api.ts";
+import { Jobs } from "./jobs.tsx";
 import { keepLook, type Look, nextSize, readLook } from "./look.ts";
 import { Icon } from "./parts.tsx";
 import { StartModel } from "./picker.tsx";
 import { SkillSettings } from "./skills.tsx";
-import { PluginSettings, usePlugins } from "./plugin-settings.tsx";
+import { PluginPage, PluginPages, PluginSettings, usePlugins } from "./plugin-settings.tsx";
 import { Providers } from "./providers.tsx";
 
 /** The canvas uses these too. On the projects page they are only needed when Settings opens. */
@@ -111,24 +112,33 @@ export function Settings({ preferences, close, project, sound = false }: { prefe
   const manager = usePlugins(plugins, setPlugins, pluginError);
   const sections = [
     { name: "Look", content: <LookSettings look={look} setLook={setLook} /> },
-    { name: "Providers", content: <Providers {...preferences} manager={manager} sound={sound} /> },
+    { name: "Providers", content: <Providers {...preferences} manager={manager} /> },
+    { name: "Jobs", content: <Jobs plugins={plugins} state={preferences.models} set={preferences.setModels} services={preferences.services} setServices={preferences.setServices} sound={sound} /> },
     { name: "Commands", content: <AllowedList /> },
-    { name: "Plugins", content: <PluginSettings manager={manager} /> },
     { name: "Skills", content: <SkillSettings /> },
+    { name: "Plugins", content: <PluginSettings manager={manager} /> },
     ...(project ? [{ name: "This project", content: project }] : []),
   ];
-  const [current, setCurrent] = useState(sound ? "Providers" : "Look");
+  const [current, setCurrent] = useState(sound ? "Jobs" : "Look");
+  /** The plugin whose page is open, in the section of plugins. */
+  const [page, setPage] = useState<string>();
+  const shown = current === "Plugins" ? plugins?.find(({ id }) => id === page) : undefined;
+  const go = (section: string, plugin?: string) => { setCurrent(section); setPage(plugin); };
+  const pages = useMemo(() => ({ names: Object.fromEntries((plugins ?? []).map(({ id, name }) => [id, name])), open: (id: string) => { setCurrent("Plugins"); setPage(id); } }), [plugins]);
+  const mine = plugins?.filter(({ enabled }) => enabled) ?? [];
   return (
-    <dialog ref={box} className="settings" aria-labelledby="settings-title" onKeyDown={keys} onPaste={(event) => event.stopPropagation()}
+    <PluginPages value={pages}><dialog ref={box} className="settings" aria-labelledby="settings-title" onKeyDown={keys} onPaste={(event) => event.stopPropagation()}
       onCancel={close} onClick={(event) => { if (event.target === event.currentTarget) close(); }}>
       <div className="preferences">
         <header><h1 id="settings-title">Settings</h1><button className="ib" onClick={close} aria-label="Close" title="Close"><Icon name="close" /></button></header>
         <nav aria-label="Settings sections">
-          {sections.map(({ name }) => <button key={name} aria-current={name === current ? "page" : undefined} onClick={() => setCurrent(name)}>{name}</button>)}
+          {sections.map(({ name }) => <button key={name} aria-current={name === current && !mine.some((one) => one === shown) ? "page" : undefined} onClick={() => go(name)}>{name}</button>)}
+          {mine.length > 0 && <div role="group" aria-label="Plugins that are on">{mine.map((one) => <button key={one.id} aria-current={one === shown ? "page" : undefined} onClick={() => go("Plugins", one.id)}>{one.name}</button>)}</div>}
         </nav>
         {/* Keep partly filled forms and their scroll positions when looking at another section. */}
-        {sections.map(({ name, content }) => <section className="preferences-body" key={name} aria-label={name} hidden={name !== current}>{content}</section>)}
+        {sections.map(({ name, content }) => <section className="preferences-body" key={name} aria-label={name} hidden={name !== current || !!shown}>{content}</section>)}
+        {shown && <section className="preferences-body" key={`plugin ${shown.id}`} aria-label={shown.name}><PluginPage plugin={shown} manager={manager} back={() => setPage(undefined)} /></section>}
       </div>
-    </dialog>
+    </dialog></PluginPages>
   );
 }

@@ -67,7 +67,7 @@ export async function modelsAt({ url }: Pick<Listener, "url">, key?: string, tim
 /** What went wrong, in words for the user. The service's own words can hold the key, so that is taken out. */
 async function problemOf(response: Response, { name, model }: Server, key?: string): Promise<UserError> {
   const { status } = response;
-  if (status === 401 || status === 403) return new UserError(`${name} does not accept the key. See Settings, Providers.`);
+  if (status === 401 || status === 403) return new UserError(`${name} does not accept the key. See Settings, Jobs.`);
   const after = Number(response.headers.get("retry-after"));
   if (status === 429 || status >= 500) return new Busy(status === 429 ? `${name} says that it is too much at once, or that the account has nothing left (429).` : `${name} did not work (${status}).`, after > 0 ? after : undefined);
   const said = parsed(await bodyOf(response, 100_000).catch(() => ""));

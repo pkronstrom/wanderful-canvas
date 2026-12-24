@@ -36,24 +36,25 @@ function ForAll({ job, what, models, chosen, set, now }: { job: string; what: st
  * What Wanderful needs done, and which model does each. Most are chosen by themselves, and shown so that the user knows. `plugins`: those
  * that give models. `sound`: opened to choose what turns sound into text.
  */
-export function Jobs({ plugins, state, set, services, setServices, sound }: { plugins: PluginInfo[]; state?: ModelsState; set(state: ModelsState): void; services?: ServicesState; setServices(state: ServicesState): void; sound: boolean }) {
+export function Jobs({ plugins = [], state, set, services, setServices, sound }: { plugins?: readonly PluginInfo[]; state?: ModelsState; set(state: ModelsState): void; services?: ServicesState; setServices(state: ServicesState): void; sound: boolean }) {
   const [error, setError] = useState<string>();
   const pick = (helpers: Helpers) => {
     setError(undefined);
     post<ModelsState>("helpers", helpers).then(set, (error) => setError(messageOf(error)));
   };
   return (
-    <>
+    <div className="plugins">
       <h2>Jobs</h2>
       {error && <p className="err" role="alert">{error}</p>}
+      {state && !state.models.length && <p>Chats, summaries and web search need a model first. Add one under Providers.</p>}
       {!!state?.models.length && <Row name="New chats" control={<span className="llm"><StartModel state={state} set={set} /></span>} />}
       {!!state?.models.length && <Helping plugins={plugins} state={state} pick={pick} />}
       <Sound state={services} set={setServices} first={sound} />
-    </>
+    </div>
   );
 }
 
-function Helping({ plugins, state, pick }: { plugins: PluginInfo[]; state: ModelsState; pick(helpers: Helpers): void }) {
+function Helping({ plugins, state, pick }: { plugins: readonly PluginInfo[]; state: ModelsState; pick(helpers: Helpers): void }) {
   const { helpers } = state;
   const { on, search, all, judge, levels } = helpers;
   const writers = [...state.here, ...state.models];

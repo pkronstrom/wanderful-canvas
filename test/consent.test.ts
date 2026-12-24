@@ -53,7 +53,7 @@ test("only what is open, used and possible is asked", () => {
   const plugin = { ...all, wants, types: [type("one", ["on", "both"], true), type("two", ["unused", "both"], false)], agents: { says: "x", on: false } };
   expect(asksOf(plugin)).toMatchObject({ wants: [{ name: "open" }, { name: "both" }], agents: true });
   expect(asksOf({ ...plugin, agents: { says: "x", on: false, refused: true } }).agents).toBe(false);
-  expect(waitingFor(plugin)).toEqual(["tool is not installed on this computer. All else works without it.", "“Why service” needs the address of a service. You can give one later, under “Choose one by one”."]);
+  expect(waitingFor(plugin)).toEqual(["tool is not installed on this computer. All else works without it.", "“Why service” needs the address of a service. You can give one later, on the page of the plugin."]);
 });
 
 test("how it stands is said in a few words", () => {

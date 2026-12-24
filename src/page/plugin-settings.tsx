@@ -1,4 +1,4 @@
-import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { createContext, type FormEvent, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { asksAny, asksOf, canWork, linesOf, previewsBy, quoted, saysOf, stateOf, usedOf, waitingFor } from "../consent.ts";
 import type { PluginAnswer, PluginDetail, PluginInfo, PluginOffer, PluginShelf, PluginWant } from "../shared.ts";
 import { Fold, Icon, Row } from "./parts.tsx";
@@ -41,66 +41,92 @@ export function usePlugins(plugins: readonly PluginInfo[] | undefined, set: (all
   };
   return { plugins, shelf, loadError, error, fail, call };
 }
-/** Something that gives models is a provider for the user, and stands with those. */
-const adds = ({ serves }: PluginInfo) => !serves;
+/** The page of one plugin in Settings, from wherever something of it is shown. */
+export const PluginPages = createContext<{ names: Record<string, string>; open(id: string): void }>({ names: {}, open: () => {} });
+/** Stands beside whatever a plugin adds to a list. It leads to the page of that plugin. `beside`: the name that is there already. */
+export function AddedBy({ plugin, beside }: { plugin?: string; beside: string }) {
+  const { names, open } = useContext(PluginPages);
+  const name = plugin && names[plugin];
+  if (!name) return null;
+  return <button className="addedby" onClick={() => open(plugin)} aria-label={`From the plugin ${name}`} title={`From the plugin ${name}. Opens its page`}>{name === beside ? "Plugin" : name}</button>;
+}
 
-/** Which plugins there are, and what each may do. */
-export function PluginSettings({ manager: { plugins: all, shelf, loadError, error, fail, call } }: { manager: Manager }) {
+export const updateOf = ({ shelf }: Manager, plugin: string) => shelf?.offers.find(({ id, installed }) => installed && id === plugin);
+
+/** Which plugins there are. What each may do is on its own page. */
+export function PluginSettings({ manager }: { manager: Manager }) {
+  const { plugins, shelf, loadError, error, fail, call } = manager;
   if (loadError) return <p className="err" role="alert">{loadError}</p>;
-  if (!all) return <p>Loading…</p>;
-  const plugins = all.filter(adds);
-  const offers = shelf?.offers.filter(adds) ?? [];
+  if (!plugins) return <p>Loading…</p>;
+  const offers = shelf?.offers ?? [];
   const fresh = offers.filter((one) => !one.installed);
   const updates = offers.length - fresh.length;
-  const failed = (id: string) => (error?.id === id ? error.says : undefined);
-  const elsewhere = error && ![...all, ...fresh].some(({ id }) => id === error.id);
+  const elsewhere = error && ![...plugins, ...fresh].some(({ id }) => id === error.id);
   return (
     <div className="plugins">
       <h2>Plugins</h2>
-      <p>A plugin runs sealed off: no files, no web, no programs and no agents, except what you allow here.</p>
+      <p>A plugin runs sealed off: no files, no web, no programs and no agents, except what you allow on its page.</p>
       {elsewhere && <p className="err" role="alert">{error.says}</p>}
-      <Fold title="Installed" says={countOf(plugins, updates)} needs={!plugins.length || updates > 0 || plugins.some((one) => stateOf(one).asks)}>
-      {plugins.map((one) => <Installed key={one.id} plugin={one} update={offers.find(({ id, installed }) => installed && id === one.id)} call={call} error={failed(one.id)} />)}
+      <Fold title="Installed" says={countOf(plugins, updates)} needs>
+      {plugins.map((one) => <Installed key={one.id} plugin={one} manager={manager} />)}
       {!plugins.length && <p>There are none yet.</p>}
       </Fold>
       <Fold title="Available" says={shelf && String(fresh.length)}>
-      {fresh.map((one) => <Available key={one.id} offer={one} call={call} error={failed(one.id)} />)}
+      {fresh.map((one) => <Available key={one.id} offer={one} call={call} error={error?.id === one.id ? error.says : undefined} />)}
       {shelf && !fresh.length && <p>Nothing more in {shelf.folder}</p>}
         <details><summary>Install from another folder</summary><OtherFolder what="plugin" call={call} fail={fail} /></details>
       </Fold>
       {!!shelf?.broken.length && <><h3>Not working</h3>
         {shelf.broken.map(({ id, why, installed }) => (
-          <section key={`${id} ${installed}`} className="has">{installed && <Remove name={id} run={() => void call(`${id}/remove`)} />}<b>{id}</b><small>{installed ? "Installed" : `In ${shelf.folder}`}. {why}</small>
-            {installed && shelf.offers.some((one) => one.id === id) && <div className="acts"><button className="chip" onClick={() => void call(`${id}/install`)}>Install it again</button></div>}
+          <section key={`${id} ${installed}`}><b>{id}</b><small>{installed ? "Installed" : `In ${shelf.folder}`}. {why}</small>
+            {installed && <>{shelf.offers.some((one) => one.id === id) && <div className="acts"><button className="chip" onClick={() => void call(`${id}/install`)}>Install it again</button></div>}<Delete name={id} run={() => call(`${id}/remove`)} /></>}
           </section>
         ))}</>}
     </div>
   );
 }
 
-const Remove = ({ name, run }: { name: string; run: () => void }) => (
-  <button className="ib bin" onClick={run} aria-label={`Remove ${name}`} title="Remove it. What it made stays on your canvases"><Icon name="trash" /></button>
-);
+/** Deletes a plugin, after a question. Switching one off is something else, and loses nothing. */
+function Delete({ name, run }: { name: string; run: () => Promise<boolean> }) {
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  if (!asking) return <button className="chip bad" onClick={() => setAsking(true)}>Delete plugin…</button>;
+  return (
+    <div className="consent" role="group" aria-label={`Delete ${name}?`} onKeyDown={(event) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      setAsking(false);
+    }}>
+      <b>Delete {name}?</b>
+      <p>What you allowed it is forgotten, and so are addresses and keys that you gave it. What it made stays on your canvases. To keep all that, switch it off instead.</p>
+      <div className="acts">
+        <button className="chip bad" disabled={busy} onClick={() => { setBusy(true); void run().finally(() => setBusy(false)); }}>Delete</button>
+        <button className="chip" autoFocus onClick={() => setAsking(false)}>Cancel</button>
+      </div>
+    </div>
+  );
+}
 
 const About = ({ of: { version, readme, details } }: { of: { version: string; readme: string; details: PluginDetail[] } }) => (
-  <details><summary>Details</summary>
+  <>
     <dl>{[{ name: "Version", says: version }, ...details].map(({ name, says, code }: PluginDetail) => <div key={name}><dt>{name}</dt><dd>{says ?? <code>{code}</code>}</dd></div>)}</dl>
-    {readme && <pre>{readme}</pre>}
-  </details>
+    {readme && <details><summary>Read more</summary><pre>{readme}</pre></details>}
+  </>
 );
 
-/** Where the focus goes when a question is answered: to the switch, or to the button that asked. */
-const controlOf = (id: string) => `plugin-${id}`;
-const focusOn = (id: string) => setTimeout(() => document.getElementById(controlOf(id))?.focus());
+const focusOn = (id: string) => setTimeout(() => document.getElementById(id)?.focus());
 
-export function Installed({ plugin: one, update, call, error }: { plugin: PluginInfo; update?: PluginOffer; call: Call; error?: string }) {
+/** The switch of a plugin, how it stands and what it asks: the same in every list and on its page. */
+function useSwitch(one: PluginInfo, manager: Manager) {
   const { id, name, enabled, stamp } = one;
+  const update = updateOf(manager, id);
   const [asking, setAsking] = useState<"on" | "update">();
+  const at = useRef<HTMLInputElement>(null);
   const state = stateOf(one);
-  const previews = previewsBy(one);
-  const run = (path: string, body?: unknown) => call(`${id}/${path}`, body, id);
-  const done = (went: boolean) => { if (went) { setAsking(undefined); focusOn(id); } };
-  const close = () => { setAsking(undefined); focusOn(id); };
+  const run = (path: string, body?: unknown) => manager.call(`${id}/${path}`, body, id);
+  const close = () => { setAsking(undefined); setTimeout(() => at.current?.focus()); };
+  const done = (went: boolean) => { if (went) close(); };
   const flip = () => {
     if (asking === "on") close();
     else if (enabled || !asksAny(one)) void run("set", { enabled: !enabled });
@@ -109,34 +135,71 @@ export function Installed({ plugin: one, update, call, error }: { plugin: Plugin
   const toUpdate = () => (update!.news.length || (enabled && asksAny(update!)) ? setAsking("update") : void run("install").then(done));
   // Switched off by the update, because it attaches to something else.
   const stops = enabled && !!update && !update.enabled;
+  return {
+    run,
+    error: manager.error?.id === id ? manager.error.says : undefined,
+    state: <>{state.asks ? <button className="lk" onClick={() => setAsking("on")} aria-label={`${name}: ${state.says}`}>{state.says}</button> : state.says}
+      {update && <button className="lk" onClick={toUpdate} aria-label={`Update ${name}`} title={update.version === one.version ? "The files of this version have changed" : `Version ${update.version}`}>Update</button>}</>,
+    control: <input type="checkbox" role="switch" ref={at} checked={enabled} onChange={flip} aria-label={name} />,
+    question: asking === "on" ? <Question key={stamp} of={one} act={enabled ? undefined : "switch on"} yes={(answer) => run("allow", answer).then(done)} close={close} />
+      : asking === "update" && update ? <Question key={update.stamp} of={update} says={update.news} act="update" asks={enabled}
+        yes={(answer) => run("install", enabled ? { answer } : {}).then(done)} without={enabled && (stops || asksAny(update)) ? () => run("install").then(done) : undefined} stops={stops} close={close} /> : undefined,
+  };
+}
+
+const rowOf = (id: string) => `plugin-${id}`;
+function Installed({ plugin: one, manager }: { plugin: PluginInfo; manager: Manager }) {
+  const { open } = useContext(PluginPages);
+  const { state, control, question, error } = useSwitch(one, manager);
+  return <Row name={one.name} id={rowOf(one.id)} go={() => open(one.id)} about={one.description} state={state} control={control} question={question} error={error} />;
+}
+
+/** What a plugin gives to the list of providers: a row like any other there, with its models. */
+export function ServingPlugin({ plugin: one, manager }: { plugin: PluginInfo; manager: Manager }) {
+  const { state, control, question, error } = useSwitch(one, manager);
   return (
-    <Row name={one.name} about={one.description} error={error}
-      state={<>{state.asks ? <button className="lk" onClick={() => setAsking("on")} aria-label={`${name}: ${state.says}`}>{state.says}</button> : state.says}
-        {update && <button className="lk" onClick={toUpdate} aria-label={`Update ${name}`} title={update.version === one.version ? "The files of this version have changed" : `Version ${update.version}`}>Update</button>}</>}
-      control={<><input type="checkbox" role="switch" id={controlOf(id)} checked={enabled} onChange={flip} aria-label={name} /><Remove name={name} run={() => void run("remove")} /></>}
-      question={asking === "on" ? <Question key={stamp} of={one} act={enabled ? undefined : "switch on"} yes={(answer) => run("allow", answer).then(done)} close={close} />
-        : asking === "update" && update ? <Question key={update.stamp} of={update} says={update.news} act="update" asks={enabled}
-          yes={(answer) => run("install", enabled ? { answer } : {}).then(done)} without={enabled && (stops || asksAny(update)) ? () => run("install").then(done) : undefined} stops={stops} close={close} /> : undefined}>
-      {one.types.length > 0 && <div role="group" aria-label="Kinds of links">
-        {one.types.map(({ id: type, name, shows, on }) => <Tick key={type} on={on} set={(on) => void run("set", { type: { id: type, on } })} says={shows}>{name}</Tick>)}
-        {previews && <Tick on={previews.page!.agents} set={(agents) => void run("set", { want: { name: previews.name, agents }, stamp })} says="An agent can put words of your project into an address, and its site gets them before you see it">Also load links from agents by themselves</Tick>}
-      </div>}
-      {one.serves && <ServedModels plugin={id} on={`${enabled} ${one.wants.map(({ on }) => on)}`} />}
-      {(one.wants.length > 0 || one.agents) && <details><summary>Choose one by one</summary>
-        {usedOf(one).map((want) => <Want key={want.name} want={want} on={want.on} set={(on) => void run("set", { want: { name: want.name, on }, stamp })}>{!want.program && !want.sound && <Service want={want} run={run} />}</Want>)}
-        {one.agents && <Agents says={one.agents.says} on={one.agents.on} set={(agents) => void run("set", { agents, stamp })} />}
-      </details>}
-      <About of={one} />
+    <Row name={one.name} about={one.description} state={<><AddedBy plugin={one.id} beside={one.name} />{state}</>} control={control} question={question} error={error}>
+      {one.enabled && <ServedModels plugin={one.id} on={`${one.enabled} ${one.wants.map(({ on }) => on)}`} />}
     </Row>
+  );
+}
+
+/** All about one plugin. Made from what its manifest says: a plugin draws nothing here itself. */
+export function PluginPage({ plugin: one, manager, back }: { plugin: PluginInfo; manager: Manager; back(): void }) {
+  const { id, name, stamp, description, does, types, wants, agents } = one;
+  const { state, control, question, error, run } = useSwitch(one, manager);
+  const top = useRef<HTMLButtonElement>(null);
+  useEffect(() => top.current!.focus({ preventScroll: true }), []);
+  const previews = previewsBy(one);
+  const leave = () => { back(); focusOn(rowOf(id)); };
+  return (
+    <div className="plugins plugpage">
+      <button className="lk back" ref={top} onClick={leave}><Icon name="chev" />Plugins</button>
+      <div className="plug"><div><h2>{name}</h2><span className="state">{state}</span></div>{control}</div>
+      <p>{description}</p>
+      {error && <p className="err" role="alert">{error}</p>}
+      {question}
+      <section aria-label="What it adds"><h3>What it adds</h3><ul>{does.map((one) => <li key={one}>{one}</li>)}</ul></section>
+      {types.length > 0 && <section aria-label="Kinds of links"><h3>Kinds of links</h3>
+        {types.map(({ id: type, name, shows, on }) => <Tick key={type} on={on} set={(on) => void run("set", { type: { id: type, on } })} says={shows}>{name}</Tick>)}
+        {previews && <Tick on={previews.page!.agents} set={(agents) => void run("set", { want: { name: previews.name, agents }, stamp })} says="An agent can put words of your project into an address, and its site gets them before you see it">Also load links from agents</Tick>}
+      </section>}
+      {(wants.length > 0 || agents) && <section aria-label="Permissions"><h3>Permissions</h3>
+        {usedOf(one).map((want) => <Want key={want.name} want={want} on={want.on} set={(on) => void run("set", { want: { name: want.name, on }, stamp })}>{!want.program && !want.sound && <Service want={want} run={run} />}</Want>)}
+        {agents && <Agents says={agents.says} on={agents.on} set={(agents) => void run("set", { agents, stamp })} />}
+      </section>}
+      <section aria-label="About"><h3>About</h3><About of={one} /></section>
+      <section aria-label="Delete"><Delete name={name} run={() => run("remove").then((went) => { if (went) back(); return went; })} /></section>
+    </div>
   );
 }
 
 function Available({ offer: one, call, error }: { offer: PluginOffer; call: Call; error?: string }) {
   const [asking, setAsking] = useState(false);
-  const close = () => { setAsking(false); focusOn(one.id); };
+  const close = () => { setAsking(false); focusOn(rowOf(one.id)); };
   return (
-    <Row name={one.name} about={one.description} error={error} control={<button className="chip" id={controlOf(one.id)} aria-label={`Install ${one.name}`} aria-expanded={asking} onClick={() => setAsking(!asking)}>Install</button>}
-      question={asking && <Question key={one.stamp} of={one} says={one.does.map((does) => `${does}.`)} act="install" yes={(answer) => call(`${one.id}/install`, { answer }, one.id).then((went) => { if (went) focusOn(one.id); })} close={close} />}>
+    <Row name={one.name} about={one.description} error={error} control={<button className="chip" id={rowOf(one.id)} aria-label={`Install ${one.name}`} aria-expanded={asking} onClick={() => setAsking(!asking)}>Install</button>}
+      question={asking && <Question key={one.stamp} of={one} says={one.does.map((does) => `${does}.`)} act="install" yes={(answer) => call(`${one.id}/install`, { answer }, one.id).then((went) => { if (went) focusOn(rowOf(one.id)); })} close={close} />}>
       <About of={one} />
     </Row>
   );
@@ -215,7 +278,7 @@ function Service({ want: { name, why, address, needsKey, hasKey }, run }: { want
     void run("set", { want: { name, address: String(data.get("address")), ...(key ? { key } : {}) } });
   };
   return (
-    <details><summary>Service</summary>
+    <details><summary>{needsKey ? "Address and key" : "Address"}</summary>
       <form onSubmit={save}>
         <input name="address" key={address} defaultValue={address} placeholder="https://…" aria-label={`Address for: ${why}`} autoComplete="off" spellCheck={false} />
         {needsKey && <input name="key" type="password" placeholder={hasKey ? "Key is saved" : "Key"} aria-label={`Key for: ${why}`} autoComplete="off" />}

@@ -13,7 +13,7 @@ It attaches to one or more of these places, called seams:
 |---|---|---|---|
 | `file.view` | Shows and changes one kind of file, by the end of its name | in a sealed frame on the page | `geo-map`, `diff` |
 | `link.read` | Gives the text behind links to some sites | in a sealed process on the server | `video-transcript` |
-| `provider` | Gives models, for chats, summaries or sound. It stands under Settings, Providers | no script: Wanderful starts programs | none here |
+| `provider` | Gives models, for chats, summaries or sound. It stands under Settings, Providers, with a tag that names the plugin | no script: Wanderful starts programs | none here |
 
 ```text
 ┌ Wanderful ───────────────────────────┐     ┌ your script, sealed ───┐
@@ -315,7 +315,7 @@ thinks  = true
 - One model at a time for each address, whatever it is for. Another one waits until the first is done, and then takes its place.
 - The judge of Auto uses a model that is there, and never starts or swaps one. One for `"summaries"` starts the server when none is there, with the last model or the first of the list.
 - A server that somebody else started is used when it lists the model, and never stopped. When it does not, the user is told.
-- The same file without a folder, in `services` in Wanderful's own folder, is for sound only. Under Settings, Providers, Sound to text, "My own…" writes it.
+- The same file without a folder, in `services` in Wanderful's own folder, is for sound only. Under Settings, Jobs, Sound to text, "My own…" writes it.
 
 ## Rules
 
@@ -334,8 +334,9 @@ cd plugins/geo-map && bun install --frozen-lockfile && bun build.ts && bun test
 
 `bun run check` in the project runs the tests of the plugins too, and says which it left out because their packages are not installed.
 
-Settings, Plugins shows what is in this folder. The name of a plugin there opens the rest: its types of links, single choices, and "Details",
-made from `plugin.json`: its hooks, what agents get, and each address and program as it is.
+Settings, Plugins shows what is in this folder. The switch puts a plugin on or off, and off loses nothing. Its name opens a page of its own, made
+from `plugin.json`: what it adds, its types of links, each permission by itself, its addresses and keys, and how it works. Only there it can
+be deleted, after a question. A plugin that is on also stands in the menu of Settings.
 
 **The question.** Before a plugin gets anything, the user sees one question with all that it asks for, and one button that allows it:
 
