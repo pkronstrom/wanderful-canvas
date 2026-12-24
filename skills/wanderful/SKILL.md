@@ -1,6 +1,6 @@
 ---
 name: wanderful
-description: Spin research, design or brainstorming off to a separate Wanderful canvas, and pick up what came of it later. Also lists, reads and changes the canvases the user already has: adds links, notes and files, updates, removes, connects and renames. Use for /wanderful or $wanderful, "take this to a canvas", "explore this on the side", and for "what changed on the canvas", "look at my canvas about X", "which canvases do I have", "put this on the canvas", "what did we learn there" or "implement the mock from the canvas".
+description: Spin research, design or brainstorming off to a separate Wanderful canvas, and pick up what came of it later. Also lists, reads and changes the canvases the user already has (add links, notes and files, update, remove, connect, rename). Use for /wanderful or $wanderful, "take this to a canvas", "explore this on the side", and for "what changed on the canvas", "look at my canvas about X", "which canvases do I have", "put this on the canvas", "what did we learn there" or "implement the mock from the canvas".
 ---
 
 # Wanderful
