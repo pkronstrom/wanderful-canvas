@@ -182,8 +182,10 @@ export function serve({ port, secret, page, projects, access, db, services, jobs
         const url = await access.signInByBrowser(who).catch((error) => {
           throw new UserError(error instanceof Error ? error.message : String(error));
         });
-        return { url, code: (await access.state()).signIn.pending?.code };
+        const { code, paste } = (await access.state()).signIn.pending ?? {};
+        return { url, code, paste };
       }
+      if (what === "paste") return done((async () => access.pasteSignIn(who, text(body, "address")))());
     }
     if (area === "services") {
       if (method === "GET") return services.state(id === "look");

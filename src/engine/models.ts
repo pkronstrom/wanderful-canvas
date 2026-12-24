@@ -137,7 +137,7 @@ export class ModelAccess {
   readonly models: MutableModels;
   private credentials: Credentials;
   private local?: Local & { error?: string };
-  private pending?: { provider: string; url: string; code?: string; cancel: AbortController };
+  private pending?: { provider: string; url: string; code?: string; /** Takes the address that the browser ended at. */ paste?: (address: string) => void; cancel: AbortController };
   /** Whose key was saved without an answer on whether it is right. */
   private unchecked = new Set<string>();
   private failed?: string;
@@ -208,7 +208,7 @@ export class ModelAccess {
           id, name, usual, browser, keyPage, note, in: has[id] && (has[id] === "oauth" ? "browser" : "key"), unchecked: this.unchecked.has(id) || undefined,
         })),
         local: this.local && { address: this.local.address, error: this.local.error },
-        pending: this.pending && { provider: this.pending.provider, url: this.pending.url, code: this.pending.code },
+        pending: this.pending && { provider: this.pending.provider, url: this.pending.url, code: this.pending.code, paste: !!this.pending.paste || undefined },
         failed: this.failed,
       },
     };
@@ -277,6 +277,12 @@ export class ModelAccess {
     await this.credentials.modify(forSound(host), async () => ({ type: "api_key", key }));
   }
 
+  /** The address that the browser ended at, for a sign-in that is waiting for it. */
+  pasteSignIn(provider: string, address: string): void {
+    if (this.pending?.provider !== provider || !this.pending.paste) throw new Error("This sign-in is not waiting any more. Start it again.");
+    this.pending.paste(address.trim());
+  }
+
   async signOut(provider: string): Promise<void> {
     if (provider !== "local") {
       this.unchecked.delete(provider);
@@ -294,6 +300,8 @@ export class ModelAccess {
     this.failed = undefined;
     let device = await this.settings.setting<string>("device");
     if (!device) await this.settings.set("device", (device = crypto.randomUUID()));
+    // The browser comes back to its own computer. When that is another one than ours, it finds nobody there.
+    let paste: ((address: string) => void) | undefined;
     const cancel = new AbortController();
     const signal = AbortSignal.any([cancel.signal, AbortSignal.timeout(15 * 60_000)]);
     return new Promise((opened, refused) => {
@@ -308,13 +316,20 @@ export class ModelAccess {
               // Some show a code here that the user compares or types there.
               const { url, code } = event.type === "auth_url" ? { url: event.url } : { url: event.verificationUri, code: event.userCode };
               if (new URL(url).protocol !== "https:") throw new Error("The sign-in page is not safe to open.");
-              this.pending = { provider, url, code, cancel };
+              this.pending = { provider, url, code, paste, cancel };
               opened(url);
             },
-            // Sign in through the browser. A code to paste is never asked for: the browser comes back to us by itself. On a server it cannot, so there it
-            // is the way with a code that is typed on the provider's page.
+            // Sign in through the browser, which comes back to us by itself. Only on a server it cannot, and the user pastes where it ended.
             prompt: (prompt) =>
-              prompt.type === "select" ? Promise.resolve((process.env.WANDERFUL_LISTEN && prompt.options.find((one) => one.id === "device_code")?.id) || (prompt.default ?? prompt.options[0]!.id)) : new Promise(() => {}),
+              prompt.type === "select" ? Promise.resolve(prompt.default ?? prompt.options[0]!.id) : new Promise((done, stop) => {
+                  // Until this ends, the library keeps the port that the next sign-in needs.
+                  const end = () => stop(new Error("Stopped."));
+                  signal.addEventListener("abort", end, { once: true });
+                  prompt.signal?.addEventListener("abort", end, { once: true });
+                  if (prompt.type !== "manual_code" || !process.env.WANDERFUL_LISTEN) return;
+                  paste = done;
+                  if (this.pending?.cancel === cancel) this.pending.paste = done;
+                }),
           },
           { getDeviceId: () => device, agentName: "Wanderful" },
         )

@@ -279,3 +279,26 @@ test("the sign-in with Grok says the name of Wanderful, shows a code, and is kep
     globalThis.fetch = real;
   }
 });
+
+test("on a server, a sign-in takes the address that the browser ended at, and elsewhere it asks for none", async () => {
+  const access = await open();
+  await access.signInByBrowser("openai");
+  expect((await access.state()).signIn.pending).toMatchObject({ provider: "openai", paste: undefined });
+  expect(() => access.pasteSignIn("openai", "http://127.0.0.1:1455/auth/callback")).toThrow("Start it again");
+  // The library waits at one port for the browser, so the first one has to be over.
+  (access as unknown as { pending: { cancel: AbortController } }).pending.cancel.abort();
+  await Bun.sleep(50);
+  process.env.WANDERFUL_LISTEN = "0.0.0.0";
+  try {
+    await access.signInByBrowser("openai");
+    expect((await access.state()).signIn.pending).toMatchObject({ provider: "openai", paste: true });
+    expect(() => access.pasteSignIn("openrouter", "x")).toThrow("Start it again");
+    access.pasteSignIn("openai", "http://127.0.0.1:1455/auth/callback?code=c&state=another");
+    for (let i = 0; i < 50 && !(await access.state()).signIn.failed; i++) await Bun.sleep(20);
+    const { pending, failed } = (await access.state()).signIn;
+    expect(pending).toBeUndefined();
+    expect(failed).toMatch(/state/i);
+  } finally {
+    delete process.env.WANDERFUL_LISTEN;
+  }
+});
