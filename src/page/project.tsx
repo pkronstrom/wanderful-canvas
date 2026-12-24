@@ -88,7 +88,7 @@ export function ProjectView({ id }: { id: string }) {
   /** `calm`: only when it cannot be seen at all, so the view stays as it was. */
   const [goal, setGoal] = useState<{ id: string; calm?: boolean }>();
   const [jump, setJump] = useState(false);
-  const [bin, setBin] = useState(false);
+  const [bin, setBin] = useState<false | "look" | "empty">(false);
   /** Undo is for the canvas that is open. */
   const [pasts, setPasts] = useState<Record<string, Past>>({});
   const past = pasts[tab] ?? NO_PAST;
@@ -597,10 +597,10 @@ export function ProjectView({ id }: { id: string }) {
       <div className={`page ${viewing ? "viewing" : ""}`}>
         <header id="bar">
           <a href="#">Projects</a><Icon name="chev" /><ProjectName name={state.project.name} path={state.project.path} rename={viewing ? undefined : (name) => void post(`projects/${id}/name`, { name }).catch(fail)} />
-          {tabs.length < 2 && !viewing && <button className="nwt" onClick={() => void addTab()} title="New canvas in this project"><Icon name="plus" /><span className="wide">New canvas</span></button>}
+          {tabs.length < 2 && <button className="nwt" onClick={() => void addTab()} title="New canvas in this project"><Icon name="plus" /><span className="wide">New canvas</span></button>}
           {asking.length > 0 && <button className="asks" onClick={() => act.select(asking[0]!.id)}>{asking.length === 1 ? "1 needs your answer" : `${asking.length} need your answer`}</button>}
-          <button className={`cog mode ${viewing ? "act" : ""}`} onClick={switchMode} aria-pressed={viewing} aria-label="View mode" title={viewing ? "The canvas is locked. Click for edit mode" : "Switch to view mode to lock the canvas"}><Icon name="view" />{viewing && <span>View mode</span>}</button>
-          <button className={`cog mode ${isBare ? "act" : ""}`} onClick={switchBare} aria-pressed={isBare} aria-label="Whiteboard" title={isBare ? `Whiteboard is on. Hold ${PEEK_KEY} to see frames and lines. Click to leave` : "Whiteboard: only what is in the boxes, placed freely"}><Icon name="bare" />{isBare && <span>Whiteboard</span>}</button>
+          <button className={`cog mode ${viewing ? "act" : ""}`} onClick={switchMode} aria-pressed={viewing} aria-label="View mode" title={viewing ? "The canvas is locked. Click for edit mode" : "Switch to view mode to lock the canvas"}><Icon name="view" /></button>
+          <button className={`cog mode ${isBare ? "act" : ""}`} onClick={switchBare} aria-pressed={isBare} aria-label="Whiteboard" title={isBare ? `Whiteboard is on. Hold ${PEEK_KEY} to see frames and lines. Click to leave` : "Whiteboard: only what is in the boxes, placed freely"}><Icon name="bare" /></button>
           <button className="cog" onClick={() => { setMenu(false); setJump(true); }} aria-label="Go to a box" title={`Go to a box (${/Mac/.test(navigator.platform) ? "⌘" : "Ctrl+"}K)`}><Icon name="search" /></button>
           <button className="cog" ref={cog} onClick={() => setMenu(!menu)} aria-expanded={menu} aria-label="Project menu" title="Project menu"><Icon name="cog" /></button>
         </header>
@@ -612,7 +612,10 @@ export function ProjectView({ id }: { id: string }) {
             <QuickSettings preferences={preferences} viewing={viewing} />
             <div className="rows">
               {ON_THIS_MAC && <button title={state.project.path} onClick={() => { setMenu(false); post(`projects/${id}/show-folder`).catch(fail); }}><Icon name="folder" />Open project in Finder</button>}
-              {binned > 0 && !viewing && <button onClick={() => { setMenu(false); setBin(true); }}><Icon name="trash" />Bin ({binned})…</button>}
+              {binned > 0 && !viewing && <div className="pair">
+                <button onClick={() => { setMenu(false); setBin("look"); }}><Icon name="trash" />Bin ({binned})…</button>
+                {removed.length + removedItems.length > 0 && <button onClick={() => { setMenu(false); setBin("empty"); }} aria-label="Empty the bin…" title="Empty the bin. Asks first">Empty…</button>}
+              </div>}
               <button autoFocus onClick={openSettings} aria-haspopup="dialog" aria-keyshortcuts="Meta+, Control+,"><Icon name="cog" />Settings…<kbd aria-hidden="true">{/Mac/.test(navigator.platform) ? "⌘," : "Ctrl+,"}</kbd></button>
             </div>
           </div>
@@ -645,7 +648,7 @@ export function ProjectView({ id }: { id: string }) {
           </div>
         </main>
         {settings && <Settings preferences={preferences} sound={settings === "sound"} close={() => setSettings(false)} project={!viewing && <ProjectSettings id={id} place={state.project.place} folder={state.folder} />} />}
-        {bin && <Bin tabs={removedTabs} conversations={removed} items={removedItems} close={() => setBin(false)}
+        {bin && <Bin asks={bin === "empty"} tabs={removedTabs} conversations={removed} items={removedItems} close={() => setBin(false)}
           restoreTab={(one) => void tabCall(one, "restore").then((done) => done && goTab(one))} restoreItem={(one) => void post(`projects/${id}/item/${one}/restore`).catch(fail)}
           empty={async (boxes, talks) => { for (const one of boxes) await post(`projects/${id}/item/${one}/trash`); if (talks.length) await post(`projects/${id}/trash`, { ids: talks }); }} />}
         {jump && <Jump state={whole} tab={tab} close={() => setJump(false)} go={(to) => { setJump(false); act.select(to); }} />}

@@ -47,7 +47,7 @@ export function Tabs({ state, tabs, open, fixed, go, add, rename, remove, order 
           </span>
         );
       })}
-      {!fixed && <button className="add" onClick={add} aria-label="New canvas in this project" title="New canvas in this project"><Icon name="plus" /></button>}
+      <button className="add" onClick={add} aria-label="New canvas in this project" title="New canvas in this project"><Icon name="plus" /></button>
     </nav>
   );
 }

@@ -7,7 +7,7 @@ import { Icon } from "./parts.tsx";
 import { Sheet } from "./picker.tsx";
 
 /** What was removed from this project: to bring back, or to be rid of. Files go to the computer's own Trash, never away at once. */
-export function Bin({ tabs, conversations, items, restoreTab, restoreItem, empty, close }: {
+export function Bin({ tabs, conversations, items, restoreTab, restoreItem, empty, asks, close }: {
   tabs: { id: string; name: string }[];
   conversations: ConversationInfo[];
   items: Item[];
@@ -15,10 +15,12 @@ export function Bin({ tabs, conversations, items, restoreTab, restoreItem, empty
   restoreItem(id: string): void;
   /** Takes these away for good. */
   empty(items: string[], conversations: string[]): Promise<void>;
+  /** Opens with the question whether to empty it. */
+  asks?: boolean;
   close(): void;
 }) {
   const act = useCommands();
-  const [sure, setSure] = useState(false);
+  const [sure, setSure] = useState(!!asks);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const run = async (boxes: string[], talks: string[]) => {
