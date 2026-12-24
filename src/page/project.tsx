@@ -14,7 +14,7 @@ import { keptBy, nameOf, statusOf, useStable } from "./model.ts";
 import { ModelPicker, ModelsContext, ModePicker } from "./picker.tsx";
 import { Icon } from "./parts.tsx";
 import { PassageAsk } from "./passage.tsx";
-import { Bin } from "./bin.tsx";
+import { Bin, EmptyBin } from "./bin.tsx";
 import { PluginsContext } from "./plugin.tsx";
 import { ProjectSettings } from "./place.tsx";
 import { Reader } from "./reader.tsx";
@@ -88,7 +88,7 @@ export function ProjectView({ id }: { id: string }) {
   /** `calm`: only when it cannot be seen at all, so the view stays as it was. */
   const [goal, setGoal] = useState<{ id: string; calm?: boolean }>();
   const [jump, setJump] = useState(false);
-  const [bin, setBin] = useState<false | "look" | "empty">(false);
+  const [bin, setBin] = useState(false);
   /** Undo is for the canvas that is open. */
   const [pasts, setPasts] = useState<Record<string, Past>>({});
   const past = pasts[tab] ?? NO_PAST;
@@ -589,6 +589,10 @@ export function ProjectView({ id }: { id: string }) {
   const removedTabs = whole.tabs.filter((one) => one.removed);
   const removed = state.conversations.filter((item) => item.removed && !item.trashed);
   const removedItems = state.items.filter((item) => item.removed && !item.trashed);
+  const empty = async (boxes: string[], talks: string[]) => {
+    for (const one of boxes) await post(`projects/${id}/item/${one}/trash`);
+    if (talks.length) await post(`projects/${id}/trash`, { ids: talks });
+  };
   const binned = removedTabs.length + removed.length + removedItems.length;
   const setPlace = (place: Place) => post(`projects/${id}/place`, { place }).catch(fail);
   const asking = whole.conversations.filter((item) => !item.removed && item.id !== active && tabs.some((one) => one.id === item.tab) && statusOf(item, whole.exchanges.filter((one) => one.conversationId === item.id)).kind === "asking");
@@ -615,8 +619,8 @@ export function ProjectView({ id }: { id: string }) {
             <div className="rows">
               {ON_THIS_MAC && <button title={state.project.path} onClick={() => { setMenu(false); post(`projects/${id}/show-folder`).catch(fail); }}><Icon name="folder" />Open project in Finder</button>}
               {binned > 0 && !viewing && <div className="pair">
-                <button onClick={() => { setMenu(false); setBin("look"); }}><Icon name="trash" />Bin ({binned})…</button>
-                {removed.length + removedItems.length > 0 && <button onClick={() => { setMenu(false); setBin("empty"); }} aria-label="Empty the bin…" title="Empty the bin. Asks first">Empty…</button>}
+                <button onClick={() => { setMenu(false); setBin(true); }}><Icon name="trash" />Bin ({binned})…</button>
+                {removed.length + removedItems.length > 0 && <EmptyBin files={removedItems.some((item) => item.own && item.path)} empty={() => empty(removedItems.map((item) => item.id), removed.map((one) => one.id)).catch(fail)} />}
               </div>}
               <button autoFocus onClick={openSettings} aria-haspopup="dialog" aria-keyshortcuts="Meta+, Control+,"><Icon name="cog" />Settings…<kbd aria-hidden="true">{/Mac/.test(navigator.platform) ? "⌘," : "Ctrl+,"}</kbd></button>
             </div>
@@ -650,9 +654,9 @@ export function ProjectView({ id }: { id: string }) {
           </div>
         </main>
         {settings && <Settings preferences={preferences} sound={settings === "sound"} close={() => setSettings(false)} project={!viewing && <ProjectSettings id={id} place={state.project.place} folder={state.folder} />} />}
-        {bin && <Bin asks={bin === "empty"} tabs={removedTabs} conversations={removed} items={removedItems} close={() => setBin(false)}
+        {bin && <Bin tabs={removedTabs} conversations={removed} items={removedItems} close={() => setBin(false)}
           restoreTab={(one) => void tabCall(one, "restore").then((done) => done && goTab(one))} restoreItem={(one) => void post(`projects/${id}/item/${one}/restore`).catch(fail)}
-          empty={async (boxes, talks) => { for (const one of boxes) await post(`projects/${id}/item/${one}/trash`); if (talks.length) await post(`projects/${id}/trash`, { ids: talks }); }} />}
+          empty={empty} />}
         {jump && <Jump state={whole} tab={tab} close={() => setJump(false)} go={(to) => { setJump(false); act.select(to); }} />}
         {!viewing && <PassageAsk conversations={visible} current={current?.id} conversationOf={(exchange) => state.exchanges.find((one) => one.id === exchange)?.conversationId} />}
         <GoTo select={act.select} />
