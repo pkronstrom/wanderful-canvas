@@ -125,6 +125,29 @@ export class Projects {
     const made = await (await this.get(id)).scratch(name, brief, model);
     return { ...made, project: id, id: `${id.slice(0, 8)}-${made.tab.slice(0, 8)}` };
   }
+  /** The canvases of the project a folder is in, or of every project, by the ids `scratched` takes. Reads the files, so no project is opened or added. */
+  async canvasList(input: string, all: boolean): Promise<string> {
+    const folder = fullPath(input);
+    const known = (await this.db.projects()).filter((one) => existsSync(one.path));
+    // The nearest one, when a project is inside another.
+    const own = known.filter((one) => isInside(one.path, folder)).sort((a, b) => b.path.length - a.path.length).slice(0, 1);
+    const lists = (all ? known : own).flatMap(({ id, name, path }) => {
+      const file = join(this.folder(id), "project.db");
+      if (!existsSync(file)) return [];
+      try {
+        const db = new Database(file, { readonly: true });
+        try {
+          const rows = db.query("SELECT id, name FROM map WHERE removed_at IS NULL ORDER BY position, rowid").all() as { id: string; name: string }[];
+          return rows.length ? [`${name} (${path})\n${rows.map((one) => `  ${id.slice(0, 8)}-${one.id.slice(0, 8)}  ${one.name}`).join("\n")}`] : [];
+        } finally {
+          db.close();
+        }
+      } catch (error) {
+        return [`${name} (${path})\n  Could not be read: ${error instanceof Error ? error.message : error}`];
+      }
+    });
+    return lists.join("\n\n") || (all ? "There are no canvases yet." : "This folder has no canvases. `wanderful list --all` shows those of every project.");
+  }
   async scratched(id: string): Promise<{ project: Project; projectId: string; tab: string }> {
     const [, start, tab] = /^([\w]{8})-([\w]{8})$/.exec(id) ?? [];
     const found = start ? (await this.db.projects()).filter((one) => one.id.startsWith(start)) : [];

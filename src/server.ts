@@ -6,6 +6,7 @@ import { providerOf } from "./engine/providers.ts";
 import { Plugins } from "./plugins.ts";
 import type { Projects } from "./projects.ts";
 import { Changed, UserError } from "./errors.ts";
+import { CHANGES } from "./outside.ts";
 import { imageType } from "./items.ts";
 import { type AlwaysOffer, type ItemKind, type LiveEvent, type Mode, type ModelRef, type NodeLayout, type Place, type PluginAnswer, THINKING, type Thinking } from "./shared.ts";
 import type { Jobs } from "./services/jobs.ts";
@@ -114,11 +115,16 @@ export function serve({ port, secret, page, projects, access, db, services, jobs
       return projects.add(text(body, "path"), place === "suggested" ? undefined : placeOf(place));
     }
     if (area === "canvas" && method === "POST") return projects.newCanvas(optional(body, "about"));
+    if (area === "canvases" && !id && method === "POST") return { text: await projects.canvasList(text(body, "path"), body.all === true) };
     if (area === "scratch" && method === "POST") {
       if (!id) return projects.scratch(text(body, "path"), text(body, "name"), text(body, "brief"), await defaultModel());
       const { project, projectId, tab } = await projects.scratched(id);
       if (what === "where") return { project: projectId, tab };
       if (what === "read") return { text: await project.pickup(tab, { open: text(body, "ref"), from: Number(body.from) || 0 }) };
+      if (what === "change" && Object.hasOwn(CHANGES, item ?? "")) {
+        const wanted = Object.fromEntries(["kind", "text", "name", "file", "box", "to", "stamp"].map((key) => [key, optional(body, key)]));
+        return { text: await CHANGES[item!]!(project, tab, wanted) };
+      }
       if (what === "changed" || what === "tree") return { text: await project.pickup(tab, { all: what === "tree" }) };
     }
     if (area === "settings") {

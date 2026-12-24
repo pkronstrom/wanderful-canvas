@@ -237,6 +237,9 @@ function Trouble({ item }: { item: Item }) {
   );
 }
 
+/** Not the user's own words, or not any more. */
+export const Outside = ({ how }: { how: "added" | "changed" }) => { const say = `${how === "added" ? "Added" : "Changed"} by an agent in another program`; return <span className="pv" role="img" title={say} aria-label={say}><Icon name="agent" /></span>; };
+
 export const Private = () => <span className="pv" title="Agents do not see this when they look over the canvas" aria-label="Private"><Icon name="hidden" /></span>;
 
 /** Shows that something is pinned, and takes the pin off. */
@@ -332,6 +335,7 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, z, hidden, 
         {isOnlyAddress(item) ? <span className="nt"><a data-node-title={id} href={item.text} target="_blank" rel="noopener noreferrer" title={item.text} draggable={false}>{title}</a></span> : <button className="nt" data-node-title={id} title={item.path ?? title} onClick={() => act.select(id)}>{!open && (item.card || item.file?.plain) ? <><span>{title}</span><small>{hostOf(item.text)}</small></> : title}</button>}
         {open && item.pinned && <Pin id={id} />}
         {item.private && <Private />}
+        {item.outside && <Outside how={item.outside} />}
         {unsent && <span className="un" role="img" title="Changed. The agent hears of it with your next question" aria-label="Changed, not sent yet" />}
         <span className="hb">
           {!open && item.pinned && <Pin id={id} />}

@@ -115,6 +115,8 @@ export type Item = {
   pinned: boolean;
   /** The question whose answer made it, for a box that an agent made. */
   madeBy?: string;
+  /** An agent in another program added it, or changed the words of it. */
+  outside?: "added" | "changed";
   /** The agent that made it suggests a pin, and the user has not said yes or no. */
   suggested?: boolean;
 };

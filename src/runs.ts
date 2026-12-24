@@ -1,6 +1,7 @@
 import { Boxes, MAX_KEPT, readNote } from "./canvas/boxes.ts";
 import { inGit } from "./canvas/folder.ts";
-import { briefOf, treeOf } from "./pickup.ts";
+import { briefOf, byWhom, treeOf } from "./pickup.ts";
+import { stampOf } from "./outside.ts";
 import { indexOf, transcriptOf } from "./canvas/index-file.ts";
 import { Changed, UserError } from "./errors.ts";
 import { changedLines, merge } from "./merge.ts";
@@ -69,6 +70,7 @@ const toExchange = (row: ExchangeRow): Exchange => ({
 
 const MAX_QUOTE = 4000;
 const GIT = "git";
+const OUTSIDE = "outside";
 /** Whether there may be text to fetch for a box. */
 const canRead = (item: Item) => item.kind === "link" || isPdf(item);
 /** What only Wanderful itself says about a new box. */
@@ -130,6 +132,8 @@ export class Project {
   private checking?: Promise<void>;
   /** Whether the index may say something else now. */
   private changed = true;
+  /** What agents in other programs added or changed, by box. */
+  private outside = new Map<string, "added" | "changed">();
   private boxes!: Boxes;
   /** Whether the user knows that this canvas is in a repository, or chose it that way. */
   private knowsGit = true;
@@ -223,6 +227,7 @@ export class Project {
     project.answers = answers;
     project.texts = project.textsWith(hears);
     if (helpers) project.helpers = helpers;
+    project.outside = new Map(Object.entries(JSON.parse((await db.note(OUTSIDE)) ?? "{}")));
     try {
       await project.openFolder(dir);
       await project.recover(onProblem);
@@ -288,7 +293,7 @@ export class Project {
     for (const frame of await this.db.frames()) this.frames.set(frame.id, frame);
     for (const mark of await this.db.marks()) this.marks.set(mark.id, mark);
     for (const node of await this.db.layout(this.person)) this.layout.set(node.id, node);
-    for (const item of await this.db.items()) this.items.set(item.id, item);
+    for (const item of await this.db.items()) this.items.set(item.id, { ...item, outside: this.outside.get(item.id) });
     await this.boxes.settle().catch((error) => {
       // A folder that cannot be written now is no reason to keep the conversations closed.
       if (!(error instanceof UserError)) throw error;
@@ -376,8 +381,53 @@ export class Project {
     });
     const path = own.items.find((one) => one.id === box?.id)?.path;
     const item = own.items.find((one) => one.id === box?.id);
-    const by = item && [item.id === briefOf(tab) ? "the brief" : item.madeBy ? "made by an agent" : "added by the user", item.pinned && item.id !== briefOf(tab) && "pinned by the user"].filter(Boolean).join(", ");
-    return [path && `File: ${path}`, by && `[${by}]`, text].filter(Boolean).join("\n");
+    const by = item && [item.id === briefOf(tab) ? `the brief${item.outside ? ", changed by an agent in another program" : ""}` : byWhom(item), item.pinned && item.id !== briefOf(tab) && "pinned by the user"].filter(Boolean).join(", ");
+    return [path && `File: ${path}`, by && `[${by}]`, item?.kind === "note" && `Stamp: ${stampOf(item.stamp)}`, text].filter(Boolean).join("\n");
+  }
+  /** One box or conversation that agents may see on this canvas, by the start of its id. What is hidden counts as not there. `removed`: in the bin. */
+  outsideBox(tab: string, ref: string, removed = false): { id: string; title: string; item?: Item } {
+    const wanted = ref.trim().toLowerCase();
+    const fits = (one: { id: string; tab: string; private: boolean; removed: boolean; trashed?: boolean }) => one.tab === tab && !one.private && one.removed === removed && !one.trashed && wanted.length >= 4 && one.id.toLowerCase().startsWith(wanted);
+    const found = [
+      ...[...this.items.values()].filter(fits).map((item) => ({ id: item.id, title: item.title, item })),
+      ...[...this.conversations.values()].filter((row) => fits({ ...row, private: !!row.private, trashed: !!row.trashed })).map((row) => ({ id: row.id, title: row.name || "New conversation" })),
+    ];
+    if (found.length !== 1) throw new UserError(found.length ? `Several boxes start with ${ref}. Give more of the id.` : `There is no ${ref} ${removed ? "in the bin of this canvas" : "on the canvas"}.`);
+    return found[0]!;
+  }
+  outsideItem(tab: string, ref: string): Item {
+    const { item } = this.outsideBox(tab, ref);
+    if (!item) throw new UserError(`${ref} is a conversation.`);
+    return item;
+  }
+  outsideConversation(tab: string, ref: string): { id: string; title: string } {
+    const one = this.outsideBox(tab, ref);
+    if (one.item) throw new UserError(`${ref} is not a conversation.`);
+    return one;
+  }
+  /** With the words that are in its file now. */
+  async outsideNote(tab: string, ref: string): Promise<Item> {
+    await this.inLine(() => this.boxes.check(true));
+    const item = this.outsideItem(tab, ref);
+    if (item.kind !== "note") throw new UserError("Only notes can be updated. Add a new box, and remove this one if the user wants that.");
+    return item;
+  }
+  /** Does something for an agent in another program, and remembers that it was not the user. */
+  async fromOutside(id: string, how: "added" | "changed", run: () => Promise<unknown>): Promise<void> {
+    const before = this.outside.get(id);
+    const keep = (now: typeof before) => {
+      if (now) this.outside.set(id, now);
+      else this.outside.delete(id);
+      return this.db.setNote(OUTSIDE, JSON.stringify(Object.fromEntries(this.outside)));
+    };
+    // Before it is done: cut off in between, nothing passes for the user's own words.
+    await keep(before ?? how);
+    try {
+      await run();
+    } catch (error) {
+      await keep(before);
+      throw error;
+    }
   }
   async renameTab(id: string, wanted: string): Promise<void> {
     await this.inLine(async () => {
@@ -547,9 +597,10 @@ export class Project {
   }
 
   /** Moves a conversation and everything that branched from it to the bin. Returns what was moved. */
-  async remove(conversationId: string): Promise<string[]> {
+  async remove(conversationId: string, outside = false): Promise<string[]> {
     return this.inLine(async () => {
       const gone = this.withBranches([this.get(conversationId).id], (row) => !row.removed);
+      if (outside) this.noneHidden(gone);
       for (const id of gone)
         if (this.exchanges.get(id)!.some((item) => !item.closed && item.state !== "failed"))
           throw new UserError("An agent is still working there. Stop it first.");
@@ -559,8 +610,13 @@ export class Project {
     });
   }
 
+  /** An agent in another program does not see these, so it cannot know what it would do to them. */
+  private noneHidden(ids: Iterable<string>): void {
+    if ([...ids].some((id) => this.conversations.get(id)!.private)) throw new UserError("Conversations that the user hid from agents belong to this. Only the user can do this, in Wanderful.");
+  }
+
   /** Brings conversations back, with whatever they branched from. */
-  async restore(ids: string[]): Promise<void> {
+  async restore(ids: string[], outside = false): Promise<void> {
     await this.inLine(async () => {
       const back = new Set<string>();
       for (const id of ids)
@@ -569,6 +625,7 @@ export class Project {
           const parent: string | undefined = row.from && this.find(row.from.exchange)?.conversationId;
           row = parent === undefined ? undefined : this.conversations.get(parent);
         }
+      if (outside) this.noneHidden(back);
       await this.setRemoved([...back], false);
     });
   }
@@ -1025,15 +1082,15 @@ export class Project {
     await this.addItem({ id, kind: "note", text }, { tab: this.get(conversationId).tab, private: this.get(conversationId).private });
   }
 
-  /** Changes a note. What an agent was already given stays as it was. `stamp`: which content of its file was changed. */
-  async editItem(id: string, wanted: string, stamp?: string): Promise<{ stamp?: string }> {
+  /** Changes a note. What an agent was already given stays as it was. `stamp`: which content of its file was changed. `keep`: the words before stay in any case. */
+  async editItem(id: string, wanted: string, stamp?: string, keep = false): Promise<{ stamp?: string }> {
     return this.inLine(async () => {
       const item = this.item(id);
       const text = wanted.replaceAll("\r\n", "\n");
       if (item.kind !== "note") throw new UserError("Only notes can be edited.");
       if (text === item.text && !item.problem) return { stamp: item.stamp };
       const known = [...this.exchanges.values()].flat().some((exchange) => [...exchange.used, ...(exchange.seen ?? []), ...(exchange.told ?? [])].some((one) => one.id === id && one.version === item.version));
-      await this.write(item, text, stamp, known || this.boxes.wroteElsewhere(item));
+      await this.write(item, text, stamp, keep || known || this.boxes.wroteElsewhere(item));
       return { stamp: this.items.get(id)!.stamp };
     });
   }
@@ -1456,7 +1513,7 @@ export class Project {
   }
 
   private setItem(given: Item): void {
-    const item = { ...given, reading: this.readState.get(given.id), hearing: this.hearing(given.id) };
+    const item = { ...given, reading: this.readState.get(given.id), hearing: this.hearing(given.id), outside: this.outside.get(given.id) };
     this.items.set(item.id, item);
     this.tell({ type: "item", item });
     this.lookAtTexts(item);
