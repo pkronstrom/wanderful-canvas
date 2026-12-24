@@ -6,6 +6,10 @@ import type { Exchange, Item } from "./shared.ts";
 /** The note a scratch canvas starts with. Its id follows from the canvas, so it is known later what was there at the start. */
 export const briefOf = (tab: string) => `${tab}-brief`;
 
+/** Who a box is from. It decides whether its words count as the user's. */
+export const byWhom = (item: Item) =>
+  item.outside === "added" ? "added by an agent in another program" : `${item.madeBy ? "made by an agent" : "added by the user"}${item.outside ? ", changed by an agent in another program" : ""}`;
+
 const line = (text: string, length: number) => {
   const one = text.replace(/\s+/g, " ").trim();
   return one.length > length ? `${one.slice(0, length)}…` : one;
@@ -39,7 +43,7 @@ export function treeOf(canvas: Canvas, tab: string, all: boolean): string {
   const box = (item: Item): Branch => {
     const brief = item.id === briefOf(tab);
     const did = all ? "" : item.version > 1 ? "Revised " : "Added ";
-    const about = [item.madeBy ? "made by an agent" : !brief && "added by the user", item.pinned && !brief && "pinned by the user", item.suggested && "the agent suggests pinning it"].filter(Boolean).join(", ");
+    const about = [brief ? item.outside && "changed by an agent in another program" : byWhom(item), item.pinned && !brief && "pinned by the user", item.suggested && "the agent suggests pinning it"].filter(Boolean).join(", ");
     const words = item.kind === "note" ? line(item.text.replace(/^#+\s.*\n/, ""), 200) : item.kind === "link" ? item.text : item.kind === "ref" ? leadsTo(canvas, item) : "";
     return {
       text: [`${did}${brief ? "brief" : item.kind === "ref" ? "reference" : item.kind} ${shortId(item.id)} "${line(nameFor(item.title), 80)}"${about ? ` [${about}]` : ""}`, ...(words ? [words] : []), ...(item.path && item.kind !== "note" ? [`File: ${item.path}`] : [])],

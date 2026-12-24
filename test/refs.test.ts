@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { folders, openProject } from "./helpers.ts";
+import { CHANGES } from "../src/outside.ts";
 
 const OTHER = "0ther000-canvas";
 let base: string;
@@ -139,6 +140,16 @@ test("nothing about something private gets out by a reference", async () => {
   await p.project.setPrivate("secret01", false);
   await ask("And now?", [note], me);
   expect(sent()).toContain("bicycle");
+});
+
+test("agents in other programs do not hear the name of what is private by a reference", async () => {
+  await ask("Which ferns like shade?");
+  await p.project.rename(p.id, "Secret ferns");
+  const box = await ref(`box/${p.id}`);
+  await p.project.setPrivate(p.id, true);
+  const said = [await CHANGES.remove!(p.project, OTHER, { box }), await CHANGES.restore!(p.project, OTHER, { box }), await p.project.pickup(OTHER, { all: true })].join("\n");
+  expect(said).toContain("Something private");
+  expect(said).not.toContain("Secret");
 });
 
 test("a private branch is not on the map of what a reference shows", async () => {

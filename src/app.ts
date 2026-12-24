@@ -64,7 +64,7 @@ async function other(dir: string, limit = 50): Promise<App & { call: Call }> {
       fetch(`http://127.0.0.1:${running.port}/api/${path}`, {
         method: body ? "POST" : "GET",
         headers: { authorization: `Bearer ${running.secret}` },
-        body: body ? JSON.stringify(body) : undefined,
+        body: body instanceof Uint8Array ? (body as Uint8Array<ArrayBuffer>) : body ? JSON.stringify(body) : undefined,
       });
     if (!(await call("projects").catch(() => undefined))?.ok) continue;
     return {

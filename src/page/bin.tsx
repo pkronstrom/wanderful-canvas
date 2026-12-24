@@ -6,8 +6,21 @@ import { nameOf } from "./model.ts";
 import { Icon } from "./parts.tsx";
 import { Sheet } from "./picker.tsx";
 
+/** Empties the bin from the menu. The second press is the yes, because conversations cannot be brought back. */
+export function EmptyBin({ files, empty }: { files: boolean; empty(): Promise<void> }) {
+  const [now, setNow] = useState<"" | "sure" | "busy">("");
+  // A double click is not a yes.
+  const press = (event: React.MouseEvent) => {
+    if (event.detail > 1) return;
+    if (!now) return setNow("sure");
+    setNow("busy");
+    void empty().finally(() => setNow(""));
+  };
+  return <button className={now && "sure"} disabled={now === "busy"} onClick={press} onBlur={() => now === "sure" && setNow("")} title={`${files ? "Files go to the Trash of this Mac. The rest" : "What is in it"} cannot be restored after this`}>{now === "busy" ? "Emptying…" : now ? "Empty for good?" : "Empty"}</button>;
+}
+
 /** What was removed from this project: to bring back, or to be rid of. Files go to the computer's own Trash, never away at once. */
-export function Bin({ tabs, conversations, items, restoreTab, restoreItem, empty, asks, close }: {
+export function Bin({ tabs, conversations, items, restoreTab, restoreItem, empty, close }: {
   tabs: { id: string; name: string }[];
   conversations: ConversationInfo[];
   items: Item[];
@@ -15,12 +28,10 @@ export function Bin({ tabs, conversations, items, restoreTab, restoreItem, empty
   restoreItem(id: string): void;
   /** Takes these away for good. */
   empty(items: string[], conversations: string[]): Promise<void>;
-  /** Opens with the question whether to empty it. */
-  asks?: boolean;
   close(): void;
 }) {
   const act = useCommands();
-  const [sure, setSure] = useState(!!asks);
+  const [sure, setSure] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const run = async (boxes: string[], talks: string[]) => {
