@@ -1,0 +1,62 @@
+# Wanderful
+
+A canvas on your own computer where conversations with AI agents branch, with your notes, links, pictures and files beside them.
+You open it on a folder, ask, branch off from any answer or marked passage, and let several conversations work at once.
+
+This is an early version that changes fast, made for one person on one computer.
+
+## What it does
+
+- **Conversations that branch**, from an answer or from words in it.
+- **Boxes beside them**: notes, links, PDFs, pictures, sketches, tables and other files. Connect one to a conversation, and the agent gets it.
+- **Agents that work in the folder.** They read files, search the web (with an OpenAI sign-in or key), change files and run commands. Each conversation has one of three modes:
+  - *Ask first*: file changes and commands wait for your yes.
+  - *Allow edits*: files in the project are changed without asking, commands still ask.
+  - *Auto*: fixed rules, and then a small model, decide which commands may run without asking.
+- **Plugins** for maps, diagrams, patches, GitHub, podcasts, link cards and video transcripts. They are in `plugins/`, and off until you switch them on.
+
+## Start
+
+You need [Bun](https://bun.sh). It is built and tested with 1.3.8, on macOS.
+
+```bash
+git clone https://github.com/pkronstrom/wanderful-canvas.git
+cd wanderful-canvas
+bun install
+bun run start
+```
+
+This builds the page, starts Wanderful on `127.0.0.1:4747` and opens it in your browser. Then add a way to reach a model under
+Settings, Providers:
+
+- sign in with ChatGPT or OpenRouter,
+- paste an API key for OpenAI, Claude, OpenRouter, Groq, Google Gemini or xAI, or
+- give the address of a model server on your computer or your own network.
+
+`bun run build` makes one program, `dist/wanderful`. `dist/wanderful ~/some/folder` opens that folder, and `--help` shows the rest.
+
+## Where things are kept
+
+| Place | Holds |
+|---|---|
+| `~/.wanderful` | Settings, sign-ins and keys, and the conversations of each project |
+| `~/Wanderful` | Canvases that belong to no project |
+| `.wanderful/` in a project, or the project's folder itself | The boxes, as ordinary files |
+
+What you ask, and what you connect to a question, goes to the provider of the model you chose. Commands in *Ask first* and
+*Allow edits* run with your own rights once you allow them.
+
+## Not on a Mac
+
+The limits around commands in *Auto*, the plugins that read links, and moving files to the Trash use parts of macOS.
+Linux has not been tried, and Windows is not supported.
+
+## Work on it
+
+```bash
+bun run check                 # types, tests and plugins. CHECK_AT_ONCE=3 keeps the computer cool
+```
+
+- `plugins/README.md`: how to write a plugin.
+- `skills/wanderful/SKILL.md`: lets agents in other programs start, read and change canvases.
+- `docs/plans/2026-12-22-wanderful-design.md`: the design. The other files in `docs/` are working notes from building it.
