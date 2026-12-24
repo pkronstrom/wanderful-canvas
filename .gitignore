@@ -7,3 +7,9 @@ docs/spikes/*/node_modules/
 docs/spikes/*/out-*/
 docs/spikes/*/test-auth.json
 *.bun-build
+.env
+.env.*
+*.pem
+*.key
+.claude/worktrees/
+.claude/settings.local.json
