@@ -67,11 +67,11 @@ function Service({ one, tried, call, tryIt }: { one: ServiceInfo; tried?: Tried;
     <section className="has" aria-label={name}>
       <div className="svc">
         <span><b>{one.name}</b> {title}{inUse && <em>In use</em>}<small>{[goesTo(one), there].filter(Boolean).join(". ")}.</small></span>
-        {!inUse && !off && (!needsKey || hasKey) && <button className="chip" disabled={!!missing && answers !== "yes"} aria-label={`Use ${name}`} onClick={() => void use()}>Use</button>}
+        {!inUse && !off && (!needsKey || hasKey) && <button className="chip" disabled={!!missing && answers !== "yes"} aria-label={`Use for sound: ${name}`} onClick={() => void use()}>Use for sound</button>}
         {one.own && <button className="ib" onClick={() => void call("remove", { id })} aria-label={`Remove ${name}`} title="Remove this file"><Icon name="trash" /></button>}
       </div>
       {line && !missing && <details className="cmdline"><summary title="The whole command, started with your own rights when it is needed"><code>{line}</code></summary></details>}
-      {chosen && !allowed && <p className="err">{off ? `${one.name} is off, or may not start this. See above.` : "It was changed since you chose it. Look at it, and press Use again."}</p>}
+      {chosen && !allowed && <p className="err">{off ? `${one.name} is off, or may not start this. See above.` : "It was changed since you chose it. Look at it, and press “Use for sound”."}</p>}
       {!inUse && needsKey && !hasKey && <Key name={name} page={one.keys} use={use} />}
       {inUse && <div className="acts">
         <button className="chip" disabled={tried?.state === "trying"} onClick={tryIt}>Try it</button>

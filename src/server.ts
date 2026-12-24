@@ -150,12 +150,10 @@ export function serve({ port, secret, page, projects, access, db, services, jobs
       return access.state();
     }
     if (area === "helpers" && method === "POST") {
-      const byProvider = (from: unknown) => Object.fromEntries(Object.entries((from ?? {}) as Record<string, unknown>).filter((one): one is [string, string] => typeof one[1] === "string").slice(0, 20));
-      const levels = (body.levels ?? {}) as Record<string, unknown>;
+      const { search: level } = (body.levels ?? {}) as Record<string, unknown>;
       const known = (level: unknown): level is Thinking => THINKING.includes(level as Thinking);
-      const levelsOf = (from: unknown) => Object.fromEntries(Object.entries(byProvider(from)).filter((one): one is [string, Thinking] => known(one[1])));
       const one = (from: unknown): ModelRef | undefined => (from ? { provider: text(from as Body, "provider"), modelId: text(from as Body, "modelId"), thinking: known((from as Body).thinking) ? ((from as Body).thinking as Thinking) : undefined } : undefined);
-      await access.setHelpers({ on: body.on === true, models: byProvider(body.models), check: byProvider(body.check), search: typeof body.search === "string" ? body.search : undefined, levels: { models: levelsOf(levels.models), check: levelsOf(levels.check), search: known(levels.search) ? levels.search : undefined }, words: optional(body, "words"), all: one(body.all), judge: one(body.judge) });
+      await access.setHelpers({ on: body.on === true, search: optional(body, "search"), levels: { search: known(level) ? level : undefined }, words: optional(body, "words"), all: one(body.all), judge: one(body.judge) });
       return access.state();
     }
     if (area === "picked" && method === "POST") {

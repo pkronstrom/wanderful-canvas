@@ -18,7 +18,7 @@ export type Keys = { read(host: string): Promise<string | undefined>; write(host
 
 /** `asks`: what the user said yes to. `trusted`: what a server said that did not name its model. `hours`: the most in a month. `own`: also the user's own recordings may go out. `times`: whether it said when something was said, the last time it was tried. */
 type Yes = { times?: boolean; asks: string; trusted?: string; hours?: number; own?: boolean };
-/** Kept apart from the files, so that an update can improve one without touching a choice. `used`: seconds, by month and host. `was`: names from older versions, and what they are now. */
+/** Kept apart from the files, so that an update can improve one without touching a choice. `chosen`: empty when the user stopped one that would be taken again by itself. `used`: seconds, by month and host. `was`: names from older versions, and what they are now. */
 type Choices = { chosen?: string; was: Record<string, string>; yes: Record<string, Yes>; used: Record<string, Record<string, number>> };
 
 const HOURS = 10;
@@ -64,7 +64,18 @@ export class Services {
       if (next && next !== id) now.was[id] = next;
     }
     now.chosen = chosen && (now.was[chosen] ?? chosen);
+    // The folder of one on this Mac was already asked about its whole line. Only a choice is a yes of its own, which a change takes back.
+    for (const [id, { listener, folder }] of all.listeners) if (folder?.allowed && id !== now.chosen && whereOf(listener.url) === "mac") {
+      const asks = asksOf(listener);
+      if (now.yes[id]?.asks !== asks) now.yes[id] = { asks };
+    }
     return now;
+  }
+  /** What the user chose, or else the only one that is allowed, when it runs on this Mac. Nothing is sent away without a choice. */
+  private using({ listeners }: ReturnType<Services["all"]>, { chosen, yes }: Choices): string | undefined {
+    if (chosen !== undefined) return chosen || undefined;
+    const may = [...listeners].filter(([id, { listener, folder }]) => (folder ? folder.allowed : yes[id]?.asks === asksOf(listener)));
+    return may.length === 1 && whereOf(may[0]![1].listener.url) === "mac" ? may[0]![0] : undefined;
   }
   private change(work: (all: Choices) => void): void {
     const all = this.choices();
@@ -126,7 +137,8 @@ export class Services {
   async state(look = false): Promise<ServicesState> {
     const all = this.all();
     const { listeners, broken } = all;
-    const { chosen, yes, used } = this.choices(all);
+    const choices = this.choices(all);
+    const [{ yes, used }, chosen] = [choices, this.using(all, choices)];
     // One that its folder may not start yet is answered there first.
     const shown = [...listeners].filter(([id, { folder }]) => !folder || folder.allowed || chosen === id);
     const services = await Promise.all(shown.map(async ([id, { listener, folder }]): Promise<ServiceInfo> => {
@@ -163,12 +175,12 @@ export class Services {
       all.chosen = id;
     });
   }
-  /** Takes the yes back, with a key that was only for sound. */
+  /** Takes the yes back, with a key that was only for sound. That of a folder stays with the folder. */
   async forget(name: string): Promise<void> {
-    const { id, listener } = this.find(name);
+    const { id, listener, folder } = this.find(name);
     this.change((all) => {
+      if (this.using(this.all(), all) === id) all.chosen = folder ? "" : undefined;
       delete all.yes[id];
-      if (all.chosen === id) all.chosen = undefined;
     });
     if (listener?.key) await this.keys.write(hostOf(listener), undefined);
     await this.pool.servers.stop(id);
@@ -216,7 +228,8 @@ export class Services {
   }
   /** The one that is in use, for a question about it. Throws, with words for the user, when it could not hear anything now. */
   async inUse(): Promise<Pick<ServiceInfo, "id" | "name" | "where" | "host" | "price">> {
-    const { chosen } = this.choices();
+    const all = this.all();
+    const chosen = this.using(all, this.choices(all));
     if (!chosen) throw new UserError("Nothing is chosen yet that turns sound into text. Choose it in Settings, Providers.");
     const { listener, where } = this.allowed(chosen);
     if (listener.key && !(await this.keys.read(hostOf(listener)))) throw new UserError(`${listener.name} needs a key. See Settings, Providers.`);

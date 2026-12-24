@@ -182,8 +182,9 @@ export type PluginInfo = {
 /**
  * One of those, while its plugin is on and its program is allowed. `other`: a server that Wanderful did not start has it. `answering`: it
  * is writing now. `problem`: why it could not be started the last time. `small`: it is loaded beside the others when it is needed. `sound`: it turns sound into text.
+ * `swaps`: another one that Wanderful started is at its address, and would be stopped for it.
  */
-export type ServedModelState = { key: string; plugin: string; name: string; now: "off" | "starting" | "running" | "other"; answering: boolean; problem?: string; small?: boolean; sound?: true };
+export type ServedModelState = { key: string; plugin: string; name: string; now: "off" | "starting" | "running" | "other"; answering: boolean; problem?: string; small?: boolean; sound?: true; swaps?: true };
 /** One line about how a plugin works. `code`: an address or a command, as it is. */
 export type PluginDetail = { name: string; says?: string; code?: string };
 /** One that can be installed, or that is newer than the installed one: as it would be then. `news`: what is different, besides what it asks for. */
@@ -198,7 +199,7 @@ export type ServiceWhere = "mac" | "home" | "outside";
  * One way to turn sound into text. `asks`: what a yes is for, and it is sent back with that. `line`: the program that is started, with all its
  * words. `missing`: that program, when it is not installed. `answers`: whether a server is there now, and "other" when it does not name the model.
  * `title`: the name of the model. `off`: its provider is switched off, or may not start its program.
- * `allowed`: the user said yes, and nothing of that has changed. `price`: dollars for an hour of sound. `hours`: the most in a month, of which `used` are gone.
+ * `allowed`: the user said yes, and nothing of that has changed. `chosen`: by the user, or by itself as the only one, on this Mac. `price`: dollars for an hour of sound. `hours`: the most in a month, of which `used` are gone.
  */
 export type ServiceInfo = {
   id: string; name: string; own: boolean; where: ServiceWhere; host: string; title: string; asks: string; off?: true;
@@ -401,11 +402,10 @@ export type SignIn = {
 };
 /** `suggested`: what a conversation without a model gets, the last one used if it is still there. */
 /**
- * The small models that help along. `on` and `models`: short summaries on collapsed conversations, and what writes them. `check`:
- * what judges commands in Auto. Both by provider: one without a choice uses its small model, or else the conversation's own.
- * `search`: the model of OpenAI that searches the web. `levels`: how long each of these thinks. Without one: a little.
+ * What helps along. `on`: short summaries on collapsed conversations. `all`: the one model that writes them, and `judge` the one that judges
+ * commands in Auto, whatever the conversation uses. Without one, the small model of the conversation's provider does it, or else its own.
+ * `search`: the model of OpenAI that searches the web, and `levels.search` how long it thinks. `words`: the user's own instructions for summaries.
  */
-export type Helpers = { on: boolean; models: Record<string, string>; check?: Record<string, string>; search?: string; levels?: HelperLevels; /** The user's own instructions for summaries. */ words?: string; /** The one model that writes all summaries, whatever the conversation uses. */ all?: ModelRef; /** The same for what judges commands. */ judge?: ModelRef };
-export type HelperLevels = { models?: Record<string, Thinking>; check?: Record<string, Thinking>; search?: Thinking };
+export type Helpers = { on: boolean; all?: ModelRef; judge?: ModelRef; search?: string; levels?: { search?: Thinking }; words?: string };
 /** `small`: the ids of the small models that are known, by provider. `words`: the instructions for summaries when the user has none. */
 export type ModelsState = { helpers: Helpers; words: string; small: Record<string, string>; /** Those of plugins that only help along. */ here: ModelInfo[]; /** By provider with a long list: the ids that the user picked, also of those that are gone. */ picked: Record<string, string[]>; signIn: SignIn; models: ModelInfo[]; suggested?: ModelRef; /** What the user chose for all new conversations. Without it, they get the model of the one before. */ start?: ModelRef };

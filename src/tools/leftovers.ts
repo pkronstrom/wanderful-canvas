@@ -1,8 +1,12 @@
-import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { privateDir } from "../store/paths.ts";
 
 export type Leftover = { id: string; command: string; group: number; started: string };
+type Process = { pid: number; parent: number; group: number; started: string };
+/** `known`: for a program that we started ourselves, it and what it has started, each as `lineOf` writes it. Those can be in groups of their own, and outlive it. */
+type Noted = { group: number; started: string; known: string[] };
+const lineOf = ({ pid, started }: Pick<Process, "pid" | "started">) => `${pid} ${started}`;
 
 const quote = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;
 
@@ -37,18 +41,45 @@ export class Leftovers {
   note(id: string, command: string, pid: number): void {
     const { stdout } = Bun.spawnSync(["ps", "-o", "lstart=", "-p", String(pid)], { env: { ...process.env, LC_ALL: "C" } });
     writeFileSync(join(this.dir, `${id}.cmd`), command, { mode: 0o600 });
-    writeFileSync(join(this.dir, `${id}.pid`), `${pid}\n${stdout.toString().trim()}\n${BOOT}\n`, { mode: 0o600 });
+    const started = stdout.toString().trim();
+    writeFileSync(this.file(id), [pid, started, BOOT, lineOf({ pid, started }), ""].join("\n"), { mode: 0o600 });
+  }
+
+  /** The record of one from this start of the computer. */
+  private read(id: string): Noted | undefined {
+    const [group, started = "", boot, ...known] = (existsSync(this.file(id)) ? readFileSync(this.file(id), "utf8") : "").split("\n").map((line) => line.trim().split(/\s+/).join(" "));
+    return boot === BOOT ? { group: Number(group), started, known: known.filter(Boolean) } : undefined;
+  }
+  private file = (id: string) => join(this.dir, `${id}.pid`);
+
+  /**
+   * Every process of one from `note` that is there now, and surely the same: its number and its start match. What it has started is written
+   * down, because nobody can tell whose it is once the first process is gone.
+   */
+  processes(id: string): Process[] {
+    const record = this.read(id);
+    if (!record) return [];
+    // An older version wrote down only the first one.
+    const before = record.known.length ? record.known : [lineOf({ pid: record.group, started: record.started })];
+    const found = left({ ...record, known: before }, everyProcess());
+    const known = found.map(lineOf);
+    if (known.some((one) => !record.known.includes(one))) {
+      // Written aside and renamed, so that a crash in the middle does not lose the first process.
+      writeFileSync(join(this.dir, `${id}.tmp`), [record.group, record.started, BOOT, ...known, ""].join("\n"), { mode: 0o600 });
+      renameSync(join(this.dir, `${id}.tmp`), this.file(id));
+    }
+    return found;
   }
 
   /** Commands with a program still running. Records of finished ones are removed. */
   running(): Leftover[] {
     const found: Leftover[] = [];
+    let all: Process[] | undefined;
     for (const name of readdirSync(this.dir)) {
       if (!name.endsWith(".pid")) continue;
       const id = name.slice(0, -4);
-      const [group, started = "", boot] = readFileSync(join(this.dir, name), "utf8").split("\n").map((line) => line.trim());
-      const record = { id, group: Number(group), started, command: this.command(id) };
-      if (boot === BOOT && alive(record)) found.push(record);
+      const record = this.read(id);
+      if (record && left(record, (all ??= everyProcess())).length) found.push({ id, group: record.group, started: record.started, command: this.command(id) });
       else this.release(id);
     }
     return found;
@@ -74,24 +105,25 @@ export class Leftovers {
   }
 }
 
+/** Every process there is now. */
+function everyProcess(): Process[] {
+  const { stdout } = Bun.spawnSync(["ps", "-axo", "pid=,ppid=,pgid=,stat=,lstart="], { env: { ...process.env, LC_ALL: "C" } });
+  return stdout.toString().trim().split("\n").map((line) => line.trim().split(/\s+/)).filter(([, , , stat]) => !stat?.startsWith("Z"))
+    .map(([pid, parent, group, , ...started]) => ({ pid: Number(pid), parent: Number(parent), group: Number(group), started: started.join(" ") }));
+}
+
 /**
- * Whether the recorded group still has a program in it. If its first process is still there, its start time must match:
- * otherwise the number was given to somebody else. If only later members are left, the number is still taken by them.
+ * What is left of a record. Of a program that we started ourselves: those that are known, and what they have started since. Of a command: its group. If
+ * the first process of that is still there, its start time must match: otherwise the number was given to somebody else. If only later members are
+ * left, the number is still taken by them.
  */
-function alive({ group, started }: { group: number; started: string }): boolean {
-  if (!Number.isInteger(group) || group <= 1) return false;
-  try {
-    process.kill(-group, 0);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ESRCH") return false;
+function left({ group, started, known }: Noted, all: Process[]): Process[] {
+  if (known.length) {
+    const found = all.filter((one) => known.includes(lineOf(one)));
+    for (const { pid } of found) found.push(...all.filter((one) => one.parent === pid && !found.includes(one)));
+    return found;
   }
-  const { stdout } = Bun.spawnSync(["ps", "-axo", "pid=,pgid=,stat=,lstart="], { env: { ...process.env, LC_ALL: "C" } });
-  const members = stdout
-    .toString()
-    .split("\n")
-    .map((line) => line.trim().split(/\s+/))
-    .filter(([, pgid, stat]) => Number(pgid) === group && !stat?.startsWith("Z"));
-  const leader = members.find(([pid]) => Number(pid) === group);
-  if (leader && started) return leader.slice(3).join(" ") === started.split(/\s+/).join(" ");
-  return members.length > 0;
+  const members = Number.isInteger(group) && group > 1 ? all.filter((one) => one.group === group) : [];
+  const leader = members.find(({ pid }) => pid === group);
+  return leader && started && leader.started !== started ? [] : members;
 }

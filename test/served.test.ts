@@ -283,7 +283,10 @@ test("a small model writes summaries beside the others: it starts the server, sw
   expect(await summarise(access.models, { provider: "plugin:mine", modelId: "other" }, undefined, "t", said, new AbortController().signal)).toMatchObject({ text: "I am org/tiny" });
   expect(ran()).toEqual(["+big"]);
   const slow = sum("slow");
-  expect(await has(async () => (await served.state()).at(-1)!.answering)).toBe(true);
+  expect(await has(async () => { const one = (await served.state()).at(-1)!; return one.answering && one.now === "off"; })).toBe(true);
+  // What Settings says and offers: this one writes, and the other model would take the place of the one that runs.
+  expect(await served.state()).toMatchObject([{ now: "running" }, { now: "off", swaps: true }, { now: "off", small: true }]);
+  expect(() => served.startNow("mine/other")).toThrow("until a summary is written");
   const p = await project();
   await p.use("other");
   await p.ask("hello");
@@ -319,6 +322,60 @@ test("one from before a crash is known again: used for the same model, and ended
   await p.project.close();
 }, 20_000);
 
+const isThere = (pid: number) => { try { return process.kill(pid, 0); } catch { return false; } };
+/** A server whose program started the real one and then died alone. Gives the pid of the real one, which goes on. */
+const orphan = async () => {
+  make(`exec ${process.execPath} ${join(import.meta.dir, "fake-launcher.ts")} "$@"`);
+  install();
+  served.startNow("mine/big");
+  expect(await has(async () => (await served.state())[0]!.now === "running")).toBe(true);
+  const [first, real] = JSON.parse(readFileSync(join(base, "pids.json"), "utf8")) as [number, number];
+  process.kill(first, "SIGKILL");
+  expect(await has(() => !isThere(first))).toBe(true);
+  expect(isThere(real)).toBe(true);
+  return real;
+};
+test("a server whose starter died is still ours: it is stopped by the user, for another model, and after a restart", async () => {
+  for (const how of ["user", "swap", "restart"]) {
+    served = open();
+    const real = await orphan();
+    try {
+      expect((await served.state())[0]!.now).toBe("running");
+      if (how === "user") await served.stopNow("mine/big");
+      if (how === "swap") {
+        served.startNow("mine/small");
+        expect(await has(async () => (await served.state())[1]!.now === "running")).toBe(true);
+        await served.stopNow("mine/small");
+      }
+      if (how === "restart") {
+        more.length = 0;
+        MODEL_TIMES.idle = 0.2;
+        served = open();
+        served.tidy();
+      }
+      expect(await has(() => !isThere(real))).toBe(true);
+      expect(served.servers.running()).toEqual([]);
+    } finally {
+      if (isThere(real)) process.kill(real, "SIGKILL");
+    }
+  }
+}, 40_000);
+
+test("a process with the number of one that we knew, but another start, is left alone", async () => {
+  const real = await orphan();
+  const file = join(process.env.WANDERFUL_HOME!, "models-running/mine%2Fbig.pid");
+  try {
+    const known = readFileSync(file, "utf8");
+    expect(known).toContain(`\n${real} `);
+    writeFileSync(file, known.replace(new RegExp(`^${real} .*$`, "m"), `${real} Mon Jan 1 00:00:00 2024`));
+    await served.servers.stop("mine/big");
+    expect(isThere(real)).toBe(true);
+    expect(served.servers.running()).toEqual([]);
+  } finally {
+    process.kill(real, "SIGKILL");
+  }
+}, 20_000);
+
 test("everything ends with the app, also a start", async () => {
   install();
   note("hold");
@@ -344,7 +401,7 @@ test("sound is in the same pool: it takes its turn at an address, and cuts off n
   await p.ask("slow please");
   expect(await has(() => p.text() === "I am big")).toBe(true);
   const [one] = (await all.state()).services;
-  expect(one).toMatchObject({ id: "plugin:mine/ear", title: "Ear", where: "mac", allowed: false });
+  expect(one).toMatchObject({ id: "plugin:mine/ear", title: "Ear", where: "mac", allowed: true, chosen: true });
   await all.use(one!.id, one!.asks);
   const heard = all.try("plugin:mine/ear");
   heard.catch(() => {});

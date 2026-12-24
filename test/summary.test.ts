@@ -12,7 +12,7 @@ afterEach(async () => {
   await p?.project.close();
   rmSync(base, { recursive: true, force: true });
 });
-const open = async (on = true, words?: string) => (p = await openProject(base, undefined, undefined, undefined, { on, models: {}, words }));
+const open = async (on = true, words?: string) => (p = await openProject(base, undefined, undefined, undefined, { on, words }));
 const fold = (folded: boolean) => p.project.setLayout([{ id: p.id, x: 0, y: 0, open: !folded }], "page");
 const summary = () => p.view().conversation.summary;
 const LONG = "LONG one";

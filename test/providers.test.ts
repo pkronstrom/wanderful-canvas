@@ -55,12 +55,12 @@ test("with one sign-in, the first conversation gets its middle model", async () 
 test("sign-ins from before go on as they were", async () => {
   writeFileSync(join(home, "auth.json"), JSON.stringify({ openai: { type: "oauth", access: "a", refresh: "r", expires: Date.now() + 3_600_000 }, anthropic: { type: "api_key", key: "old" } }));
   kept.set("model", { provider: "anthropic", modelId: "claude-opus-5", thinking: "high" });
-  kept.set("summaries", { on: true, models: { anthropic: "claude-haiku-4-5" } });
+  kept.set("summaries", { on: true, models: { anthropic: "claude-opus-5" } });
   const access = await open();
   const { signIn, suggested, helpers, models } = await access.state();
   expect(signIn.providers.filter((one) => one.in).map((one) => [one.id, one.in])).toEqual([["openai", "browser"], ["anthropic", "key"]]);
   expect(suggested).toEqual({ provider: "anthropic", modelId: "claude-opus-5", thinking: "high" });
-  expect([helpers.on, helpers.models]).toEqual([true, { anthropic: "claude-haiku-4-5" }]);
+  expect(helpers).toEqual({ on: true });
   expect([...new Set(models.map((model) => model.provider))]).toEqual(["openai", "anthropic"]);
   expect(asked).toEqual([]);
 });
@@ -218,12 +218,12 @@ test("one model for all summaries or for judging can be anybody's, and nothing t
   const access = await open();
   await access.setKey("groq", "not-a-real-key");
   const all = { provider: "groq", modelId: "openai/gpt-oss-20b", thinking: "low" as const };
-  await access.setHelpers({ on: true, models: {}, all, judge: all });
+  await access.setHelpers({ on: true, all, judge: all });
   expect((await access.state()).helpers).toMatchObject({ all, judge: all });
   const gone = { provider: "plugin:mine/small", modelId: "tiny" };
-  await expect(access.setHelpers({ on: true, models: {}, all: gone })).rejects.toThrow("not available");
+  await expect(access.setHelpers({ on: true, all: gone })).rejects.toThrow("not available");
   kept.set("summaries", { on: true, models: {}, all: gone, judge: gone });
-  await access.setHelpers({ on: false, models: {}, all: gone, judge: gone });
+  await access.setHelpers({ on: false, all: gone, judge: gone });
   expect((await access.state()).helpers).toMatchObject({ all: gone, judge: gone });
   const judged = await check(access.models, { model: { provider: "groq", modelId: "openai/gpt-oss-120b" }, all: gone, root: "/", questions: [], refused: [], command: "ls" }, undefined);
   expect(judged).toEqual({ allow: false, why: "tiny, which judges all commands, is not there." });

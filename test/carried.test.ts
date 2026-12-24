@@ -199,3 +199,66 @@ test("a no and a yes that was taken back stay so", async () => {
   await services.forget("groq");
   expect((await services.state()).services.find(({ id }) => id.startsWith("groq/"))!.allowed).toBe(false);
 });
+
+test("choices for each provider are dropped, what counts for all chats stays, and the older version can read what is stored", async () => {
+  await before(true);
+  const judge = { provider: "openai", modelId: "gpt-6.2-sol", thinking: "high" as const };
+  const old = { on: true, models: { openai: "gpt-6-luna" }, check: { openai: "gpt-6-luna" }, levels: { models: { openai: "high" }, check: { openai: "low" }, search: "medium" }, words: "Short, please." };
+  const store = async (more: object) => { const db = await AppDb.open(home); await db.set("summaries", { ...old, ...more }); await db.close(); };
+  await store({ all: SMALL, judge, search: "gpt-6.2-sol" });
+  const { access } = await open();
+  const { helpers } = await access.state();
+  expect(helpers).toEqual({ on: true, words: "Short, please.", all: SMALL, judge, search: "gpt-6.2-sol", levels: { search: "medium" } });
+  await access.setHelpers({ ...helpers, on: false });
+  await ends.pop()!();
+  const db = await AppDb.open(home);
+  // The older version looks into `models` without asking whether it is there.
+  expect(await db.setting<object>("summaries")).toEqual({ ...helpers, on: false, models: {} });
+  await db.close();
+  // A level for a web search without a model cannot be seen any more, so it does not count.
+  await store({});
+  expect((await (await open()).access.state()).helpers).toEqual({ on: true, words: "Short, please." });
+});
+
+test("the only sound model that is allowed, on this Mac, is used without a choice, until there is one, a stop or a second", async () => {
+  await before(false);
+  rmSync(join(home, "services.json"));
+  update();
+  const { plugins, services } = await open();
+  const inUse = async () => (await services.state()).services.filter(({ chosen, allowed }) => chosen && allowed).map(({ id }) => id);
+  const added = plugins.add(from);
+  await expect(services.inUse()).rejects.toThrow("Nothing is chosen");
+  plugins.allow("llm-box", { stamp: added.stamp, yes: asksOf(added).wants.map(({ name }) => name), no: [] });
+  const ear = "plugin:llm-box/ear-v3";
+  expect([await services.inUse(), await inUse()]).toMatchObject([{ id: ear, where: "mac" }, [ear]]);
+  expect(services.about(ear)).toMatchObject({ outside: false, ownMayGo: true });
+  // A choice of the user's counts first, also one that sends sound away.
+  const ask = async (id: string) => (await services.state()).services.find((one) => one.id.startsWith(id))!;
+  const groq = await ask("groq/");
+  await services.use(groq.id, groq.asks);
+  expect(await inUse()).toEqual([groq.id]);
+  // With another one allowed, nobody is taken by itself. What is only allowed outside never is.
+  await services.use(ear, (await ask(ear)).asks);
+  await services.forget(ear);
+  expect(await inUse()).toEqual([]);
+  await expect(services.inUse()).rejects.toThrow("Nothing is chosen");
+  // Stopped is stopped, although its folder still allows it.
+  await services.forget(groq.id);
+  expect(await inUse()).toEqual([]);
+  await services.use(ear, (await ask(ear)).asks);
+  expect(await inUse()).toEqual([ear]);
+});
+
+test("two sound models, or one that sends sound away, wait for a choice", async () => {
+  await before(false);
+  rmSync(join(home, "services.json"));
+  const second = `[[server.model]]\nid = "org/ear-2"\nword = "ear-v4"\nname = "Ear 2"\ndoes = "sound"\n`;
+  for (const [text, count] of [[NEW() + second, 2], [NEW(), 1], ['name = "Box"\n[[server]]\nurl = "https://hear.example/v1"\nkey = "hear"\n[[server.model]]\nid = "far"\nname = "Far"\ndoes = "sound"\n', 0]] as const) {
+    update(text);
+    const { plugins, services } = await open();
+    const added = plugins.add(from);
+    if (!added.enabled || asksOf(added).wants.length) plugins.allow("llm-box", { stamp: added.stamp, yes: added.wants.map(({ name }) => name), no: [] });
+    if (count === 1) expect((await services.inUse()).id).toBe("plugin:llm-box/ear-v3");
+    else await expect(services.inUse()).rejects.toThrow("Nothing is chosen");
+  }
+});

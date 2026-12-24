@@ -29,14 +29,15 @@ const clean = (address: string) => address.replace(/([?&])utm_source=openai(&|(?
  * addresses itself, a question could carry words from the project to anybody's server. `chosen`: the model the user picked for it.
  */
 export async function searchWeb(models: Models, question: string, stop: AbortSignal | undefined, chosen?: string, thinking?: Thinking): Promise<string> {
-  const model = (chosen && models.getModel("openai", chosen)) || smallOf(models, "openai");
+  const picked = chosen ? models.getModel("openai", chosen) : undefined;
+  const model = picked ?? smallOf(models, "openai");
   if (!model) throw new UserError("There is no model to search the web with.");
   const late = AbortSignal.timeout(90_000);
   const signal = stop ? AbortSignal.any([stop, late]) : late;
   const pages = new Map<string, string>();
   const answer = await models.completeSimple(model, { systemPrompt: RULES, messages: [{ role: "user", content: question, timestamp: Date.now() }] }, {
     signal,
-    reasoning: helperReasoning(model, thinking),
+    reasoning: helperReasoning(model, picked && thinking),
     onPayload: (payload: unknown) => ({ ...(payload as object), tools: [{ type: "web_search", external_web_access: false }] }),
     onProviderStreamEvent: (event: unknown) => {
       const { type, annotation } = ((event as { event?: Event }).event ?? event) as Event;
