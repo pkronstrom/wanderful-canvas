@@ -210,3 +210,72 @@ test("a reference to a canvas gives what is on it by name, each time that it is 
   expect(sent()).toContain("The original was removed");
   await expect(ref(`canvas/${main}`)).rejects.toThrow("not here any more");
 });
+
+const goOn = async (from: string, question: string, more: { id?: string } = {}) => {
+  const id = more.id ?? crypto.randomUUID();
+  await p.project.branch({ id, tab: OTHER, here: true, from, questionId: `${id}-1`, question });
+  await done(id);
+  return id;
+};
+const talk = (id: string) => p.map().conversations.find((one) => one.id === id)!;
+
+test("a branch goes on from a reference on another canvas with all of the history, and lives without its original", async () => {
+  const main = p.map().tabs[0]!.id;
+  const first = await ask("Which ferns like shade?");
+  await p.project.branch({ id: "near0000", tab: OTHER, from: first.id, questionId: "nq", question: "An ordinary branch" });
+  await done("near0000");
+  // Only where it was asked for by name.
+  expect(talk("near0000").tab).toBe(main);
+  const far = await goOn(first.id, "And on this canvas?");
+  expect(talk(far)).toMatchObject({ tab: OTHER, private: false, from: { exchange: first.id } });
+  expect(p.fake.sent.join("\n")).toContain("Which ferns like shade?");
+  await ask(`DO ${JSON.stringify([["canvas", {}]])}`, [], far);
+  expect(outputs(far)).toContain(`branched from ${p.id.slice(0, 8)} "Which ferns like shade?" in the canvas "Main" after question 1`);
+
+  // Removing the original takes what is on its own canvas along, and nothing else.
+  expect((await p.project.remove(p.id)).sort()).toEqual([p.id, "near0000"].sort());
+  expect(talk(far).removed).toBe(false);
+  await ask("Still there?", [], far);
+  // And bringing back a branch does not bring back what is on another canvas.
+  await p.project.remove(far);
+  await p.project.restore([far]);
+  expect([talk(far).removed, talk(p.id).removed]).toEqual([false, true]);
+  await p.project.restore([p.id]);
+  await p.project.removeTab(main, true);
+  await ask("And now?", [], far);
+  expect(talk(far).removed).toBe(false);
+});
+
+test("a branch of a private conversation on another canvas is private, also after a restart", async () => {
+  const first = await ask("The surprise party");
+  await p.project.setPrivate(p.id, true);
+  const far = await goOn(first.id, "And the cake?");
+  expect(talk(far).private).toBe(true);
+  await p.project.close();
+  p = await openProject(base);
+  expect(talk(far)).toMatchObject({ private: true, tab: OTHER });
+  const other = await start(`DO ${JSON.stringify([["canvas", { search: "surprise" }]])}`);
+  expect(outputs(other)).toContain("Nothing on the canvas");
+});
+
+test("a question that is asked again keeps the answer that another canvas goes on from", async () => {
+  const first = await ask("Which ferns like shade?");
+  const far = await goOn(first.id, "And here?");
+  const back = await p.project.rewind(first.id, { questionId: "new", question: "Which mosses?" });
+  expect(back.removed).toBe(false);
+  await done(p.id);
+  await ask("Still?", [], far);
+  // The first question of the branch can be asked again too, with the same history before it.
+  await p.project.rewind(`${far}-1`, { questionId: "again", question: "Or here?" });
+  await done(far);
+  expect(talk(far).from).toEqual({ exchange: first.id, quote: undefined } as never);
+});
+
+test("the preview of a long conversation stays short", async () => {
+  for (let at = 0; at < 3; at++) await ask(`Question about ferns ${at} ${"and more words about them ".repeat(60)}`);
+  expect(p.view().exchanges.flatMap((one) => one.parts).map((part) => (part.type === "text" ? part.text : "")).join("").length).toBeGreaterThan(4_000);
+  await start("So?", [await ref(`box/${p.id}`)]);
+  const given = sent().slice(sent().indexOf("[Conversation"), sent().lastIndexOf("The user's question:"));
+  expect(given).toContain("Question about ferns 2");
+  expect(given.length).toBeLessThan(2_100);
+});

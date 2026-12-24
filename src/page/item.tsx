@@ -8,7 +8,7 @@ import { type Amount, amountOf, MAX_SENT, partOf, readOf, SHORT } from "../amoun
 import { follow, merge } from "../merge.ts";
 import { type Due, lasts } from "../path.ts";
 import { targetOf } from "../ref-link.ts";
-import { type RefInfo, RefsContext, useRefInfo } from "./refs.ts";
+import { type RefInfo, RefsContext, type Use, useRefInfo, useUses } from "./refs.ts";
 import { hostOf, PluginCard, PluginsContext, usePlugin } from "./plugin.tsx";
 import { isTable } from "./table.tsx";
 import { useFile } from "./item-file.ts";
@@ -81,12 +81,14 @@ const WHAT = { conversation: "Conversation", answer: "Answer", canvas: "Canvas",
 function RefBody({ item }: { item: Item }) {
   const act = useCommands();
   const info = useRefInfo(item.id);
+  const viewing = useViewing();
   const to = targetOf(item.text);
   if (!to || !info) return <p className="what">This version of Wanderful cannot show what this points to.</p>;
   if (info.gone) return <p className="what">The original was removed.</p>;
   return (
     <>
-      <p className="what">{WHAT[info.what]}{info.canvas && <>, on “{info.canvas}”</>} <button className="lk" onClick={() => act.goTo(to)}>Go there</button></p>
+      <p className="what">{WHAT[info.what]}{info.canvas && <>, on “{info.canvas}”</>} <button className="lk" onClick={() => act.goTo(to)}>Go there</button>
+        {info.from && !viewing && <> <button className="lk" title="A conversation on this canvas that knows all that was said there" onClick={() => document.dispatchEvent(new CustomEvent("wanderful:go-on", { detail: item.id }))}>Continue here</button></>}</p>
       {info.private && <p className="what">Hidden from other agents, so they only hear that something private is here.</p>}
       {info.summary && <div className="nv still"><Markdown text={info.summary} /></div>}
     </>
@@ -300,6 +302,7 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, z, hidden, 
   const plugin = usePlugin(item);
   const opens = canOpen(item, useContext(PluginsContext));
   const info = useRefInfo(id);
+  const uses = useUses(id);
   const points = item.kind === "ref" && info && !info.gone ? targetOf(item.text) : undefined;
   const open = layout?.open ?? startsOpen(item);
   /** Always one row, whatever was chosen. It only opens for a question. */
@@ -370,6 +373,7 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, z, hidden, 
           {slim && active && item.reading?.problem && <p className="what" role="alert">{item.reading.problem}</p>}
           {item.suggested && !viewing && <p className="what sug">Every conversation should know this? <button className="lk" onClick={() => act.setPinned(id, true)}>Pin</button> <button className="lk" onClick={() => act.setPinned(id, false)}>No</button></p>}
           {!slim && <div className="ibody" {...(plugin || isSketch(item) || isPage(item) || item.kind === "image" ? {} : whole())}>
+            {uses.length > 0 && <p className="what"><UsedOn uses={uses} /></p>}
             {item.problem ? <Trouble item={item} /> : item.kind === "note" ? (reading ? <div className="nv" {...whole()} data-passage={item.id}><Markdown text={item.text} breaks /></div> : <NoteBody item={item} focus={focus && !hidden && !item.text} />) : isSketch(item) && !reading ? <Sketch item={item} active={active} /> : item.kind === "image" ? <Picture item={item} /> : item.kind === "link" ? <LinkBody item={item} /> : item.kind === "ref" ? <RefBody item={item} /> : isPage(item) ? <WebPage item={item} /> : plugin ? <PluginCard item={item} plugin={plugin} covered={reading} /> : <FileBody item={item} />}
           </div>}
           {asking && <div className={`qa ${text || picked ? "has" : ""}`}><form className="cp" onSubmit={(event) => { event.preventDefault(); void send(); }}>
@@ -494,6 +498,12 @@ export function Used({ used = [], told = [], seen = [] }: { used?: UsedItem[]; t
     </div>
   );
 }
+/** The way to where something is used on other canvases. */
+export function UsedOn({ uses }: { uses: readonly Use[] }) {
+  const act = useCommands();
+  return uses.map(({ id, canvas }) => <button className="chip br" key={id} title={`Go to where this is used on “${canvas}”`} onClick={() => act.select(id)}><span>Used on {canvas}</span></button>);
+}
+
 /** A button that opens the system's file window. */
 export function PickFiles({ take, className, label, children }: { take: (files: File[]) => void; className?: string; label: string; children?: React.ReactNode }) {
   const input = useRef<HTMLInputElement>(null);

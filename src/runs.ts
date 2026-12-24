@@ -419,7 +419,7 @@ export class Project {
    * Starts a conversation with its first question: from the end of an exchange, or with no history. The page makes both
    * ids, so sending the same one twice is harmless.
    */
-  async branch(b: { id: string; from?: string; quote?: string; questionId: string; question: string; items?: string[]; named?: string[]; model?: ModelRef; tab?: string }, defaultModel?: ModelRef): Promise<void> {
+  async branch(b: { id: string; from?: string; quote?: string; questionId: string; question: string; items?: string[]; named?: string[]; model?: ModelRef; tab?: string; /** A branch goes on `tab` too, and not beside its parent. */ here?: boolean }, defaultModel?: ModelRef): Promise<void> {
     if (!b.question.trim()) throw new UserError("Write a question first.");
     // Before anything is made: a box may be removed while its text is on the way.
     await this.textsOf(b.items?.filter((one) => !b.named?.includes(one)));
@@ -441,7 +441,8 @@ export class Project {
       const quote = b.quote?.trim().slice(0, MAX_QUOTE) || undefined;
       const model = b.model ?? parent.model;
       await this.gather(b.items, model, undefined, [], b.named);
-      return this.add(b.id, model, { exchange, quote }, parent.tab);
+      // It has all of the history of a private one, so it is private too.
+      return this.add(b.id, model, { exchange, quote }, b.here ? this.tab(b.tab) : parent.tab, b.here && parent.private);
     });
     await this.ask(b.id, b.questionId, b.question, b.items, b.named);
   }
@@ -499,7 +500,7 @@ export class Project {
     });
   }
 
-  private async add(id: string, wanted: ModelRef | undefined, from: { exchange: ExchangeRow; quote?: string } | undefined, tab: string): Promise<string> {
+  private async add(id: string, wanted: ModelRef | undefined, from: { exchange: ExchangeRow; quote?: string } | undefined, tab: string, isPrivate = false): Promise<string> {
     const model = wanted && this.engine.complete(wanted);
     let made: { id: number; instructionsHash: string };
     if (from) {
@@ -521,7 +522,7 @@ export class Project {
       mode: "ask",
       unread: false,
       removed: false,
-      private: false, pinned: false,
+      private: isPrivate, pinned: false,
     };
     await this.db.addConversation(row, this.info.path, this.person);
     this.conversations.set(row.id, row);
@@ -547,13 +548,13 @@ export class Project {
     this.tellInfo(row);
   }
 
-  /** These, and everything that branched from them, as far as `counts` says so. */
+  /** These, and everything that branched from them on the same canvas, as far as `counts` says so. One on another canvas has all of its history itself. */
   private withBranches(ids: string[], counts: (row: ConversationRow) => boolean): Set<string> {
     const all = new Set(ids);
     // Oldest first, so a branch is always reached after its parent.
     for (const row of this.conversations.values()) {
       const parent = row.from && this.find(row.from.exchange)?.conversationId;
-      if (counts(row) && parent && all.has(parent)) all.add(row.id);
+      if (counts(row) && parent && all.has(parent) && this.conversations.get(parent)!.tab === row.tab) all.add(row.id);
     }
     return all;
   }
@@ -571,7 +572,7 @@ export class Project {
     });
   }
 
-  /** Brings conversations back, with whatever they branched from. */
+  /** Brings conversations back, with whatever they branched from on the same canvas. */
   async restore(ids: string[]): Promise<void> {
     await this.inLine(async () => {
       const back = new Set<string>();
@@ -579,7 +580,8 @@ export class Project {
         for (let row = this.conversations.get(id); row; ) {
           if (row.removed) back.add(row.id);
           const parent: string | undefined = row.from && this.find(row.from.exchange)?.conversationId;
-          row = parent === undefined ? undefined : this.conversations.get(parent);
+          const next: ConversationRow | undefined = parent === undefined ? undefined : this.conversations.get(parent);
+          row = next?.tab === row.tab ? next : undefined;
         }
       await this.setRemoved([...back], false);
     });

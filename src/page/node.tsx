@@ -6,17 +6,18 @@ import { memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useS
 import type { ConversationInfo, Exchange, NodeLayout } from "../shared.ts";
 import { useCommands, useViewing } from "./commands.ts";
 import { AskButton, Composer, ExchangeView, useAsking, useDraft, useFollow, useNamed } from "./exchange.tsx";
-import { Attached, ItemsContext, Private, Pin, useDue } from "./item.tsx";
+import { Attached, ItemsContext, Private, Pin, useDue, UsedOn } from "./item.tsx";
 import { WAITS, zIndexOf } from "./layout.ts";
 import { LockMark, MoreButton, RemoveButton } from "./menu.tsx";
 import { nameOf, statusOf } from "./model.ts";
 import { lasts } from "../path.ts";
+import { useUses } from "./refs.ts";
 import { Icon, Markdown } from "./parts.tsx";
 import { useSlash } from "./skills.tsx";
 import { TallHandle, USUAL, whole } from "./tall.tsx";
 
 export const WIDTH = 330;
-export type Blank = { id: string; from?: string; label: string; at?: { x: number; y: number }; /** Its layer, when it was put on another box. */ z?: number; items?: string[]; quote?: string; edit?: boolean };
+export type Blank = { id: string; from?: string; label: string; at?: { x: number; y: number }; /** Its layer, when it was put on another box. */ z?: number; items?: string[]; quote?: string; edit?: boolean; /** It goes on from an answer on another canvas. */ here?: boolean; /** What it says about itself. */ about?: string };
 
 /** Whether there is a summary of all that was said. */
 const summed = (summary: ConversationInfo["summary"], last?: Exchange) => !!summary && summary.upTo === last?.id;
@@ -40,7 +41,7 @@ const Glimpse = memo(function Glimpse({ last, title, summary }: { last?: Exchang
 });
 
 /** One conversation on the map: a title, and either its last words or all of it. */
-export const Node = memo(function Node({ conversation, exchanges, branches, layout, x, y, z, hidden, calm, active, lit, known, hue, covered, focus, onBranch, origin }: {
+export const Node = memo(function Node({ conversation, exchanges, branches, layout, x, y, z, hidden, calm, active, lit, known, hue, covered, focus, onBranch, origin, originOn }: {
   conversation: ConversationInfo;
   exchanges: Exchange[];
   branches: Map<string, ConversationInfo[]>;
@@ -64,7 +65,10 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
   onBranch: (exchange: string, edit?: string) => void;
   /** The conversation this one branched off from. */
   origin?: ConversationInfo;
+  /** The name of the canvas that it is on, when that is another one. */
+  originOn?: string;
 }) {
+  const uses = useUses(conversation.id);
   const act = useCommands();
   const viewing = useViewing();
   const { id } = conversation;
@@ -149,7 +153,8 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
       {open ? (
         <>
           <div className="sc" {...whole()} ref={box} onScroll={onScroll}>
-            {origin && <div className="acts brs"><button className="chip br" title={`Go to “${nameOf(origin)}”, where this branched off`} onClick={() => act.select(origin.id)}><Icon name="back" /><span>{nameOf(origin)}</span></button></div>}
+            {origin && <div className="acts brs"><button className="chip br" title={`Go to “${nameOf(origin)}”, where this branched off`} onClick={() => act.select(origin.id)}><Icon name="back" /><span>{nameOf(origin)}{originOn && `, on ${originOn}`}</span></button></div>}
+            {uses.length > 0 && <div className="acts brs"><UsedOn uses={uses} /></div>}
             {exchanges.length === 0 && <p className="empty">Ask something about this project. The agent can read its files. It asks you before it changes a file or runs a command.</p>}
             {exchanges.map((item, index) => {
               const shown = folds[item.id] ?? (index === exchanges.length - 1 || !item.closed);
@@ -207,14 +212,14 @@ function useBlank({ blank, x, y, drop }: BlankParts, sent?: () => void) {
     if (!text.trim() || sending) return;
     setSending(true);
     // The branch keeps this id, so sending it again after a lost reply does not make a second one.
-    if (await act.branch({ id: blank.id, from: blank.from, quote: blank.quote, question: text, questionId: `${blank.id}-1`, items: blank.items, named: named.filter((one) => blank.items?.includes(boxOf(one))), model: picked }, { x, y, z: blank.z })) {
+    if (await act.branch({ id: blank.id, from: blank.from, here: blank.here, quote: blank.quote, question: text, questionId: `${blank.id}-1`, items: blank.items, named: named.filter((one) => blank.items?.includes(boxOf(one))), model: picked }, { x, y, z: blank.z })) {
       sent?.();
       discard();
       // The conversation has the draft's id. Its notes stay attached, and so does what was chosen for them.
       setNamed(named.filter((one) => blank.items?.includes(boxOf(one)) && items.has(boxOf(one)) && lasts(items.get(boxOf(one))!)));
     } else setSending(false);
   };
-  return { named, choose, text, setText, sending, discard, send, row, title: blank.from ? "New branch" : "New conversation", about: blank.edit ? "The old answer and its branches stay as they are." : undefined, from: blank.from && `From “${blank.label}”` };
+  return { named, choose, text, setText, sending, discard, send, row, title: blank.here ? "Continue here" : blank.from ? "New branch" : "New conversation", about: blank.edit ? "The old answer and its branches stay as they are." : blank.about, from: blank.from && `From “${blank.label}”` };
 }
 
 function BlankForm({ of: { text, setText, sending, send, row }, field, onEscape }: { of: ReturnType<typeof useBlank>; field: React.RefObject<HTMLTextAreaElement | null>; onEscape: (event: React.KeyboardEvent) => void }) {

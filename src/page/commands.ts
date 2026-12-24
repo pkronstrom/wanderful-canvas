@@ -4,7 +4,7 @@ import { createContext, useContext } from "react";
 import type { Made } from "./incoming.ts";
 import type { UserAnswer, Frame, Item, Mark, Mode, ModelRef, NodeLayout, AlwaysOffer } from "../shared.ts";
 
-export type Branch = { id: string; from?: string; quote?: string; question: string; questionId: string; items?: string[]; /** Of these, the agent gets only the name. */ named?: string[]; /** Another one than it would get by itself. */ model?: ModelRef; /** The canvas it goes on. The open one, when it is not given. */ tab?: string };
+export type Branch = { id: string; from?: string; quote?: string; question: string; questionId: string; items?: string[]; /** Of these, the agent gets only the name. */ named?: string[]; /** Another one than it would get by itself. */ model?: ModelRef; /** The canvas it goes on. The open one, when it is not given. */ tab?: string; /** A branch goes on that canvas too, and not beside its parent. */ here?: boolean };
 
 /** Everything the map can ask for. The map knows only this, not where it is running or who answers. */
 export type Commands = {

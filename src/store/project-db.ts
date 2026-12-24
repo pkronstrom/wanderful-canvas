@@ -411,8 +411,8 @@ export class ProjectDb {
   async addConversation(row: ConversationRow, workingCopy: string, person: string): Promise<void> {
     await this.db.transaction(async (tx) => {
       await tx.run(
-        `INSERT INTO conversation (id, map_id, name, engine_id, working_copy, model, instructions_hash, created_by, created_at, head_id, from_exchange, from_quote)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO conversation (id, map_id, name, engine_id, working_copy, model, instructions_hash, created_by, created_at, private, head_id, from_exchange, from_quote)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         row.id,
         row.tab,
         row.name,
@@ -422,6 +422,7 @@ export class ProjectDb {
         row.instructionsHash,
         person,
         Date.now(),
+        row.private ? 1 : 0,
         row.from?.exchange ?? null,
         row.from?.exchange ?? null,
         row.from?.quote ?? null,

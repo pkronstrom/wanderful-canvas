@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { addressOf, targetInAddress } from "../src/ref-link.ts";
-import { named, pastedRef, placeOf } from "../src/page/refs.ts";
+import { named, pastedRef, placeOf, refInfo, usedOn } from "../src/page/refs.ts";
 import type { MapState } from "../src/shared.ts";
 
 test("the address of a box, an answer or a canvas is read back as the same", () => {
@@ -57,4 +57,25 @@ test("a pasted address becomes a reference only when it is of this project and l
   for (const ids of ["project=q&box=talk", "project=p&box=gone", "project=p"]) expect(at(ids)).toBeUndefined();
   expect(named(state).map((one) => one.title)).toEqual(["Soil", "Ferns"]);
   expect(named({ ...state, conversations: [] })[1]!.title).toBe("Old name");
+});
+
+test("a reference says what it points to and from where it can go on, and a box where it is used on other canvases", () => {
+  const exchange = (id: string, number: number, closed: boolean) => ({ id, conversationId: "talk", number, closed, sent: true, question: `Question ${number}`, parts: [{ type: "text", text: "Yes" }] });
+  const state = {
+    project: { id: "p" }, tabs: [{ id: "one", name: "Ideas" }, { id: "two", name: "Work" }, { id: "gone", name: "Old", removed: true }],
+    exchanges: [exchange("a1", 1, true), exchange("a2", 2, false)],
+    conversations: [{ id: "talk", tab: "one", name: "Ferns", summary: { text: "Old words", upTo: "a1" } }, { id: "far", tab: "two", name: "Further", from: { exchange: "a1" } }, { id: "near", tab: "one", from: { exchange: "a1" } }],
+    items: [
+      { id: "r1", tab: "two", kind: "ref", title: "Ferns", text: "box/talk" }, { id: "r2", tab: "two", kind: "ref", title: "Lost", text: "box/nothing" },
+      { id: "r3", tab: "one", kind: "ref", title: "Ferns", text: "box/talk" }, { id: "r4", tab: "gone", kind: "ref", title: "Ferns", text: "box/talk" }, { id: "note", tab: "one", kind: "note", title: "Soil", text: "" },
+      { id: "r5", tab: "two", kind: "ref", title: "Soil", text: "box/note" },
+    ],
+  } as unknown as MapState;
+  const info = (id: string) => refInfo(state, state.items.find((one) => one.id === id)!);
+  // The summary is of the first answer only, and a newer one is on its way.
+  expect(info("r1")).toMatchObject({ what: "conversation", canvas: "Ideas", summary: undefined, from: { exchange: "a1", question: "Question 1", busy: true } });
+  expect(info("r2")).toMatchObject({ gone: true });
+  expect(info("r5")).toMatchObject({ what: "note", canvas: "Ideas" });
+  expect(usedOn(state, "one")).toEqual([["talk", [{ id: "far", canvas: "Work" }]], ["note", [{ id: "r5", canvas: "Work" }]]]);
+  expect(usedOn(state, "two")).toEqual([]);
 });

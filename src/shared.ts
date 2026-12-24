@@ -286,7 +286,7 @@ export type RunningCommand = { id: string; command: string; locks: boolean };
 
 export type ConversationInfo = {
   id: string;
-  /** The canvas it is on. A branch is always on that of its parent. */
+  /** The canvas it is on. A branch is on that of its parent, unless it was started from a reference. */
   tab: string;
   /** Empty until the first question. */
   name: string;

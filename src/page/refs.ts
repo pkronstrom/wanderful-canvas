@@ -56,6 +56,8 @@ export type RefInfo = {
   private?: boolean;
   /** How long it is all together. */
   chars: number;
+  /** The answer that a conversation here can go on from. `busy`: a newer one is on its way. */
+  from?: { exchange: string; question: string; busy: boolean };
 };
 export function refInfo(state: MapState, item: Item): RefInfo | undefined {
   const to = targetOf(item.text);
@@ -70,9 +72,34 @@ export function refInfo(state: MapState, item: Item): RefInfo | undefined {
   const said = state.exchanges.filter((one) => one.conversationId === talk.id);
   const chars = said.filter((one) => !to.answer || one.id === to.answer).reduce((sum, one) => one.parts.reduce((sum, part) => sum + (part.type === "text" ? part.text.length : 0), sum + one.question.length + 40), 0);
   const { summary } = talk;
-  return { what: to.answer ? "answer" : "conversation", canvas, private: talk.private, summary: !to.answer && summary && summary.upTo === said.at(-1)?.id ? summary.text : undefined, chars };
+  const last = said.filter((one) => one.closed && one.sent && (!to.answer || one.id === to.answer)).sort((a, b) => a.number - b.number).at(-1);
+  return { what: to.answer ? "answer" : "conversation", canvas, private: talk.private, summary: !to.answer && summary && summary.upTo === said.at(-1)?.id ? summary.text : undefined, chars, from: last && { exchange: last.id, question: shortly(last.question), busy: !to.answer && said.some((one) => !one.closed && one.number > last.number) } };
 }
 
 /** What is known of each reference on the open canvas, by its id. */
 export const RefsContext = createContext<ReadonlyMap<string, RefInfo>>(new Map());
 export const useRefInfo = (id: string) => useContext(RefsContext).get(id);
+
+/** Where a box is used on another canvas: the reference or the branch there. */
+export type Use = { id: string; canvas: string };
+/** What is on one canvas and used on others, by its id. One place for each other canvas. */
+export function usedOn(state: MapState, tab: string): [string, Use[]][] {
+  const all = new Map<string, Use[]>();
+  const ownerOf = (exchange: string) => state.exchanges.find((one) => one.id === exchange)?.conversationId;
+  const here = new Set([...state.conversations, ...state.items].flatMap((one) => (one.tab === tab && !one.removed ? [one.id] : [])));
+  const add = (of: string | undefined, id: string, on: string) => {
+    const canvas = state.tabs.find((one) => one.id === on && !one.removed)?.name;
+    if (of === undefined || canvas === undefined || on === tab || !here.has(of)) return;
+    const uses = all.get(of) ?? [];
+    if (!uses.some((one) => one.canvas === canvas)) all.set(of, [...uses, { id, canvas }]);
+  };
+  for (const one of state.conversations) if (one.from && !one.removed && one.tab !== tab) add(ownerOf(one.from.exchange), one.id, one.tab);
+  for (const one of state.items) {
+    const to = one.kind === "ref" && !one.removed && one.tab !== tab ? targetOf(one.text) : undefined;
+    if (to && "box" in to) add(to.answer ? ownerOf(to.answer) : to.box, one.id, one.tab);
+  }
+  return [...all];
+}
+export const UsesContext = createContext<ReadonlyMap<string, Use[]>>(new Map());
+export const useUses = (id: string): readonly Use[] => useContext(UsesContext).get(id) ?? NONE;
+const NONE: readonly Use[] = [];

@@ -19,7 +19,7 @@ import { Bin } from "./bin.tsx";
 import { PluginsContext } from "./plugin.tsx";
 import { ProjectSettings } from "./place.tsx";
 import { Reader } from "./reader.tsx";
-import { named, placeOf, refInfo, RefsContext } from "./refs.ts";
+import { named, placeOf, refInfo, RefsContext, usedOn, UsesContext } from "./refs.ts";
 import { ServicesContext } from "./services.tsx";
 import { QuickSettings, Settings, useSettings, useSettingsShortcut } from "./settings.tsx";
 import { Tabs } from "./tabs.tsx";
@@ -151,6 +151,8 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
   const due = useStable(new Map(waiting), JSON.stringify(waiting));
   const infos = state?.items.flatMap((item) => (item.kind === "ref" && !item.removed ? [[item.id, refInfo(whole!, item)!] as const] : [])).filter(([, info]) => info) ?? [];
   const refs = useStable(new Map(infos), JSON.stringify(infos));
+  const used = whole ? usedOn(whole, tab) : [];
+  const uses = useStable(new Map(used), JSON.stringify(used));
   const chosenItem = items.get(chosen)?.tab === tab ? items.get(chosen) : undefined;
   const none = chosen === NOTHING || !!chosenItem;
   const current = none ? undefined : (visible.find((item) => item.id === chosen) ?? visible[0]);
@@ -186,10 +188,10 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
   const firstModels = useMemo(() => ({
     models: models?.models ?? [],
     usual: (from?: string) => {
-      const parent = from && state?.exchanges.find((one) => one.id === from)?.conversationId;
-      return parent ? state?.conversations.find((one) => one.id === parent)?.model : (start ?? whole?.conversations.findLast((one) => one.model)?.model ?? suggested);
+      const parent = from && whole?.exchanges.find((one) => one.id === from)?.conversationId;
+      return parent ? whole?.conversations.find((one) => one.id === parent)?.model : (start ?? whole?.conversations.findLast((one) => one.model)?.model ?? suggested);
     },
-  }), [models, whole?.conversations, state?.conversations, state?.exchanges, start, suggested]);
+  }), [models, whole?.conversations, whole?.exchanges, start, suggested]);
   const goTab = useCallback((to: string) => {
     setWanted(to);
     localStorage.setItem(`tab:${id}`, to);
@@ -447,7 +449,7 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
         setError(undefined);
         try {
           const { earlier, removed } = await post<{ earlier?: string; removed?: boolean }>(`projects/${id}/rewind/${exchange}`, { question, questionId, items, named });
-          if (earlier) setToast(removed ? { text: "Went back to this question. The earlier answers are in the bin in the project menu", label: "Bring back as a branch", run: () => restore([earlier]) } : { text: "Went back to this question. The earlier answers have branches, so they stay as one too", label: "Show", run: () => select(earlier) });
+          if (earlier) setToast(removed ? { text: "Went back to this question. The earlier answers are in the bin in the project menu", label: "Bring back as a branch", run: () => restore([earlier]) } : { text: "Went back to this question. The earlier answers are still used, so they stay as a branch", label: "Show", run: () => select(earlier) });
           return true;
         } catch (error) {
           fail(error);
@@ -608,7 +610,7 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
   const asking = whole.conversations.filter((item) => !item.removed && item.id !== active && tabs.some((one) => one.id === item.tab) && statusOf(item, whole.exchanges.filter((one) => one.conversationId === item.id)).kind === "asking");
   return (
     <CommandsContext value={allowed}><ViewingContext value={viewing}><ModelsContext value={firstModels}>
-      <ItemsContext value={items}><RefsContext value={refs}>
+      <ItemsContext value={items}><RefsContext value={refs}><UsesContext value={uses}>
       <PluginsContext value={plugins ?? []}><ServicesContext value={sound}><DueContext value={due}><ReaderContext value={shownNote?.id}>
       <div className={`page ${viewing ? "viewing" : ""}`}>
         <header id="bar">
@@ -658,7 +660,7 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
         <main className="body">
           <MapView key={tab} tab={tab} first={tab === whole.tabs[0]?.id} state={state} whole={whole} active={active} setActive={(id) => setChosen(id ?? NOTHING)} fail={fail} goal={goal} covered={!!shownReader || !!shownNote} showContext={look.context} colours={look.colours} snap={look.snap} hiddenTheme={look.theme === "hidden"} bare={isBare}
             history={{ undo: past.done.length ? () => step("done") : undefined, redo: past.undone.length ? () => step("undone") : undefined }} />
-          {shownReader && <Reader key={shownReader.id} state={state} id={shownReader.id} exchange={shownReader.exchange} close={closeReader} />}
+          {shownReader && <Reader key={shownReader.id} state={whole} id={shownReader.id} exchange={shownReader.exchange} close={closeReader} />}
           {shownNote && <NoteReader key={shownNote.id} item={shownNote} exchanges={state.exchanges} conversations={visible} close={closeReader} />}
           <div className="toasts" role="status">
             {toast && <div className="toast"><span>{toast.text}</span>{toast.run && !(viewing && toast.label === "Undo") && <button onClick={() => { toast.run!(); setToast(undefined); }}>{toast.label}</button>}</div>}
@@ -673,7 +675,7 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
         <GoTo select={act.select} />
       </div>
       </ReaderContext></DueContext></ServicesContext></PluginsContext>
-      </RefsContext></ItemsContext>
+      </UsesContext></RefsContext></ItemsContext>
     </ModelsContext></ViewingContext></CommandsContext>
   );
 }

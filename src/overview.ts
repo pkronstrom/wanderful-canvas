@@ -166,7 +166,7 @@ function glance(whole: Canvas, mine: string | undefined, me?: string, say: "answ
       lines.push(
         `${pad}- ${[
           nameOf(canvas, one.id), one.id === me && "this conversation",
-          start && `branched after question ${start.number}${one.from?.quote ? ` about "${oneLine(one.from.quote, 80)}"` : ""}`,
+          start && `branched ${whole.conversations.some((it) => it.id === start.conversationId && it.tab !== mine) ? `from ${nameOf(whole, start.conversationId)}${elsewhere(whole, whole.conversations.find((it) => it.id === start.conversationId)!.tab, mine)} ` : ""}after question ${start.number}${one.from?.quote ? ` about "${oneLine(one.from.quote, 80)}"` : ""}`,
           `${own.length} question${own.length === 1 ? "" : "s"}`, last && STATE[last.state],
         ].filter(Boolean).join(" · ")}`,
       );
