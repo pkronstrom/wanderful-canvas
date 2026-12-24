@@ -60,3 +60,7 @@ bun run check                 # types, tests and plugins. CHECK_AT_ONCE=3 keeps 
 - `plugins/README.md`: how to write a plugin.
 - `skills/wanderful/SKILL.md`: lets agents in other programs start, read and change canvases.
 - `docs/plans/2026-12-22-wanderful-design.md`: the design. The other files in `docs/` are working notes from building it.
+
+## Licence
+
+MIT, see `LICENSE`. Code from others that is built into a plugin keeps its own licence, named in that plugin.
