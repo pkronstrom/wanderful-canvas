@@ -8,6 +8,7 @@ import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
 import { opencodeGoProvider } from "@earendil-works/pi-ai/providers/opencode-go";
 import { openrouterProvider } from "@earendil-works/pi-ai/providers/openrouter";
 import { xaiProvider } from "@earendil-works/pi-ai/providers/xai";
+import { signInWithGrok } from "./grok.ts";
 
 export type SignInProvider = {
   id: string;
@@ -16,7 +17,7 @@ export type SignInProvider = {
   make(): Provider;
   /** Always shown in Settings. The others are behind "Add a sign-in". */
   usual?: boolean;
-  /** Only where the provider lets other apps offer it, and never as another app. Without it: an API key. */
+  /** Only where the provider lets other apps offer it, and never as another app. Grok is the one exception: see `grok.ts`. Without it: an API key. */
   browser?: { button: string; done: string };
   /** Where the user gets a key. */
   keyPage: string;
@@ -51,6 +52,11 @@ function openly(provider: Provider, address?: string): Provider {
     stream: (model, context, options) => provider.stream(model, context, { ...options, sessionId: options?.sessionId ?? own } as typeof options),
     streamSimple: (model, context, options) => provider.streamSimple(model, context, { ...options, sessionId: options?.sessionId ?? own }),
   };
+}
+
+function grok(): Provider {
+  const provider = openly(xaiProvider());
+  return { ...provider, auth: { ...provider.auth, oauth: { ...provider.auth.oauth!, login: signInWithGrok } } };
 }
 
 /** Everyone the user can sign in with, apart from local servers. A new one is one entry here. */
@@ -94,13 +100,15 @@ export const PROVIDERS: SignInProvider[] = [
     families: /^gemini-(?:(?<version>\d+(?:\.\d+)?)-)?(?<family>carbon|neon|helium|flash-lite)$/, first: /-neon$/, small: /-flash-lite$/,
   },
   {
-    id: "xai", name: "xAI (Grok)", make: xaiProvider,
+    id: "xai", name: "xAI (Grok)", make: grok,
+    browser: { button: "Sign in with Grok or X", done: "Signed in with Grok or X" },
     keyPage: "https://console.x.ai",
+    note: "The sign-in uses your SuperGrok or X Premium plan. It is an experiment: xAI has not approved Wanderful, may refuse some plans, and this can use up the plan's weekly limit faster.",
     check: { address: "https://api.x.ai/v1/api-key", headers: bearer },
     families: /^(?<family>grok)-(?<version>\d+(?:\.\d+)?)$/, first: /^grok-/,
   },
   // Monthly plans, with the key that the plan gives for other apps. Read on 2026-12-24: opencode.ai/docs/go, kimi.com/code/docs/en and
-  // platform.minimax.io/docs/m-plan. Not here, because their rules forbid it or they only know their own apps: the plans of Claude, Grok,
+  // platform.minimax.io/docs/m-plan. Not here, because their rules forbid it or they only know their own apps: the plans of Claude,
   // Copilot, Google AI Ultra, Meta and Z.ai.
   {
     id: "opencode-go", name: "OpenCode Go", make: () => openly(opencodeGoProvider()),

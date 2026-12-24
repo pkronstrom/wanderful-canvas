@@ -32,7 +32,7 @@ bun run start
 This builds the page, starts Wanderful on `127.0.0.1:4747`, or on another port if that one is taken, and opens it in your browser. Then add a way to reach a model under
 Settings, Providers:
 
-- sign in with ChatGPT or OpenRouter,
+- sign in with ChatGPT or OpenRouter, or as an experiment with a Grok or X subscription,
 - paste an API key for OpenAI, Claude, OpenRouter, Groq, Google Gemini or xAI,
 - paste the key of a monthly plan that is open to other apps: OpenCode Go, Kimi Code or MiniMax, or
 - give the address of a model server on your computer or your own network.

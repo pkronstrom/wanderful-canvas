@@ -106,10 +106,12 @@ test("a key goes only to its own provider, in a header", async () => {
   }
 });
 
-test("only those that allow it have a sign-in through the browser", async () => {
+test("only those that allow it, and Grok as an experiment, have a sign-in through the browser", async () => {
   const access = await open();
-  expect(PROVIDERS.filter((one) => one.browser).map((one) => one.id)).toEqual(["openai", "openrouter"]);
-  for (const id of ["anthropic", "google", "xai", "github-copilot"]) await expect(access.signInByBrowser(id)).rejects.toThrow("needs an API key");
+  // xAI neither allows nor forbids it in writing, and its people wrote it for other apps. The note says so to the user.
+  expect(PROVIDERS.filter((one) => one.browser).map((one) => one.id)).toEqual(["openai", "openrouter", "xai"]);
+  expect(PROVIDERS.find((one) => one.id === "xai")!.note).toContain("experiment");
+  for (const id of ["anthropic", "google", "github-copilot"]) await expect(access.signInByBrowser(id)).rejects.toThrow("needs an API key");
 });
 
 test("the sign-in of OpenRouter waits on this computer, and its key is used like a pasted one", async () => {
@@ -248,5 +250,32 @@ test("a plan that is open to other apps is told who asks, and gets a conversatio
     }
   } finally {
     await server.stop(true);
+  }
+});
+
+test("the sign-in with Grok says the name of Wanderful, shows a code, and is kept", async () => {
+  const real = globalThis.fetch;
+  const sent: { url: string; fields: Record<string, string> }[] = [];
+  let approved = false;
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    sent.push({ url: String(url), fields: Object.fromEntries(init.body as URLSearchParams) });
+    if (String(url).endsWith("/device/code")) return Response.json({ device_code: "d", user_code: "ABCD-1234", verification_uri: "https://accounts.x.ai/device", interval: 0.01, expires_in: 60 });
+    return approved ? Response.json({ access_token: "a", refresh_token: "r", expires_in: 3600 }) : Response.json({ error: "authorization_pending" }, { status: 400 });
+  }) as unknown as typeof fetch;
+  try {
+    const access = await open();
+    expect(await access.signInByBrowser("xai")).toBe("https://accounts.x.ai/device");
+    expect((await access.state()).signIn.pending).toMatchObject({ provider: "xai", code: "ABCD-1234" });
+    await Bun.sleep(40);
+    expect((await stateOf(access, "xai")).in).toBeUndefined();
+    approved = true;
+    for (let i = 0; i < 100 && !(await stateOf(access, "xai")).in; i++) await Bun.sleep(10);
+    expect((await stateOf(access, "xai")).in).toBe("browser");
+    expect(stored().xai).toMatchObject({ type: "oauth", access: "a", refresh: "r" });
+    expect(sent[0]!.fields.referrer).toBe("wanderful");
+    expect(sent.every(({ url }) => new URL(url).host === "auth.x.ai")).toBeTrue();
+    expect(access.models.getModel("xai", "grok-4.7")!.headers).toMatchObject({ "User-Agent": "wanderful/0" });
+  } finally {
+    globalThis.fetch = real;
   }
 });
