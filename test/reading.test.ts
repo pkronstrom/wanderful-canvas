@@ -182,7 +182,8 @@ test("text from outside is marked in every hit and on every page, and what is hi
 });
 
 test("a first question is told the truth about the other canvases", async () => {
-  await p.project.addTab("22222222-tab", "Side", p.fake.model);
+  await p.project.addTab("22222222-tab", "Side");
+  await p.project.conversation(p.fake.model, "22222222-tab");
   const first = await ask("Hello");
   expect(first.sent).toContain("there is nothing else on the canvas yet");
   const there = p.map().conversations.find((one) => one.tab === "22222222-tab")!.id;

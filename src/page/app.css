@@ -68,6 +68,7 @@ pre{margin:0;padding:8px 10px;background:var(--soft2);border-radius:3px;overflow
 #bar .asks{background:#fde7c2;color:#4a2a00;font-weight:600}#bar .asks:hover{background:#ffd89a}
 /* The map */
 .body{position:relative;flex:1;min-height:0;overflow:hidden}
+.stage>.start{position:absolute;inset:38% 24px auto;margin:0;text-align:center;color:var(--mut);pointer-events:none}
 .stage{position:absolute;inset:0;overflow:hidden;touch-action:none;cursor:grab;background:var(--sea);background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:24px 24px}
 .world{position:absolute;left:0;top:0;width:0;height:0;transform-origin:0 0}
 .node{position:absolute;display:flex;flex-direction:column;background:var(--paper);border:1px solid var(--line);border-radius:3px;cursor:default;overflow:hidden;font-size:calc(12.5px*var(--text))}

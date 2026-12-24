@@ -30,7 +30,8 @@ test("a frame keeps its title and place after a restart, can be removed and come
 
 test("a frame stays on its canvas, and is never made of something else or on a canvas that is not there", async () => {
   const main = p.map().tabs[0]!.id;
-  await p.project.addTab("other-canvas", "Other", p.fake.model);
+  await p.project.addTab("other-canvas", "Other");
+  await p.project.conversation(p.fake.model, "other-canvas");
   await p.project.setFrame({ id: "f", tab: main, title: "One", removed: false });
   await p.project.setFrame({ id: "f", tab: "other-canvas", title: "Two", removed: false });
   expect(p.map().frames).toEqual([{ id: "f", tab: main, title: "Two", removed: false }]);

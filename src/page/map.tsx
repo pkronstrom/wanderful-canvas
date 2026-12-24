@@ -1345,6 +1345,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
       {menu && <Menu menu={menu} close={closeMenu} />}
       {folder && <FromFolder project={project} close={() => setFolder(undefined)} add={(paths) => void take(paths.map((path) => ({ path })), undefined, folder.from)} />}
       <input ref={picker} type="file" name="files" multiple hidden onChange={(event) => { const { to, from } = pickFor.current; void take([...event.target.files!].map((file) => ({ file })), to, from); event.target.value = ""; }} />
+      {!viewing && !painting && !shown.size && !areas.size && !marks.length && <p className="start">Nothing here yet. Press + to ask an agent, or paste, drop or write something.</p>}
       {!viewing && <div className="tools left">
         <button onClick={() => addBlank(undefined)} title="New conversation"><Icon name="plus" /><span>New conversation</span></button>
         <button onClick={() => { const box = stage.current!.getBoundingClientRect(); void newNote({ clientX: box.left + box.width / 2 - 125, clientY: box.top + box.height / 3 }); }} title="New note"><Icon name="note" /><span>New note</span></button>

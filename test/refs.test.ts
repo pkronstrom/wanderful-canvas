@@ -9,7 +9,8 @@ let p: Awaited<ReturnType<typeof openProject>>;
 beforeEach(async () => {
   ({ base } = folders());
   p = await openProject(base);
-  await p.project.addTab(OTHER, "Other", undefined);
+  await p.project.addTab(OTHER, "Other");
+  await p.project.conversation(undefined, OTHER);
 });
 afterEach(async () => {
   await p.project.close();

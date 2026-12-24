@@ -229,7 +229,7 @@ export function serve({ port, secret, page, projects, access, db, services, jobs
     }
     if (area === "projects" && id) {
       const project = await projects.get(id);
-      if (what === "open") return { conversation: await project.conversation(await defaultModel()) };
+      if (what === "open") return {};
       if (what === "branch" && method === "POST") {
         const { id: conversation, questionId, question } = { id: text(body, "id"), questionId: text(body, "questionId"), question: text(body, "question") };
         return project.branch({ id: conversation, tab: optional(body, "tab"), here: body.here === true, from: optional(body, "from"), quote: optional(body, "quote"), questionId, question, items: list(body.items), named: list(body.named), model: body.model ? await wantedModel(body.model as Body) : body.from ? undefined : (await access.state()).start }, await defaultModel());
@@ -242,7 +242,7 @@ export function serve({ port, secret, page, projects, access, db, services, jobs
       if (what === "place" && method === "POST") return projects.setPlace(id, placeOf(text(body, "place")));
       if (what === "tabs" && method === "POST") return project.orderTabs(list(body.ids));
       if (what === "tab" && item && method === "POST") {
-        if (path[4] === "add") return project.addTab(item, text(body, "name"), await defaultModel(), (await access.state()).start);
+        if (path[4] === "add") return project.addTab(item, text(body, "name"));
         if (path[4] === "name") return project.renameTab(item, text(body, "name"));
         if (path[4] === "remove" || path[4] === "restore") return project.removeTab(item, path[4] === "remove");
       }

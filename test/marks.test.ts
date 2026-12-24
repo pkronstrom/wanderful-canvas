@@ -30,7 +30,8 @@ test("marks keep their place after a restart, and removed ones are not sent but 
 
 test("a mark stays on its box and canvas, and never goes on something that is not there", async () => {
   const tab = p.map().tabs[0]!.id;
-  await p.project.addTab("other-canvas", "Other", p.fake.model);
+  await p.project.addTab("other-canvas", "Other");
+  await p.project.conversation(p.fake.model, "other-canvas");
   await p.project.setMarks([{ id: "b", tab: "other-canvas", on: p.id, look: pin }]);
   await p.project.setMarks([{ id: "b", tab: "other-canvas", look: { ...pin, text: "New" } }]);
   expect(p.map().marks).toMatchObject([{ id: "b", tab, on: p.id, look: { text: "New" } }]);

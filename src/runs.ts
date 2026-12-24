@@ -324,12 +324,12 @@ export class Project {
     this.engine.resume();
   }
 
-  /** The first conversation on the first canvas, made if there is none. */
-  async conversation(defaultModel: ModelRef | undefined): Promise<string> {
+  /** The first conversation on a canvas, made if there is none. Without `on`, on the first one. */
+  async conversation(defaultModel: ModelRef | undefined, on?: string): Promise<string> {
     return this.inLine(async () => {
-      const tab = this.tab();
+      const tab = this.tab(on);
       const known = [...this.conversations.values()].find((row) => !row.removed && row.tab === tab);
-      return known?.id ?? this.add(crypto.randomUUID(), defaultModel, undefined, tab);
+      return known?.id ?? this.add(crypto.randomUUID(), this.usual(defaultModel), undefined, tab);
     });
   }
 
@@ -344,8 +344,8 @@ export class Project {
     this.tabs = tabs;
     this.tell({ type: "tabs", tabs });
   }
-  /** One more canvas, with an empty conversation. The page makes the id, so sending it twice is harmless. */
-  async addTab(id: string, wanted: string, defaultModel: ModelRef | undefined, start?: ModelRef): Promise<void> {
+  /** One more canvas, with nothing on it. The page makes the id, so sending it twice is harmless. */
+  async addTab(id: string, wanted: string): Promise<void> {
     await this.inLine(async () => {
       if (this.tabs.some((one) => one.id === id)) return;
       if (this.tabs.length >= MAX_TABS) throw new UserError(`A project can have ${MAX_TABS} canvases.`);
@@ -353,7 +353,6 @@ export class Project {
       await this.db.addTab(tab, this.tabs.length, this.person);
       this.tabs = [...this.tabs, tab];
       this.tell({ type: "tabs", tabs: this.tabs });
-      await this.add(crypto.randomUUID(), start ?? this.usual(defaultModel), undefined, id);
     });
   }
   /** A canvas for exploring something on the side, for an agent in another program. Its brief goes with the first question, and nothing is sent. */
@@ -363,8 +362,8 @@ export class Project {
     const title = tabName(name);
     const text = /^#\s/.test(brief) ? brief : `# Brief: ${title}\n\n${brief}`;
     if (text.length > MAX_NOTE) throw new UserError("This brief is too long.");
-    await this.addTab(tab, title, defaultModel);
-    const conversation = [...this.conversations.values()].find((row) => row.tab === tab)!.id;
+    await this.addTab(tab, title);
+    const conversation = await this.conversation(defaultModel, tab);
     await this.addItem({ id: briefOf(tab), tab, kind: "note", text, attach: conversation, pin: true });
     return { tab, conversation };
   }

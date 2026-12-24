@@ -139,7 +139,10 @@ test("open a folder, pick a model, ask, and follow the answer", async () => {
   expect((await call("projects", { path: "relative" })).status).toBe(400);
   expect((await call("projects", { path: `${base}/none` })).status).toBe(400);
   const { id } = (await (await call("projects", { path: root, place: "contained" })).json()) as ProjectInfo;
-  const { conversation } = (await (await call(`projects/${id}/open`, {})).json()) as { conversation: string };
+  // Opening makes no conversation. The first question does.
+  expect(await (await call(`projects/${id}/open`, {})).json()).toEqual({});
+  const conversation = "first";
+  expect((await call(`projects/${id}/branch`, { id: conversation, questionId: "q0", question: "hello", model: { provider: "faux", modelId: "faux-1" } })).status).toBe(200);
   const at = `projects/${id}/conversation/${conversation}`;
   // The only model there is was picked already.
   expect((await (await call("models")).json()) as ModelsState).toMatchObject({ suggested: { provider: "faux", modelId: "faux-1" }, models: [{ main: true, levels: ["off"] }] });
@@ -158,11 +161,11 @@ test("open a folder, pick a model, ask, and follow the answer", async () => {
     const lines = (rest + chunk).split("\n");
     rest = lines.pop()!;
     events.push(...lines.map((line) => JSON.parse(line)));
-    if (lines.length && events.some((event) => event.type === "exchange" && event.exchange.state === "finished")) break;
+    if (lines.length && events.some((event) => event.type === "exchange" && event.exchange.id === "a" && event.exchange.state === "finished")) break;
   }
   stop.abort();
   expect(events[0]!.type).toBe("snapshot");
-  expect(events.findLast((event) => event.type === "exchange")).toMatchObject({ exchange: { parts: [{ type: "text", text: "Seen: hi" }] } });
+  expect(events.findLast((event) => event.type === "exchange")).toMatchObject({ exchange: { parts: [{ type: "text", text: "Seen: hello | hi" }] } });
 });
 
 test("the page can shorten the list of allowed commands, and add only what the server offers for a command", async () => {

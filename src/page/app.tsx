@@ -86,7 +86,6 @@ function Home() {
     setError(undefined);
     try {
       const made = await post<ProjectInfo>("canvas", { about });
-      if (about.trim()) sessionStorage.setItem(`first:${made.id}`, about.trim());
       go(made);
     } catch (error) {
       setStarting(false);
@@ -104,8 +103,8 @@ function Home() {
       </header>
       {settings && <Settings preferences={preferences} close={() => setSettings(false)} />}
       <form className="hs" onSubmit={(event) => { event.preventDefault(); void start(about); }}>
-        <input name="about" value={about} onChange={(event) => setAbout(event.target.value)} placeholder="Ask something, and it becomes a canvas" aria-label="First question" autoFocus={HERE} />
-        <button className="chip pri" disabled={starting}>{about.trim() ? "Ask" : "Empty canvas"}</button>
+        <input name="about" value={about} onChange={(event) => setAbout(event.target.value)} placeholder="Name of a new canvas" aria-label="Name of a new canvas" autoFocus={HERE} />
+        <button className="chip pri" disabled={starting}>New canvas</button>
       </form>
       <h2>Projects</h2>
       {choice ? (
@@ -132,7 +131,7 @@ function Home() {
             </button>
           </li>
         ))}
-        {projects?.length === 0 && <li className="none">Nothing here yet. Ask something, or open a folder.</li>}
+        {projects?.length === 0 && <li className="none">Nothing here yet. Start a canvas, or open a folder.</li>}
       </ul>
       {canvases && (moving === undefined
         ? <p className="keep">New canvases go in <code>{canvases}</code> <button className="lk" onClick={() => setMoving(canvases)}>Change</button></p>

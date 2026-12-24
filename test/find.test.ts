@@ -20,7 +20,8 @@ const note = (id: string, text: string, tab?: string) => p.project.addItem({ id,
 
 test("boxes are found by title first, then by words, on every canvas, but not when they were removed", async () => {
   const main = p.map().tabs[0]!.id;
-  await p.project.addTab("research", "Research", p.fake.model);
+  await p.project.addTab("research", "Research");
+  await p.project.conversation(p.fake.model, "research");
   await note("a", "# Harbour walk\nalong the shore");
   await note("b", "# Rain plan\nThe museum by the HARBOUR, at noon");
   await note("c", "# Harbour food", "research");

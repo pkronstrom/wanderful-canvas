@@ -163,18 +163,6 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
   useEffect(() => {
     if (bare && suggested) void post(`projects/${id}/conversation/${bare}/model`, suggested).catch(fail);
   }, [id, bare, suggested, fail]);
-  // The question that this canvas was started with.
-  const first = `first:${id}`;
-  const ready = !viewing && current?.model && current.id;
-  useEffect(() => {
-    const question = ready && sessionStorage.getItem(first);
-    if (!question) return;
-    sessionStorage.removeItem(first);
-    void post(`projects/${id}/conversation/${ready}/ask`, { id: crypto.randomUUID(), question, items: [] }).catch((error) => {
-      localStorage.setItem(`draft:${ready}`, question);
-      fail(error);
-    });
-  }, [first, ready, id, fail]);
   const shownNote = reader && items.has(reader.id) && canOpen(items.get(reader.id)!, plugins ?? []) && !items.get(reader.id)!.removed ? items.get(reader.id) : undefined;
   const shownReader = reader && visible.some((item) => item.id === reader.id) ? reader : undefined;
   useEffect(() => {

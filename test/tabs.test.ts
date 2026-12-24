@@ -15,7 +15,10 @@ afterEach(async () => {
   rmSync(base, { recursive: true, force: true });
 });
 const RESEARCH = "aaaaaaaa-research";
-const add = () => p.project.addTab(RESEARCH, "  Research ", p.fake.model);
+const add = async () => {
+  await p.project.addTab(RESEARCH, "  Research ");
+  await p.project.conversation(p.fake.model, RESEARCH);
+};
 const on = (tab: string) => p.map().conversations.filter((one) => one.tab === tab);
 const note = async (id: string, text: string, tab?: string, pin = false) => (await p.project.addItem({ id, kind: "note", text, tab, pin }), id);
 const done = (id: string) => p.until(`the end of ${id}`, () => p.view(id).exchanges.at(-1)?.closed && p.view(id).exchanges.at(-1));
@@ -26,7 +29,15 @@ const run = async (id: string, name: string, args: object) => {
   return tool(id);
 };
 
-test("a new canvas starts empty with a conversation of its own, and everything comes back after a restart", async () => {
+test("a new canvas has nothing on it, and no conversation is made before one is asked for", async () => {
+  await p.project.addTab(RESEARCH, "Research");
+  expect([on(RESEARCH), p.map().items]).toEqual([[], []]);
+  await p.project.branch({ id: "22222222-b", tab: RESEARCH, questionId: "q", question: "hello", model: p.fake.model });
+  await done("22222222-b");
+  expect(on(RESEARCH).map((one) => one.id)).toEqual(["22222222-b"]);
+});
+
+test("canvases have boxes of their own, and everything comes back after a restart", async () => {
   const main = p.map().tabs[0]!;
   expect([p.map().tabs.length, main.name, p.view().conversation.tab]).toEqual([1, "Main", main.id]);
   await add();
