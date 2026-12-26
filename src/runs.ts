@@ -24,6 +24,7 @@ import type { Models } from "./engine/models.ts";
 import { type Answers, isServed } from "./services/model-servers.ts";
 import { type BoxChange, type Passed, type Put, type PutDone, type Removal, type WebPicture, REFUSED, type Waiting } from "./engine/tools.ts";
 import { markOf, MAX_GONE, MAX_MARKS } from "./marks.ts";
+import { BESIDE, type NotesChange, type PdfNotes, readNotes } from "./pdf-notes.ts";
 import { compose, Files, fit, formsOf, give, giveLines, giveName, type Given, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf, isHtml, pageWidth } from "./items.ts";
 import { lockedSays, withLock } from "./lock.ts";
 import { type UserAnswer, isPdf, isTextFile, MAX_DATA, wordsRef, type ConversationInfo, type Exchange, type FileRef, type Frame, type Item, type LiveEvent, type MapState, type Mark, type Mode, type ModelRef, type NewItem, type NodeLayout, type Place, type ProjectInfo, type RunningCommand, type SeenItem, type Helpers, type Tab, type SkillsState, type Hearing, isSound } from "./shared.ts";
@@ -1614,9 +1615,21 @@ export class Project {
       const { own, path: had } = this.boxes.described(item);
       if (!path && own && had) throw new UserError(`Its file is not there any more, so nothing ${Project.hasTrash ? "went to the Trash" : "was deleted"}. It is still in the bin.`);
       if (path) await Project.trash(path);
+      if (path && existsSync(`${path}${BESIDE}`)) await Project.trash(`${path}${BESIDE}`);
       await this.db.setItemTrashed(id, true);
       this.setItem({ ...item, trashed: true });
     });
+  }
+
+  /** The notes on a PDF. */
+  async pdfNotes(id: string): Promise<PdfNotes & { hash?: string }> {
+    return this.inLine(async () => {
+      const found = this.boxes.notesOf(id);
+      return found ? { ...readNotes(found.text), hash: found.hash } : { notes: [] };
+    });
+  }
+  async setPdfNotes(id: string, change: NotesChange): Promise<{ hash: string }> {
+    return this.inLine(async () => ({ hash: await this.boxes.setNotes(id, change) }));
   }
 
   async removeItem(id: string, removed: boolean): Promise<void> {

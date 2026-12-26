@@ -12,7 +12,8 @@ export type Commands = {
   ask(conversation: string, question: string, id: string, items: string[], named?: string[]): Promise<boolean>;
   /** Asks an earlier question again with other words, in its place. */
   rewind(exchange: string, question: string, questionId: string, items: string[], named?: string[]): Promise<boolean>;
-  branch(branch: Branch, at?: { x: number; y: number; z?: number }): Promise<boolean>;
+  /** `stay`: the user goes on reading, and is told where the answer is. */
+  branch(branch: Branch, at?: { x: number; y: number; z?: number }, stay?: boolean): Promise<boolean>;
   again(conversation: string): void;
   decide(conversation: string, action: string, key: string, allow: boolean, forConversation: boolean, always?: AlwaysOffer["id"]): void;
   /** Answers what the agent asked. True once it was taken. */

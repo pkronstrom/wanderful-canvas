@@ -449,13 +449,14 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
         if (png) return download(files[0]!.name.replace(/\.svg$/i, ".png"), await pngOf(files[0]!.text));
         for (const { name, text } of files) download(name, text);
       }).catch(fail),
-      branch: async (branch, at) => {
+      branch: async (branch, at, stay) => {
         const node: NodeLayout = { id: branch.id, ...at, open: true };
         // The place comes first, so the branch appears where its draft was.
         if (at) setState((old) => old && { ...old, layout: put(old.layout, [node]) });
         if (!(await send("branch", { ...branch, tab: now.current.tab }))) return false;
         if (at) void send("layout", { by: PAGE, nodes: [node] });
-        select(branch.id);
+        if (stay) setToast({ text: "Asked in a new conversation", label: "Open", run: () => select(branch.id) });
+        else select(branch.id);
         return true;
       },
       rewind: async (exchange, question, questionId, items, named) => {

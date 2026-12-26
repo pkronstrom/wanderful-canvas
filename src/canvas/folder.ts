@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { chmodSync, copyFileSync, createReadStream, existsSync, type Dirent, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { UserError } from "../errors.ts";
+import { BESIDE } from "../pdf-notes.ts";
 import type { Place } from "../shared.ts";
 import { appDir, privateDir } from "../store/paths.ts";
 import { isInside, realPath, sameFile as sameName } from "../tools/rules.ts";
@@ -187,6 +188,9 @@ export class CanvasFolder {
     });
   }
 
+  /** A PDF was renamed or moved in another program: the notes on it follow. */
+  bringNotes = (from: string, to: string) => along(join(this.dir, from), this.full(to));
+
   /** Takes a file away without deleting it. */
   toBin(id: string, path: string): void {
     const from = this.full(path);
@@ -195,6 +199,7 @@ export class CanvasFolder {
     rmSync(to, { recursive: true, force: true });
     mkdirSync(to, { mode: 0o700 });
     trying(`“${basename(path)}”`, () => move(from, join(to, basename(path))));
+    along(from, join(to, basename(path)));
   }
 
   inBin(id: string, path: string): boolean {
@@ -213,6 +218,7 @@ export class CanvasFolder {
       this.make(dirname(this.full(to)));
       move(from.full(path), this.full(to));
     });
+    along(from.full(path), this.full(to));
     return to;
   }
 
@@ -246,6 +252,7 @@ export class CanvasFolder {
       this.make(dirname(this.full(back)));
       move(from, this.full(back));
     });
+    along(from, this.full(back));
     rmSync(join(this.bin, id), { recursive: true, force: true });
     return back;
   }
@@ -320,6 +327,12 @@ export class CanvasFolder {
       } catch {} // not there, or not ours to clean
     }
   }
+}
+
+/** The notes on a PDF go where the PDF went. Never over others. */
+function along(from: string, to: string): void {
+  if (!/\.pdf$/i.test(from) || !info(`${from}${BESIDE}`)?.isFile() || info(`${to}${BESIDE}`)) return;
+  trying(`“${basename(from)}${BESIDE}”`, () => move(`${from}${BESIDE}`, `${to}${BESIDE}`));
 }
 
 /** Also to another disk. */

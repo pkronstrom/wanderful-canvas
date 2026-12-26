@@ -1,4 +1,5 @@
 import type { PDFDocumentProxy } from "unpdf/pdfjs";
+import type { Rect } from "../pdf-notes.ts";
 import type * as Lib from "./pdf-lib.ts";
 
 /** A piece of text on a page, as pdf.js gives it. */
@@ -28,6 +29,38 @@ export function wordsIn(text: string, words: string): { from: number; to: number
   if (!words.trim()) return [];
   const pattern = new RegExp(words.trim().split(/\s+/).map((one) => one.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")).join("\\s+"), "giu");
   return [...text.matchAll(pattern)].map((one) => ({ from: one.index, to: one.index + one[0].length }));
+}
+
+/** Of several places with the same words, the one that is nearest to where they were. */
+export const nearest = (places: { from: number; to: number }[], from: number) => places.toSorted((a, b) => Math.abs(a.from - from) - Math.abs(b.from - from))[0];
+
+export type PageText = { pieces: Piece[]; styles: Record<string, object>; text: string; starts: number[] };
+/** Where the words of a page from one place to another are, one box for a line. `wide`: how wide some words are, in any measure. */
+export function rectsOf({ pieces, styles, starts }: PageText, page: Six, from: number, to: number, wide: (words: string, style: Style) => number = (words) => words.length): Rect[] {
+  const lines: Rect[] = [];
+  pieces.forEach((piece, i) => {
+    const [a, b] = [Math.max(from - starts[i]!, 0), Math.min(to - starts[i]!, piece.str.length)];
+    if (a >= b) return;
+    const style = (styles[piece.fontName] ?? {}) as Style;
+    const { left, top, size, turn } = placeOf(piece, page, style);
+    const all = wide(piece.str, style) || 1;
+    const [start, end] = [a, b].map((at) => (piece.width * wide(piece.str.slice(0, at), style)) / all) as [number, number];
+    const corners = [[start, 0], [end, 0], [start, size], [end, size]].map(([x, y]) => [left + x! * Math.cos(turn) - y! * Math.sin(turn), top + x! * Math.sin(turn) + y! * Math.cos(turn)] as const);
+    const [xs, ys] = [corners.map(([x]) => x), corners.map(([, y]) => y)];
+    const [x, y, right, below] = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+    const last = lines.at(-1);
+    if (last) {
+      const shared = Math.min(last[1] + last[3], below) - Math.max(last[1], y);
+      const apart = Math.max(x - last[0] - last[2], last[0] - right);
+      if (shared > Math.min(last[3], below - y) / 2 && apart < size * 1.5) {
+        const [l, t] = [Math.min(last[0], x), Math.min(last[1], y)];
+        lines[lines.length - 1] = [l, t, Math.max(last[0] + last[2], right) - l, Math.max(last[1] + last[3], below) - t];
+        return;
+      }
+    }
+    lines.push([x, y, right - x, below - y]);
+  });
+  return lines;
 }
 
 /** Most dots that one page may take. Phones refuse larger ones, and a few pages are drawn at a time. */

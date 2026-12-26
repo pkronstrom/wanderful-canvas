@@ -259,6 +259,7 @@ export function serve({ port, secret, page, projects, access, db, services, jobs
       if (what === "layout" && method === "POST") return project.setLayout(nodes(body), text(body, "by"));
       if (what === "restore" && method === "POST") return project.restore(list(body.ids));
       if (what === "trash" && method === "POST") return project.trash(list(body.ids));
+      if (what === "item" && item && path[4] === "notes" && method === "GET") return project.pdfNotes(item);
       if (what === "item" && method === "POST") {
         if (!item) {
           const kind = text(body, "kind") as ItemKind;
@@ -279,6 +280,8 @@ export function serve({ port, secret, page, projects, access, db, services, jobs
             const plugin = text(body, "plugin");
             return project.rewrite(item, text(body, "text"), text(body, "stamp"), (name) => plugins.checkChange(plugin, name));
           }
+          case "notes":
+            return project.setPdfNotes(item, { put: Array.isArray(body.put) ? body.put : [], drop: list(body.drop), pdf: optional(body, "pdf") });
           case "read":
             return project.readItem(item);
           case "sound": {

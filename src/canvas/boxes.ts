@@ -1,6 +1,7 @@
 import { basename, dirname, join, relative } from "node:path";
 import { Changed, UserError } from "../errors.ts";
 import { type Files, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf } from "../items.ts";
+import { BESIDE, isBeside, type NotesChange, writeNotes } from "../pdf-notes.ts";
 import { isPdf, type Item, type Place } from "../shared.ts";
 import type { BoxFile, KeptFile, ProjectDb, TabFolder } from "../store/project-db.ts";
 import { sameFile as sameName } from "../tools/rules.ts";
@@ -218,7 +219,46 @@ export class Boxes {
   /** A box with what is known of its file. */
   described(item: Item, problem?: Item["problem"]): Item {
     const row = this.rows.get(item.id);
-    return { ...item, own: row?.mine === true, path: row?.path, stamp: row?.stamp?.hash, problem };
+    return { ...item, own: row?.mine === true, path: row?.path, stamp: row?.stamp?.hash, problem, layer: row && this.layerOf(row, item) };
+  }
+
+  // ---- the notes on a PDF, in a file beside it
+  private layers = new Map<string, Glance & { hash: string }>();
+  /** What is in that file, as its hash. It is read only when it looks different from before. */
+  private layerOf(row: BoxFile, item: Item): string | undefined {
+    if (!isPdf(item) || item.removed) return undefined;
+    try {
+      const glance = this.at(row).glance(`${row.path}${BESIDE}`);
+      const known = this.layers.get(row.itemId);
+      if (!glance || sameGlance(glance, known)) return glance && known!.hash;
+      const found = this.at(row).read(`${row.path}${BESIDE}`);
+      if (!found) return undefined;
+      this.layers.set(row.itemId, { ...glance, hash: found.stamp.hash });
+      return found.stamp.hash;
+    } catch (error) {
+      if (error instanceof UserError) return undefined;
+      throw error;
+    }
+  }
+  private pdfRow(id: string): BoxFile {
+    const [row, item] = [this.rows.get(id), this.host.items.get(id)];
+    if (!row || !item || item.removed || !isPdf(item)) throw new UserError("This is not a PDF on the canvas.");
+    return row;
+  }
+  /** The text of that file, when there is one. */
+  notesOf(id: string): { text: string; hash: string } | undefined {
+    const row = this.pdfRow(id);
+    const found = this.at(row).read(`${row.path}${BESIDE}`);
+    return found && { text: new TextDecoder().decode(found.bytes), hash: found.stamp.hash };
+  }
+  /** Changes only the notes that are named, so what others wrote there in the meantime stays. */
+  async setNotes(id: string, change: NotesChange): Promise<string> {
+    const row = this.pdfRow(id);
+    if (!this.at(row).exists(row.path)) throw new UserError("The file of this PDF is not there, so its notes were not saved.");
+    const text = writeNotes(this.notesOf(id)?.text, basename(row.path), change);
+    const { hash } = this.at(row).write(`${row.path}${BESIDE}`, new TextEncoder().encode(text));
+    await this.show(this.item(row), false, this.item(row).problem);
+    return hash;
   }
   private show = (item: Item, store = false, problem?: Item["problem"]) => this.host.put(this.described(item, problem), store);
 
@@ -294,7 +334,7 @@ export class Boxes {
     return stamp && { stamp };
   }
   /** Files in the project that no box shows. */
-  others = () => this.project.others(this.known(this.project));
+  others = () => this.project.others(this.known(this.project)).filter((path) => !isBeside(path));
 
   /** Drops our own copy of a large file, once the one in the folder is certain. */
   private keepOnce(item: Item): void {
@@ -445,6 +485,8 @@ export class Boxes {
       if (!row.stamp) continue;
       try {
         unsure = (await this.look(row)) || unsure;
+        const item = this.item(row);
+        if (isPdf(item) && item.layer !== this.layerOf(this.rows.get(row.itemId)!, item)) await this.show(item, false, item.problem);
       } catch (error) {
         if (!(error instanceof UserError)) throw error;
         if (this.item(row).problem !== "unreadable") await this.show(this.item(row), false, "unreadable");
@@ -478,6 +520,7 @@ export class Boxes {
         const path = await this.find(row);
         if (path) {
           this.seen.delete(row.itemId);
+          this.at(row).bringNotes(row.path, path);
           const title = item.kind === "note" || basename(path) === basename(row.path) ? item.title : basename(path);
           await this.set({ ...row, path, ownName: row.ownName || (basename(path) !== basename(row.path) && !goesBy(path, item.title)) });
           await this.show({ ...item, title, version: item.version + (title === item.title ? 0 : 1) }, title !== item.title);

@@ -1,3 +1,4 @@
+import type { NotesChange, PdfNotes } from "../pdf-notes.ts";
 import type { LiveEvent } from "../shared.ts";
 
 /** The address carries the secret once, after `#`, which browsers never send anywhere. It is then kept for this address only. */
@@ -78,6 +79,11 @@ export const upload = async (project: string, file: Blob): Promise<string> =>
 /** A stored file of the project that is open. */
 export const bytesOf = async (hash: string): Promise<ArrayBuffer> =>
   (await check(await reach(`projects/${new URLSearchParams(location.hash.slice(1)).get("project")}/file/${hash}`, { headers: headers() }))).arrayBuffer();
+
+const notesOf = (id: string) => `projects/${new URLSearchParams(location.hash.slice(1)).get("project")}/item/${id}/notes`;
+/** The notes on a PDF of the project that is open, and the hash of their file. */
+export const pdfNotes = (id: string): Promise<PdfNotes & { hash?: string }> => get(notesOf(id));
+export const savePdfNotes = (id: string, change: NotesChange): Promise<{ hash: string }> => postAgain(notesOf(id), change);
 
 /** A picture that an answer or a note names, from the project or the web. */
 export const pictureAt = async (address: string): Promise<Blob> =>

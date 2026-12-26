@@ -1,11 +1,15 @@
 import type { PDFDocumentProxy } from "unpdf/pdfjs";
-import { memo, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, type MouseEvent as ReactMouse, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { Comment, Highlight, PdfNote } from "../pdf-notes.ts";
 import type { Item } from "../shared.ts";
 import { bytesOf } from "./api.ts";
-import { useCommands } from "./commands.ts";
+import { useCommands, useViewing } from "./commands.ts";
 import { Found, Reading, textRef, WholeText } from "./found.tsx";
+import { type Paint, PaintBar, PEN } from "./paint-bar.tsx";
 import { Icon } from "./parts.tsx";
-import { drawnAt, joined, openPdf, type Piece, placeOf, wordsIn } from "./pdf.ts";
+import type { MarkPassage } from "./passage.tsx";
+import { drawnAt, joined, nearest, openPdf, type PageText as Text, type Piece, placeOf, rectsOf, wordsIn } from "./pdf.ts";
+import { Drawings, type Layer, NoteList, NoteWords, Over, TOOLS, topOf, usePdfNotes, type Writing } from "./pdf-notes.tsx";
 
 // ---- the first page, in the box
 
@@ -71,7 +75,6 @@ export function PdfCard({ item }: { item: Item }) {
 
 type Size = { w: number; h: number };
 type Hit = { page: number; from: number; to: number };
-type Text = { pieces: Piece[]; styles: Record<string, object>; text: string; starts: number[] };
 const textsOf = new WeakMap<PDFDocumentProxy, Map<number, Promise<Text>>>();
 function textOf(doc: PDFDocumentProxy, number: number): Promise<Text> {
   const known = textsOf.get(doc) ?? new Map<number, Promise<Text>>();
@@ -112,6 +115,45 @@ function writeWords(into: HTMLElement, { pieces, styles }: Text, page: readonly 
 }
 type Text_ = globalThis.Text;
 
+/** Marked words of a page, as a note for the file. */
+async function highlightOf(doc: PDFDocumentProxy, page: number, from: number, to: number): Promise<Pick<Highlight, "page" | "quote" | "from" | "rects"> | undefined> {
+  const text = await textOf(doc, page);
+  const quote = text.text.slice(from, to);
+  const start = from + quote.length - quote.trimStart().length;
+  if (!quote.trim()) return undefined;
+  const wide = (words: string, style: { fontFamily?: string }) => { pen!.font = `100px ${style.fontFamily ?? "sans-serif"}`; return pen!.measureText(words).width; };
+  const { transform } = (await doc.getPage(page)).getViewport({ scale: 1 });
+  return { page, quote: quote.trim(), from: start, rects: rectsOf(text, transform, start, start + quote.trim().length, wide) };
+}
+/** Which words of which pages are selected. */
+const placesOf = (range: Range, root: HTMLElement) =>
+  [...root.querySelectorAll<HTMLElement>(".pdp")].filter((page) => range.intersectsNode(page)).flatMap((page) => {
+    let at = 0;
+    let [from, to] = [-1, 0];
+    for (const child of page.querySelectorAll(".pdw > span, .pdw > br")) {
+      const node = child.firstChild;
+      if (!node) { at++; continue; } // the end of a line, or a piece without words
+      const long = node.nodeValue!.length;
+      if (range.intersectsNode(node)) {
+        const [a, b] = [node === range.startContainer ? range.startOffset : 0, node === range.endContainer ? range.endOffset : long];
+        if (a < b) { if (from < 0) from = at + a; to = at + b; }
+      }
+      at += long;
+    }
+    return from < 0 ? [] : [{ page: Number(page.dataset.page), from, to }];
+  });
+/** After the PDF itself changed: where the marked words are now. */
+async function placedAnew(doc: PDFDocumentProxy, note: Highlight): Promise<Highlight> {
+  const { lost: _, ...found } = note;
+  const pages = Array.from({ length: doc.numPages }, (_, i) => i + 1).sort((a, b) => Math.abs(a - note.page) - Math.abs(b - note.page));
+  for (const page of pages) {
+    const place = nearest(wordsIn((await textOf(doc, page)).text, note.quote), page === note.page ? note.from : 0);
+    const now = place && (await highlightOf(doc, page, place.from, place.to));
+    if (now) return { ...found, ...now };
+  }
+  return { ...note, lost: true };
+}
+
 /** The part of the words of a page from one place to another. */
 function rangeOf(nodes: readonly Text_[], starts: readonly number[], { from, to }: Hit): Range | undefined {
   const at = (place: number) => { const i = starts.findLastIndex((start) => start <= place); return i < 0 || !nodes[i] ? undefined : [nodes[i], Math.min(place - starts[i]!, nodes[i].length)] as const; };
@@ -123,8 +165,8 @@ function rangeOf(nodes: readonly Text_[], starts: readonly number[], { from, to 
   return range;
 }
 
-const PdfPage = memo(function PdfPage({ doc, number, size, scale, root, sized, hits, now }: {
-  doc: PDFDocumentProxy; number: number; size: Size; scale: number; root: RefObject<HTMLDivElement | null>; sized: (number: number, size: Size) => void; /** What was looked for, on this page. */ hits?: Hit[]; now?: Hit;
+const PdfPage = memo(function PdfPage({ doc, number, size, scale, root, sized, hits, now, notes, layer }: {
+  doc: PDFDocumentProxy; number: number; size: Size; scale: number; root: RefObject<HTMLDivElement | null>; sized: (number: number, size: Size) => void; /** What was looked for, on this page. */ hits?: Hit[]; now?: Hit; notes?: PdfNote[]; layer: Layer;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const picture = useRef<HTMLDivElement>(null);
@@ -199,7 +241,9 @@ const PdfPage = memo(function PdfPage({ doc, number, size, scale, root, sized, h
     <div className="pdp" ref={box} data-page={number} role="group" aria-label={`Page ${number}`} style={{ width: size.w * scale, height: size.h * scale }}>
       <div ref={picture} />
       {failed && <p className="what">This page could not be drawn.</p>}
+      {near && <Drawings notes={notes} size={size} />}
       <div className="pdw" ref={words} style={{ width: size.w, height: size.h, transform: `scale(${scale})` }} />
+      {near && <Over page={number} notes={notes} size={size} scale={scale} layer={layer} />}
     </div>
   );
 });
@@ -234,10 +278,10 @@ export function PdfPages({ item }: { item: Item }) {
       </div></div>
     );
   if (!doc || !first) return <p className="what">Loading…</p>;
-  return <Pages key={hash} id={item.id} doc={doc} first={first} text={hasText ? () => setAsText(true) : undefined} />;
+  return <Pages key={hash} item={item} doc={doc} first={first} text={hasText ? () => setAsText(true) : undefined} />;
 }
 
-function Pages({ id, doc, first, text }: { id: string; doc: PDFDocumentProxy; first: Size; text?: () => void }) {
+function Pages({ item, doc, first, text }: { item: Item; doc: PDFDocumentProxy; first: Size; text?: () => void }) {
   const root = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const [wide, setWide] = useState(0);
@@ -318,6 +362,75 @@ function Pages({ id, doc, first, text }: { id: string; doc: PDFDocumentProxy; fi
     if (to) root.current!.scrollTop = to.offsetTop - 8;
   };
 
+  // ---- the notes on it
+  const viewing = useViewing();
+  const file = usePdfNotes(item, viewing);
+  const { notes, change, step: undo } = file;
+  const ready = !!notes && !viewing;
+  const [paint, setPaint] = useState<Paint>();
+  const [writing, setWriting] = useState<Writing>();
+  const [listed, setListed] = useState(false);
+  const notesOf = useMemo(() => Map.groupBy((notes ?? []).filter((one) => !(one.kind === "highlight" && one.lost)), (one) => one.page), [notes]);
+  const open = useCallback((note: PdfNote, x: number, y: number, fresh?: boolean) => setWriting({ note, x, y, fresh }), []);
+  const layer = useMemo<Layer>(() => ({ paint: ready ? paint : undefined, change, open }), [ready, paint, change, open]);
+  const placing = useRef(false);
+  useEffect(() => {
+    if (!ready || !file.pdf || file.pdf === item.file!.hash || placing.current) return;
+    placing.current = true;
+    void (async () => {
+      const put: PdfNote[] = [];
+      for (const one of notes) if (one.kind === "highlight") put.push(await placedAnew(doc, one));
+      change({ put, pdf: item.file!.hash }, { silent: true });
+    })().catch(() => {}).finally(() => (placing.current = false));
+  }, [ready, file.pdf, notes, doc, item.file, change]);
+  useEffect(() => {
+    if (!ready) return;
+    const mark = async (event: Event) => {
+      const { range, colour, words } = (event as CustomEvent<MarkPassage>).detail;
+      const box = range.getBoundingClientRect();
+      const made = await Promise.all(placesOf(range, root.current!).map((one) => highlightOf(doc, one.page, one.from, one.to)));
+      const put = made.flatMap((one): Highlight[] => (one ? [{ ...one, id: crypto.randomUUID(), kind: "highlight", colour, at: new Date().toISOString() }] : []));
+      if (!put.length) return;
+      change({ put });
+      if (words) open(put[0]!, box.left, box.bottom + 8);
+    };
+    const marked = (event: Event) => void mark(event).catch(() => {});
+    addEventListener("mark-passage", marked);
+    return () => removeEventListener("mark-passage", marked);
+  }, [ready, doc, change, open]);
+  /** A press on marked words opens what is written on them. */
+  const pressed = (event: ReactMouse) => {
+    const page = (event.target as Element).closest<HTMLElement>(".pdp");
+    if (!page || paint || !getSelection()?.isCollapsed) return;
+    const box = page.getBoundingClientRect();
+    const [x, y] = [(event.clientX - box.left) / scale, (event.clientY - box.top) / scale];
+    const note = notesOf.get(Number(page.dataset.page))?.findLast((one) => one.kind === "highlight" && one.rects.some(([l, t, w, h]) => x >= l && x <= l + w && y >= t && y <= t + h));
+    if (note) open(note, event.clientX, event.clientY + 12);
+  };
+  const show = (note: PdfNote) => {
+    const to = root.current!.children[note.page - 1] as HTMLElement | undefined;
+    if (to) root.current!.scrollTop = to.offsetTop + topOf(note) * scale - root.current!.clientHeight / 3;
+  };
+  const near = async ({ page, x, y }: Comment) => {
+    const text = await textOf(doc, page);
+    const { transform } = (await doc.getPage(page)).getViewport({ scale: 1 });
+    const far = (piece: Piece) => { const { left, top, size } = placeOf(piece, transform); return Math.hypot(Math.max(left - x, 0, x - left - piece.width), Math.max(top - y, 0, y - top - size)); };
+    return text.pieces.filter((one) => one.str.trim()).sort((a, b) => far(a) - far(b))[0]?.str.trim();
+  };
+  useEffect(() => {
+    // What is undone here is on the PDF, not on the canvas behind it.
+    const key = (event: KeyboardEvent) => {
+      if ((event.target as Element).closest?.("input, textarea")) return;
+      if (event.key === "Escape" && paint && !document.querySelector(".pop")) { event.preventDefault(); setPaint(undefined); }
+      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "z") return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (ready) undo(!event.shiftKey);
+    };
+    addEventListener("keydown", key, true);
+    return () => removeEventListener("keydown", key, true);
+  }, [paint, ready, undo]);
+
   // ---- looking for words
   const [wanted, setWanted] = useState("");
   const [found, setFound] = useState<{ words: string; hits: Hit[]; done: boolean }>({ words: "", hits: [], done: true });
@@ -369,11 +482,19 @@ function Pages({ id, doc, first, text }: { id: string; doc: PDFDocumentProxy; fi
             onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); step(event.shiftKey ? -1 : 1); } if (event.key === "Escape" && wanted) { event.stopPropagation(); setWanted(""); } }} />
           {wanted.trim() && <span role="status">{!found.done || found.words !== wanted ? "…" : found.hits.length ? `${at + 1} of ${found.hits.length}` : "Not found"}</span>}
         </span>
+        {ready && <button className="chip" aria-label="Draw" aria-pressed={!!paint} onClick={() => setPaint(paint ? undefined : PEN)}><Icon name="sketch" /><span className="word">Draw</span></button>}
+        {!!notes?.length && <button className="chip" aria-pressed={listed} onClick={() => setListed(!listed)}>{notes.length} {notes.length === 1 ? "note" : "notes"}</button>}
         {text && <button className="chip" onClick={text}>As text</button>}
       </div>
-      <div className="pds" ref={root} tabIndex={0} aria-label="Pages" data-passage={id} onScroll={scrolled}>
-        {wide > 0 && Array.from({ length: doc.numPages }, (_, i) => <PdfPage key={i} doc={doc} number={i + 1} size={sizes[i + 1] ?? first} scale={scale} root={root} sized={sized} hits={byPage.get(i + 1)} now={now?.page === i + 1 ? now : undefined} />)}
+      {file.problem && <p className="what pdq" role="alert">{file.problem}</p>}
+      {ready && paint && <PaintBar className="pdt" tools={TOOLS} paint={paint} set={setPaint} fingers undo={file.canUndo ? () => undo(true) : undefined} redo={file.canRedo ? () => undo(false) : undefined} done={() => setPaint(undefined)} />}
+      <div className="pdx">
+      <div className="pds" ref={root} tabIndex={0} aria-label="Pages" onClick={pressed} data-passage={item.id} onScroll={scrolled}>
+        {wide > 0 && Array.from({ length: doc.numPages }, (_, i) => <PdfPage key={i} doc={doc} number={i + 1} size={sizes[i + 1] ?? first} scale={scale} root={root} sized={sized} hits={byPage.get(i + 1)} now={now?.page === i + 1 ? now : undefined} notes={notesOf.get(i + 1)} layer={layer} />)}
       </div>
+      {listed && !!notes?.length && <NoteList notes={notes} pages={doc.numPages} show={show} open={open} close={() => setListed(false)} />}
+      </div>
+      {writing && <NoteWords key={writing.note.id} writing={writing} notes={notes ?? []} item={item} change={change} viewing={viewing} near={near} close={() => setWriting(undefined)} />}
     </>
   );
 }

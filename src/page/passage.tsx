@@ -4,6 +4,7 @@ import { addToDraft } from "./exchange.tsx";
 import { quoted, sourced } from "./quote.ts";
 import { useItems } from "./item.tsx";
 import { TOUCH } from "./look.ts";
+import { HIGHLIGHTS } from "./pdf-notes.tsx";
 import { Icon } from "./parts.tsx";
 import type { AskAbout } from "./table.tsx";
 
@@ -47,6 +48,14 @@ function pagesOf(range: Range): string | undefined {
   return first && (last && last !== first ? `pages ${first} to ${last}` : `page ${first}`);
 }
 
+/** Marks these words in the PDF that is open. `words`: to write something on them. */
+export type MarkPassage = { range: Range; colour: string; words: boolean };
+/** Where a new conversation about a box goes. */
+export function besideBox(id: string | undefined): { x: number; y: number } | undefined {
+  const node = id && document.querySelector<HTMLElement>(`[data-node="${CSS.escape(id)}"]`);
+  return node ? { x: parseFloat(node.style.left) + node.offsetWidth + 110, y: parseFloat(node.style.top) } : undefined;
+}
+
 /** So many conversations are offered at once. */
 const FEW = 3;
 /** Room for the window with all of them. */
@@ -55,7 +64,7 @@ const TALL = 290;
 /** Where a passage is from: an answer, or a note, file or link. */
 type Source = { exchange?: string; item?: string; /** Rows of a table: they go without the rest of the file. */ rows?: true; /** Of a PDF, such as "page 3". */ page?: string };
 /** `writing`: it was selected in a note that is being changed, so the cursor stays there. */
-type Pick = Source & { quote: string; place: { left: number; top?: number; bottom?: number }; id: string; writing?: boolean };
+type Pick = Source & { range?: Range; quote: string; place: { left: number; top?: number; bottom?: number }; id: string; writing?: boolean };
 
 /**
  * Highlight a passage, and ask about it in a new conversation, or add it to what is being written in one that is there.
@@ -73,7 +82,7 @@ export function PassageAsk({ conversations, current, conversationOf }: { convers
     if (range) CSS.highlights?.set("pick", new Highlight(range.cloneRange()));
     setRow(undefined);
     setPick({
-      id: crypto.randomUUID(), ...source, quote, writing: !range,
+      id: crypto.randomUUID(), ...source, range: source.page ? range!.cloneRange() : undefined, quote, writing: !range,
       place: {
         left: Math.max(8, Math.min(innerWidth - 338, box.left + box.width / 2 - 165)),
         // Below the words, or above them and then growing upwards.
@@ -212,6 +221,11 @@ export function PassageAsk({ conversations, current, conversationOf }: { convers
     act.select(to);
     setPick(undefined);
   };
+  const mark = (colour: string, words = false) => {
+    dispatchEvent(new CustomEvent<MarkPassage>("mark-passage", { detail: { range: pick.range!, colour, words } }));
+    getSelection()?.removeAllRanges();
+    setPick(undefined);
+  };
   return (
     <form className="pop" ref={pop} key={pick.id} style={pick.place} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); setPick(undefined); } }}
       onSubmit={async (event) => {
@@ -219,16 +233,22 @@ export function PassageAsk({ conversations, current, conversationOf }: { convers
         const question = String(new FormData(event.currentTarget).get("question")).trim();
         if (!question || busy) return;
         setBusy(true);
-        const node = pick.item && document.querySelector<HTMLElement>(`[data-node="${CSS.escape(pick.item)}"]`);
         const done = await act.branch(
           pick.item ? { id: pick.id, question: `${quoted(pick.quote)}${pick.page && title ? `\n${sourced(title)}` : ""}\n\n${question}`, questionId: `${pick.id}-1`, items: [pick.item], named: pick.rows && [pick.item] } : { id: pick.id, from: pick.exchange, quote: pick.quote, question, questionId: `${pick.id}-1` },
-          node ? { x: parseFloat(node.style.left) + node.offsetWidth + 110, y: parseFloat(node.style.top) } : undefined,
+          besideBox(pick.item),
+          !!pick.page,
         );
         setBusy(false);
         if (done) setPick(undefined);
       }}>
       <input name="question" autoFocus={!TOUCH && !pick.writing} aria-label="Question about the passage, in a new conversation" placeholder={pick.item ? "Ask in a new conversation" : "Ask about this in a new branch"} autoComplete="off" />
       <button disabled={busy}><Icon name={pick.item ? "chat" : "branch"} />{pick.item ? "Ask" : "Branch"}</button>
+      {pick.range && (
+        <div className="hl" role="group" aria-label="Highlight">
+          {HIGHLIGHTS.map(([colour, name]) => <button key={colour} type="button" onClick={() => mark(colour)} aria-label={`Highlight in ${name}`} title={`Highlight in ${name}`}><i style={{ background: colour }} /></button>)}
+          <button type="button" onClick={() => mark(HIGHLIGHTS[0]![0], true)}><Icon name="text" />Comment</button>
+        </div>
+      )}
       {targets.length > 0 && (
         <div className="to" role="group" aria-label="Add the passage to a conversation"><span>or add to</span>
           {(all ? targets : targets.slice(0, FEW)).map((one) => (

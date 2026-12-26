@@ -103,6 +103,8 @@ export type Item = {
   problem?: "missing" | "unreadable";
   /** The file's content hash as last seen. An edit says which one it is based on. */
   stamp?: string;
+  /** The content of the file with the notes on a PDF, which stands beside it. */
+  layer?: string;
   /** Conversations it is connected to. It goes with their next question; a note, or what a reference points to, also later, each time it has changed. */
   attached: string[];
   removed: boolean;

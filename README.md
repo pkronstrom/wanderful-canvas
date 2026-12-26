@@ -8,7 +8,7 @@ This is an early version that changes fast, made for one person on one computer.
 ## What it does
 
 - **Conversations that branch**, from an answer or from words in it.
-- **Boxes beside them**: notes, links, PDFs, pictures, sketches, tables and other files. Connect one to a conversation, and the agent gets it. A PDF opens with its pages, where you can search, and select a passage to ask about.
+- **Boxes beside them**: notes, links, PDFs, pictures, sketches, tables and other files. Connect one to a conversation, and the agent gets it. A PDF opens with its pages, where you can search, highlight, comment, draw, and ask about a passage. Your notes are saved in a file beside it, and the PDF itself is never changed.
 - **Agents that work in the folder.** They read files, search the web (with an OpenAI sign-in or key), change files and run commands. Each conversation has one of three modes:
   - *Ask first*: file changes and commands wait for your yes.
   - *Allow edits*: files in the project are changed without asking, commands still ask. So do files that steer other programs or
