@@ -13,7 +13,7 @@ It attaches to one or more of these places, called seams:
 |---|---|---|---|
 | `file.view` | Shows and changes one kind of file, by the end of its name | in a sealed frame on the page | `geo-map`, `diff` |
 | `link.read` | Gives the text behind links to some sites | in a sealed process on the server | `video-transcript` |
-| `export` | Makes files of a canvas, of chosen boxes or of one conversation | in a sealed process on the server | none here yet |
+| `export` | Makes files of a canvas, of chosen boxes or of one conversation | in a sealed process on the server | `obsidian-canvas` |
 | `provider` | Gives models, for chats, summaries or sound. It stands under Settings, Providers, with a tag that names the plugin | no script: Wanderful starts programs | none here |
 
 ```text
