@@ -3,7 +3,7 @@ import type { ModelsState, PluginInfo, ServicesState } from "../shared.ts";
 import { AllowedList } from "./allowed.tsx";
 import { get, messageOf } from "./api.ts";
 import { Jobs } from "./jobs.tsx";
-import { keepLook, type Look, nextSize, readLook } from "./look.ts";
+import { THEMES, keepLook, type Look, nextSize, readLook } from "./look.ts";
 import { Icon } from "./parts.tsx";
 import { StartModel } from "./picker.tsx";
 import { SkillSettings } from "./skills.tsx";
@@ -81,7 +81,28 @@ function LookSettings({ look, setLook }: Appearance) {
   return (
     <div className="appearance">
       <h2>Look</h2>
-      <label>Theme <select name="theme" value={look.theme} onChange={(event) => setLook({ ...look, theme: event.target.value as Look["theme"] })}><option value="minimal">Minimal</option><option value="hidden">Hidden</option><option value="technical">Technical</option><option value="transit">Transit (trial)</option></select></label>
+      <fieldset className="themes">
+        <legend>Theme</legend>
+        {(Object.keys(THEMES) as Look["theme"][]).map((theme) => (
+          <label key={theme}>
+            <svg aria-hidden="true" viewBox="0 0 124 76" data-preview={theme}>
+              <path d="M43 37H55L65 20H80" fill="none" stroke="var(--h1)" strokeWidth="2" />
+              <path d="M43 37H55L65 55H80" fill="none" stroke="var(--h2)" strokeWidth="2" />
+              {theme === "transit" && <circle cx="55" cy="37" r="3" fill="var(--paper)" stroke="var(--deep)" strokeWidth="2" />}
+              {[[8, 24], [76, 7], [76, 42]].map(([x, y], i) => (
+                <g key={i} transform={`translate(${x} ${y})`}>
+                  <rect width="40" height="26" rx={theme === "minimal" ? 4 : 1} fill={theme === "hidden" ? "var(--sea)" : "var(--paper)"}
+                    stroke={i === 0 ? "var(--deep)" : theme === "hidden" ? "none" : "var(--line)"} strokeWidth={i === 0 ? 2 : 1} />
+                  <text x="5" y="12" fill="var(--ink)">Aa</text>
+                  <path d="M5 17H34M5 21H25" stroke="var(--mut)" />
+                </g>
+              ))}
+            </svg>
+            <input type="radio" name="theme" value={theme} checked={look.theme === theme} onChange={() => setLook({ ...look, theme })} />
+            {THEMES[theme]}
+          </label>
+        ))}
+      </fieldset>
       <label>Light or dark <select name="shade" value={look.shade ?? ""} onChange={(event) => setLook({ ...look, shade: (event.target.value || undefined) as Look["shade"] })}><option value="">Same as the device</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
       <div>Text size<TextSize look={look} setLook={setLook} /></div>
       <Ticks look={look} setLook={setLook} />

@@ -42,7 +42,7 @@ export function EdgeDot({ id, rect, at, zoom, pick, ...button }: {
       if (!side) return undefined;
       const beside = middleOf(rect, side, BESIDE);
       const [x, y] = [event.clientX + (beside.x - spot.x) * z, event.clientY + (beside.y - spot.y) * z];
-      // Not over what the box has there itself, such as the question field of the Hidden theme.
+      // Not over what the box has there itself, such as the question field of the Quiet theme.
       if (document.elementsFromPoint(x, y).some((one) => one.closest<HTMLElement>("[data-node]")?.dataset.node === id)) return undefined;
       // The handle that shows all of a text has the middle of the lower border, so the dot is just under it.
       return { side, by: side === "bottom" && document.querySelector(`[data-node="${CSS.escape(id)}"] .tall`) ? 11 : 0 };

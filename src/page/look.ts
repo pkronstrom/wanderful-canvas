@@ -1,5 +1,7 @@
 /** How things look, kept in this browser. */
-export type Look = { theme: "minimal" | "technical" | "transit" | "hidden"; /** Light or dark. Without a choice, like the device. */ shade?: "light" | "dark"; context: boolean; colours: boolean; /** Boxes line up when they are moved. */ snap: boolean; debug: boolean; text: number };
+// Keep the stored key for Quiet, formerly Hidden.
+export const THEMES = { minimal: "Minimal", hidden: "Quiet", technical: "Technical", transit: "Transit", folio: "Folio" };
+export type Look = { theme: keyof typeof THEMES; /** Light or dark. Without a choice, like the device. */ shade?: "light" | "dark"; context: boolean; colours: boolean; /** Boxes line up when they are moved. */ snap: boolean; debug: boolean; text: number };
 /** Text sizes to choose from, where 1 is the normal one. */
 export const TEXT_SIZES = [0.8, 0.9, 1, 1.15, 1.3, 1.5];
 /** The next size up or down, or nothing at the end. */
