@@ -22,9 +22,10 @@ import { appDir, privateDir } from "./store/paths.ts";
 
 /**
  * What the user chose. On is the yes to all that the manifest asks for. `types`: only those that were switched, because all others are on.
+ * `keeps`: the formats of an export that stay up to date in the folder.
  * Kept outside the plugin, which can be replaced. `agents`: pages of links from agents load by themselves, which the user chooses by itself. `from`: its folder, unless that is the shelf.
  */
-type Choice = { enabled: boolean; from?: string; wants: Record<string, { address?: string; key?: string; agents?: boolean }>; types?: Record<string, boolean> };
+type Choice = { enabled: boolean; from?: string; wants: Record<string, { address?: string; key?: string; agents?: boolean }>; types?: Record<string, boolean>; keeps?: string[] };
 
 const MAX_CODE = 3_000_000;
 const MAX_ANSWER = 3_000_000;
@@ -68,7 +69,7 @@ function readPackage(dir: string, installed = false): Package {
 /** A format, and what makes its files. */
 export type Exporting = { format: Format; make(board: Board): Promise<{ name: string; text: string }[]> };
 /** `id`: of the plugin and the format. */
-export type Keeping = Exporting & { id: string; version: string };
+export type Keeping = Exporting & { id: string; version: string; /** The user wants it. Otherwise its files go away. */ on: boolean };
 const MAX_MADE = 20;
 /** The files that an export gave, each with a name that is safe and ends as its format says. */
 function madeBy(raw: unknown, { end, print, updates }: Format): { name: string; text: string }[] {
@@ -154,7 +155,7 @@ export class Plugins {
       readme: readme.slice(0, 20_000),
       types: typesOf(manifest).map((one) => ({ ...one, on: isTypeOn(choice, one.id) })),
       wants: this.wants(manifest, choice),
-      exports: (seam(manifest, "export")?.formats ?? []).map(({ id, name, print, updates }) => ({ id, name, ...(print && { print }), ...(updates && { updates }) })),
+      exports: (seam(manifest, "export")?.formats ?? []).map(({ id, name, print, updates }) => ({ id, name, ...(print && { print }), ...(updates && { kept: choice?.keeps?.includes(id) === true }) })),
     };
   }
   private wants(manifest: Checked, choice: Choice | undefined): PluginWant[] {
@@ -201,9 +202,9 @@ export class Plugins {
     } };
   }
 
-  /** The formats that plugins which are on can keep up to date. */
+  /** The formats that plugins which are on can keep up to date, also those that the user does not want. */
   keeping(): Keeping[] {
-    return this.list().flatMap(({ id, version, enabled, exports }) => (enabled ? exports.filter(({ updates }) => updates).map((one) => ({ id: `${id} ${one.id}`, version, ...this.exporter(id, one.id) })) : []));
+    return this.list().flatMap(({ id, version, enabled, exports }) => (enabled ? exports.filter(({ kept }) => kept !== undefined).map((one) => ({ id: `${id} ${one.id}`, version, on: one.kept!, ...this.exporter(id, one.id) })) : []));
   }
 
   /** What agents hear of: files that they can make, and that plugins which are on draw. */
@@ -295,6 +296,7 @@ export class Plugins {
         return [name, { address, agents, key: hostIn(before) === hostIn(manifest) ? key : undefined }];
       })),
       types: Object.fromEntries(Object.entries(old.types ?? {}).filter(([type]) => typesOf(manifest).some(({ id }) => id === type))),
+      keeps: old.keeps,
     };
   }
 
@@ -328,7 +330,7 @@ export class Plugins {
   }
 
   /** One choice. Switching on allows all that the manifest asks for. `key`: an empty one takes it away, none leaves it. */
-  choose(id: string, wanted: { enabled?: boolean; want?: { name: string; address?: string; key?: string; agents?: boolean }; type?: { id: string; on: boolean } }): void {
+  choose(id: string, wanted: { enabled?: boolean; want?: { name: string; address?: string; key?: string; agents?: boolean }; type?: { id: string; on: boolean }; keep?: { id: string; on: boolean } }): void {
     const manifest = this.manifest(id);
     const choice = this.choices()[id] ?? { enabled: false, wants: {} };
     if (wanted.enabled !== undefined) choice.enabled = wanted.enabled;
@@ -336,6 +338,11 @@ export class Plugins {
       const { id: type, on } = wanted.type;
       if (!typesOf(manifest).some((one) => one.id === type)) throw new UserError("This plugin does not have this type of link.");
       choice.types = { ...choice.types, [type]: on };
+    }
+    if (wanted.keep) {
+      const { id: format, on } = wanted.keep;
+      if (!seam(manifest, "export")?.formats.some((one) => one.id === format && one.updates)) throw new UserError("This plugin cannot keep that up to date.");
+      choice.keeps = [...(choice.keeps ?? []).filter((one) => one !== format), ...(on ? [format] : [])];
     }
     if (wanted.want) {
       const { name, address, key, agents } = wanted.want;

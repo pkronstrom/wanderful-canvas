@@ -15,7 +15,7 @@ let base: string, root: string, p: Awaited<ReturnType<typeof openProject>>;
 let ran: Board[];
 /** A plugin that draws a map. */
 const map = (more: Partial<Keeping> = {}): Keeping => ({
-  id: "maps map", version: "1", format: { id: "map", name: "Map", end: ".svg", updates: true },
+  id: "maps map", version: "1", on: true, format: { id: "map", name: "Map", end: ".svg", updates: true },
   make: async (board) => (ran.push(board), [{ name: `${board.name}.svg`, text: `<svg>${board.boxes.map((one) => one.title).sort().join()}</svg>` }]),
   ...more,
 });
@@ -230,7 +230,23 @@ test("a folder that is gone is not made again", async () => {
   renameSync(join(base, "elsewhere"), root);
 });
 
-test.if(canSeal())("a real plugin that is on is kept up to date, and one that is off is not", async () => {
+test("a format that the user does not want any more takes only its own files away, also a moved one", async () => {
+  const text = map({ id: "maps text", format: { id: "text", name: "Text", end: ".txt" }, make: async ({ name }) => [{ name: `${name}.txt`, text: "words" }] });
+  Project.keeping = () => [map(), text];
+  await note("Plan");
+  await write();
+  mkdirSync(join(root, "mine"));
+  renameSync(join(root, "Main.svg"), join(root, "mine/Main.svg"));
+  Project.keeping = () => [map({ on: false }), text];
+  await write();
+  expect([pictures(), pictures("mine"), read("Main.txt")]).toEqual([[], [], "words"]);
+  // And comes back for the same board.
+  Project.keeping = () => [map(), text];
+  await write();
+  expect(pictures()).toEqual(["Main.svg"]);
+});
+
+test.if(canSeal())("a real plugin that is on keeps the formats that the user chose", async () => {
   Project.keeping = keeping;
   const from = join(base, "lister");
   mkdirSync(join(from, "dist"), { recursive: true });
@@ -242,9 +258,15 @@ test.if(canSeal())("a real plugin that is on is kept up to date, and one that is
   await write();
   expect(existsSync(join(root, "Main.list"))).toBe(false);
   plugins.choose("lister", { enabled: true });
+  await write();
+  expect(existsSync(join(root, "Main.list"))).toBe(false);
+  expect(() => plugins.choose("lister", { keep: { id: "once", on: true } })).toThrow("cannot keep");
+  plugins.choose("lister", { keep: { id: "list", on: true } });
   p.project.skillsChanged(); // as the server says it
   soon(10_500);
   await settled();
+  // A newer version keeps the choice.
+  expect(plugins.add(from).exports).toEqual([{ id: "list", name: "List", kept: true }, { id: "once", name: "Once" }]);
   expect(readdirSync(root).filter((name) => /list|once/.test(name))).toEqual(["Main.list"]);
   expect(read("Main.list")).toBe("Plan");
 }, 20_000);

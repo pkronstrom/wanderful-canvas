@@ -65,7 +65,7 @@ export function NewCanvases() {
 
 /** The part of Settings that is only about the open project. */
 export function ProjectSettings({ id, place, folder }: { id: string; place: Place; folder: { path: string; git: boolean; conversations: boolean; exports: { on: boolean; problem?: string } } }) {
-  const kept = useContext(PluginsContext).filter((one) => one.enabled).flatMap((one) => one.exports.filter(({ updates }) => updates).map(({ name }) => name));
+  const kept = useContext(PluginsContext).filter((one) => one.enabled).flatMap((one) => one.exports.filter(({ kept }) => kept).map(({ name }) => name));
   const [error, setError] = useState<string>();
   const [wanted, setWanted] = useState(place);
   const [moving, setMoving] = useState(false);
@@ -84,7 +84,7 @@ export function ProjectSettings({ id, place, folder }: { id: string; place: Plac
       {wanted !== place && <p>Only what Wanderful made or you dropped here is moved. Your other files stay where they are, and you can switch back.</p>}
       {wanted !== place && <button className="chip pri" disabled={moving} onClick={move}>{moving ? "Moving…" : "Move the files"}</button>}
       <fieldset className="where"><legend>Conversations</legend><label><input type="checkbox" name="conversations" checked={folder.conversations} onChange={() => { setError(undefined); post(`projects/${id}/conversation-files`, { on: !folder.conversations }).catch((error) => setError(messageOf(error))); }} /><span>Keep conversations there as text too<small>One Markdown file for each in <code>conversations</code>, new after every answer. For reading in other programs: changes made there do not come back. Hidden ones are left out, and switching this off takes the files away.{folder.git && " This is a git repository, so they can end up in git."}</small></span></label></fieldset>
-      {kept.length > 0 && <fieldset className="where"><legend>Exports</legend><label><input type="checkbox" name="exports" checked={folder.exports.on} onChange={() => { setError(undefined); post(`projects/${id}/kept-exports`, { on: !folder.exports.on }).catch((error) => setError(messageOf(error))); }} /><span>Keep exports there up to date<small>{kept.join(", ")}: one file for each canvas, written again soon after a change. Changes made there do not come back. Hidden boxes are left out, and switching this off takes the files away.{folder.git && " This is a git repository, so they can end up in git."}</small></span></label>{folder.exports.on && folder.exports.problem && <p className="err">{folder.exports.problem}</p>}</fieldset>}
+      {kept.length > 0 && <fieldset className="where"><legend>Automatic export</legend><label><input type="checkbox" name="exports" checked={folder.exports.on} onChange={() => { setError(undefined); post(`projects/${id}/kept-exports`, { on: !folder.exports.on }).catch((error) => setError(messageOf(error))); }} /><span>Export there automatically<small>{kept.join(", ")}: one file for each canvas, written again soon after a change. Changes made there do not come back. Hidden boxes are left out, and switching this off takes the files away.{folder.git && " This is a git repository, so they can end up in git."}</small></span></label>{folder.exports.on && folder.exports.problem && <p className="err">{folder.exports.problem}</p>}</fieldset>}
       {error && <p className="err" role="alert">{error}</p>}
     </>
   );

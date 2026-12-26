@@ -377,14 +377,22 @@ export class Project {
     };
     if (!this.keepsExports) {
       this.exported.clear();
-      for (const { id } of this.boxes.exports.all()) await one(() => this.inLine(async () => { if (!this.done && !this.keepsExports) await this.boxes.dropExport(id); }));
-    } else for (const format of Project.keeping()) for (const { id } of this.tabs.filter((tab) => !tab.removed)) await one(() => this.writeExport(format, id));
+      for (const { id } of this.boxes.exports.all()) await one(async () => { if (!this.keepsExports) await this.dropExport(id); });
+    } else for (const format of Project.keeping()) for (const { id } of format.on ? this.tabs.filter((tab) => !tab.removed) : this.boxes.exports.all().filter((file) => file.id.endsWith(` ${format.id}`))) await one(() => (format.on ? this.writeExport(format, id) : this.dropExport(id)));
     if (this.done || problem === this.exportProblem) return;
     this.exportProblem = problem;
     // Telling this is no change of the canvas.
     const { behind } = this;
     this.tell({ type: "snapshot", ...this.snapshot() });
     this.behind = behind;
+  }
+  private dropExport(id: string): Promise<void> {
+    return this.inLine(async () => {
+      if (this.done) return;
+      await this.boxes.dropExport(id);
+      this.exported.delete(id);
+      this.changed = true;
+    });
   }
   private async writeExport({ id: by, version, format, make }: Keeping, tab: string): Promise<void> {
     const isThere = () => this.keepsExports && this.tabs.some((one) => one.id === tab && !one.removed);

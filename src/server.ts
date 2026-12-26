@@ -218,9 +218,9 @@ export function serve({ port, secret, page, projects, access, db, services, jobs
       if (what === "ask" && item && method === "POST") return plugins.ask(id, item, (body.values ?? {}) as Body);
       if (what === "remove" && method === "POST") return plugins.remove(id), heard(plugins.list());
       if (what === "set" && method === "POST") {
-        const [want, type] = [body.want, body.type] as (Body | undefined)[];
+        const [want, type, keep] = [body.want, body.type, body.keep] as (Body | undefined)[];
         const yes = (value: unknown) => (typeof value === "boolean" ? value : undefined);
-        plugins.choose(id, { enabled: yes(body.enabled), want: want && { name: text(want, "name"), address: optional(want, "address"), key: optional(want, "key"), agents: yes(want.agents) }, type: type && { id: text(type, "id"), on: type.on === true } });
+        plugins.choose(id, { enabled: yes(body.enabled), want: want && { name: text(want, "name"), address: optional(want, "address"), key: optional(want, "key"), agents: yes(want.agents) }, type: type && { id: text(type, "id"), on: type.on === true }, keep: keep && { id: text(keep, "id"), on: keep.on === true } });
         return heard(plugins.list());
       }
     }

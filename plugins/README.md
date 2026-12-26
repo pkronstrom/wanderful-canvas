@@ -13,7 +13,7 @@ It attaches to one or more of these places, called seams:
 |---|---|---|---|
 | `file.view` | Shows and changes one kind of file, by the end of its name | in a sealed frame on the page | `geo-map`, `diff` |
 | `link.read` | Gives the text behind links to some sites | in a sealed process on the server | `video-transcript` |
-| `export` | Makes files of a canvas, of chosen boxes or of one conversation | in a sealed process on the server | `obsidian-canvas`, `svg-map` |
+| `export` | Makes files of a canvas, of chosen boxes or of one conversation | in a sealed process on the server | `export` |
 | `provider` | Gives models, for chats, summaries or sound. It stands under Settings, Providers, with a tag that names the plugin | no script: Wanderful starts programs | none here |
 
 ```text
@@ -298,7 +298,7 @@ export default list;
 | `id`, `name` | The script gets the `id`. The menu shows the `name` |
 | `end` | How the names of all its files end, such as `.svg`. A file with another end is refused |
 | `root` | Optional: the name of a file or folder, such as `.git`. Paths of boxes then start from the nearest folder above that holds it |
-| `updates` | Optional, `true`, not with `print`: the one file of each canvas can also stay in its folder, always up to date. See below |
+| `updates` | Optional, `true`, not with `print`: the one file of each canvas can also stay in its folder, always up to date, if the user wants that. See below |
 | `print` | Optional, `true`, only with `.html`: the one file goes to the print window of the browser, where the user can save it as PDF |
 
 **What it gets.** `board` has `boxes`, `frames` and `lines` (`Board` in `src/plugin-api.ts`). Each box has `id`, `kind`, `title` and its place and size,
@@ -312,8 +312,9 @@ and `path`, `address` or `text` where there is one.
 - Titles and texts can hold anything. Write them so that they cannot become tags or a script in what you make.
 - Drawings and comments on the canvas are not in it yet.
 
-**Kept up to date.** With `updates`, Wanderful also keeps the file of each canvas in the folder of that canvas while the plugin is on. That is on for
-projects with their files in the open, and off at first for those that keep them in `.wanderful`. The user can change it for each project, under Settings.
+**Kept up to date.** With `updates`, the page of your plugin has a tick for the format under "Automatic export", off at first. While it is on, Wanderful also keeps the file of each canvas
+in the folder of that canvas. Projects that keep their files in `.wanderful` have it off at first, and each project has its own switch. Without the tick the
+files go away. When the whole plugin is off, the last ones stay.
 
 - It is written 10 seconds after the last change, once a minute while things go on changing, and when the canvas closes. Your script is not asked again
   for the same board, and the same file is not written again. So give the same for the same board: no dates and no random ids.

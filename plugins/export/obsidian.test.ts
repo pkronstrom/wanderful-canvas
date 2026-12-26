@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Board, BoardBox } from "../../src/plugin-api.ts";
-import { canvasOf } from "./src/canvas.ts";
-import run from "./src/export.ts";
+import { canvasOf } from "./src/obsidian.ts";
 
 const box = (id: string, more: Partial<BoardBox> = {}): BoardBox => ({ id, kind: "note", title: id, x: 0, y: 0, w: 250, h: 100, ...more });
 const board = (boxes: BoardBox[], more: Partial<Board> = {}): Board => ({ project: "P", name: "Main", boxes, frames: [], lines: [], ...more });
@@ -58,10 +57,7 @@ test("what lies on another on the canvas does so here", () => {
   expect(nodes.map(({ height }) => height)).toEqual([400, 100]);
 });
 
-test("the same board gives the same file, with one card in each line", async () => {
-  const one = board([box("a", { path: "A.md" }), box("b", { x: 400, text: "two\nlines" })]);
-  const { files } = await run({ format: "canvas", board: one });
-  expect(files).toEqual([{ name: "Main.canvas", text: canvasOf(one) }]);
+test("the file is as Obsidian writes it", () => {
   // Letter by letter what Obsidian 1.14 writes: if not, it saves the board when somebody only looks at it.
   const all = board([box("a", { path: "A.md" }), box("b", { x: 400, text: "two\nlines" })], { frames: [{ id: "f", title: "Area", x: 0, y: 0, w: 9, h: 9 }], lines: [{ from: "a", to: "b", kind: "given" }] });
   expect(canvasOf(all)).toBe(`{

@@ -172,7 +172,7 @@ export type PluginInfo = {
   create?: { label: string; name: string; text: string; /** An SVG path. */ icon?: string };
   wants: PluginWant[];
   /** The formats that it exports to. */
-  exports: { id: string; name: string; /** Its page goes to the print window. */ print?: true; /** Can be kept up to date in the folder. */ updates?: true }[];
+  exports: { id: string; name: string; /** Its page goes to the print window. */ print?: true; /** Whether it stays up to date in the folder. None: it cannot. */ kept?: boolean }[];
   /** Empty for a plugin that is on or off as a whole. */
   types: PluginType[];
   /** It gives models, and nothing for the canvas. */

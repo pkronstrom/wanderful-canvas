@@ -19,7 +19,7 @@ service, the format or the company. If a plugin is deleted, nothing of it is lef
   that works: plain data in, plain data out, no view into the core.
 - The core checks everything that comes back, sets the limits (size, time, how often), and goes on when a plugin is slow, wrong or gone.
 - Quirks of a service stay in its plugin. If the core needs an `if` for one of them, the seam is wrong.
-- One plugin for one service. Not one that collects several, and none that needs another plugin.
+- One plugin for one service. Not one that collects several, and none that needs another plugin. Formats of files that need no service are together in `export`.
 
 **What a plugin adds to Settings**
 - It draws nothing there. Wanderful makes everything from `plugin.json`, so all plugins look alike and none can fake a question.

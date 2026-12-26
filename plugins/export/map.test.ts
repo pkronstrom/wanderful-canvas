@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
 import type { Board, BoardBox } from "../../src/plugin-api.ts";
-import run from "./src/export.ts";
 import { mapOf } from "./src/map.ts";
 import { linesOf, plain, safe, widthOf } from "./src/text.ts";
 
@@ -61,9 +60,4 @@ test("titles are larger on a large canvas", () => {
 test("lines go between the sides that look at each other", () => {
   const svg = mapOf(board([box("a"), box("b", { x: 400 }), box("c", { y: 300 })], { lines: [{ from: "a", to: "b", kind: "branch" }, { from: "b", to: "a", kind: "given" }, { from: "a", to: "c", kind: "made" }] }));
   expect([...svg.matchAll(/class="(edge[^"]*)".* d="([^"]+)"/g)].map(([, kind, path]) => [kind, path])).toEqual([["edge", "M250 50C325 50 325 50 400 50"], ["edge given", "M400 50C325 50 325 50 250 50"], ["edge", "M125 100C125 200 125 200 125 300"]]);
-});
-
-test("the export gives one file with the name of the canvas", async () => {
-  const one = board([box("a")]);
-  expect(await run({ format: "svg", board: one })).toEqual({ files: [{ name: "Main.svg", text: mapOf(one) }] });
 });

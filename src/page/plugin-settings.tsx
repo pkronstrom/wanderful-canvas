@@ -155,6 +155,7 @@ export function PluginPage({ plugin: one, manager, back }: { plugin: PluginInfo;
   useEffect(() => top.current!.focus({ preventScroll: true }), []);
   const previews = previewsBy(one);
   const missing = missingOf(one);
+  const keeps = one.exports.filter(({ kept }) => kept !== undefined);
   const services = usedOf(one).filter(({ yours, needsKey }) => yours || needsKey);
   const leave = () => { back(); focusOn(rowOf(id)); };
   return (
@@ -168,6 +169,10 @@ export function PluginPage({ plugin: one, manager, back }: { plugin: PluginInfo;
         {types.map(({ id: type, name, shows, on }) => <Tick key={type} on={on} set={(on) => void run("set", { type: { id: type, on } })} says={shows}>{name}</Tick>)}
         {previews && <Tick on={previews.page!.agents} set={(agents) => void run("set", { want: { name: previews.name, agents } })} says="An agent can put words of your project into an address, and its site gets them before you see it">Also load other links from agents</Tick>}
       </section> : <ul>{does.map((one) => <li key={one}>{one}</li>)}</ul>}
+      {keeps.length > 0 && <section aria-label="Automatic export"><h3>Automatic export</h3>
+        <p>Writes one file for each canvas to the project folder, and again soon after a change. Switching it off takes the files away. Each project also has its own switch, under This project.</p>
+        {keeps.map(({ id: format, name, kept }) => <Tick key={format} on={kept!} set={(on) => void run("set", { keep: { id: format, on } })}>{name}</Tick>)}
+      </section>}
       {services.length > 0 && <section aria-label="Services"><h3>Services</h3>{services.map((want) => <Service key={want.name} want={want} run={run} />)}</section>}
       <section aria-label="About"><About of={one} /></section>
       <section aria-label="Delete"><Delete name={name} run={() => run("remove").then((went) => { if (went) back(); return went; })} /></section>
@@ -186,8 +191,8 @@ function Available({ offer: one, call, error }: { offer: PluginOffer; call: Call
 }
 
 type Choosing = { on: boolean; set: (on: boolean) => void };
-const Tick = ({ on, set, says, children }: Choosing & { says: ReactNode; children: ReactNode }) => (
-  <label className="tick"><input type="checkbox" checked={on} onChange={() => set(!on)} /><span>{children}<small>{says}</small></span></label>
+const Tick = ({ on, set, says, children }: Choosing & { says?: ReactNode; children: ReactNode }) => (
+  <label className="tick"><input type="checkbox" checked={on} onChange={() => set(!on)} /><span>{children}{says && <small>{says}</small>}</span></label>
 );
 
 function Service({ want: { name, why, address, needsKey, hasKey }, run }: { want: PluginWant; run: (path: string, body: unknown) => Promise<boolean> }) {
