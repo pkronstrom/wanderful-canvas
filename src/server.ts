@@ -16,7 +16,7 @@ import type { Services } from "./services/services.ts";
 import type { AppDb } from "./store/app-db.ts";
 import { allowByHand, listAllowed, offersByHand, removeAllowed } from "./tools/allowed.ts";
 
-export type Page = { html: string; js: string; css: string };
+export type Page = { html: string; js: string; /** What reads PDFs in the page. */ pdf: string; css: string };
 type Options = { port: number; secret: string; page: Page; projects: Projects; access: ModelAccess; db: AppDb; services: Services; jobs: Jobs; served: ModelServers; also?: string; /** The address of this computer to listen at. */ at?: string; door?: Door };
 type Body = Record<string, unknown>;
 
@@ -91,10 +91,10 @@ const provider = (value: string) => {
  */
 export function serve({ port, secret, page, projects, access, db, services, jobs, served, also, at = "127.0.0.1", door }: Options) {
   const fileOf = (text: string, type: string) => ({ text, type, zipped: Bun.gzipSync(text), version: createHash("sha256").update(text).digest("hex").slice(0, 16) });
-  const [js, css] = [fileOf(page.js, "text/javascript; charset=utf-8"), fileOf(page.css, "text/css; charset=utf-8")];
-  // The page names the exact version of its two large files, so a phone loads each of them only once.
-  const html = page.html.replace('"/app.js"', `"/app.js?v=${js.version}"`).replace('"/app.css"', `"/app.css?v=${css.version}"`);
-  const files: Record<string, ReturnType<typeof fileOf>> = { "/": fileOf(html, "text/html; charset=utf-8"), "/app.js": js, "/app.css": css };
+  const [js, pdf, css] = [fileOf(page.js, "text/javascript; charset=utf-8"), fileOf(page.pdf, "text/javascript; charset=utf-8"), fileOf(page.css, "text/css; charset=utf-8")];
+  // The page names the exact version of its large files, so a phone loads each of them only once.
+  const html = page.html.replace('"/app.js"', `"/app.js?v=${js.version}"`).replace('"/pdf.js"', `"/pdf.js?v=${pdf.version}"`).replace('"/app.css"', `"/app.css?v=${css.version}"`);
+  const files: Record<string, ReturnType<typeof fileOf>> = { "/": fileOf(html, "text/html; charset=utf-8"), "/app.js": js, "/pdf.js": pdf, "/app.css": css };
 
   const plugins = new Plugins();
   const defaultModel = async (): Promise<ModelRef | undefined> => (await access.state()).suggested;

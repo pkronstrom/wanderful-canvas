@@ -52,7 +52,7 @@ test("only one password is checked at a time", async () => {
 test("a page without the key can only ask for a password, from the right address", async () => {
   process.env.WANDERFUL_PORT = "0";
   process.env.WANDERFUL_ALSO = "canvas.example";
-  const app = await start({ html: "<p>page", js: "", css: "" });
+  const app = await start({ html: "<p>page", js: "", pdf: "", css: "" });
   try {
     const { origin } = new URL(app.address());
     const ask = (body?: unknown, headers: Record<string, string> = {}, path = "enter") =>

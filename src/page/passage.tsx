@@ -41,13 +41,19 @@ function rowOf(block: Element): Row | undefined {
   return { block, left: Math.min(last.right + 3, frame.right - size), top: middle - size / 2 };
 }
 
+/** Which pages of a PDF a passage is on. */
+function pagesOf(range: Range): string | undefined {
+  const [first, last] = [range.startContainer, range.endContainer].map((one) => (one instanceof Element ? one : one.parentElement)?.closest<HTMLElement>("[data-page]")?.dataset.page);
+  return first && (last && last !== first ? `pages ${first} to ${last}` : `page ${first}`);
+}
+
 /** So many conversations are offered at once. */
 const FEW = 3;
 /** Room for the window with all of them. */
 const TALL = 290;
 
 /** Where a passage is from: an answer, or a note, file or link. */
-type Source = { exchange?: string; item?: string; /** Rows of a table: they go without the rest of the file. */ rows?: true };
+type Source = { exchange?: string; item?: string; /** Rows of a table: they go without the rest of the file. */ rows?: true; /** Of a PDF, such as "page 3". */ page?: string };
 /** `writing`: it was selected in a note that is being changed, so the cursor stays there. */
 type Pick = Source & { quote: string; place: { left: number; top?: number; bottom?: number }; id: string; writing?: boolean };
 
@@ -102,9 +108,9 @@ export function PassageAsk({ conversations, current, conversationOf }: { convers
         const range = selection.getRangeAt(0);
         const quote = selection.toString().trim();
         const start = range.commonAncestorContainer;
-        const answer = (start instanceof Element ? start : start.parentElement)?.closest(".ans, .ft, .lcard")?.closest<HTMLElement>("[data-answer], [data-passage]");
+        const answer = (start instanceof Element ? start : start.parentElement)?.closest(".ans, .ft, .lcard, .pds")?.closest<HTMLElement>("[data-answer], [data-passage]");
         if (!answer || quote.length < 3) return;
-        open(range, quote, answer.dataset.answer ? { exchange: answer.dataset.answer } : { item: answer.dataset.passage });
+        open(range, quote, answer.dataset.answer ? { exchange: answer.dataset.answer } : { item: answer.dataset.passage, page: pagesOf(range) });
       });
     };
     const leave = (event: PointerEvent) => {
@@ -199,7 +205,8 @@ export function PassageAsk({ conversations, current, conversationOf }: { convers
   const likely = [own, ...connected, current];
   const rank = (id: string) => (likely.includes(id) ? likely.indexOf(id) : likely.length);
   const targets = [...conversations].sort((a, b) => rank(a.id) - rank(b.id));
-  const title = pick.item && items.get(pick.item)?.title;
+  const file = pick.item && items.get(pick.item)?.title;
+  const title = file && (pick.page ? `${file}, ${pick.page}` : file);
   const add = (to: string) => {
     addToDraft(to, `${quoted(pick.quote)}${title ? `\n${sourced(title)}` : ""}`);
     act.select(to);
@@ -214,7 +221,7 @@ export function PassageAsk({ conversations, current, conversationOf }: { convers
         setBusy(true);
         const node = pick.item && document.querySelector<HTMLElement>(`[data-node="${CSS.escape(pick.item)}"]`);
         const done = await act.branch(
-          pick.item ? { id: pick.id, question: `${quoted(pick.quote)}\n\n${question}`, questionId: `${pick.id}-1`, items: [pick.item], named: pick.rows && [pick.item] } : { id: pick.id, from: pick.exchange, quote: pick.quote, question, questionId: `${pick.id}-1` },
+          pick.item ? { id: pick.id, question: `${quoted(pick.quote)}${pick.page && title ? `\n${sourced(title)}` : ""}\n\n${question}`, questionId: `${pick.id}-1`, items: [pick.item], named: pick.rows && [pick.item] } : { id: pick.id, from: pick.exchange, quote: pick.quote, question, questionId: `${pick.id}-1` },
           node ? { x: parseFloat(node.style.left) + node.offsetWidth + 110, y: parseFloat(node.style.top) } : undefined,
         );
         setBusy(false);

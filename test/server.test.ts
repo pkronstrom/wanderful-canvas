@@ -7,7 +7,7 @@ import { folders } from "./helpers.ts";
 import { ownPorts } from "../src/tools/sandbox.ts";
 
 let base: string, root: string, app: App, origin: string, key: string;
-const page = { html: "<p>page", js: "", css: "" };
+const page = { html: "<p>page", js: "", pdf: "", css: "" };
 beforeAll(async () => {
   ({ base, root } = folders());
   process.env.WANDERFUL_PORT = "0";
@@ -58,12 +58,14 @@ test("one more address is let in when it is set, over HTTPS only", async () => {
 
 test("the page's large files are sent small, and kept only under their exact version", async () => {
   const { serve } = await import("../src/server.ts");
-  const big = { html: '<link href="/app.css"><script src="/app.js"></script>', js: "let a = 1;\n".repeat(1000), css: "a { b: c }\n" };
+  const big = { html: '<link href="/app.css"><meta name="pdf" content="/pdf.js"><script src="/app.js"></script>', js: "let a = 1;\n".repeat(1000), css: "a { b: c }\n", pdf: "let pdf;\n" };
   const one = serve({ port: 0, secret: "s", page: big, projects: {} as never, access: {} as never, services: {} as never, jobs: {} as never, served: {} as never, db: {} as never });
   const at = `http://127.0.0.1:${one.port}`;
   const front = await fetch(at);
   expect(front.headers.get("cache-control")).toBe("no-store");
-  const [, css, js] = /href="([^"]+)".*src="([^"]+)"/.exec(await front.text())!;
+  const [, css, pdf, js] = /href="([^"]+)".*content="([^"]+)".*src="([^"]+)"/.exec(await front.text())!;
+  const reader = await fetch(at + pdf);
+  expect([await reader.text(), reader.headers.get("cache-control")]).toEqual([big.pdf, expect.stringContaining("immutable")]);
   const kept = await fetch(at + js, { headers: { "accept-encoding": "gzip" }, decompress: false });
   expect(kept.headers.get("cache-control")).toContain("immutable");
   expect(kept.headers.get("content-encoding")).toBe("gzip");

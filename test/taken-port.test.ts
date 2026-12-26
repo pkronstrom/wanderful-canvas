@@ -4,7 +4,7 @@ import { start } from "../src/app.ts";
 import { ownPorts } from "../src/tools/sandbox.ts";
 import { folders } from "./helpers.ts";
 
-const page = { html: "<p>page", js: "", css: "" };
+const page = { html: "<p>page", js: "", pdf: "", css: "" };
 const read = (address: string) => ({ port: Number(new URL(address).port), key: new URLSearchParams(new URL(address).hash.slice(1)).get("key") });
 
 test("the key stays over a restart, and changes when another program was at the usual port", async () => {

@@ -2,6 +2,7 @@
 import { join, resolve } from "node:path";
 import css from "../dist/page/app.css.txt" with { type: "text" };
 import js from "../dist/page/app.js.txt" with { type: "text" };
+import pdf from "../dist/page/pdf.js.txt" with { type: "text" };
 import html from "./page/index.html.txt" with { type: "text" };
 import { start } from "./app.ts";
 import { UserError } from "./errors.ts";
@@ -50,7 +51,7 @@ if (args[0] === "plugin") {
 const folder = args.find((arg) => !arg.startsWith("-"));
 
 try {
-  const app = await start({ html, js, css });
+  const app = await start({ html, js, pdf, css });
   const address = app.address(folder && (await app.add(resolve(folder))));
   // The address holds the key, which has no place in a log.
   if (args.includes("--no-open")) console.log(process.stdout.isTTY ? address : `Wanderful is running. Its port and key are in ${join(appDir(), "server.json")}`);

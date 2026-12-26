@@ -20,7 +20,7 @@ export const textRef = (item: Item) => (isTextFile(item) && !isText(item) ? unde
 const isPlain = (item: Item) => isText(item) && !/\.(md|markdown)$/i.test(item.title) && !/markdown/i.test(item.file!.mime);
 const Words = ({ item, text }: { item: Item; text: string }) => <div className="nv still" data-passage={item.id}>{isPlain(item) ? <pre className="ft">{text}</pre> : <Markdown text={item.kind === "link" ? factsInLines(text) : text} />}</div>;
 /** Boxes that open over the whole page. A plugin may show a file that is too large as text. */
-export const canOpen = (item: Item, plugins: readonly PluginInfo[]) => item.kind === "note" || isSketch(item) || isPage(item) || !!textRef(item) || !!pluginFor(item, plugins);
+export const canOpen = (item: Item, plugins: readonly PluginInfo[]) => item.kind === "note" || isSketch(item) || isPage(item) || isPdf(item) || !!textRef(item) || !!pluginFor(item, plugins);
 /** What the menu offers for the text of a link or a PDF: to get it, or a newer one of a link. */
 export const textChoice = (item: Item) => (item.reading ? undefined : item.kind === "link" ? (item.file ? "Get the text again" : "Get the text") : isPdf(item) && !item.small ? "Get the text" : undefined);
 
@@ -41,7 +41,7 @@ export function LinkState({ item }: { item: Item }) {
   const act = useCommands();
   return <><Reading item={item} /><Sound item={item} />{textRef(item) && (!item.card?.page || item.sound?.said) && <p className="what"><button className="lk" onClick={() => act.openReader(item.id)}>{item.sound?.said ? "Read what is said" : "Read the text"}</button></p>}</>;
 }
-function Reading({ item }: { item: Item }) {
+export function Reading({ item }: { item: Item }) {
   const act = useCommands();
   const viewing = useViewing();
   if (!item.reading) return null;

@@ -23,6 +23,7 @@ import { AskButton, useAsking, useDraft } from "./exchange.tsx";
 import { Sound } from "./sound.tsx";
 import { bring, heightInField, heightOf, letterAt, sameSpot } from "./spot.ts";
 import { canOpen, Found, LinkState, textRef, WholeText } from "./found.tsx";
+import { PdfCard, PdfPages } from "./pdf.tsx";
 import { videoOf } from "../video.ts";
 import { TOUCH } from "./look.ts";
 import { Icon, Markdown } from "./parts.tsx";
@@ -48,12 +49,13 @@ function Picture({ item }: { item: Item }) {
 
 function FileBody({ item }: { item: Item }) {
   const act = useCommands();
+  if (isPdf(item)) return <PdfCard item={item} />;
   return (
     <><p className="what">
       {item.file!.mime} · {sizeOf(item.file!.size)} <button className="lk" onClick={() => act.saveFile(item)}>Save a copy</button>
     </p>
     <Sound item={item} />
-    {(isPdf(item) || textRef(item)) && <Found item={item} />}</>
+    {textRef(item) && <Found item={item} />}</>
   );
 }
 
@@ -310,7 +312,7 @@ export function NoteReader({ item, exchanges, conversations, close }: { item: It
         {plain && <button className="chip" onClick={plain.run}>{plain.label}</button>}
         <button className="ib" onClick={close} aria-label="Back to the map" title="Back to the map"><Icon name="close" /></button>
       </header>
-      <div className="rs"><div className={`col ${plugin || isSketch(item) || isPage(item) ? "paper" : isTable(item) ? "doc wide" : "doc"}`}>{item.problem ? <Trouble item={item} /> : plugin ? <PluginCard key={`${item.id} ${plugin.id}`} item={item} plugin={plugin} large exchanges={exchanges} /> : isSketch(item) ? <Sketch item={item} active large /> : isPage(item) ? <WebPage item={item} large /> : item.kind !== "note" ? <>{item.card && <LinkCard item={item} large />}<WholeText item={item} /></> : <NoteBody item={item} focus={!item.text && !TOUCH} large />}</div></div>
+      <div className="rs"><div className={`col ${plugin || isSketch(item) || isPage(item) || isPdf(item) ? "paper" : isTable(item) ? "doc wide" : "doc"}`}>{item.problem ? <Trouble item={item} /> : plugin ? <PluginCard key={`${item.id} ${plugin.id}`} item={item} plugin={plugin} large exchanges={exchanges} /> : isSketch(item) ? <Sketch item={item} active large /> : isPage(item) ? <WebPage item={item} large /> : isPdf(item) ? <PdfPages item={item} /> : item.kind !== "note" ? <>{item.card && <LinkCard item={item} large />}<WholeText item={item} /></> : <NoteBody item={item} focus={!item.text && !TOUCH} large />}</div></div>
       {item.kind === "note" && connected.length > 0 && <div className="note calm"><span>Changes go with the next question in {connected.map((one, index) => <span key={one.id}>{index > 0 && ", "}<button className="lk" onClick={() => act.openReader(one.id)}>{one.name || "New conversation"}</button></span>)}</span></div>}
     </section>
   );
