@@ -33,6 +33,8 @@ export function keepLook(look: Look): void {
 export const TOUCH = globalThis.matchMedia?.("(pointer: coarse)").matches ?? false;
 /** Whether this page is open on the computer that Wanderful runs on. */
 export const HERE = /^(127\.0\.0\.1|localhost)$/.test(globalThis.location?.hostname ?? "");
+/** Finder opens where the app runs, so this is of no use on a phone. */
+export const ON_THIS_MAC = HERE && /Mac/.test(navigator.platform);
 
 /** Keeps the page above the phone's keyboard, which otherwise covers the question field. */
 export function followKeyboard(): void {

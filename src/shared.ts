@@ -346,7 +346,8 @@ export type Place = "expanded" | "contained";
 export type ProjectInfo = { id: string; name: string; path: string; openedAt: number; place: Place };
 /** A folder that was not opened before. The user decides about `place` first. */
 export type Choice = { choose: true; path: string; suggested: Place; git: boolean };
-export type ProjectListItem = ProjectInfo & { missing: boolean; status?: "working" | "asking" };
+/** `canvases`: how many it has, when that could be read. */
+export type ProjectListItem = ProjectInfo & { missing: boolean; status?: "working" | "asking"; canvases?: number };
 
 export type MapState = {
   project: ProjectInfo;

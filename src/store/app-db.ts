@@ -49,6 +49,10 @@ export class AppDb {
     return this.db.run("UPDATE project SET name = ? WHERE id = ?", name, id);
   }
 
+  removeProject(id: string) {
+    return this.db.run("DELETE FROM project WHERE id = ?", id);
+  }
+
   /** The project for a folder (a real path), added on first use. `place` counts only then. */
   async projectAt(path: string, place: Place): Promise<ProjectInfo> {
     await this.db.run(

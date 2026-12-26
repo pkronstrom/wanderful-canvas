@@ -1,10 +1,10 @@
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { Projects } from "../src/projects.ts";
-import { UserError } from "../src/runs.ts";
+import { Project, UserError } from "../src/runs.ts";
 import { AppDb } from "../src/store/app-db.ts";
 import { fakeModels } from "./fake.ts";
 import { folders } from "./helpers.ts";
@@ -88,4 +88,53 @@ test("a project can be called something else, and its folder keeps its name", as
   expect((await projects.add(path)).name).toBe("Lapland in winter");
   expect(basename((await projects.get(id)).info.path)).toBe("Canvas 2026-12-23");
   await expect(projects.rename(id, "  ")).rejects.toThrow(UserError);
+});
+
+test("the list says how many canvases a project has, without opening it", async () => {
+  const { id } = await projects.add(folder("garden"));
+  const count = async () => (await projects.list())[0]!.canvases;
+  expect(await count()).toBe(0);
+  const project = await projects.get(id);
+  expect(await count()).toBe(1);
+  const second = crypto.randomUUID();
+  await project.addTab(second, "Research");
+  expect(await count()).toBe(2);
+  await project.removeTab(second, true);
+  expect(await count()).toBe(1);
+  await projects.close();
+  projects = new Projects(home, db, fakeModels().models);
+  expect((await projects.list())[0]).toMatchObject({ canvases: 1, status: undefined });
+  writeFileSync(join(home, "projects", id, "project.db"), "not a database");
+  expect((await projects.list())[0]).toMatchObject({ id, canvases: undefined });
+});
+
+test("deleting a project takes its canvases and leaves the folder", async () => {
+  const path = folder("garden", "mine.txt");
+  const { id } = await projects.add(path);
+  await projects.get(id);
+  const data = join(home, "projects", id);
+  await expect(projects.remove(id)).rejects.toThrow("Not in tests.");
+  expect((await projects.list()).map((one) => one.id)).toEqual([id]);
+  await projects.get(id);
+  const { trash } = Project;
+  const gone: string[] = [];
+  Project.trash = async (path) => { gone.push(path); rmSync(path, { recursive: true }); };
+  try {
+    await projects.remove(id);
+  } finally {
+    Project.trash = trash;
+  }
+  expect(gone).toEqual([data]);
+  expect(await projects.list()).toEqual([]);
+  expect([existsSync(join(path, "mine.txt")), existsSync(data)]).toEqual([true, false]);
+  await expect(projects.get(id)).rejects.toThrow("not in the list");
+  expect((await projects.add(path)).id).not.toBe(id);
+});
+
+test("a project whose folder is gone can still be deleted", async () => {
+  const path = folder("garden");
+  const { id } = await projects.add(path);
+  rmSync(path, { recursive: true });
+  await projects.remove(id);
+  expect(await projects.list()).toEqual([]);
 });
