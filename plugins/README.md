@@ -11,7 +11,7 @@ It attaches to one or more of these places, called seams:
 
 | Seam | Does | Runs | Example |
 |---|---|---|---|
-| `file.view` | Shows and changes one kind of file, by the end of its name | in a sealed frame on the page | `geo-map`, `diff` |
+| `file.view` | Shows and changes one kind of file, by the end of its name, or notes with a mark | in a sealed frame on the page | `geo-map`, `diff` |
 | `link.read` | Gives the text behind links to some sites | in a sealed process on the server | `video-transcript` |
 | `export` | Makes files of a canvas, of chosen boxes or of one conversation | in a sealed process on the server | `export` |
 | `provider` | Gives models, for chats, summaries or sound. It stands under Settings, Providers, with a tag that names the plugin | no script: Wanderful starts programs | none here |
@@ -75,10 +75,12 @@ script depends on the version of Bun, so build with the one that the project use
 | `id` | Small letters, digits and `-`, starts with a letter. Never change it |
 | `version` | Raise it with every change: a page that is open keeps the script of a version |
 | `attaches` | Each seam at most once: `to`, the script `run`, and what it is `for`. `provider` has only a `file`, see below |
-| `for` of `file.view` | Ends of file names. Not those that Wanderful shows itself, such as `.md`, `.html`, `.csv`, `.pdf` and pictures |
+| `for` of `file.view` | Ends of file names. Not those that Wanderful shows itself, such as `.md`, `.html`, `.csv`, `.pdf` and pictures. Can be left out with `notes` |
+| `notes` of `file.view` | Optional: a `key` and up to 10 `values`. The plugin shows notes that have one of them in their frontmatter. See below |
+| `small` of `file.view` | Optional, `true`: the plugin can also save from the small box on the canvas. See below |
 | `readOnly` of `file.view` | Optional: those ends from `for` that the plugin only shows and never changes. See below |
 | `agents` of `file.view` | Optional: one line that tells agents how to make a good file of this kind. See below |
-| `style`, `new` | Only `file.view`, both optional: a style sheet, and an entry in the menu for a new file |
+| `style`, `new` | Only `file.view`, both optional: a style sheet, and an entry in the menu for a new file. Without a `name` it makes a note, and `text` has the mark of `notes` |
 | `icon` in `new` | Optional: the `d` of one SVG path in a square of 16, drawn as a thin line. Without it, a plain page |
 | `for` of `link.read` | Sites, such as `youtube.com`, which also means `www.youtube.com`. `"*"` also means every other page. See "What a page says about itself" |
 | `types` of `link.read` | Optional, at most 12: kinds of links that the user can switch by themselves. See below |
@@ -124,7 +126,7 @@ parent.postMessage("ready", "*");
 
 | Message | Holds |
 |---|---|
-| `init` | `text` and `rev` of the file, `title`, `large` (open in full, and can be changed), `readOnly` (this file is only read, so nothing is saved), `view` (what `state` kept), `may` (allowed wants, with the name of each service), `look` (colours, font, dark), `proposal` |
+| `init` | `text` and `rev` of the file, `title`, `large` (open in full), `canSave` (whether `save` does anything here), `readOnly` (this file is only read, so nothing is saved), `view` (what `state` kept), `may` (allowed wants, with the name of each service), `look` (colours, font, dark), `proposal` |
 | `data` | The file has other content now: `text`, `rev` |
 | `answer` | To an `ask` with the same `id`: `answer` with `json`, or `mime` and `data` for a picture; or `error`, words to show |
 | `proposal` | What an agent proposed: `id`, `text` |
@@ -133,7 +135,7 @@ parent.postMessage("ready", "*");
 
 | Message | Does |
 |---|---|
-| `save` `{ text, rev }` | Saves the file. `rev` is the one the change was made on. Only when `large`, and refused when `readOnly`. In view mode it is not saved, and `data` comes back with what there is |
+| `save` `{ text, rev }` | Saves the file. `rev` is the one the change was made on. Only when `canSave`: open in full, or also in the small box with `small`, and never when `readOnly`. In view mode it is not saved, and `data` comes back with what there is |
 | `state` `{ text }` | Keeps how things are shown, such as the zoom, in this browser. Not for work. Only when `large` |
 | `selection` `{ label, text }` | Words that go along with the user's next question. Empty takes them away |
 | `ask` `{ id, what, values }` | Asks for one of `wants` |
@@ -141,6 +143,27 @@ parent.postMessage("ready", "*");
 
 An agent proposes with a code block in its answer that is marked with the plugin's id. Tell it the form in `selection`.
 Show the proposal, and change the file only when the user says so.
+
+**Notes with a mark.** A plugin can show notes instead of files, or both:
+
+```json
+"notes": { "key": "recipe", "values": ["card"] }
+```
+
+It then gets every note that starts with `---`, a line `recipe: card`, and `---`. `text` is the whole note, with these lines.
+
+- The user can always change to the plain text, in the menu of the box and in full screen. Without the plugin it is an ordinary note.
+- Wanderful refuses a `save` for a note that has no mark. Take the mark away yourself, and the note is not yours any more.
+- Keep everything in the note that you do not know, word for word. Others write in it too: the user, agents and programs in the folder.
+- The title of a box is the first line after the frontmatter, or `title:` in it. A note that is your own kind can use that.
+
+**Changing in the small box.** With `"small": true`, a `save` also works in the box on the canvas, and `init` says `canSave`.
+
+- Your script gets clicks, drags and fingers there only while the box is the chosen one. The first click chooses it. While it is chosen, dragging
+  inside does not move the box, and the wheel does not move the canvas.
+- Before the user has chosen the box, nothing is saved: you get `data` with what there is.
+- Each save there is one step of undo on the canvas. So save once for one thing that the user did.
+- The box can be small. Show what fits, and leave the rest to full screen. `selection`, `state` and proposals are only there.
 
 **Files that are only read.** A plugin gets files of up to 1.5 MB. A larger one is shown as text, or only by its name. For kinds of files
 that the plugin never changes, say so, and it gets them up to 20 MB:

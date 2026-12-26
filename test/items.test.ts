@@ -181,6 +181,7 @@ test("a connected note goes again only when it has changed, and a branch keeps w
 
 test("a note is named after its first line, without the Markdown signs", () => {
   expect(["# Garden plan\nmore", "- first", "#tag", "   ", "# "].map((text) => titleOf("note", text))).toEqual(["Garden plan", "first", "#tag", "Empty note", "#"]);
+  expect(["---\nkind: pie\n---\n\n# Pie\nmore", "---\ntitle: \"My pie\"\n---\n# Pie", "---\nkind: pie\n---", "---\nno end"].map((text) => titleOf("note", text))).toEqual(["Pie", "My pie", "Empty note", "---"]);
 });
 
 test("a box can go with only its name, and then the agent has not read it", async () => {

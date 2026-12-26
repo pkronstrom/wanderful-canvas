@@ -20,14 +20,21 @@ export type Manifest = {
 
 export type Attach = FileView | LinkRead | Export | ProviderFile;
 
-/** Shows and changes a kind of file, in a sealed frame on the page. */
+/** Shows and changes a kind of file, or notes with a mark, in a sealed frame on the page. */
 export type FileView = {
   to: "file.view";
   /** One script with everything in it. */
   run: string;
   style?: string;
-  /** Ends of file names, such as ".geojson". */
+  /** Ends of file names, such as ".geojson". Can be left out in plugin.json when there is `notes`. */
   for: string[];
+  /**
+   * Notes with the line `key: value` in their frontmatter, for one of these values, such as { key: "recipe", values: ["1"] }. It can change
+   * only these notes. The user can always see one as plain text, and without the plugin it is an ordinary note.
+   */
+  notes?: { key: string; values: string[] };
+  /** It can also save from the small box on the canvas, while that is the chosen one, and not only when it is open in full. */
+  small?: true;
   /** Those from `for` that it only shows. Wanderful saves nothing from it there, and gives it files of up to 20 MB instead of 1.5 MB. */
   readOnly?: string[];
   /**
@@ -35,8 +42,8 @@ export type FileView = {
    * get it as a quote with the plugin's name, once the user agreed to it. Without it, they hear only the name and the ends that are not read only.
    */
   agents?: string;
-  /** An entry in the menu for a new file. */
-  new?: { label: string; name: string; text: string; /** The `d` of one SVG path, drawn as a line of 1.3 in a square of 16. */ icon?: string };
+  /** An entry in the menu for a new file. Without a name it is a note, and `text` has the mark. */
+  new?: { label: string; name?: string; text: string; /** The `d` of one SVG path, drawn as a line of 1.3 in a square of 16. */ icon?: string };
 };
 
 /** Gives the text behind a link, in a sealed process on the server. The script's default export is a `LinkReader`. */
@@ -176,8 +183,8 @@ export type BoardLine = { from: string; to: string; kind: "branch" | "made" | "g
 
 export type Look = { dark: boolean; font: string; text: number; colours: Record<string, string> };
 export type Proposal = { id: string; text: string };
-/** `large`: open in full, and can be changed, unless `readOnly`: plugin.json says that files of this kind are only read, so nothing is saved. `may`: what is allowed, with the name of each service. `view`: what `state` kept. */
-export type Init = { type: "init"; large: boolean; readOnly: boolean; title: string; text: string; rev: number; view: string; may: Record<string, string>; look: Look; proposal?: Proposal };
+/** `canSave`: whether `save` does anything here. `large`: open in full, and can be changed, unless `readOnly`: plugin.json says that files of this kind are only read, so nothing is saved. `may`: what is allowed, with the name of each service. `view`: what `state` kept. */
+export type Init = { type: "init"; large: boolean; canSave: boolean; readOnly: boolean; title: string; text: string; rev: number; view: string; may: Record<string, string>; look: Look; proposal?: Proposal };
 /** What the plugin hears after that. */
 export type Heard = { type: "data"; text: string; rev: number } | { type: "proposal"; proposal: Proposal } | { type: "answer"; id: number; answer?: WebAnswer; error?: string };
 /** What the plugin says. */

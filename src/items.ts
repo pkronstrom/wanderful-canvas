@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { isSound, type Item, type ItemKind, type UsedItem } from "./shared.ts";
+import { frontOf, isSound, type Item, type ItemKind, type UsedItem } from "./shared.ts";
 import { MAX_SENT, SHORT } from "./amount.ts";
 import { ASK_TO_HEAR, nameFor, NOT_HEARD, NOT_READ } from "./names.ts";
 import { between, count, outlineOf, sectionsOf } from "./sections.ts";
@@ -73,7 +73,10 @@ export const titleOf = (kind: ItemKind, text: string, name?: string): string => 
   // A file's name can hold line ends. After one, the rest could pass for words of somebody else.
   if (name) return name.replace(/[\r\n\v\f\x85\u2028\u2029]+/g, " ").slice(0, 200);
   if (kind === "link") return text.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "").slice(0, 200);
-  const line = text.trim().split("\n")[0]!.replace(/^(#{1,6}|[-*+>])\s+/, "").replace(/\s+/g, " ").trim();
+  // What stands before a note's words is for programs, but it can say the title.
+  const { front, rest } = (kind === "note" && frontOf(text)) || { front: [], rest: text };
+  const given = front.find((one) => one.startsWith("title:"))?.slice(6).trim().replace(/^(["'])(.*)\1$/, "$2");
+  const line = (given || rest).trim().split("\n")[0]!.replace(/^(#{1,6}|[-*+>])\s+/, "").replace(/\s+/g, " ").trim();
   return line.length > 60 ? `${line.slice(0, 60)}…` : line || "Empty note";
 };
 

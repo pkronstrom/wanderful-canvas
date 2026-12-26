@@ -330,9 +330,18 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
           return undefined;
         }
       },
-      saveData: async (item, text, based, plugin) => {
+      saveData: async (item, text, based, plugin, before) => {
+        const isNote = now.current.state?.items.find((one) => one.id === item)?.kind === "note";
+        const save = async (text: string, based: string): Promise<{ hash: string }> => {
+          if (!isNote) return post(`projects/${id}/item/${item}/data`, { text, stamp: based, plugin });
+          return { hash: (await post<{ stamp?: string }>(`projects/${id}/item/${item}/text`, { text, stamp: based, plugin })).stamp ?? "" };
+        };
         try {
-          return await post<{ hash: string }>(`projects/${id}/item/${item}/data`, { text, stamp: based, plugin });
+          const done = await save(text, based);
+          // A content has the same name each time, so a step finds out by itself whether somebody else changed it since.
+          const go = (text: string, from: string) => void save(text, from).catch((error) => fail(error instanceof Conflict ? new Error("This was changed again since then, so that step was left out.") : error));
+          if (before !== undefined && done.hash !== based) remember({ back: () => go(before, done.hash), forth: () => go(text, based) });
+          return done;
         } catch (error) {
           if (error instanceof Conflict) return "conflict";
           fail(error);
@@ -345,9 +354,9 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
         const old = state?.items.find((one) => one.id === item);
         const copy = crypto.randomUUID();
         try {
-          await act.addItem({ kind: "file", name, file: new File([text], name) }, { ...at, z: undefined, locked: undefined, id: copy, x: (at?.x ?? 0) + (at?.w ?? 360) + 40, y: (at?.y ?? 0) + 40, open: true }, undefined, old?.tab ?? tab);
+          await act.addItem(name === undefined ? { kind: "note", text } : { kind: "file", name, file: new File([text], name) }, { ...at, z: undefined, locked: undefined, id: copy, x: (at?.x ?? 0) + (at?.w ?? 360) + 40, y: (at?.y ?? 0) + 40, open: true }, undefined, old?.tab ?? tab);
           if (old?.private) act.setPrivate(copy, true);
-          setToast({ text: `This was changed somewhere else at the same time. What you had is in a box beside it, “${name}”` });
+          setToast({ text: `This was changed somewhere else at the same time. What you had is in a box beside it${name === undefined ? "" : `, “${name}”`}` });
           return true;
         } catch (error) {
           fail(error);

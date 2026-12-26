@@ -1448,12 +1448,13 @@ export class Project {
     await this.addItem({ id, kind: "note", text }, { tab: this.get(conversationId).tab, private: this.get(conversationId).private });
   }
 
-  /** Changes a note. What an agent was already given stays as it was. `stamp`: which content of its file was changed. `keep`: the words before stay in any case. */
-  async editItem(id: string, wanted: string, stamp?: string, keep = false): Promise<{ stamp?: string }> {
+  /** Changes a note. What an agent was already given stays as it was. `stamp`: which content of its file was changed. `keep`: the words before stay in any case. `check`: throws when a plugin may not change a note with these words. */
+  async editItem(id: string, wanted: string, stamp?: string, keep = false, check?: (words: string) => void): Promise<{ stamp?: string }> {
     return this.inLine(async () => {
       const item = this.item(id);
       const text = wanted.replaceAll("\r\n", "\n");
       if (item.kind !== "note") throw new UserError("Only notes can be edited.");
+      check?.(item.text);
       if (text === item.text && !item.problem) return { stamp: item.stamp };
       await this.write(item, text, stamp, keep || this.isKnown(item) || this.boxes.wroteElsewhere(item));
       return { stamp: this.items.get(id)!.stamp };

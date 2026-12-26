@@ -24,7 +24,7 @@ import { Icon } from "./parts.tsx";
 import { linksIn, makeOf, type Piece, piecesOf } from "./incoming.ts";
 import { videoOf } from "../video.ts";
 import { isSketch, newSketch } from "./sketch.tsx";
-import { PluginsContext } from "./plugin.tsx";
+import { plainChoice, PluginsContext } from "./plugin.tsx";
 import { EdgeDot, type Side } from "./edge-dot.tsx";
 import { canOpen } from "./found.tsx";
 import { FromFolder } from "./place.tsx";
@@ -697,7 +697,8 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     const id = crypto.randomUUID();
     const rect = clear({ ...at(from), w: 360, h: 300 }, inTheWay());
     try {
-      await act.addItem({ kind: "file", name: create!.name, file: new File([create!.text], create!.name) }, { id, x: Math.round(rect.x), y: Math.round(rect.y), w: 360, open: true }, undefined, tab);
+      const { name, text } = create!;
+      await act.addItem(name === undefined ? { kind: "note", text } : { kind: "file", name, file: new File([text], name) }, { id, x: Math.round(rect.x), y: Math.round(rect.y), w: 360, open: true }, undefined, tab);
       act.openReader(id);
     } catch (error) {
       fail(error);
@@ -841,8 +842,10 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     const item = items.find((one) => one.id === id);
     if (item) {
       const to = conversations.find((one) => one.id === lastConversation.current);
+      const plain = plainChoice(item, plugins);
       return choose(item.title, [
         canOpen(item, plugins) && { label: "Open full screen", icon: "full", reads: true, run: () => act.openReader(id) },
+        plain && { ...plain, icon: "file", reads: true },
         item.kind === "link" && { label: "Open link", icon: "full", reads: true, run: () => void window.open(item.text, "_blank", "noopener,noreferrer") },
         !isBareLink(item) && fold,
       ], [

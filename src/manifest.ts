@@ -1,5 +1,5 @@
 import { UserError } from "./errors.ts";
-import { MAX_READ_ONLY } from "./shared.ts";
+import { isMarked, type Marker, MAX_READ_ONLY } from "./shared.ts";
 import type { Attach, Export, FileView, Format, LinkRead, LinkType, Manifest, ProgramWant, ProviderFile, Want } from "./plugin-api.ts";
 import { checkProvider, lineFor, type Provider, type ProviderModel, type ProviderServer, readProvider } from "./services/provider.ts";
 
@@ -60,25 +60,39 @@ export function checkAddress(address: string, open = false): string {
 const ICON = /^[Mm][MmLlHhVvCcSsQqTtAaZz0-9\s,.-]{1,600}$/;
 /** The ends that it changes. One that also fits an end that is only read is never changed. */
 export const changesOf = ({ for: ends, readOnly = [] }: Pick<FileView, "for" | "readOnly">) => ends.filter((one) => !readOnly.some((end) => one.endsWith(end)));
+function marker(raw: unknown): Marker {
+  const problem = "This plugin does not say properly which notes it shows.";
+  if (!isObject(raw) || typeof raw.key !== "string" || !/^[A-Za-z][\w-]{0,40}$/.test(raw.key)) throw new UserError(problem);
+  return { key: raw.key, values: names(raw.values, /^[\w.-]([\w .-]*[\w.-])?$/, 10, problem) };
+}
+/** As a user and an agent read it. */
+export const marksOf = ({ key, values }: Marker) => values.map((value) => `“${key}: ${value}”`).join(" or ");
 function fileView(raw: Raw): FileView {
-  const ends = names(raw.for, /^(\.[a-z0-9-]{1,20}){1,3}$/, 20, "This plugin does not say which files it opens.");
+  const notes = raw.notes === undefined ? undefined : marker(raw.notes);
+  const ends = notes && raw.for === undefined ? [] : names(raw.for, /^(\.[a-z0-9-]{1,20}){1,3}$/, 20, "This plugin does not say which files it opens.");
   if (ends.some((one) => OURS.test(one))) throw new UserError("This plugin takes files that Wanderful opens itself.");
   const readOnly = raw.readOnly === undefined ? [] : names(raw.readOnly, /^\./, 20, "This plugin does not say properly which files it only reads.");
   if (readOnly.some((one) => !ends.includes(one))) throw new UserError("This plugin says that it only reads files that it does not open.");
   const agents = raw.agents === undefined ? undefined : forAgents(raw.agents);
-  if (agents && !changesOf({ for: ends, readOnly }).length) throw new UserError("This plugin tells agents how to make files that it only reads.");
+  const changes = !!notes || changesOf({ for: ends, readOnly }).length > 0;
+  if (raw.small !== undefined && (raw.small !== true || !changes)) throw new UserError("This plugin does not say properly what it changes in the small box.");
+  if (agents && !changes) throw new UserError("This plugin tells agents how to make files that it only reads.");
   const fresh = raw.new;
   if (fresh !== undefined && !isObject(fresh)) throw new UserError("This plugin's new file could not be read.");
-  if (fresh && !ends.some((one) => String(fresh.name).toLowerCase().endsWith(one) && !String(fresh.name).includes("/"))) throw new UserError("This plugin makes files that it does not open.");
-  if (fresh && readOnly.some((one) => String(fresh.name).toLowerCase().endsWith(one))) throw new UserError("This plugin makes files that it only reads, so nobody could fill them.");
+  const isNote = !!fresh && fresh.name === undefined;
+  if (isNote && !(notes && typeof fresh.text === "string" && isMarked(notes, fresh.text))) throw new UserError("This plugin makes a note that it does not show.");
+  if (fresh && !isNote && !ends.some((one) => String(fresh.name).toLowerCase().endsWith(one) && !String(fresh.name).includes("/"))) throw new UserError("This plugin makes files that it does not open.");
+  if (fresh && !isNote && readOnly.some((one) => String(fresh.name).toLowerCase().endsWith(one))) throw new UserError("This plugin makes files that it only reads, so nobody could fill them.");
   if (fresh && (typeof fresh.text !== "string" || fresh.text.length > 5000)) throw new UserError("This plugin's first text is missing or too long.");
   if (fresh?.icon !== undefined && (typeof fresh.icon !== "string" || !ICON.test(fresh.icon))) throw new UserError("This plugin's icon could not be read.");
   return {
     to: "file.view", run: pathIn(raw.run, ".js"), for: ends,
+    ...(notes && { notes }),
+    ...(raw.small && { small: true as const }),
     ...(readOnly.length && { readOnly }),
     ...(agents && { agents }),
     ...(raw.style !== undefined && { style: pathIn(raw.style, ".css") }),
-    ...(fresh && { new: { label: words(fresh.label, "label", 40), name: words(fresh.name, "file name", 80), text: fresh.text as string, ...(fresh.icon !== undefined && { icon: fresh.icon as string }) } }),
+    ...(fresh && { new: { label: words(fresh.label, "label", 40), ...(!isNote && { name: words(fresh.name, "file name", 80) }), text: fresh.text as string, ...(fresh.icon !== undefined && { icon: fresh.icon as string }) } }),
   };
 }
 function linkTypes(raw: unknown): LinkType[] {
@@ -238,6 +252,6 @@ const sitesOf = (sites: string[]) => { const named = sites.filter((one) => one !
 export const filesOf = ({ attaches }: Checked): string[] => [...new Set(attaches.flatMap((one) => (one.to === "provider" ? (one.was ? [] : [one.file]) : [one.run, ...("style" in one && one.style ? [one.style] : [])])))];
 /** Where it attaches, in plain words. */
 export const doesOf = ({ attaches }: Checked): string[] => attaches.flatMap((one) => (one.to === "file.view"
-  ? [`Opens every box whose name ends in ${one.for.join(", ")}`, ...(one.readOnly ? [`Only reads ${one.readOnly.join(", ")}, and never changes these files. Gets them up to ${MAX_READ_ONLY / 1e6} MB`] : [])]
+  ? [...(one.for.length ? [`Opens every box whose name ends in ${one.for.join(", ")}`] : []), ...(one.notes ? [`Shows and changes notes that have ${marksOf(one.notes)} at the top`] : []), ...(one.small ? ["Can be changed right on the canvas, without opening it"] : []), ...(one.readOnly ? [`Only reads ${one.readOnly.join(", ")}, and never changes these files. Gets them up to ${MAX_READ_ONLY / 1e6} MB`] : [])]
   : one.to === "link.read" ? [`Reads links to ${sitesOf(one.for)}`]
   : one.to === "export" ? [`Exports canvases and boxes as ${one.formats.map(({ name, end, png }) => `${name} (${png ? ".png" : end})`).join(", ")}`, ...(one.formats.some(({ updates }) => updates) ? [`Can write to the project folder automatically: ${one.formats.filter(({ updates }) => updates).map(({ name }) => name).join(", ")}`] : [])] : [`Gives models: ${one.provider.servers.flatMap(({ models }) => models.map(({ name }) => name)).join(", ")}`]));

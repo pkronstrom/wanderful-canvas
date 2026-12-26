@@ -16,7 +16,7 @@ import type { Served } from "./services/model-servers.ts";
 import { lineFor, listenersOf, wordOf } from "./services/provider.ts";
 import type { FolderSound } from "./services/services.ts";
 import { fileName } from "./canvas/names.ts";
-import { type PluginInfo, type PluginOffer, type PluginShelf, type PluginWant, type SoundOffer, viewOf } from "./shared.ts";
+import { isMarked, type PluginInfo, type PluginOffer, type PluginShelf, type PluginWant, type SoundOffer, viewOf } from "./shared.ts";
 import { type ContentOf, madeBy, type TextFile, zippedBy } from "./made.ts";
 import { videoOf } from "./video.ts";
 import { appDir, privateDir } from "./store/paths.ts";
@@ -139,7 +139,7 @@ export class Plugins {
     const { id, name, version, description } = manifest;
     const view = seam(manifest, "file.view");
     return {
-      id, name, version, description, enabled: choice?.enabled === true, opens: view?.for ?? [], readOnly: onlyReads(manifest), create: view?.new, serves: !!seam(manifest, "provider"), does: doesOf(manifest),
+      id, name, version, description, enabled: choice?.enabled === true, opens: view?.for ?? [], readOnly: onlyReads(manifest), ...(view?.notes && { notes: view.notes }), ...(view?.small && { small: view.small }), create: view?.new, serves: !!seam(manifest, "provider"), does: doesOf(manifest),
       readme: readme.slice(0, 20_000),
       types: typesOf(manifest).map((one) => ({ ...one, on: isTypeOn(choice, one.id) })),
       wants: this.wants(manifest, choice),
@@ -209,8 +209,8 @@ export class Plugins {
         const manifest = this.manifest(id);
         const view = seam(manifest, "file.view");
         const makes = view ? changesOf(view) : [];
-        if (!view || !makes.length) return [];
-        return [{ name: manifest.name, opens: view.for, readOnly: view.readOnly ?? [], makes, ...(view.agents && { says: view.agents }) }];
+        if (!view || (!makes.length && !view.notes)) return [];
+        return [{ name: manifest.name, opens: view.for, readOnly: view.readOnly ?? [], makes, ...(view.notes && { notes: view.notes }), ...(view.agents && { says: view.agents }) }];
       } catch (error) {
         return whyOf(error), [];
       }
@@ -368,6 +368,13 @@ export class Plugins {
   checkChange(id: string, name: string): void {
     const manifest = this.manifest(id);
     if (viewOf({ opens: seam(manifest, "file.view")?.for ?? [], readOnly: onlyReads(manifest) }, name)?.readOnly) throw new UserError(`${manifest.name} only reads this kind of file, so nothing was saved.`);
+  }
+
+  /** The same for a note: it changes only those with its mark. */
+  checkNote(id: string, words: string): void {
+    const manifest = this.manifest(id);
+    const notes = seam(manifest, "file.view")?.notes;
+    if (!notes || !isMarked(notes, words)) throw new UserError(`${manifest.name} does not show this note any more, so nothing was saved.`);
   }
 
   /** The page that goes into the sealed frame. */

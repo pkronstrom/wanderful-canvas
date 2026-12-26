@@ -116,6 +116,24 @@ test("a save from a plugin is refused for files that it only reads, and for too 
   expect(await save("mine", { text: "two", stamp: mine, plugin: "viewer" })).toEqual([200, undefined]);
 });
 
+test("a plugin changes only notes with its mark, and never over what somebody else wrote", async () => {
+  const folder = `${base}/marker`;
+  mkdirSync(`${folder}/dist`, { recursive: true });
+  writeFileSync(`${folder}/dist/view.js`, "1");
+  writeFileSync(`${folder}/plugin.json`, JSON.stringify({ api: 2, id: "marker", name: "Marker", version: "1", description: "Shows", attaches: [{ to: "file.view", run: "dist/view.js", notes: { key: "pie", values: ["yes"] } }] }));
+  expect((await call("plugins/add", { folder })).status).toBe(200);
+  const { id } = (await (await call("projects", { path: root, place: "contained" })).json()) as ProjectInfo;
+  const save = async (item: string, more: object) => { const answer = await call(`projects/${id}/item/${item}/text`, more); return [answer.status, (await answer.json()) as { error?: string; stamp?: string; text?: string }] as const; };
+  const words = (n: number) => `---\npie: yes\n---\n${n}`;
+  for (const [item, text] of [["marked", words(1)], ["plain", "words"]] as const) expect((await call(`projects/${id}/item`, { id: item, kind: "note", text })).status).toBe(200);
+  const [, { stamp }] = await save("marked", { text: words(1), stamp: "" });
+  expect(stamp).toBeString();
+  expect((await save("marked", { text: words(2), stamp, plugin: "marker" }))[0]).toBe(200);
+  expect(await save("marked", { text: words(3), stamp, plugin: "marker" })).toMatchObject([409, { text: words(2) }]);
+  expect(await save("plain", { text: words(1), stamp: "", plugin: "marker" })).toMatchObject([400, { error: "Marker does not show this note any more, so nothing was saved." }]);
+  expect((await save("marked", { text: words(4), stamp, plugin: "nobody" }))[0]).toBe(400);
+});
+
 test("a plugin is switched on in one step", async () => {
   const folder = `${base}/asker`;
   mkdirSync(`${folder}/dist`, { recursive: true });

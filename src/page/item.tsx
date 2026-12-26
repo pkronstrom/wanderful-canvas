@@ -9,7 +9,7 @@ import { follow, merge } from "../merge.ts";
 import { type Due, lasts } from "../path.ts";
 import { targetOf } from "../ref-link.ts";
 import { type RefInfo, RefsContext, type Use, useRefInfo, useUses } from "./refs.ts";
-import { hostOf, PluginCard, PluginsContext, usePlugin } from "./plugin.tsx";
+import { hostOf, plainChoice, PluginCard, PluginsContext, usePlugin } from "./plugin.tsx";
 import { isTable } from "./table.tsx";
 import { useFile } from "./item-file.ts";
 import { Address, LinkCard, PreviewButton, PreviewLook } from "./link-card.tsx";
@@ -280,11 +280,13 @@ export function NoteReader({ item, exchanges, conversations, close }: { item: It
     if (!root.current?.contains(document.activeElement)) root.current?.focus();
   }, []);
   const plugin = usePlugin(item);
+  const plain = plainChoice(item, useContext(PluginsContext));
   const connected = conversations.filter((one) => item.attached.includes(one.id));
   return (
     <section className="reader" ref={root} tabIndex={-1} aria-label={item.title}>
       <header className="rh">
         <nav aria-label="Note"><span><button aria-current>{nameOf(item)}</button></span></nav>{item.pinned && <Pin id={item.id} />}{item.private && <Private />}
+        {plain && <button className="chip" onClick={plain.run}>{plain.label}</button>}
         <button className="ib" onClick={close} aria-label="Back to the map" title="Back to the map"><Icon name="close" /></button>
       </header>
       <div className="rs"><div className={`col ${plugin || isSketch(item) || isPage(item) ? "paper" : isTable(item) ? "doc wide" : "doc"}`}>{item.problem ? <Trouble item={item} /> : plugin ? <PluginCard item={item} plugin={plugin} large exchanges={exchanges} /> : isSketch(item) ? <Sketch item={item} active large /> : isPage(item) ? <WebPage item={item} large /> : item.kind !== "note" ? <>{item.card && <LinkCard item={item} large />}<WholeText item={item} /></> : <NoteBody item={item} focus={!item.text && !TOUCH} large />}</div></div>
@@ -377,7 +379,7 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, z, hidden, 
           {item.suggested && !viewing && <p className="what sug">Every conversation should know this? <button className="lk" onClick={() => act.setPinned(id, true)}>Pin</button> <button className="lk" onClick={() => act.setPinned(id, false)}>No</button></p>}
           {!slim && <div className="ibody" {...(plugin || isSketch(item) || isPage(item) || item.kind === "image" ? {} : whole())}>
             {uses.length > 0 && <p className="what"><UsedOn uses={uses} /></p>}
-            {item.problem ? <Trouble item={item} /> : item.kind === "note" ? (reading ? <div className="nv" {...whole()} data-passage={item.id}><Markdown text={item.text} breaks /></div> : <NoteBody item={item} focus={focus && !hidden && !item.text} />) : isSketch(item) && !reading ? <Sketch item={item} active={active} /> : item.kind === "image" ? <Picture item={item} /> : item.kind === "link" ? <LinkBody item={item} /> : item.kind === "ref" ? <RefBody item={item} /> : isPage(item) ? <WebPage item={item} /> : plugin ? <PluginCard item={item} plugin={plugin} covered={reading} /> : <FileBody item={item} />}
+            {item.problem ? <Trouble item={item} /> : item.kind === "note" && !plugin ? (reading ? <div className="nv" {...whole()} data-passage={item.id}><Markdown text={item.text} breaks /></div> : <NoteBody item={item} focus={focus && !hidden && !item.text} />) : isSketch(item) && !reading ? <Sketch item={item} active={active} /> : item.kind === "image" ? <Picture item={item} /> : item.kind === "link" ? <LinkBody item={item} /> : item.kind === "ref" ? <RefBody item={item} /> : isPage(item) ? <WebPage item={item} /> : plugin ? <PluginCard item={item} plugin={plugin} active={active} covered={reading} /> : <FileBody item={item} />}
           </div>}
           {open && !slim && <TallHandle id={id} title={title} layout={layout} />}
           {asking && <div className={`qa ${text || picked ? "has" : ""}`}><form className="cp" onSubmit={(event) => { event.preventDefault(); void send(); }}>

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { doesOf, filesOf, readManifest } from "../src/manifest.ts";
-import { viewOf } from "../src/shared.ts";
+import { isMarked, viewOf } from "../src/shared.ts";
 
 const view = { to: "file.view", run: "dist/view.js", for: [".demo"] };
 const link = { to: "link.read", run: "dist/read.js", for: ["video.example"] };
@@ -103,4 +103,20 @@ test("an export names its formats, and asks for nothing", () => {
   for (const more of [{ updates: "yes" }, { updates: true, end: ".html", print: true }]) expect(tried(() => out(more))).toBe("refused");
   for (const formats of [undefined, [], {}, [null], [one, one], Array.from({ length: 13 }, (_, n) => ({ ...one, id: `map${n}` }))]) expect(tried(() => read({ attaches: [{ to: "export", run: "dist/export.js", formats }] }))).toBe("refused");
   expect(() => out({}, { wants: { it: { ...asks, web: true } } })).toThrow("asks for nothing");
+});
+
+const MARK = { key: "recipe-view", values: ["board", "a list"] };
+test("a viewer can show notes with a mark, alone or beside files, and can change them in the small box", () => {
+  const viewer = (more: object) => read({ attaches: [{ to: "file.view", run: "dist/view.js", ...more }] });
+  const marked = "---\nrecipe-view: board\n---\n";
+  expect(viewer({ notes: MARK, small: true, agents: "Recipes.", new: { label: "New", text: marked } }).attaches[0]).toMatchObject({ for: [], notes: MARK, small: true, new: { label: "New", text: marked } });
+  expect(viewer({ notes: MARK, for: [".demo"] }).attaches[0]).toMatchObject({ for: [".demo"], notes: MARK });
+  expect(doesOf(viewer({ notes: MARK, small: true }))).toEqual(["Shows and changes notes that have “recipe-view: board” or “recipe-view: a list” at the top", "Can be changed right on the canvas, without opening it"]);
+  for (const notes of [true, {}, { key: "a" }, { key: "a", values: [] }, { key: "a:b", values: ["c"] }, { key: "a", values: ["b\nc"] }, { key: "a", values: [" b"] }, { key: "", values: ["b"] }, { key: "a", values: "b" }, { key: "a", values: ["”"] }]) expect([notes, tried(() => viewer({ notes }))]).toEqual([notes, "refused"]);
+  for (const more of [{}, { for: [".demo"], small: false }, { for: [".demo"], readOnly: [".demo"], small: true }, { notes: MARK, new: { label: "New", text: "no mark" } }, { for: [".demo"], new: { label: "New", text: marked } }]) expect([more, tried(() => viewer(more))]).toEqual([more, "refused"]);
+});
+
+test("a mark counts only in the lines at the start of a note, and with exactly this value", () => {
+  for (const text of ["---\nrecipe-view: board\n---\n# Pie", "---\na: 1\nrecipe-view:  \"a list\" \n---", "---\r\nrecipe-view: 'board'\r\n---\r\n"]) expect([text, isMarked(MARK, text)]).toEqual([text, true]);
+  for (const text of ["", "recipe-view: board", "---\nrecipe-view: board", "---\nrecipe-view: boards\n---", "---\n  recipe-view: board\n---", "---\nmy-recipe-view: board\n---", "---\na: 1\n---\nrecipe-view: board\n---", "x\n---\nrecipe-view: board\n---"]) expect([text, isMarked(MARK, text)]).toEqual([text, false]);
 });

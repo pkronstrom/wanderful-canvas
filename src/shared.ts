@@ -143,6 +143,20 @@ export function viewOf({ opens, readOnly }: Pick<PluginInfo, "opens" | "readOnly
   return readOnly.some(fits) ? { readOnly: true, most: MAX_READ_ONLY } : { readOnly: false, most: MAX_DATA };
 }
 
+/** The line `key: value` in the frontmatter of a note, with one of these values. A plugin shows the notes that have it. */
+export type Marker = { key: string; values: string[] };
+/** The lines between `---` at the start of a note, and what comes after them. */
+export function frontOf(text: string): { front: string[]; rest: string } | undefined {
+  const lines = text.split("\n");
+  const end = lines[0]!.trimEnd() === "---" ? lines.findIndex((line, at) => at > 0 && line.trimEnd() === "---") : -1;
+  return end < 0 ? undefined : { front: lines.slice(1, end), rest: lines.slice(end + 1).join("\n") };
+}
+/** Whether a note has this mark. Used by the page and the server, so both say the same. */
+export function isMarked({ key, values }: Marker, text: string): boolean {
+  const line = frontOf(text)?.front.find((one) => one.startsWith(`${key}:`));
+  return !!line && values.includes(line.slice(key.length + 1).trim().replace(/^(["'])(.*)\1$/, "$2"));
+}
+
 /** Something that a plugin asks for: an `address`, or a `program` on this computer. */
 export type PluginWant = {
   name: string; why: string; address?: string; needsKey: boolean; hasKey: boolean;
@@ -168,8 +182,12 @@ export type PluginInfo = {
   opens: string[];
   /** Those of them that it only reads. */
   readOnly: string[];
-  /** For making a new file of its kind. */
-  create?: { label: string; name: string; text: string; /** An SVG path. */ icon?: string };
+  /** The notes that it shows. */
+  notes?: Marker;
+  /** It can also change what it shows in the small box. */
+  small?: true;
+  /** For making a new file of its kind. Without a name it is a note. */
+  create?: { label: string; name?: string; text: string; /** An SVG path. */ icon?: string };
   wants: PluginWant[];
   /** The formats that it exports to. */
   exports: { id: string; name: string; /** Its page goes to the print window. */ print?: true; /** The browser makes a PNG of it. */ png?: true; /** Whether it stays up to date in the folder. None: it cannot. */ kept?: boolean }[];

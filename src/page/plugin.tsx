@@ -1,6 +1,6 @@
-import { createContext, type FormEvent, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, type FormEvent, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { Init, Look, Said } from "../plugin-api.ts";
-import { type Exchange, type Item, MAX_DATA, type PluginInfo, viewOf } from "../shared.ts";
+import { type Exchange, isMarked, type Item, MAX_DATA, type PluginInfo, viewOf } from "../shared.ts";
 import { bytesOf, get, messageOf, post } from "./api.ts";
 import { useCommands, useViewing } from "./commands.ts";
 import { Keeper, type Told } from "./keeper.ts";
@@ -11,8 +11,28 @@ import { quoted, sourced } from "./quote.ts";
 export const PluginsContext = createContext<readonly PluginInfo[]>([]);
 /** The plugin that shows this box, when there is one and it is on. A file too big to save again is shown as text, unless the plugin only reads it. */
 export const pluginFor = (item: Item, all: readonly PluginInfo[]): PluginInfo | undefined =>
-  item.kind === "file" && item.gives !== "name" && !item.problem ? all.find((one) => one.enabled && item.file!.size <= (viewOf(one, item.title)?.most ?? -1)) : undefined;
-export const usePlugin = (item: Item) => pluginFor(item, useContext(PluginsContext));
+  item.kind === "note" ? (item.problem ? undefined : all.find((one) => one.enabled && one.notes && isMarked(one.notes, item.text))) : item.kind === "file" && item.gives !== "name" && !item.problem ? all.find((one) => one.enabled && item.file!.size <= (viewOf(one, item.title)?.most ?? -1)) : undefined;
+/** Notes that the user wants to see as plain text, in this browser. */
+const watchers = new Set<() => void>();
+const watch = (tell: () => void) => (watchers.add(tell), () => void watchers.delete(tell));
+export const isPlain = (id: string) => localStorage.getItem(`plain:${id}`) !== null;
+export function setPlain(id: string, plain: boolean): void {
+  try { plain ? localStorage.setItem(`plain:${id}`, "1") : localStorage.removeItem(`plain:${id}`); } catch {}
+  for (const tell of watchers) tell();
+}
+export function usePlugin(item: Item): PluginInfo | undefined {
+  const plain = useSyncExternalStore(watch, () => item.kind === "note" && isPlain(item.id));
+  const plugin = pluginFor(item, useContext(PluginsContext));
+  return plain ? undefined : plugin;
+}
+/** Changes between the two ways to see a note that a plugin shows. */
+export const plainChoice = (item: Item, all: readonly PluginInfo[]) => {
+  const plugin = item.kind === "note" ? pluginFor(item, all) : undefined;
+  const plain = isPlain(item.id);
+  return plugin && { label: plain ? `Show with ${plugin.name}` : "Show as text", run: () => setPlain(item.id, !plain) };
+};
+/** The name of the content of a box: of its file, or of the words of a note. */
+const contentOf = (item: Item) => item.file?.hash ?? item.stamp ?? "";
 
 const pages = new Map<string, Promise<string>>();
 const pageOf = ({ id, version }: PluginInfo) => {
@@ -29,9 +49,9 @@ const lookOf = (at: Element): Look => {
   const style = getComputedStyle(at);
   return { dark: document.documentElement.hasAttribute("data-dark"), font: getComputedStyle(document.body).fontFamily, text: Number(style.getPropertyValue("--text")) || 1, colours: Object.fromEntries(COLOURS.map((name) => [name, style.getPropertyValue(`--${name}`).trim()])) };
 };
-type Shown = { item: Item; plugin: PluginInfo; large?: boolean; exchanges?: readonly Exchange[] };
+type Shown = { item: Item; plugin: PluginInfo; large?: boolean; /** The chosen box. Only this one takes clicks, when the plugin can change it there. */ active?: boolean; exchanges?: readonly Exchange[] };
 /** Whether a large file waits out of sight, or behind itself in full. Other files are always there. */
-const isBig = (item: Item) => item.file!.size > MAX_DATA;
+const isBig = (item: Item) => (item.file?.size ?? 0) > MAX_DATA;
 /**
  * A box with a large file holds it only while it can be seen, because a canvas may have many of them. `covered`: it is open in full
  * just now, so the box under it needs no second copy.
@@ -64,8 +84,17 @@ function useInSight(place: { current: HTMLElement | null }, waits: boolean, cove
  * A file that a plugin shows. The plugin runs in a sealed frame and talks to us through one port: we hold the file, ask
  * the web for it where the user allowed that, and send questions to agents only when the user presses our button.
  */
-function PluginFrame({ item, plugin, large, exchanges = [], place }: Shown & { place: { current: HTMLDivElement | null } }) {
-  const readOnly = viewOf(plugin, item.title)?.readOnly === true;
+function PluginFrame({ item, plugin, large, active, exchanges = [], place }: Shown & { place: { current: HTMLDivElement | null } }) {
+  const isNote = item.kind === "note";
+  const readOnly = !isNote && viewOf(plugin, item.title)?.readOnly === true;
+  const canSave = !readOnly && (!!large || !!plugin.small);
+  /** The small one changes nothing before the user has chosen it. */
+  const touched = useRef(!!large);
+  if (active) touched.current = true;
+  const words = useRef(item);
+  words.current = item;
+  /** What was last read or saved, so that a change in the small box can be undone. */
+  const last = useRef<{ hash: string; text: string }>(undefined);
   const act = useCommands();
   const frame = useRef<HTMLIFrameElement>(null);
   const port = useRef<MessagePort>(undefined);
@@ -76,9 +105,18 @@ function PluginFrame({ item, plugin, large, exchanges = [], place }: Shown & { p
   const commands = useRef(act);
   commands.current = act;
   const [keeper] = useState(() => new Keeper({
-    read: async (hash) => new TextDecoder().decode(await bytesOf(hash)),
-    save: (text, based) => commands.current.saveData(item.id, text, based, plugin.id),
+    read: async (hash) => {
+      const text = isNote ? words.current.text : new TextDecoder().decode(await bytesOf(hash));
+      last.current = { hash, text };
+      return text;
+    },
+    save: async (text, based) => {
+      const done = await commands.current.saveData(item.id, text, based, plugin.id, !large && last.current?.hash === based ? last.current.text : undefined);
+      if (done && done !== "conflict") last.current = { hash: done.hash, text };
+      return done;
+    },
     copy: (text) => {
+      if (isNote) return commands.current.keepCopy(item.id, undefined, text);
       const end = plugin.opens.find((one) => item.title.toLowerCase().endsWith(one)) ?? "";
       return commands.current.keepCopy(item.id, `${item.title.slice(0, item.title.length - end.length)} (yours)${end}`, text);
     },
@@ -87,9 +125,8 @@ function PluginFrame({ item, plugin, large, exchanges = [], place }: Shown & { p
     load: (slot) => { try { return JSON.parse(localStorage.getItem(`${slot}:${item.id}`) ?? "null") ?? undefined; } catch { return undefined; } },
     store: (slot, kept) => { try { kept ? localStorage.setItem(`${slot}:${item.id}`, JSON.stringify(kept)) : localStorage.removeItem(`${slot}:${item.id}`); } catch {} },
   }));
-  // Only the large one can be changed.
-  useEffect(() => { if (large && !readOnly) keeper.resume(); }, []);
-  const { hash } = item.file!;
+  useEffect(() => { if (canSave) keeper.resume(); }, []);
+  const hash = contentOf(item);
   useEffect(() => void keeper.arrived(hash), [hash]);
   useEffect(() => {
     let gone = false;
@@ -104,8 +141,8 @@ function PluginFrame({ item, plugin, large, exchanges = [], place }: Shown & { p
   const hear = (said: Said) => {
     if (said.type === "save" && readOnly) { if (large) setTold({ problem: `${plugin.name} only reads this kind of file, so this change was not saved.` }); return; }
     // In view mode it gets back what there is, so it does not show a change that is not kept.
-    if (viewing && (said.type === "save" || said.type === "done")) { if (said.type === "save") port.current?.postMessage({ type: "data", text: keeper.text, rev: keeper.rev }); }
-    else if (said.type === "save" && large && typeof said.text === "string") keeper.edited(said.text, said.rev);
+    if ((viewing || !touched.current) && (said.type === "save" || said.type === "done")) { if (said.type === "save") port.current?.postMessage({ type: "data", text: keeper.text, rev: keeper.rev }); }
+    else if (said.type === "save" && canSave && typeof said.text === "string") keeper.edited(said.text, said.rev);
     else if (said.type === "state" && large && typeof said.text === "string" && said.text.length <= MOST) { try { localStorage.setItem(`view:${item.id}`, said.text); } catch {} }
     else if (said.type === "selection" && typeof said.text === "string" && typeof said.label === "string") setSelection(said.text ? { label: said.label.slice(0, 200), text: tight(said.text.slice(0, MOST)) } : undefined);
     else if (said.type === "done") { try { localStorage.setItem(`proposal:${item.id}`, String(said.proposal).slice(0, 100)); } catch {} }
@@ -122,7 +159,7 @@ function PluginFrame({ item, plugin, large, exchanges = [], place }: Shown & { p
     port.current = channel.port1;
     channel.port1.onmessage = ({ data }) => { if (data && typeof data === "object") latest.current(data as Said); };
     const may = Object.fromEntries(plugin.wants.filter((want) => want.on && want.address).map((want) => [want.name, hostOf(want.address!)]));
-    const init: Init = { type: "init", large: !!large, readOnly, title: item.title, text: keeper.text, rev: keeper.rev, view: localStorage.getItem(`view:${item.id}`) ?? "", may, look: lookOf(frame.current!), proposal: isNew ? proposal : undefined };
+    const init: Init = { type: "init", large: !!large, canSave, readOnly, title: item.title, text: keeper.text, rev: keeper.rev, view: localStorage.getItem(`view:${item.id}`) ?? "", may, look: lookOf(frame.current!), proposal: isNew ? proposal : undefined };
     frame.current!.contentWindow!.postMessage(init, "*", [channel.port2]);
   };
   useEffect(() => {
@@ -134,12 +171,12 @@ function PluginFrame({ item, plugin, large, exchanges = [], place }: Shown & { p
   useEffect(() => { if (isNew) port.current?.postMessage({ type: "proposal", proposal }); }, [proposal?.id, viewing]);
 
   return (
-    <div ref={place} className={`pl ${large ? "large" : ""}`} onDoubleClick={() => !large && act.openReader(item.id)}>
+    <div ref={place} className={`pl ${large ? "large" : canSave && active && !viewing ? "live" : ""}`} onDoubleClick={() => !large && act.openReader(item.id)}>
       {problem && <p className="what" role="alert">{problem}</p>}
       {unsaved && <p className="what" role="alert">Your last change is not saved. <button className="lk" onClick={() => keeper.again()}>Try again</button></p>}
       {html === undefined || !ready ? !problem && (isBig(item) ? <div className="far"><p className="what">Loading…</p></div> : <p className="what">Loading…</p>)
         // What is allowed is told at the start, so a change starts it again. So does a newer version.
-        : <iframe key={`${html.version} ${JSON.stringify(plugin.wants)}`} ref={frame} src="/frame" title={`${item.title}, ${plugin.name}`} sandbox="allow-scripts" tabIndex={large ? 0 : -1} onLoad={() => frame.current?.contentWindow?.postMessage(html.text, "*")} />}
+        : <iframe key={`${html.version} ${JSON.stringify(plugin.wants)}`} ref={frame} src="/frame" title={`${item.title}, ${plugin.name}`} sandbox="allow-scripts" tabIndex={large || (canSave && active && !viewing) ? 0 : -1} onLoad={() => frame.current?.contentWindow?.postMessage(html.text, "*")} />}
       {large && <AskAgent item={item} plugin={plugin} selection={selection} />}
     </div>
   );

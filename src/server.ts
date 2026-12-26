@@ -271,7 +271,8 @@ export function serve({ port, secret, page, projects, access, db, services, jobs
         }
         switch (path[4]) {
           case "text":
-            return project.editItem(item, text(body, "text"), optional(body, "stamp"));
+            if (body.plugin === undefined) return project.editItem(item, text(body, "text"), optional(body, "stamp"));
+            return project.editItem(item, text(body, "text"), optional(body, "stamp"), false, (words) => plugins.checkNote(text(body, "plugin"), words));
           case "sketch":
             return project.redraw(item, text(body, "file"), text(body, "small"), text(body, "stamp"));
           case "data": {
