@@ -73,12 +73,10 @@ test("a folder that is no proper plugin is refused", () => {
   expect(checkAddress("http://127.0.0.1:5000/route/{points}", true)).toContain("5000");
 });
 
-test("it reaches only what was allowed, with values that cannot change where it goes", async () => {
+test("while it is on it reaches only what its manifest names, with values that cannot change where it goes", async () => {
   plugins.add(from);
   const refused = (name: string, values = {}) => expect(plugins.ask("demo", name, values)).rejects;
   await refused("tile", { z: 1, x: 2 }).toThrow("may not");
-  plugins.choose("demo", { want: { name: "tile", on: true } });
-  await refused("tile", { z: 1, x: 2 }).toThrow("may not"); // still off as a whole
   plugins.choose("demo", { enabled: true });
   await plugins.ask("demo", "tile", { z: 1, x: "../../@evil.example/?#" });
   expect(new URL(asked[0]!).host).toBe("tile.example");
@@ -89,7 +87,7 @@ test("it reaches only what was allowed, with values that cannot change where it 
   // The same again comes from memory.
   await plugins.ask("demo", "tile", { z: 1, x: "../../@evil.example/?#" });
   expect(asked).toHaveLength(1);
-  expect(() => plugins.choose("demo", { want: { name: "way", on: true } })).toThrow("address of a service");
+  await refused("way").toThrow("address of a service");
   Plugins.load = async () => new Response("<html>");
   await refused("tile", { z: 9, x: 9 }).toThrow("neither data nor a picture");
   Plugins.load = async () => new Response(new Uint8Array(3_100_000));
@@ -98,7 +96,7 @@ test("it reaches only what was allowed, with values that cannot change where it 
 
 test("a key stays with the provider it is for, and is never shown", async () => {
   plugins.add(from);
-  plugins.choose("demo", { enabled: true, want: { name: "find", on: true } });
+  plugins.choose("demo", { enabled: true });
   await expect(plugins.ask("demo", "find", { q: "x", key: "mine" })).rejects.toThrow("needs a key");
   plugins.choose("demo", { want: { name: "find", key: "hush" } });
   await plugins.ask("demo", "find", { q: "harbour & co", key: "mine" });
@@ -112,13 +110,15 @@ test("a key stays with the provider it is for, and is never shown", async () => 
   expect(one().wants[0]!.hasKey).toBe(false);
 });
 
-test("a newer version keeps what was allowed, except where it asks for something else", () => {
+test("a newer version stays on, and a key goes along only to the same provider", () => {
   plugins.add(from);
-  plugins.choose("demo", { enabled: true, want: { name: "find", on: true } });
-  plugins.choose("demo", { want: { name: "tile", on: true } });
-  write({ version: "2.0", wants: { ...manifest().wants, tile: { why: "Draws", learns: "The place", web: "https://elsewhere.example/{z}/{x}.png" } } });
+  plugins.choose("demo", { enabled: true, want: { name: "find", key: "hush" } });
+  write({ version: "2.0", attaches: [{ to: "file.view", run: "dist/view.js", for: [".demo.json", ".json"] }] });
   expect(plugins.add(from)).toMatchObject({ version: "2.0", enabled: true });
-  expect(one().wants.map(({ name, on }) => [name, on])).toEqual([["find", true], ["tile", false], ["way", false]]);
+  expect(one().wants[0]!.hasKey).toBe(true);
+  write({ version: "3.0", wants: { ...manifest().wants, find: { why: "Finds", learns: "The words", web: "https://elsewhere.example/{q}?k={key}" } } });
+  expect(plugins.add(from)).toMatchObject({ version: "3.0", enabled: true });
+  expect(one().wants[0]).toMatchObject({ needsKey: true, hasKey: false });
 });
 
 test("what a plugin saves goes to the file, as a new version once an agent had it, and never over a newer one", async () => {
@@ -170,20 +170,13 @@ test("a file's name never adds a line of the user's own", () => {
   expect(ownWords(`${quoted("a | A")}\n${sourced(name)}\n\nIs this good?`)).toBe("(a quoted passage)\n\nIs this good?");
 });
 
-test("a newer version that opens other files is off until it is allowed again", () => {
-  plugins.add(from);
-  plugins.choose("demo", { enabled: true, want: { name: "find", on: true } });
-  write({ version: "2.0", attaches: [{ to: "file.view", run: "dist/view.js", for: [".demo.json", ".json"] }] });
-  expect(plugins.add(from).enabled).toBe(false);
-});
-
-test("what waits for its turn does not go out after it was forbidden", async () => {
+test("what waits for its turn does not go out after the plugin was switched off", async () => {
   write({ wants: { tile: { ...manifest().wants.tile, every: 60 } } });
   plugins.add(from);
-  plugins.choose("demo", { enabled: true, want: { name: "tile", on: true } });
+  plugins.choose("demo", { enabled: true });
   const all = [1, 2, 3].map((x) => plugins.ask("demo", "tile", { z: 1, x }).then(() => "went", (error) => String(error)));
   await all[0];
-  plugins.choose("demo", { want: { name: "tile", on: false } });
+  plugins.choose("demo", { enabled: false });
   expect((await Promise.all(all)).map((one) => one.includes("may not"))).toEqual([false, true, true]);
   expect(asked).toHaveLength(1);
 });
@@ -202,7 +195,7 @@ test("the example in the guide for plugins can be installed and shown", () => {
   const [json, js] = ["json", "js"].map((kind) => new RegExp("```" + kind + "\\n([\\s\\S]*?)```").exec(guide)![1]!);
   writeFileSync(join(from, "plugin.json"), json!);
   writeFileSync(join(from, "dist/view.js"), js!);
-  expect(plugins.add(from)).toMatchObject({ id: "counter", opens: [".count"], wants: [{ name: "facts", on: false }] });
+  expect(plugins.add(from)).toMatchObject({ id: "counter", opens: [".count"], wants: [{ name: "facts" }] });
   plugins.choose("counter", { enabled: true });
   expect(plugins.page("counter")).toContain("parent.postMessage");
   expect(() => new Function(js!)).not.toThrow();

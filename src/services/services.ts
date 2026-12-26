@@ -38,8 +38,6 @@ function kept(): Partial<Choices> {
   }
   return {};
 }
-/** Whether an older version was allowed to start just this line at this address, when its server came along with Wanderful. */
-export const wasAllowed = (server: Parameters<typeof asksOf>[0], place: string): boolean => Object.entries(kept().yes ?? {}).some(([id, { asks }]) => !/^(own\/|plugin:)/.test(id) && asks === asksOf(server, place));
 
 /** The models that turn sound into text: those of accounts, of folders and of the user's own files. Which one is used, and what it may do. */
 export class Services {

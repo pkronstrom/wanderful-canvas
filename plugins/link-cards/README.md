@@ -10,7 +10,7 @@ of it. Each type has a switch of its own.
 | Scientific papers | arxiv.org (the page with the abstract), doi.org | DataCite, Crossref | Authors, date, journal, citations, abstract. Also whether it was retracted |
 | Previews of other web pages | everything that is left, but no videos | The page itself | The text of the page, as without this plugin |
 
-What it needs are addresses of these services, each allowed by itself. None takes a key or knows who you are. Pictures and covers are extra.
+It asks only these services. None takes a key or knows who you are. Pictures and covers are extra.
 
 - **Goodreads is not read.** Its terms do not allow programs to, and it gives out no keys. Open Library knows the Goodreads number of many books.
   For the others the title in the link is looked up there, and the card says so, because it can be another book. The rating is always the one

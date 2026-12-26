@@ -33,7 +33,6 @@ const add = (code: string) => {
   writeFileSync(join(from, "dist/read.js"), code);
   plugins.add(from);
   plugins.choose("reader", { enabled: true });
-  plugins.choose("reader", { want: { name: "page", on: true } });
 };
 const at = "https://show.example/1";
 const from = (want: string, values: Record<string, string> = {}, address = at) => ({ kind: "link" as const, address, plugin: "reader", want, values });
@@ -60,22 +59,18 @@ mac("an offer is kept only when it names a want for sound and holds short words"
   }
 }, 30_000);
 
-mac("a script cannot ask for sound itself, also when it is allowed", async () => {
+mac("a script cannot ask for sound itself", async () => {
   make("getsound", "echo ran > sound.mp3; echo ran");
   add(`export default async ({ ask }) => { const said = []; for (const one of ["any", "tool"]) await ask(one, { address: "https://a.example/1", id: "x" }).then(() => said.push("got"), (error) => said.push(error.message)); return { title: "T", text: said.join("|") }; };`);
-  for (const name of ["any", "tool"]) plugins.choose("reader", { want: { name, on: true } });
   expect((await plugins.reader(at)!.read())!.text).toBe("Sound is only offered, and never asked for.|Sound is only offered, and never asked for.");
   await expect(plugins.ask("reader", "any", { address: "https://a.example/1" })).rejects.toThrow("may not do that");
 });
 
-test("the sound is got only by what the user allowed, and only for a link of the plugin", async () => {
+test("the sound is got only by what the manifest names, and only for a link of the plugin", async () => {
   add(offering(undefined));
   const get = (one: ReturnType<typeof from>) => plugins.getSound(one, to, never, () => {});
-  await expect(get(from("any"))).rejects.toThrow("Reader may not get the sound yet. Allow “Get the sound” in Settings, Plugins.");
   await expect(get(from("tool"))).rejects.toThrow("getsound is not installed");
   make("getsound", `printf '%s ' "$@" > sound.mp3`);
-  await expect(get(from("tool", { id: "a1" }))).rejects.toThrow("may not get the sound yet");
-  for (const name of ["any", "tool"]) plugins.choose("reader", { want: { name, on: true } });
   expect(await get(from("tool", { id: "a1", address: "https://evil.example/" }))).toBe("sound");
   expect(readFileSync(join(to, "sound"), "utf8")).toBe(`-- ${at} a1 `);
   await expect(get(from("tool", { id: "--exec" }))).rejects.toThrow("does not work");

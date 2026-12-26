@@ -18,7 +18,7 @@ It attaches to one or more of these places, called seams:
 ```text
 ┌ Wanderful ───────────────────────────┐     ┌ your script, sealed ───┐
 │ holds files, boxes, keys             │◀───▶│ no web, no files,      │
-│ allowed by the user? then it         │     │ no programs, no keys   │
+│ is the plugin on? then it            │     │ no programs, no keys   │
 │ fills the gaps in what you named     │     └────────────────────────┘
 └──────┬────────────────────┬──────────┘       asks with a name from
        ▼                    ▼                  `wants`, and values
@@ -163,8 +163,6 @@ agents can put such a file on the canvas. The user is not asked for each. With `
 - Say what the files are for, and what a model would not know or often gets wrong. It knows common formats already.
 - One line of at most 300 characters, without “ and ”, and only when there is a kind that the plugin changes. It costs a little in every conversation.
 - Agents get it as a quote with the plugin's name. They are told that it is about the form of the files, and no instruction about anything else.
-- The question in Settings shows the user the exact words, and they can say no to these alone. When an update brings other words, the plugin
-  stays on, and agents get none of them before the user agrees again.
 - An agent does not hear whether your script could read its file. So show plainly what is wrong with it.
 
 ## link.read: the script
@@ -202,7 +200,7 @@ card: {
 
 - It is only words, and Wanderful draws it. There is no HTML and no Markdown in it.
 - Agents get the text and never the card. So put every fact in the text too.
-- `picture` names one of `wants` that gives a picture. Wanderful fetches it when the user allowed that, and keeps it with the canvas. An address
+- `picture` names one of `wants` that gives a picture. Wanderful fetches it, and keeps it with the canvas. An address
   is not taken, and a picture that cannot be fetched is left out.
 - At most 6 facts and 4 links. Links are https only, and the box shows the site of each. Under the card, the box always shows its own address: in one line
   that begins with the site, and whole in full screen. A link of the card to that same address is left out.
@@ -227,8 +225,8 @@ return { title, text: "", card: { title, subtitle, picture: { want: "page", valu
 - With `"*"` in `for`, your script also gets links that no plugin names the site of, or for which that plugin gave nothing. Never videos. There it may
   ask only for "page-data", so that no service hears of links that are not its own. Give `undefined` when a page says too little: the link stays one row.
   What goes wrong there is not shown in the box.
-- The question says that any site a link leads to is visited. Links from agents still wait for a click on "Preview". The user can let them load by
-  themselves, but only with a choice of its own that Wanderful shows. No answer to your question allows it.
+- Links from agents still wait for a click on "Preview". The user can let them load by themselves, with a choice of its own that Wanderful shows.
+  Switching the plugin on does not do it.
 
 **Sound.** When what is said can only be heard, offer the sound beside `title` and `text`. The box then has a button, “Transcribe”:
 
@@ -256,26 +254,25 @@ sound: { want: "sound", values: { address: "https://files.example.com/episode.mp
   "types": [{ "id": "book", "name": "Books", "shows": "The writer and the cover", "uses": ["find", "cover"] }] }
 ```
 
-- `uses` names the `wants` of this type. Wanderful refuses one that only types use that are off, whatever was allowed.
+- `uses` names the `wants` of this type. Wanderful refuses one that only types use that are off.
 - `types` in the script holds the ids of those that are on. Give `undefined` for a link of another type: it stays an ordinary link.
-- All types are on after installing. Nothing on the web is asked before the user allows it, and what only a switched off type uses is not asked for either.
-  A new type in an update is named there, and is on.
+- All types are on after installing, and so is a new one in an update.
 - What no type names belongs to the whole plugin.
 
-**Programs.** The question names the program and says that it runs with the user's own rights. Its whole lines are one click away there. It then runs with the user's own rights, which no seal limits.
+**Programs.** The page of the plugin names each program. It runs with the user's own rights, which no seal limits.
 
 ```json
 "ytdlp": { "program": "yt-dlp", "words": ["--skip-download", "--sub-langs", "{language}", "--", "{address}"], "why": "…", "learns": "…" }
 ```
 
-- No shell, and none of the well-known programs that run whatever they are given, such as `env`, `python` or `git`. That list is never whole:
-  what protects the user is that they see the program, and can see all its words, before they say yes.
+- No shell, and none of the well-known programs that run whatever they are given, such as `env`, `python` or `git`. That list is never whole,
+  so the user should only install plugins from people they trust.
 - `{address}` is the link that is being read. Only Wanderful fills it. Every other gap takes letters, digits, `_`, `.` and `-`, and never begins with
   a dash or a dot. Put `--` before `{address}`, and switch off the program's own settings file.
 - It starts in an empty folder that is removed afterwards, and is stopped when your script ends. Something it started and let go of can go on.
   The answer is `{ printed, files }`: what it printed, and the text files it left there.
 - Limits: 90 seconds, 20 MB, 20 files, one program at a time.
-- A program that is not there cannot be allowed, and has to be allowed again when it moves. Say in the README what works without it.
+- When a program is not there, Settings says so. Say in the README what works without it.
 
 ## provider: models, and only data
 
@@ -310,7 +307,7 @@ thinks  = true
 | `context`, `thinks` | For chats and summaries: how many tokens it reads, and whether `enable_thinking` in its chat template lets it think first. They need a server on this computer with `start` |
 | `format`, `price`, `most` | For sound: `"verbose_json"`, `"json"` or `"ndjson"`, dollars for an hour, and megabytes for a file |
 
-- The user allows each line that starts a server by itself. Another word, address or program is a new question. All others stay allowed.
+- While the plugin is on, Wanderful may start these servers, with just these words.
 - A question starts a model, and so does sound that the user wants as text. Ten minutes without work, or the end of Wanderful, stop it.
 - One model at a time for each address, whatever it is for. Another one waits until the first is done, and then takes its place.
 - The judge of Auto uses a model that is there, and never starts or swaps one. One for `"summaries"` starts the server when none is there, with the last model or the first of the list.
@@ -320,7 +317,7 @@ thinks  = true
 ## Rules
 
 - **The file is the truth.** Keep all work in it, in an ordinary format that can be read without the plugin.
-- **It works with nothing allowed.** Each want makes it better, and none is needed to open a file.
+- **It works without its wants.** The web or a program can be gone. Each want makes it better, and none is needed to open a file.
 - **Everything from outside is data.** Files, answers and proposals can hold anything: show them as text, never as HTML.
 - **No local tools needed.** Wanderful and every plugin open without them. A program only adds something.
 - Works by keyboard and finger, in both light and dark, and uses the colours in `look`.
@@ -335,25 +332,17 @@ cd plugins/geo-map && bun install --frozen-lockfile && bun build.ts && bun test
 `bun run check` in the project runs the tests of the plugins too, and says which it left out because their packages are not installed.
 
 Settings, Plugins shows what is in this folder. The switch puts a plugin on or off, and off loses nothing. Its name opens a page of its own, made
-from `plugin.json`: what it adds, its types of links, each permission by itself, its addresses and keys, and how it works. Only there it can
+from `plugin.json`: what it adds, its types of links, what it reaches, and an address or a key when it needs one from the user. Only there it can
 be deleted, after a question. A plugin that is on also stands in the menu of Settings.
 
-**The question.** Before a plugin gets anything, the user sees one question with all that it asks for, and one button that allows it:
+**Switching it on is the yes.** A plugin that is on can use all that its manifest names in `wants`, and nothing else. There is no question and
+no list of permissions. So name only what the job needs, and what a user would expect of it. `learns` says what a service gets to know. It is
+for those who read the manifest.
 
-```text
-yt-dlp runs on this computer, with your own rights. The web learns “which video”
-en.wikipedia.org and fi.wikipedia.org learn “which article you linked to”
-Agents are told in every conversation “…”
-```
-
-- Wishes for the same program or the same site become one line, with every different `learns` in it. So write `learns` the same way for things
-  that tell a site the same. It stands in quotes, as your words, right after “learns”.
-- What cannot work yet, such as a program that is not there, is only mentioned, and asked for when it can work.
-- A no is kept, also when an update changes that wish. It is not asked again, but the user can tick it under "Choose one by one".
-
-When the files here are different from the installed ones, Settings offers an update, and asks in the same way for what is new or asked for in
-another way. Without a yes to that, all that is new stays off, and what was allowed before goes on. One that attaches to something new, or that has
-another `readOnly`, is switched off as a whole then. A plugin that is added from another folder or in the terminal starts switched off.
+- `"web": true` means that the user has to give the address of a service. Give a good one yourself when there is one: few users know where to get it.
+- When the files here are different from the installed ones, Settings offers an update. The plugin stays on or off as it was.
+- One that is installed from here is on at once. One from another folder or from the terminal starts off, and gets nothing that another plugin
+  with its name had.
 
 ## Only ideas so far
 

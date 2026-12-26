@@ -4,7 +4,7 @@ Puts an issue, a pull request or a discussion on github.com in its box, as text 
 repository gets a card with its description, stars, language, licence and last change, and its README as text. All other links to GitHub,
 such as a file, are read as without this plugin. Each of the two types has a switch of its own.
 
-What it needs, each allowed by itself:
+What it uses:
 
 - Public ones: two addresses of GitHub's web service, without any key. GitHub answers about 60 such questions an hour. An issue takes two, a
   pull request about five.

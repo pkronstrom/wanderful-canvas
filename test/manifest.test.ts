@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { detailsOf, doesOf, filesOf, readManifest } from "../src/manifest.ts";
+import { doesOf, filesOf, readManifest } from "../src/manifest.ts";
 import { viewOf } from "../src/shared.ts";
 
 const view = { to: "file.view", run: "dist/view.js", for: [".demo"] };
@@ -37,10 +37,8 @@ test("a viewer says which of its files it only reads, and only of those that it 
 });
 
 test("what is shown to the user says what is only read", () => {
-  const says = (more: object) => { const made = read({ attaches: [{ ...view, for: [".demo", ".log"], ...more }] }); return [doesOf(made), detailsOf(made)[0]!.says]; };
-  expect(says({})).toEqual([["Opens every box whose name ends in .demo, .log"], "Shows and changes files that end in .demo, .log, in a sealed frame"]);
-  expect(says({ readOnly: [".log"] })).toEqual([["Opens every box whose name ends in .demo, .log", "Only reads .log, and never changes these files. Gets them up to 20 MB"], "Shows files that end in .demo, .log, in a sealed frame. Changes .demo, and only reads .log"]);
-  expect(says({ readOnly: [".demo", ".log"] })[1]).toBe("Shows files that end in .demo, .log, in a sealed frame. Only reads .demo, .log");
+  const says = (more: object) => doesOf(read({ attaches: [{ ...view, for: [".demo", ".log"], ...more }] })).slice(1);
+  expect([says({}), says({ readOnly: [".log"] })]).toEqual([[], ["Only reads .log, and never changes these files. Gets them up to 20 MB"]]);
 });
 
 test("a file is only read when any end of its name says so, and only then may it be large", () => {

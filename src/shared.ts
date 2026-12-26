@@ -145,11 +145,13 @@ export function viewOf({ opens, readOnly }: Pick<PluginInfo, "opens" | "readOnly
 
 /** Something that a plugin asks for: an `address`, or a `program` on this computer. */
 export type PluginWant = {
-  name: string; why: string; learns: string; address?: string; needsKey: boolean; hasKey: boolean; on: boolean;
-  /** The user said no to it. Neither this nor `on`: not decided yet. */
-  refused?: true;
-  /** `line`: the words it runs with. `found`: where it is, when it is installed. */
-  program?: { name: string; line: string; found?: string };
+  name: string; why: string; address?: string; needsKey: boolean; hasKey: boolean;
+  /** It can work: its program is installed, or its address is known. */
+  on: boolean;
+  /** The address is for the user to give, or was changed by them. */
+  yours?: true;
+  /** `found`: where it is, when it is installed. */
+  program?: { name: string; found?: string };
   /** It is asked only when the user wants the text of the sound. Without a program, from any public address. */
   sound?: true;
   /** What the page of a link says about itself. `sites`: only of these, otherwise of any. `agents`: also links that agents add, without a click. */
@@ -160,17 +162,12 @@ export type PluginType = { id: string; name: string; shows: string; uses: string
 /** An installed plugin, as the settings show it and the page uses it. */
 export type PluginInfo = {
   id: string; name: string; version: string; description: string; readme: string; enabled: boolean;
-  /** Stands for all that the user sees of what it asks for. Who allows something sends it along, so that nothing else is allowed. */
-  stamp: string;
   /** Where it attaches, in words. */
   does: string[];
-  details: PluginDetail[];
   /** Ends of file names. */
   opens: string[];
   /** Those of them that it only reads. */
   readOnly: string[];
-  /** Its own line for agents. `on`: the user agreed to these words. */
-  agents?: { says: string; on: boolean; refused?: true };
   /** For making a new file of its kind. */
   create?: { label: string; name: string; text: string; /** An SVG path. */ icon?: string };
   wants: PluginWant[];
@@ -180,17 +177,13 @@ export type PluginInfo = {
   serves: boolean;
 };
 /**
- * One of those, while its plugin is on and its program is allowed. `other`: a server that Wanderful did not start has it. `answering`: it
+ * One of those, while its plugin is on and its program is there. `other`: a server that Wanderful did not start has it. `answering`: it
  * is writing now. `problem`: why it could not be started the last time. `small`: it is loaded beside the others when it is needed. `sound`: it turns sound into text.
  * `swaps`: another one that Wanderful started is at its address, and would be stopped for it.
  */
 export type ServedModelState = { key: string; plugin: string; name: string; now: "off" | "starting" | "running" | "other"; answering: boolean; problem?: string; small?: boolean; sound?: true; swaps?: true };
-/** One line about how a plugin works. `code`: an address or a command, as it is. */
-export type PluginDetail = { name: string; says?: string; code?: string };
-/** One that can be installed, or that is newer than the installed one: as it would be then. `news`: what is different, besides what it asks for. */
-export type PluginOffer = PluginInfo & { installed: boolean; news: string[] };
-/** The answer to the question of a plugin: names of what it asks for. What is in neither list was not shown, and stays as it is. */
-export type PluginAnswer = { stamp: string; yes: string[]; no: string[]; agents?: boolean };
+/** One that can be installed, or that is newer than the installed one: as it would be then. */
+export type PluginOffer = PluginInfo & { installed: boolean };
 export type PluginShelf = { folder: string; offers: PluginOffer[]; broken: { id: string; why: string; installed: boolean }[] };
 
 /** Where sound goes to become text: it stays on this Mac, goes to a computer in the house, or leaves it. */

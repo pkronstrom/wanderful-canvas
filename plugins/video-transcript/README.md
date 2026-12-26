@@ -4,20 +4,19 @@ Puts what is said in a video in its box, as text that agents can read: from YouT
 TED, Vimeo and Dailymotion.
 Without this plugin, a video is shown as it is, with its name and its picture.
 
-It needs a program for each site, which you install and allow yourself:
+It needs a program for each site, which you install yourself:
 
 - YouTube: `yt-dlp`. YouTube gives captions to an ordinary web request only empty, so there is no way without a program.
 - Yle Areena: `yle-dl`, which also needs `ffmpeg`. Subtitles there are often only for what is said in another language.
-- TED, Vimeo and Dailymotion: `yt-dlp` too, allowed on its own for Vimeo. Many videos on Vimeo and Dailymotion have no captions. Links to
+- TED, Vimeo and Dailymotion: `yt-dlp` too. Many videos on Vimeo and Dailymotion have no captions. Links to
   Vimeo with a second, secret part are left alone.
 
-When a video has no captions, its box offers “Transcribe”. It gets the sound with the same programs, each allowed by itself, and writes down what is
+When a video has no captions, its box offers “Transcribe”. It gets the sound with the same programs, and writes down what is
 said with the service that you chose under “Speech to text” in Settings, Jobs. Nothing of the sound is fetched before you press
 that, or say yes to an agent that asks for it. Programmes
-in Yle Areena offer it also beside subtitles, because those are often only for a part of what is said. The name of one without subtitles needs
-something of its own to be allowed.
+in Yle Areena offer it also beside subtitles, because those are often only for a part of what is said.
 
-If one is not installed or not allowed, links to that site are read as without the plugin. The programs run with your own rights, and the site
+If one is not installed, links to that site are read as without the plugin. The programs run with your own rights, and the site
 learns which video it is, as if you opened it. They may also keep something of their own on the disk, such as a cache.
 
 For a video, you get the written captions in the language that is spoken, or those that YouTube made from the sound. Never a translation

@@ -2,7 +2,7 @@
   "api": 2,
   "id": "diagram",
   "name": "Diagram",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Draws Mermaid files, such as flowcharts and sequences, with the source beside the drawing in full screen.",
   "attaches": [
     {

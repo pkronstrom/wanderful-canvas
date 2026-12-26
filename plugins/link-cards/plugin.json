@@ -2,7 +2,7 @@
   "api": 2,
   "id": "link-cards",
   "name": "Link cards",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Shows links as small cards: Wikipedia, books, scientific papers, and a preview of any other web page.",
   "attaches": [
     {

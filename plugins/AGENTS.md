@@ -23,18 +23,20 @@ service, the format or the company. If a plugin is deleted, nothing of it is lef
 
 **What a plugin adds to Settings**
 - It draws nothing there. Wanderful makes everything from `plugin.json`, so all plugins look alike and none can fake a question.
-- Each plugin has one page, with all that is about it: what it adds, permissions, addresses and keys, how it works, and Delete.
+- Each plugin has one page, with all that is about it: what it adds, its types of links, an address or key only when the user has to give one, and Delete.
 - On and off is one switch, and the same wherever the plugin stands. Off keeps every choice. Delete is something else: only on the page, after
   a question that says what is lost.
 - What it adds to a list of the core, such as a provider, is a row like all others there, with the general tag (`AddedBy`) that names the plugin
-  and opens its page. The list shows only what the list is about. Permissions are on the page.
+  and opens its page. The list shows only what the list is about.
 - The row and the tag come from the data (`plugin` on the entry). No list names a plugin or keeps a place free for one.
 - Options of its own, such as a choice between two styles, do not exist yet. That is a missing seam: see below. First ask if a good default
   makes the option unnecessary.
 
 **What it may do**
-- Nothing until the user allowed it, in words that they can judge. More than before means a new question.
-- It works with nothing allowed, as far as it can, and never asks for something that it might need later.
+- Switching it on is the yes to all that `wants` names. There are no permissions to tick, so name only what a user expects of such a plugin.
+- Something that a user would not expect does not belong in `wants`. If it is worth having, ask the user of the project first.
+- Give a working default. An address or key that the user has to find is the last way out.
+- It works as far as it can when a program or the web is not there, and says plainly what is missing.
 
 ## When a seam is missing
 Stop and ask the user before you write any of it. Say:
@@ -45,12 +47,11 @@ Stop and ask the user before you write any of it. Say:
 
 Go on only with a yes. A yes to the plugin is not a yes to a change in the core. Then make the seam a change of its own, with tests
 and the README brought up to date, before the plugin uses it. Never work around a missing seam, and never loosen the frame, the
-checks of the manifest or what the user has to allow.
+checks of the manifest.
 
 ## Keep it clean
 - One plugin does one thing. Leave out what nobody asked for.
 - Keep the data and its rules apart from the screen, and test them without a browser (`geo-map/src/plan.ts` and `main.ts`).
-- It has to work with nothing allowed, and say plainly what is missing.
 - Few packages, with exact versions. Everything is bundled in one script.
 - `dist/` is in git. Build it, raise the version, and commit both with the change in `src/`.
 - Ask for as little as possible in `wants`, and say honestly in `learns` what the service gets to know.

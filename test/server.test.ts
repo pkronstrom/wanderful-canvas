@@ -116,23 +116,15 @@ test("a save from a plugin is refused for files that it only reads, and for too 
   expect(await save("mine", { text: "two", stamp: mine, plugin: "viewer" })).toEqual([200, undefined]);
 });
 
-test("a plugin is allowed only what the page showed, whoever asks", async () => {
+test("a plugin is switched on in one step", async () => {
   const folder = `${base}/asker`;
   mkdirSync(`${folder}/dist`, { recursive: true });
   writeFileSync(`${folder}/dist/view.js`, "1");
-  const find = { why: "Find", learns: "the words", web: "https://find.example/{q}" };
-  writeFileSync(`${folder}/plugin.json`, JSON.stringify({ api: 2, id: "asker", name: "Asker", version: "1", description: "Asks", attaches: [{ to: "file.view", run: "dist/view.js", for: [".asker"], agents: "Ask well." }], wants: { find, more: find } }));
-  const { stamp } = (await (await call("plugins/add", { folder })).json()) as { stamp: string };
-  const now = async () => ((await (await call("plugins")).json()) as { id: string; enabled: boolean; wants: { on: boolean }[]; agents: { on: boolean } }[]).filter(({ id }) => id === "asker").map(({ enabled, wants, agents }) => [enabled, ...wants.map(({ on }) => on), agents.on])[0];
-  for (const [path, body] of [["set", { want: { name: "find", on: true } }], ["set", { want: { name: "find", on: true }, stamp: "old" }], ["set", { agents: true }], ["allow", { yes: ["find"] }], ["allow", { stamp: "old", yes: ["find"] }], ["install", { answer: { stamp, yes: ["find"] } }]] as const)
-    expect([path, (await call(`plugins/asker/${path}`, body)).status]).toEqual([path, 400]);
-  expect(await now()).toEqual([false, false, false, false]);
-  expect((await call("plugins/asker/set", { want: { name: "more", on: true }, stamp })).status).toBe(200);
-  expect((await call("plugins/asker/allow", { stamp, yes: ["find"], agents: true })).status).toBe(200);
-  expect(await now()).toEqual([true, true, true, true]);
-  // To forbid needs nothing.
-  expect((await call("plugins/asker/set", { want: { name: "find", on: false } })).status).toBe(200);
-  expect(await now()).toEqual([true, false, true, true]);
+  writeFileSync(`${folder}/plugin.json`, JSON.stringify({ api: 2, id: "asker", name: "Asker", version: "1", description: "Asks", attaches: [{ to: "file.view", run: "dist/view.js", for: [".asker"] }], wants: { find: { why: "Find", learns: "the words", web: "https://find.example/{q}" } } }));
+  expect(((await (await call("plugins/add", { folder })).json()) as { enabled: boolean }).enabled).toBe(false);
+  const all = (await (await call("plugins/asker/set", { enabled: true })).json()) as { id: string; enabled: boolean }[];
+  expect(all.find(({ id }) => id === "asker")!.enabled).toBe(true);
+  expect((await call("plugins/asker/allow", {})).status).toBe(404);
 });
 
 test("open a folder, pick a model, ask, and follow the answer", async () => {

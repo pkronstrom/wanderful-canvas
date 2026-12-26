@@ -7,18 +7,12 @@ bun install && bun build.ts
 wanderful plugin add .      # or Settings, Plugins, in the app
 ```
 
-It works without network: pins by click or coordinates, order, and estimates in straight lines. In Settings, Plugins you
-can allow one by one: search (Nominatim), map pictures (OpenStreetMap) and directions. Directions need the address of an
-OSRM service of yours, such as `http://127.0.0.1:5000/route/v1/{mode}/{from};{to}?overview=full&geometries=geojson`. An
-OSRM service often knows only one way to travel.
+It works without network: pins by click or coordinates, order, and estimates in straight lines. With it, places are searched with Nominatim,
+streets come from OpenStreetMap, and directions from the public service of FOSSGIS, for car, bike and foot. That one is for light use, and
+takes at most one request a second. The map asks no faster than that, and names OpenStreetMap wherever it draws these directions. These
+services learn what you search for, which area you look at, and where your stops are.
 
-There is also the public service of FOSSGIS, for car, bike and foot. It is for light use, and takes at most one request a second. The map asks
-no faster than that, and names OpenStreetMap wherever it draws these directions. The service learns where your stops are. Its address is
-`https://routing.openstreetmap.de/routed-{vehicle}/route/v1/driving/{from};{to}?overview=full&geometries=geojson`.
-Services do not agree on the word for a car: `{mode}` gives `foot`, `bike` or `driving`, and `{vehicle}` gives `foot`, `bike` or `car`.
-
-Agents can put a map on the canvas and change it, as the GeoJSON file that it is. `agents` in `plugin.json` tells them the form, once you agreed
-to that in Settings.
+Agents can put a map on the canvas and change it, as the GeoJSON file that it is. `agents` in `plugin.json` tells them the form.
 
 ## GPX files
 

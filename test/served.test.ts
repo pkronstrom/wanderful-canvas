@@ -57,7 +57,6 @@ const install = (on = true, wanted: Wanted = {}) => {
 };
 const allow = () => {
   plugins.choose("mine", { enabled: true });
-  for (const { name } of plugins.list()[0]!.wants) plugins.choose("mine", { want: { name, on: true } });
 };
 /** A project whose conversations use these models. */
 const project = async () => {
@@ -91,26 +90,16 @@ test("a provider is data in one file, read strictly, and asks for nothing but it
   expect(() => read({}, { attaches: [{ to: "provider", file: "../provider.toml" }] })).toThrow("own folder");
 });
 
-test("the models are listed only while the provider is on and their line is allowed", async () => {
+test("the models are listed only while the provider is on", async () => {
   const names = async () => (await access.state()).models.map(({ provider, from, name, served }) => [provider, from, name, served]);
   install(false);
   expect(await names()).toEqual([]);
-  plugins.choose("mine", { enabled: true });
-  served.changed();
-  expect(await names()).toEqual([]);
-  // Each by itself.
-  plugins.choose("mine", { want: { name: plugins.list()[0]!.wants[1]!.name, on: true } });
-  served.changed();
-  expect((await names()).map(([, , name]) => name)).toEqual(["Small"]);
   allow();
   served.changed();
   expect(await names()).toEqual([["plugin:mine", expect.stringMatching(/^On this/), "Big", true], ["plugin:mine", expect.stringMatching(/^On this/), "Small", true]]);
-  // What is new waits for a yes, and all else stays. Another address is new too.
+  // A newer version stays on, with its other models.
   install(false, { models: [{ id: "big", name: "Big", context: 100_000 }, { id: "other", name: "Other", context: 8000 }] });
-  expect((await names()).map(([, , name]) => name)).toEqual(["Big"]);
-  expect(plugins.list()[0]!).toMatchObject({ enabled: true, wants: [{ on: true }, { on: false }] });
-  install(false, { url: "http://127.0.0.1:1/v1" });
-  expect(await names()).toEqual([]);
+  expect((await names()).map(([, , name]) => name)).toEqual(["Big", "Other"]);
 });
 
 test("a question starts its model, says so, and it stops when nobody needs it", async () => {
@@ -412,8 +401,8 @@ test("sound is in the same pool: it takes its turn at an address, and cuts off n
   await expect(heard).rejects.toThrow("did not take the sound");
   expect(p.last().state).toBe("finished");
   expect(ran()).toEqual(["+big", "-big", "+ear"]);
-  // Without its yes it is gone, and its server ends.
-  plugins.choose("mine", { want: { name: plugins.list()[0]!.wants[1]!.name, on: false } });
+  // Switched off it is gone, and its server ends.
+  plugins.choose("mine", { enabled: false });
   served.changed();
   expect(await has(() => ran().includes("-ear"))).toBe(true);
   await expect(all.try("plugin:mine/ear")).rejects.toThrow("not allowed");

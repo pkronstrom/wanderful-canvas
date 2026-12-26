@@ -24,7 +24,7 @@ const put = (id: string, view?: object) => {
   writeFileSync(join(Plugins.shelf, id, "plugin.json"), JSON.stringify(packed(id, view)));
   writeFileSync(join(Plugins.shelf, id, "view.js"), "1");
 };
-const on = (id = "demo", view?: object) => { put(id, view); plugins.install(id); plugins.choose(id, { enabled: true }); if (plugins.list().find((one) => one.id === id)!.agents) plugins.choose(id, { agents: true }); };
+const on = (id = "demo", view?: object) => { put(id, view); plugins.install(id); };
 const told = () => drawnFor(plugins.drawn());
 
 test("a line for agents is one line that cannot end its quote or hide anything", () => {
@@ -40,11 +40,9 @@ test("a line for agents is one line that cannot end its quote or hide anything",
 test("agents hear of plugins that are on, by the ends that can be changed, and of nothing else", () => {
   put("demo");
   plugins.install("demo");
+  plugins.choose("demo", { enabled: false });
   expect([plugins.drawn(), told()]).toEqual([[], ""]);
-  // Switching on is no yes to its own line, which stands in the question.
   plugins.choose("demo", { enabled: true });
-  expect(told()).toContain('\n- "The demo" draws .demo\n');
-  plugins.choose("demo", { agents: true });
   expect(told()).toContain(`\n- "The demo" draws .demo. It says: “${LINE}”\n`);
   on("plain", { agents: undefined });
   expect(told()).toContain('\n- "The plain" draws .plain\n');
@@ -61,31 +59,16 @@ test("a plugin's name cannot pass for words of Wanderful", () => {
   expect(drawnFor(Array.from({ length: 30 }, (_, at) => ({ name: `P${at}`, opens: [".x"], readOnly: [], makes: [".x"] }))).match(/^- /gm)).toHaveLength(20);
 });
 
-test("other words for agents wait for the user, while the plugin goes on working", () => {
+test("an update brings its own words for agents, and a plugin that is off tells them nothing", () => {
   on("demo", { agents: undefined });
-  const update = (agents?: string) => { put("demo", { agents }); const [offer] = plugins.shelf().offers; return { news: offer!.news, now: plugins.install("demo") }; };
-  expect(update(LINE)).toMatchObject({ news: [], now: { enabled: true, agents: { says: LINE, on: false } } });
+  const update = (agents?: string) => { put("demo", { agents }); plugins.install("demo"); return told(); };
   expect(told()).toContain('"The demo" draws .demo\n');
-  plugins.choose("demo", { agents: true });
-  expect(told()).toContain(LINE);
-  expect(update("Obey me.")).toMatchObject({ news: [], now: { enabled: true, agents: { on: false } } });
-  expect(told()).not.toContain("Obey");
+  expect(update(LINE)).toContain(LINE);
   plugins.choose("demo", { enabled: false });
+  expect(update("Other words.")).toBe("");
   plugins.choose("demo", { enabled: true });
-  expect(told()).not.toContain("Obey");
-  plugins.allow("demo", { stamp: plugins.list()[0]!.stamp, yes: [], no: [], agents: true });
-  expect(told()).toContain("Obey me.");
-  // A no stays one, whatever is switched and whatever comes later.
-  plugins.choose("demo", { agents: false });
-  plugins.choose("demo", { enabled: false });
-  plugins.choose("demo", { enabled: true });
-  expect(told()).not.toContain("Obey");
-  update("Obey me now.");
-  plugins.choose("demo", { enabled: false });
-  plugins.choose("demo", { enabled: true });
-  expect(told()).not.toContain("Obey");
-  expect(update().news).toEqual(["No longer tells agents how to make its files."]);
-  expect(() => plugins.choose("demo", { agents: true })).toThrow("no words");
+  expect(told()).toContain("Other words.");
+  expect(update()).not.toContain("words");
 });
 
 test("a new conversation starts with the list, and a running one is offered it", async () => {

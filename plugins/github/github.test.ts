@@ -77,7 +77,7 @@ test("a private one is read with gh, only when the web does not have it", async 
 
 test("it says why nothing was read, and leaves alone what is not its own", async () => {
   const web = ["item", "parts"];
-  await expect(link(`${at}/issues/7`, {}, web)).rejects.toThrow("If it is private, allow gh");
+  await expect(link(`${at}/issues/7`, {}, web)).rejects.toThrow("If it is private, install GitHub's program gh");
   await expect(link(`${at}/discussions/7`, {})).rejects.toThrow("Private discussions cannot be read");
   await expect(link(`${at}/issues/7`, { issues: new Error("api.github.com did not answer that (403).") }, web)).rejects.toThrow("some questions an hour");
   await expect(link(`${at}/issues/7`, {})).rejects.toThrow("gh could not read it either");

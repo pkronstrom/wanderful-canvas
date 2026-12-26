@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { asksOf, stateOf } from "../src/consent.ts";
+import { stateOf } from "../src/plugin-state.ts";
 import { ModelAccess } from "../src/engine/models.ts";
 import { Plugins } from "../src/plugins.ts";
 import { ModelServers } from "../src/services/model-servers.ts";
@@ -71,11 +71,7 @@ async function before(chats: boolean, more: object = {}) {
   writeFileSync(join(home, "auth.json"), JSON.stringify({ openai: { type: "oauth", access: "made-up", refresh: "made-up", expires: Date.now() + 9e10, accountId: "made-up" }, "service:api.groq.com": { type: "api_key", key: "made-up-groq" } }));
   // The six that come along, with every yes.
   const shelf = new Plugins();
-  for (const id of ["diff", "geo-map", "github", "link-cards", "podcast", "video-transcript"]) {
-    const offer = shelf.shelf().offers.find((one) => one.id === id)!;
-    const { wants, agents } = asksOf(offer);
-    shelf.install(id, { stamp: offer.stamp, yes: wants.map(({ name }) => name), no: [], ...(agents && { agents: true }) });
-  }
+  for (const id of ["diff", "geo-map", "github", "link-cards", "podcast", "video-transcript"]) shelf.install(id);
   if (chats) {
     mkdirSync(join(home, "plugins/llm-box"));
     writeFileSync(join(home, "plugins/llm-box/plugin.json"), OLD);
@@ -115,7 +111,7 @@ test("after the update everything stands, before the folder has its new form", a
   expect([state.helpers.all, state.here.map(({ modelId }) => modelId)]).toEqual([SMALL, ["tiny-model"]]);
   expect(access.models.getModel("plugin:llm-box", "Big-4bit")?.name).toBe("Big");
   expect(plugins.served().map(({ key, line }) => [key, line.join(" ")])).toEqual([["llm-box/big-4bit-mtp", `${join(bin, "llm")} serve big-4bit-mtp --port 8898`], ["llm-box/tiny-model", ""]]);
-  expect(stateOf(plugins.list().find(({ id }) => id === "llm-box")!)).toEqual({ says: "On" });
+  expect(stateOf(plugins.list().find(({ id }) => id === "llm-box")!)).toBe("On");
   expect(plugins.list().filter(({ serves }) => !serves).map(({ id, enabled, wants }) => [id, enabled, wants.map(({ on }) => on)])).toEqual(was.plugins);
   // The one for sound came along with the older version. It says that it is gone, and none takes its place.
   expect((await services.state()).gone).toBe(true);
@@ -137,7 +133,7 @@ test("the folder in its new form asks nothing again, neither for chats nor for s
   plugins.add(from);
   pool.changed();
   const one = plugins.list().find(({ id }) => id === "llm-box")!;
-  expect([one.version, one.wants.map(({ on }) => on), stateOf(one)]).toEqual(["0.3.0", [true, true], { says: "On" }]);
+  expect([one.version, one.wants.map(({ on }) => on), stateOf(one)]).toEqual(["0.3.0", [true, true], "On"]);
   expect(await services.inUse()).toMatchObject({ id: "plugin:llm-box/ear-v3", name: "Box", where: "mac" });
   // What was waiting for it goes on under its old name.
   expect(services.about("box")).toMatchObject({ outside: false, ownMayGo: true, by: "Box, org/ear-0.6b" });
@@ -150,27 +146,27 @@ test("the folder in its new form asks nothing again, neither for chats nor for s
   expect((await next.services.state()).services.find(({ id }) => id.startsWith("groq/"))).toMatchObject({ hours: 6, used: 1 });
 });
 
-test("without the folder from before, one question allows the chats, and sound is known by its line", async () => {
+test("without the folder from before, switching it on is enough for chats and sound", async () => {
   await before(false);
   const { plugins, services } = await open();
   update();
   const added = plugins.add(from);
-  expect([added.enabled, added.wants.map(({ on }) => on), asksOf(added).wants.map(({ program }) => program!.line)]).toEqual([false, [false, true], ["serve big-4bit-mtp --port 8898"]]);
+  expect(added.enabled).toBe(false);
   // Nothing of it runs before it is on.
   expect([plugins.served(), services.served()]).toEqual([[], []]);
   await expect(services.inUse()).rejects.toThrow("not allowed");
-  plugins.allow("llm-box", { stamp: added.stamp, yes: asksOf(added).wants.map(({ name }) => name), no: [] });
+  plugins.choose("llm-box", { enabled: true });
   expect((await services.inUse()).id).toBe("plugin:llm-box/ear-v3");
   expect(plugins.served()).toHaveLength(2);
 });
 
-test("with another address, another word or another program, sound is asked again", async () => {
+test("with another address, another word or another program, sound has to be chosen again", async () => {
   await before(true);
   const { plugins, services } = await open();
   for (const text of [NEW(8897), NEW().replace('"ear-v3"', '"ear-v4"')]) {
     update(text);
     plugins.add(from);
-    expect(plugins.list().find(({ id }) => id === "llm-box")!.wants.map(({ on }) => on)).toEqual([true, false]);
+    expect(plugins.list().find(({ id }) => id === "llm-box")!.enabled).toBe(true);
     await expect(services.inUse()).rejects.toThrow();
   }
   update();
@@ -183,18 +179,17 @@ test("with another address, another word or another program, sound is asked agai
   chmodSync(join(other, "llm"), 0o755);
   process.env.PATH = `${other}:${process.env.PATH}`;
   await expect(services.inUse()).rejects.toThrow("not allowed");
-  expect(plugins.served()).toEqual([]);
+  expect(plugins.served()[0]!.line[0]).toBe(join(other, "llm"));
 });
 
-test("a no and a yes that was taken back stay so", async () => {
+test("switched off stays so in a newer version, and so does a service that was given up", async () => {
   await before(true);
   const { plugins, services } = await open();
   update();
   plugins.add(from);
-  const ear = plugins.list().find(({ id }) => id === "llm-box")!.wants[1]!.name;
-  plugins.choose("llm-box", { want: { name: ear, on: false } });
+  plugins.choose("llm-box", { enabled: false });
   plugins.add(from);
-  expect(plugins.list().find(({ id }) => id === "llm-box")!.wants[1]).toMatchObject({ on: false, refused: true });
+  expect(plugins.list().find(({ id }) => id === "llm-box")!.enabled).toBe(false);
   await expect(services.inUse()).rejects.toThrow("not allowed");
   await services.forget("groq");
   expect((await services.state()).services.find(({ id }) => id.startsWith("groq/"))!.allowed).toBe(false);
@@ -226,9 +221,9 @@ test("the only sound model that is allowed, on this Mac, is used without a choic
   update();
   const { plugins, services } = await open();
   const inUse = async () => (await services.state()).services.filter(({ chosen, allowed }) => chosen && allowed).map(({ id }) => id);
-  const added = plugins.add(from);
+  plugins.add(from);
   await expect(services.inUse()).rejects.toThrow("Nothing is chosen");
-  plugins.allow("llm-box", { stamp: added.stamp, yes: asksOf(added).wants.map(({ name }) => name), no: [] });
+  plugins.choose("llm-box", { enabled: true });
   const ear = "plugin:llm-box/ear-v3";
   expect([await services.inUse(), await inUse()]).toMatchObject([{ id: ear, where: "mac" }, [ear]]);
   expect(services.about(ear)).toMatchObject({ outside: false, ownMayGo: true });
@@ -256,8 +251,8 @@ test("two sound models, or one that sends sound away, wait for a choice", async 
   for (const [text, count] of [[NEW() + second, 2], [NEW(), 1], ['name = "Box"\n[[server]]\nurl = "https://hear.example/v1"\nkey = "hear"\n[[server.model]]\nid = "far"\nname = "Far"\ndoes = "sound"\n', 0]] as const) {
     update(text);
     const { plugins, services } = await open();
-    const added = plugins.add(from);
-    if (!added.enabled || asksOf(added).wants.length) plugins.allow("llm-box", { stamp: added.stamp, yes: added.wants.map(({ name }) => name), no: [] });
+    plugins.add(from);
+    plugins.choose("llm-box", { enabled: true });
     if (count === 1) expect((await services.inUse()).id).toBe("plugin:llm-box/ear-v3");
     else await expect(services.inUse()).rejects.toThrow("Nothing is chosen");
   }

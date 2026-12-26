@@ -8,7 +8,7 @@ the last good drawing stays until it is mended.
 
 - Drag or scroll to move. Pinch, or scroll with Ctrl or Cmd, to zoom. With keys: arrows, `+`, `-`, and `0` for all of it.
 - Click boxes and words in the drawing to ask an agent only about them. Some kinds, such as gantt charts, have nothing to click.
-- Agents can put a diagram on the canvas themselves. `agents` in `plugin.json` tells them how, once you agreed to that in Settings.
+- Agents can put a diagram on the canvas themselves. `agents` in `plugin.json` tells them how.
 - What an agent proposes is drawn first. It is in the file when you press Apply, and Undo takes it back until you change something else.
 
 It asks for nothing: no web and no programs. Links, pictures and scripts in a file are left out, and so are icons and formulas. The

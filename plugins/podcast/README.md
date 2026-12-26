@@ -10,7 +10,7 @@ What is said in the episode is not here at first. “Transcribe” in the box wr
 say yes to an agent that asks for it. Pocket Casts makes transcripts and chapters for some
 episodes, but only for those who pay for it, so the plugin leaves them alone.
 
-What it needs, each allowed by itself:
+What it uses:
 
 - Pocket Casts: two addresses of its web service, for the episode behind a link, and for its date and length.
 - Show notes of an episode in Pocket Casts: Apple's search, which gets the names of the episode and the show. Sometimes Apple has only the first

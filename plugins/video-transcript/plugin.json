@@ -2,7 +2,7 @@
   "api": 2,
   "id": "video-transcript",
   "name": "Video transcripts",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "description": "Puts what is said in a video from YouTube, Yle Areena, TED, Vimeo or Dailymotion in its box, as text that agents can read.",
   "attaches": [
     { "to": "link.read", "run": "dist/read.js", "for": ["youtube.com", "youtu.be", "areena.yle.fi", "arenan.yle.fi", "ted.com", "vimeo.com", "dailymotion.com", "dai.ly"] }

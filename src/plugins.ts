@@ -1,12 +1,11 @@
-import { createHash } from "node:crypto";
 import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { UserError } from "./errors.ts";
 import { type CheckedCard, readCard } from "./cards.ts";
-import { asksOf, hostOf, previewsBy, quoted, usedOf } from "./consent.ts";
+import { hostOf, previewsBy, usedOf } from "./plugin-state.ts";
 import { imageType } from "./items.ts";
 import type { Drawn } from "./drawn.ts";
-import { changesOf, type Checked, checkAddress, detailsOf, doesOf, filesOf, givesOf, type Place as At, PLUGIN_ID as ID, readManifest, readsAny, seam, startName, typesOf } from "./manifest.ts";
+import { changesOf, type Checked, checkAddress, doesOf, filesOf, PLUGIN_ID as ID, readManifest, readsAny, seam, startName, typesOf } from "./manifest.ts";
 import type { Answer, Want, WebAnswer } from "./plugin-api.ts";
 import { fillWords, findProgram, runForSound, runProgram } from "./programs.ts";
 import type { LinkFound, PageOf, Reader } from "./readable.ts";
@@ -15,13 +14,16 @@ import { soundFromWeb } from "./services/fetch.ts";
 import type { Place, Source } from "./services/jobs.ts";
 import type { Served } from "./services/model-servers.ts";
 import { lineFor, listenersOf, wordOf } from "./services/provider.ts";
-import { type FolderSound, wasAllowed } from "./services/services.ts";
-import { type PluginAnswer, type PluginInfo, type PluginOffer, type PluginShelf, type PluginWant, type SoundOffer, viewOf } from "./shared.ts";
+import type { FolderSound } from "./services/services.ts";
+import { type PluginInfo, type PluginOffer, type PluginShelf, type PluginWant, type SoundOffer, viewOf } from "./shared.ts";
 import { videoOf } from "./video.ts";
 import { appDir, privateDir } from "./store/paths.ts";
 
-/** What the user chose. `types`: only those that were switched, because all others are on. Kept outside the plugin, which can be replaced. `at`: the program that was allowed. `agents`: pages of links from agents load by themselves, which the user chose apart from `on`. `from`: the folder it came from, unless that is the one that comes with Wanderful. `agents`: the line for agents that the user agreed to, word for word, or "" after a no. `on`: missing until the user decided. */
-type Choice = { agents?: string; enabled: boolean; from?: string; wants: Record<string, { on?: boolean; address?: string; key?: string; at?: string; agents?: boolean }>; types?: Record<string, boolean> };
+/**
+ * What the user chose. On is the yes to all that the manifest asks for. `types`: only those that were switched, because all others are on.
+ * Kept outside the plugin, which can be replaced. `agents`: pages of links from agents load by themselves, which the user chooses by itself. `from`: its folder, unless that is the shelf.
+ */
+type Choice = { enabled: boolean; from?: string; wants: Record<string, { address?: string; key?: string; agents?: boolean }>; types?: Record<string, boolean> };
 
 const MAX_CODE = 3_000_000;
 const MAX_ANSWER = 3_000_000;
@@ -70,15 +72,7 @@ const whyOf = (error: unknown) => {
   throw error;
 };
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-/**
- * What it is for decides where it attaches. The names of its files say nothing to the user. What it only reads counts too: to change
- * files is more than to read them, and larger files are more than it was given before.
- */
 const onlyReads = (manifest: Checked) => seam(manifest, "file.view")?.readOnly ?? [];
-const agentsOf = (manifest: Checked) => seam(manifest, "file.view")?.agents;
-/** Each line that starts a model is allowed by itself, so a provider with other models is still the same. */
-const forOf = (one: At) => (one.to === "provider" ? [] : one.for);
-const placesOf = ({ attaches }: Checked) => attaches.map((one) => ({ to: one.to, for: forOf(one).toSorted(), readOnly: "readOnly" in one ? one.readOnly!.toSorted() : [] })).sort((a, b) => (a.to < b.to ? -1 : 1));
 const isTypeOn = (choice: Choice | undefined, id: string) => choice?.types?.[id] !== false;
 /** Whether something is asked for by a type of link that is on. What no type names belongs to the whole plugin. */
 const isUsed = (manifest: Checked, choice: Choice | undefined, name: string) => {
@@ -92,27 +86,10 @@ const pageAt = (address: string): URL | undefined => {
 };
 const siteIs = (host: string, sites: string[]) => sites.some((site) => host === site || host.endsWith(`.${site}`));
 
-/** What is different in a newer version, besides what the user has to allow. */
-function newsOf(before: Checked, next: Checked): string[] {
-  const changes = onlyReads(before).filter((one) => seam(next, "file.view")?.for.includes(one) && !onlyReads(next).includes(one));
-  return [
-    ...(same(placesOf(before), placesOf(next)) ? [] : doesOf(next).filter((one) => !doesOf(before).includes(one)).map((one) => `New: ${one}.`)),
-    ...givesOf(next).filter((one) => !givesOf(before).includes(one)).map((one) => `New: ${one}.`),
-    ...(changes.length ? [`New: Can change files that end in ${changes.join(", ")}. Until now it only read them.`] : []),
-    ...(agentsOf(before) && !agentsOf(next) ? ["No longer tells agents how to make its files."] : []),
-    ...typesOf(next).filter(({ id }) => typesOf(before).length && !typesOf(before).some((one) => one.id === id)).map(({ name, shows }) => `New type of link: ${quoted(name)}, ${quoted(shows)}.`),
-    ...Object.entries(before.wants).flatMap(([name, want]) => (next.wants[name] || seam(next, "provider") ? [] : [`No longer asks for: ${quoted(want.why)}.`])),
-  ];
-}
-/** Everything that the user sees of what a plugin asks for, with the places of its programs and the addresses that are used. */
-const stampOf = (manifest: Checked, wants: PluginWant[]) =>
-  createHash("sha256").update(JSON.stringify([manifest, wants.map(({ name, address, program }) => [name, address, program?.found])])).digest("hex");
-const CHANGED = "This plugin has changed since you looked, so nothing was allowed. Look at it again.";
-
 export type Load = (url: string, stop: AbortSignal) => Promise<Response>;
 const load: Load = (url, signal) => fetch(url, { signal, redirect: "error", headers: { "user-agent": "Wanderful", accept: "application/json, image/*" } });
 
-/** Plugins that the user installed. They are copied, start switched off, and reach only what was allowed, through `ask`. */
+/** Plugins that the user installed. They are copied, and reach only what their manifest names, through `ask`, while they are on. */
 export class Plugins {
   static load = load;
   /** The folder that plugins can be installed from. Tests put their own here. */
@@ -146,42 +123,34 @@ export class Plugins {
     return manifest;
   }
 
-  /** What the user chose for this one. Its lines were once allowed all at once, under one name. */
-  private choiceOf(manifest: Checked, choice = this.choices()[manifest.id]): Choice | undefined {
-    const was = seam(manifest, "provider")?.was;
-    const mine = was && choice?.wants[was];
-    return mine ? { ...choice!, wants: Object.fromEntries(Object.keys(manifest.wants).map((name) => [name, choice!.wants[name] ?? { ...mine }])) } : choice;
-  }
   private info(id: string, choice: Choice | undefined): PluginInfo {
     const manifest = this.manifest(id);
-    return this.describe(manifest, this.choiceOf(manifest, choice), readPart(join(this.dir, id), "README.md"));
+    return this.describe(manifest, choice, readPart(join(this.dir, id), "README.md"));
   }
   /** Also of one that is not installed, with the choices that it would get. */
   private describe(manifest: Checked, choice: Choice | undefined, readme = ""): PluginInfo {
     const { id, name, version, description } = manifest;
     const view = seam(manifest, "file.view");
-    const wants = this.wants(manifest, choice);
     return {
-      ...(view?.agents && { agents: { says: view.agents, on: choice?.agents === view.agents, ...(choice?.agents === "" && { refused: true as const }) } }),
-      id, stamp: stampOf(manifest, wants), name, version, description, enabled: choice?.enabled === true, opens: view?.for ?? [], readOnly: onlyReads(manifest), create: view?.new, serves: !!seam(manifest, "provider"), does: doesOf(manifest), details: detailsOf(manifest),
+      id, name, version, description, enabled: choice?.enabled === true, opens: view?.for ?? [], readOnly: onlyReads(manifest), create: view?.new, serves: !!seam(manifest, "provider"), does: doesOf(manifest),
       readme: readme.slice(0, 20_000),
       types: typesOf(manifest).map((one) => ({ ...one, on: isTypeOn(choice, one.id) })),
-      wants,
+      wants: this.wants(manifest, choice),
     };
   }
   private wants(manifest: Checked, choice: Choice | undefined): PluginWant[] {
     const { wants } = manifest;
     return Object.entries(wants).map(([name, want]) => {
       const mine = choice?.wants[name];
-      const about = { name, why: want.why, learns: want.learns, needsKey: false, hasKey: false, ...(mine?.on === false && { refused: true as const }), ...(want.gives === "sound" && { sound: true as const }) };
+      const about = { name, why: want.why, needsKey: false, hasKey: false, ...(want.gives === "sound" && { sound: true as const }) };
       if ("program" in want) {
         const found = findProgram(want.program);
-        return { ...about, on: !!found && mine?.on === true && mine.at === found, program: { name: want.program, line: want.words.join(" "), found } };
+        return { ...about, on: !!found, program: { name: want.program, found } };
       }
-      if (want.gives === "page-data") return { ...about, on: mine?.on === true, page: { ...(!readsAny(manifest) && { sites: seam(manifest, "link.read")!.for }), agents: mine?.on === true && mine.agents === true } };
-      if (want.web === "any") return { ...about, on: mine?.on === true };
+      if (want.gives === "page-data") return { ...about, on: true, page: { ...(!readsAny(manifest) && { sites: seam(manifest, "link.read")!.for }), agents: mine?.agents === true } };
+      if (want.web === "any") return { ...about, on: true };
       const at = mine?.address ?? (want.web === true ? undefined : want.web);
-      return { ...about, address: at, needsKey: !!at?.includes("{key}"), hasKey: !!mine?.key, on: mine?.on === true };
+      return { ...about, address: at, ...((want.web === true || mine?.address) && { yours: true as const }), needsKey: !!at?.includes("{key}"), hasKey: !!mine?.key, on: !!at };
     });
   }
   /** Those that work, in the order in which they are asked. */
@@ -205,15 +174,14 @@ export class Plugins {
         const view = seam(manifest, "file.view");
         const makes = view ? changesOf(view) : [];
         if (!view || !makes.length) return [];
-        // Word for word what the user saw. After an update with other words, nothing of them is told before the user agrees.
-        return [{ name: manifest.name, opens: view.for, readOnly: view.readOnly ?? [], makes, ...(view.agents && choices[id]!.agents === view.agents && { says: view.agents }) }];
+        return [{ name: manifest.name, opens: view.for, readOnly: view.readOnly ?? [], makes, ...(view.agents && { says: view.agents }) }];
       } catch (error) {
         return whyOf(error), [];
       }
     });
   }
 
-  /** The models for chats and summaries of folders that are on, and whose line the user allowed. Asked again before each start, because that can be taken back. */
+  /** The models for chats and summaries of folders that are on, and whose program is there. Asked again before each start, because they can be switched off. */
   served(): Served[] {
     return this.list().filter(({ enabled, serves }) => enabled && serves).flatMap(({ id: plugin, wants }) => seam(this.manifest(plugin), "provider")!.provider.servers.flatMap((server) => {
       const all = server.models.filter(({ does }) => does !== "sound").map((model): Served => {
@@ -224,7 +192,7 @@ export class Plugins {
       return may.length ? [...may, ...all.filter(({ small }) => small)] : [];
     }));
   }
-  /** Their models that turn sound into text, also those that may not be used yet. */
+  /** Their models that turn sound into text, also those that cannot be used yet. */
   sounds(): FolderSound[] {
     return this.list().filter(({ serves }) => serves).flatMap(({ id: plugin, name, enabled, wants }) => {
       const { provider } = seam(this.manifest(plugin), "provider")!;
@@ -254,9 +222,7 @@ export class Plugins {
         if (next.manifest.id !== id) throw new UserError("Its folder has another name than its id.");
         const now = here.get(id);
         if (now && same(now.files, next.files)) return [];
-        const { before, choice, stranger } = this.carried(next.manifest);
-        const news = stranger ? ["This one is from another folder than the one that you have, so it starts with nothing.", ...doesOf(next.manifest).map((one) => `${one}.`)] : before ? newsOf(before, next.manifest) : [];
-        return [{ ...this.describe(next.manifest, choice, next.files["README.md"]), installed: here.has(id), news }];
+        return [{ ...this.describe(next.manifest, this.carried(next.manifest), next.files["README.md"]), installed: here.has(id) }];
       } catch (error) {
         broken.push({ id, why: whyOf(error), installed: false });
         return [];
@@ -264,53 +230,40 @@ export class Plugins {
     });
     return { folder: Plugins.shelf, offers, broken };
   }
-  /** Installs one from the shelf, or puts it in the place of an older one. */
-  install(id: string, answer?: PluginAnswer): PluginInfo {
+  /** Installs one from the shelf and switches it on, or puts it in the place of an older one, which stays on or off. */
+  install(id: string): PluginInfo {
     if (!idsIn(Plugins.shelf).includes(id)) throw new UserError("This plugin is not in the folder any more.");
-    return this.add(join(Plugins.shelf, id), id, answer);
+    return this.add(join(Plugins.shelf, id), id);
   }
-  /**
-   * What stays of the user's choices when this plugin comes in the place of the one that is there: what was allowed, as long as it asks
-   * for the same, and every no. `from`: its folder, unless that is the shelf. `stranger`: the one that is there came from elsewhere.
-   */
-  private carried(manifest: Checked, from?: string): { before?: Checked; choice: Choice; wasOn: boolean; stranger: boolean } {
+  /** What stays of the user's choices when this plugin comes in the place of the one that is there. From another folder it is another plugin, whatever it calls itself. */
+  private carried(manifest: Checked, from?: string): Choice {
+    const old = this.choices()[manifest.id];
+    if (!old || old.from !== from) return { from, enabled: false, wants: {} };
     let before: Checked | undefined;
     try {
       before = this.manifest(manifest.id);
     } catch (error) {
       whyOf(error);
     }
-    const known = before && this.choiceOf(before);
-    const stranger = !!known && known.from !== from;
-    const old = stranger ? undefined : known;
-    const wants = Object.entries(old?.wants ?? {}).flatMap(([name, mine]) => (!manifest.wants[name] ? [] : same(before!.wants[name], manifest.wants[name]) ? [[name, mine] as const] : mine.on === false ? [[name, { on: false }] as const] : []));
-    // A line that was allowed when it came along with Wanderful is not asked again.
-    const given = (seam(manifest, "provider")?.provider.servers ?? []).flatMap((server) => server.models.flatMap((model) => {
-      const [name, start] = [startName(server, model), server.start && lineFor(server.start, model)];
-      const at = start && findProgram(start[0]!);
-      return at && manifest.wants[name] && !old?.wants[name] && wasAllowed({ ...server, start }, at) ? [[name, { on: true, at }] as const] : [];
-    }));
-    return { before, stranger, wasOn: known?.enabled === true, choice: {
+    return {
       from,
-      agents: old?.agents,
-      enabled: old?.enabled === true && same(placesOf(before!), placesOf(manifest)),
-      wants: Object.fromEntries([...wants, ...given]),
-      types: Object.fromEntries(Object.entries(old?.types ?? {}).filter(([type]) => typesOf(manifest).some(({ id }) => id === type))),
-    } };
+      enabled: old.enabled === true,
+      wants: Object.fromEntries(Object.entries(old.wants).filter(([name]) => manifest.wants[name]).map(([name, { address, key, agents }]) => {
+        const hostIn = (one?: Checked) => { const want = one?.wants[name]; return hostOf(address ?? (want && "web" in want && typeof want.web === "string" ? want.web : undefined)); };
+        // A key is for the provider it was given for.
+        return [name, { address, agents, key: hostIn(before) === hostIn(manifest) ? key : undefined }];
+      })),
+      types: Object.fromEntries(Object.entries(old.types ?? {}).filter(([type]) => typesOf(manifest).some(({ id }) => id === type))),
+    };
   }
 
-  /**
-   * Copies a plugin from a folder. A newer version keeps what was allowed, as long as it asks for the same and attaches to the same.
-   * From another folder it is another plugin, whatever it calls itself, and starts with nothing. `wanted`: it is from the shelf. With an `answer`, what the user agreed to
-   * is allowed at once. It is on then, unless an older one was there and off.
-   */
-  add(folder: string, wanted?: string, answer?: PluginAnswer): PluginInfo {
+  /** Copies a plugin from a folder. A newer version stays on or off. A new one from outside the shelf starts off. `wanted`: it is from the shelf. */
+  add(folder: string, wanted?: string): PluginInfo {
     const { manifest, files } = readPackage(folder);
     const { id } = manifest;
     if (wanted !== undefined && id !== wanted) throw new UserError("Its folder has another name than its id.");
-    const { before, choice, wasOn } = this.carried(manifest, wanted === undefined ? realpathSync(folder) : undefined);
-    // Before anything is written, so that a refused answer changes nothing.
-    const agreed = answer && { ...this.agreed(manifest, choice, answer), enabled: !before || wasOn };
+    const choice = this.carried(manifest, wanted === undefined ? realpathSync(folder) : undefined);
+    if (wanted !== undefined && !idsIn(this.dir).includes(id)) choice.enabled = true;
     const to = join(privateDir(this.dir), id);
     const fresh = join(this.dir, `.${id}.new`);
     rmSync(fresh, { recursive: true, force: true });
@@ -318,11 +271,11 @@ export class Plugins {
       mkdirSync(dirname(join(fresh, name)), { recursive: true, mode: 0o700 });
       writeFileSync(join(fresh, name), words, { mode: 0o600 });
     }
-    this.keep(id, choice);
-    // What is allowed goes first, so newer code never runs with what was allowed to the older. What is new comes last, for the same reason.
+    // Off while its files are replaced, so a plugin from elsewhere never runs with the yes that another one got.
+    this.keep(id, { ...choice, enabled: false });
     rmSync(to, { recursive: true, force: true });
     renameSync(fresh, to);
-    if (agreed) this.keep(id, agreed);
+    this.keep(id, choice);
     return this.info(id, this.choices()[id]);
   }
 
@@ -333,37 +286,10 @@ export class Plugins {
     this.keep(id, undefined);
   }
 
-  /** Switches it on with the user's answer to all that it asks for. */
-  allow(id: string, answer: PluginAnswer): void {
+  /** One choice. Switching on allows all that the manifest asks for. `key`: an empty one takes it away, none leaves it. */
+  choose(id: string, wanted: { enabled?: boolean; want?: { name: string; address?: string; key?: string; agents?: boolean }; type?: { id: string; on: boolean } }): void {
     const manifest = this.manifest(id);
-    this.keep(id, this.agreed(manifest, this.choiceOf(manifest) ?? { enabled: false, wants: {} }, answer));
-  }
-  /** The choices after an answer. Only what is asked right now, just as it was shown, can be answered. */
-  private agreed(manifest: Checked, choice: Choice, { stamp, yes, no, agents }: PluginAnswer): Choice {
-    const now = this.describe(manifest, choice);
-    const asks = asksOf(now);
-    const asked = (name: string) => asks.wants.find((want) => want.name === name);
-    if (stamp !== now.stamp || ![...yes, ...no].every(asked) || (agents !== undefined && !asks.agents)) throw new UserError(CHANGED);
-    const wants = { ...choice.wants };
-    // Links from agents are never a part of this answer: the user chooses that by itself.
-    for (const name of yes) wants[name] = { ...wants[name], on: true, at: asked(name)!.program?.found, agents: undefined };
-    for (const name of no) wants[name] = { ...wants[name], on: false, at: undefined, agents: undefined };
-    return { ...choice, enabled: true, wants, ...(agents !== undefined && { agents: agents ? now.agents!.says : "" }) };
-  }
-  /** Refuses to allow something that the page showed otherwise. */
-  checkSeen(id: string, stamp: string | undefined): void {
-    if (this.info(id, this.choices()[id]).stamp !== stamp) throw new UserError(CHANGED);
-  }
-
-  /** One choice by itself. Switching on allows nothing. `key`: an empty one takes it away, none leaves it. */
-  choose(id: string, wanted: { enabled?: boolean; agents?: boolean; want?: { name: string; on?: boolean; address?: string; key?: string; agents?: boolean }; type?: { id: string; on: boolean } }): void {
-    const manifest = this.manifest(id);
-    const choice = this.choiceOf(manifest) ?? { enabled: false, wants: {} };
-    const line = agentsOf(manifest);
-    if (wanted.agents !== undefined) {
-      if (!line) throw new UserError("This plugin has no words for agents.");
-      choice.agents = wanted.agents ? line : "";
-    }
+    const choice = this.choices()[id] ?? { enabled: false, wants: {} };
     if (wanted.enabled !== undefined) choice.enabled = wanted.enabled;
     if (wanted.type) {
       const { id: type, on } = wanted.type;
@@ -371,22 +297,14 @@ export class Plugins {
       choice.types = { ...choice.types, [type]: on };
     }
     if (wanted.want) {
-      const { name, on, address, key, agents } = wanted.want;
+      const { name, address, key, agents } = wanted.want;
       const known = Object.hasOwn(manifest.wants, name) ? manifest.wants[name]! : undefined;
       if (!known) throw new UserError("This plugin does not ask for that.");
       const mine = choice.wants[name] ?? {};
-      if ("program" in known) {
-        const at = findProgram(known.program);
-        if (on && !at) throw new UserError(`${known.program} is not installed on this computer.`);
-        if (on !== undefined) Object.assign(mine, { on, at: on ? at : undefined });
-      } else if (known.gives === "page-data") {
-        // Forbidding takes this along, so that a later yes to the plugin does not bring it back.
-        if (on !== undefined) Object.assign(mine, { on, agents: undefined });
-        if (agents && (!mine.on || !readsAny(manifest))) throw new UserError("Allow previews first.");
+      if (!("program" in known) && known.gives === "page-data") {
+        if (agents && !readsAny(manifest)) throw new UserError("This plugin makes no previews of other pages.");
         if (agents !== undefined) mine.agents = agents;
-      } else if (known.web === "any") {
-        if (on !== undefined) mine.on = on;
-      } else {
+      } else if (!("program" in known) && known.web !== "any") {
         const own = known.web === true ? undefined : known.web;
         if (address !== undefined) {
           const next = !address.trim() || address.trim() === own ? undefined : checkAddress(address.trim(), true);
@@ -395,8 +313,6 @@ export class Plugins {
           mine.address = next;
         }
         if (key !== undefined) mine.key = key.trim() || undefined;
-        if (on !== undefined) mine.on = on;
-        if (mine.on && !(mine.address ?? own)) throw new UserError("This needs the address of a service first.");
       }
       choice.wants[name] = mine;
     }
@@ -423,7 +339,7 @@ export class Plugins {
   }
 
   /**
-   * Who reads this link: the first plugin that is on and attaches to its site. One that asks for something, and may do nothing of it,
+   * Who reads this link: the first plugin that is on and attaches to its site. One that asks for something, and can do nothing of it,
    * is left out, so that the link is read as if it were not there. So is one whose types are all off.
    */
   reader(address: string): (Reader & { id: string }) | undefined {
@@ -481,7 +397,7 @@ export class Plugins {
     const url = URL.parse(offer.values.address ?? "");
     return url && /^https?:$/.test(url.protocol) ? { ...offer, host: url.hostname } : undefined;
   }
-  /** Whether the user allowed a plugin to get this sound. Gives how. */
+  /** Whether a plugin that is on can get this sound. Gives how. */
   sound({ plugin: id, want: name, address }: Extract<Source, { kind: "link" }>): { program?: { at: string; words: string[] } } {
     const one = this.list().find((one) => one.id === id);
     if (!one?.enabled) throw new UserError("The plugin that can get this sound is not on. See Settings, Plugins.");
@@ -491,7 +407,7 @@ export class Plugins {
     if (want?.gives !== "sound" || !url || url.port || url.username || url.password || !siteIs(url.hostname, seam(this.manifest(id), "link.read")?.for ?? [])) throw new UserError(`${one.name} cannot get this sound. Read the link again.`);
     const mine = one.wants.find((one) => one.name === name)!;
     if (mine.program && !mine.program.found) throw new UserError(`${mine.program.name} is not installed on this computer. ${one.name} needs it to get the sound.`);
-    if (!mine.on || !isUsed(this.manifest(id), this.choices()[id], name)) throw new UserError(`${one.name} may not get the sound yet. Allow “${want.why}” in Settings, Plugins.`);
+    if (!isUsed(this.manifest(id), this.choices()[id], name)) throw new UserError("This type of link is switched off. See Settings, Plugins.");
     return "program" in want ? { program: { at: mine.program!.found!, words: want.words } } : {};
   }
   /** Gets the sound into a folder, for the user who asked for its text. */
@@ -513,7 +429,7 @@ export class Plugins {
     const got = picture && (await this.ask(id, picture.want, picture.values ?? {}).catch((error) => void whyOf(error)));
     return got && "mime" in got ? { ...card, picture: new Uint8Array(Buffer.from(got.data, "base64")) } : card;
   }
-  /** What the script of a link reader asks for: a program that the user allowed, or an address as in `ask`. */
+  /** What the script of a link reader asks for: a program, or an address as in `ask`. */
   private async answer(id: string, name: string, values: Record<string, unknown>, address: string, over: AbortSignal, page?: PageOf): Promise<Answer> {
     const { wants } = this.manifest(id);
     const want = Object.hasOwn(wants, name) ? wants[name]! : undefined;
@@ -531,7 +447,7 @@ export class Plugins {
     try {
       await wait; // one after the other
       if (over.aborted) throw new UserError("Nobody waits for this any more.");
-      // Only now, because the user may have forbidden it while it waited.
+      // Only now, because the user may have switched it off while it waited.
       const mine = this.list().find((one) => one.id === id && one.enabled)?.wants.find((one) => one.name === name);
       if (!mine?.on || !mine.program?.found || !isUsed(this.manifest(id), this.choices()[id], name) || !same(this.manifest(id).wants[name], want)) throw new UserError("This plugin may not do that. See Settings, Plugins.");
       return await runProgram(mine.program.found, words, over);
@@ -543,21 +459,21 @@ export class Plugins {
     const { wants } = this.manifest(id);
     return Object.hasOwn(wants, name) && wants[name]!.gives === "page-data";
   }
-  /** Looked at again each time, because the user may have forbidden it meanwhile. */
+  /** Looked at again each time, because the user may have switched it off meanwhile. */
   private checkPage(id: string, name: string): void {
     const one = this.list().find((one) => one.id === id && one.enabled);
     if (!one || !usedOf(one).some((want) => want.on && want.name === name)) throw new UserError("This plugin may not do that. See Settings, Plugins.");
   }
   private static programs: Promise<void> = Promise.resolve();
 
-  /** Gets one thing for a plugin: only from an address that the user allowed, with these values in its gaps. */
+  /** Gets one thing for a plugin: only from an address in its manifest or from the user, with these values in its gaps. */
   async ask(id: string, name: string, values: Record<string, unknown>): Promise<WebAnswer> {
     const { url, every } = this.allowed(id, name, values);
     const at = `${id} ${url}`;
     const had = this.kept.get(at);
     if (had) return had;
     await this.turn(`${id} ${name}`, every);
-    // The user may have forbidden it, or changed the service, while it waited.
+    // The user may have switched it off, or changed the service, while it waited.
     if (this.allowed(id, name, values).url !== url) throw new UserError("The service was changed. Try again.");
     const answer = await get(url);
     if ("json" in answer ? JSON.stringify(answer.json).length > MAX_KEEP : answer.data.length > MAX_KEEP) return answer;
@@ -574,9 +490,10 @@ export class Plugins {
     if (want && ("program" in want || want.gives)) throw new UserError("This plugin may not do that here.");
     if (want && choice?.enabled && !isUsed(manifest, choice, name)) throw new UserError("This type of link is switched off. See Settings, Plugins.");
     const template = mine?.address ?? (want?.web === true ? undefined : want?.web);
-    if (!want || !choice?.enabled || !mine?.on || !template) throw new UserError("This plugin may not do that. See Settings, Plugins.");
+    if (!want || !choice?.enabled) throw new UserError("This plugin may not do that. See Settings, Plugins.");
+    if (!template) throw new UserError("This needs the address of a service. See Settings, Plugins.");
     const url = template.replace(/\{(\w+)\}/g, (_, gap: string) => {
-      const value = gap === "key" ? (mine.key ?? "") : Object.hasOwn(values, gap) ? String(values[gap]) : "";
+      const value = gap === "key" ? (mine?.key ?? "") : Object.hasOwn(values, gap) ? String(values[gap]) : "";
       if (!value) throw new UserError(gap === "key" ? "This service needs a key. See Settings, Plugins." : `“${gap}” is missing.`);
       // Dots alone would climb up the path.
       if (value.length > 2000 || /^\.+$/.test(value)) throw new UserError(`“${gap}” does not work.`);

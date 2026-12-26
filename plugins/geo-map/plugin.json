@@ -2,7 +2,7 @@
   "api": 2,
   "id": "geo-map",
   "name": "Map",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Places and routes on a map, kept in a GeoJSON file. Also shows GPX files from watches, bike computers and hiking apps.",
   "attaches": [
     {
@@ -38,7 +38,7 @@
       "learns": "which area you look at"
     },
     "route": {
-      "web": true,
+      "web": "https://routing.openstreetmap.de/routed-{vehicle}/route/v1/driving/{from};{to}?overview=full&geometries=geojson",
       "why": "Get directions between stops",
       "learns": "where your stops are",
       "every": 1100

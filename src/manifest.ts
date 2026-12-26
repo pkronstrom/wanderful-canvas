@@ -1,5 +1,5 @@
 import { UserError } from "./errors.ts";
-import { MAX_READ_ONLY, type PluginDetail as Detail } from "./shared.ts";
+import { MAX_READ_ONLY } from "./shared.ts";
 import type { Attach, FileView, LinkRead, LinkType, Manifest, ProgramWant, ProviderFile, Want } from "./plugin-api.ts";
 import { checkProvider, lineFor, type Provider, type ProviderModel, type ProviderServer, readProvider } from "./services/provider.ts";
 
@@ -208,9 +208,6 @@ export function readManifest(text: string, installed = false, read: (name: strin
 }
 
 export const seam = <To extends Place["to"]>({ attaches }: Checked, to: To) => attaches.find((one): one is Extract<Place, { to: To }> => one.to === to);
-const FOR = { chat: "for chats", summaries: "for summaries", sound: "for sound" };
-/** Its models in words, as in “Whisper, for sound”. */
-export const givesOf = (manifest: Checked): string[] => (seam(manifest, "provider")?.provider.servers ?? []).flatMap(({ models }) => models.map(({ name, does }) => `${name}, ${FOR[does]}`));
 /** The kinds of links that can be switched on and off by themselves. */
 export const typesOf = (manifest: Checked): LinkType[] => seam(manifest, "link.read")?.types ?? [];
 /** Whether it also reads links that no plugin names the site of. */
@@ -222,37 +219,3 @@ export const filesOf = ({ attaches }: Checked): string[] => [...new Set(attaches
 export const doesOf = ({ attaches }: Checked): string[] => attaches.flatMap((one) => (one.to === "file.view"
   ? [`Opens every box whose name ends in ${one.for.join(", ")}`, ...(one.readOnly ? [`Only reads ${one.readOnly.join(", ")}, and never changes these files. Gets them up to ${MAX_READ_ONLY / 1e6} MB`] : [])]
   : one.to === "link.read" ? [`Reads links to ${sitesOf(one.for)}`] : [`Gives models: ${one.provider.servers.flatMap(({ models }) => models.map(({ name }) => name)).join(", ")}`]));
-/** What agents get by it. */
-function agentsGet(one: Place): string {
-  if (one.to === "provider") return "What you ask its chat models stays on this computer, apart from what their tools fetch";
-  if (one.to === "link.read") return "Agents read the text it got, with the tools they have";
-  const changes = changesOf(one);
-  return `Agents work on the file itself, with the tools they have${changes.length ? `. While this is on, they hear that it draws ${changes.join(", ")}, and can put new files of that kind on the canvas without asking` : ""}`;
-}
-/** The first half of a line about a file viewer. */
-function showsOf(view: FileView): string {
-  const { for: ends, readOnly = [] } = view;
-  if (!readOnly.length) return `Shows and changes files that end in ${ends.join(", ")}, in a sealed frame`;
-  const changes = changesOf(view);
-  return `Shows files that end in ${ends.join(", ")}, in a sealed frame. ${changes.length ? `Changes ${changes.join(", ")}, and only` : "Only"} reads ${readOnly.join(", ")}`;
-}
-/**
- * What it is tied to, by the names that plugin.json uses: the hooks it is called at, what agents get by it, and what it can reach once
- * that is allowed. It is made from what was checked, so a plugin cannot say less than it does.
- */
-export function detailsOf({ attaches, wants }: Checked): Detail[] {
-  return [
-    ...attaches.map((one): Detail => one.to === "file.view"
-      ? { name: "Hook file.view", says: `${showsOf(one)}${one.new ? `. Adds “${one.new.label}” to the menu` : ""}` }
-      : one.to === "provider" ? { name: "Hook provider", says: `Asked at ${one.provider.servers.map(({ url }) => url).join(", ")}. What it starts is stopped when nobody needs it` }
-      : { name: "Hook link.read", says: `Gets the text behind a link to ${sitesOf(one.for)}, in a sealed process` }),
-    ...attaches.flatMap((one) => ("types" in one ? (one.types ?? []) : [])).map(({ name, shows, uses }): Detail => ({ name: `Type ${name}`, says: `${shows}. Uses ${uses.join(", ") || "nothing"}` })),
-    ...givesOf({ attaches } as Checked).map((one): Detail => ({ name: `Model ${one.split(", ")[0]}`, says: one.split(", ").at(-1)! })),
-    { name: "Tools for agents", says: `None. ${attaches.map(agentsGet).join(". ")}` },
-    ...Object.entries(wants).map(([name, want]): Detail => ("program" in want
-      ? { name: `Program ${name.startsWith("[") ? want.program : name}`, code: `${want.program} ${want.words.join(" ")}` }
-      : want.gives === "page-data" ? { name: `Web ${name}`, says: "Only the page of the link that is read: what it says about itself for machines, and a picture that it names" }
-      : want.web === "any" ? { name: `Web ${name}`, says: "Any public https address, only for sound, and only when you press Transcribe or say yes to an agent" }
-      : want.web === true ? { name: `Web ${name}`, says: "An address that you give" } : { name: `Web ${name}`, code: want.web })),
-  ];
-}

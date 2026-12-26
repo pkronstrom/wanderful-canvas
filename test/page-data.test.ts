@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseHTML } from "linkedom";
-import { asksOf, linesOf, previewsBy, saysOf } from "../src/consent.ts";
+import { previewsBy } from "../src/plugin-state.ts";
 import { dataOf, isIn, PAGE_DATA } from "../src/page-data.ts";
 import { isBareLink, showsFirst, startsOpen, unreadWith } from "../src/page/links.ts";
 import { UserError } from "../src/errors.ts";
@@ -77,7 +77,7 @@ const add = (code = CODE, sites = ["*"], more: object = {}) => {
   writeFileSync(join(from, "dist/read.js"), code);
   plugins.add(from);
 };
-const allow = (...names: string[]) => { plugins.choose("any", { enabled: true }); for (const name of names) plugins.choose("any", { want: { name, on: true } }); };
+const on = () => plugins.choose("any", { enabled: true });
 const go = (address: string, places: ReturnType<typeof web>) => readLink(address, { ...places, reader: (at) => plugins.reader(at), previewer: (at) => plugins.previewer(at) });
 
 test("a manifest: the page is always the one of the link, and any site only for that", () => {
@@ -88,32 +88,19 @@ test("a manifest: the page is always the one of the link, and any site only for 
   add();
   const [one] = plugins.list();
   expect(one!.does).toEqual(["Reads links to any web page"]);
-  expect(one!.wants[0]).toEqual({ name: "page", why: "Show a preview", learns: "that it was opened", needsKey: false, hasKey: false, on: false, page: { agents: false } });
+  expect(one!.wants[0]).toEqual({ name: "page", why: "Show a preview", needsKey: false, hasKey: false, on: true, page: { agents: false } });
 });
 
-test("the question says that any site is visited, and never allows links of agents", () => {
+test("switching on previews any site, but links of agents only with a choice of its own", () => {
   add();
-  const [one] = plugins.list();
-  const lines = () => linesOf(asksOf(plugins.list()[0]!).wants).map(({ who, does, learns }) => `${who} ${does} ${learns}`);
-  expect(lines()[0]).toBe("Any site that a link leads to is visited, and so is the place of the picture. They learn that it was opened");
-  expect(saysOf(one!.wants[0]!)).toContain("The site of the link");
-  expect(() => plugins.choose("any", { want: { name: "page", agents: true } })).toThrow("Allow previews first");
-  const yes = () => plugins.allow("any", { stamp: plugins.list()[0]!.stamp, yes: ["page"], no: [] });
   const agents = () => previewsBy(plugins.list()[0]!)?.page!.agents;
-  yes();
-  expect(agents()).toBe(false);
+  expect([agents(), plugins.previewed("https://a.example/")]).toEqual([undefined, undefined]);
+  on();
+  expect([agents(), plugins.previewed("https://a.example/")]).toEqual([false, { quiet: true, agents: false }]);
   plugins.choose("any", { want: { name: "page", agents: true } });
   expect([agents(), plugins.previewed("https://a.example/")]).toEqual([true, { quiet: true, agents: true }]);
-  // After a no, a later yes to the plugin does not bring it back.
-  plugins.choose("any", { want: { name: "page", on: false } });
-  expect([agents(), plugins.previewed("https://a.example/")]).toEqual([undefined, undefined]);
-  plugins.choose("any", { want: { name: "page", on: true } });
-  expect(agents()).toBe(false);
   add(CODE, ["cakes.example", "pies.example"]);
-  plugins.choose("any", { want: { name: "page", on: false } });
-  expect(linesOf(plugins.list()[0]!.wants)[0]!.who).toBe("cakes.example and pies.example");
-  plugins.choose("any", { want: { name: "page", on: true } });
-  expect(() => plugins.choose("any", { want: { name: "page", agents: true } })).toThrow("Allow previews first");
+  expect(() => plugins.choose("any", { want: { name: "page", agents: true } })).toThrow("no previews");
 });
 
 mac("one visit gives the card and the same text as before, and the plugin gets nothing else there", async () => {
@@ -121,7 +108,7 @@ mac("one visit gives the card and the same text as before, and the plugin gets n
   const plain = await go("https://site.example/ponds", before);
   expect(plain).not.toHaveProperty("card");
   add();
-  allow("page", "other");
+  on();
   const places = web({ "https://site.example/ponds": PAGE, "https://site.example/p.png": PNG });
   const { card, text } = await go("http://site.example/ponds", places);
   expect(text).toBe(plain.text);
@@ -129,14 +116,14 @@ mac("one visit gives the card and the same text as before, and the plugin gets n
   expect(places.asked).toEqual(["https://site.example/ponds", "https://site.example/p.png"]);
   // Not from the page of the app either.
   await expect(plugins.ask("any", "page", { address: "https://site.example/" })).rejects.toThrow("may not");
-  // Forbidden, all is as before.
-  plugins.choose("any", { want: { name: "page", on: false } });
+  // Switched off, all is as before.
+  plugins.choose("any", { enabled: false });
   expect(await go("https://site.example/ponds", web({ "https://site.example/ponds": PAGE }))).toEqual(plain);
 }, 30_000);
 
 mac("where it led to is known, pictures come only from the public web, and a page without an article still has a card", async () => {
   add();
-  allow("page");
+  on();
   const EMPTY = (image: string) => `<html><head><title>*App*</title><meta property="og:image" content="${image}"></head><body><div id="app"></div></body></html>`;
   const inner = web({ "https://short.example/x": { to: "https://www.far.example/app" }, "https://www.far.example/app": EMPTY("https://router.example/p.png") }, ["router.example"]);
   const { card, text } = await go("https://short.example/x", inner);
@@ -155,7 +142,7 @@ mac("where it led to is known, pictures come only from the public web, and a pag
 mac("a script that fails or gives nothing leaves an ordinary link, and videos and PDFs are not its business", async () => {
   for (const code of ["export default async () => undefined", "export default async () => { throw new Error('Oh no'); }", `export default async () => ({ title: "x", text: "", card: { title: "" } })`]) {
     add(code);
-    allow("page");
+    on();
     const found = await go("https://site.example/ponds", web({ "https://site.example/ponds": PAGE }));
     expect(found).toMatchObject({ title: "Ponds", plain: true });
     expect([found.problem, found.card]).toEqual([undefined, undefined]);

@@ -80,8 +80,6 @@ function switchOn(wanted: string[] = []) {
   for (const { id } of plugins.list()) if (!wanted.includes(id)) plugins.remove(id);
   for (const id of wanted) {
     plugins.install(id);
-    plugins.choose(id, { enabled: true });
-    if (plugins.list().some((one) => one.id === id && one.agents)) plugins.choose(id, { agents: true });
   }
 }
 

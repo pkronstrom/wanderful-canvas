@@ -1,5 +1,5 @@
 import { useContext, useEffect, useRef } from "react";
-import { previewsBy } from "../consent.ts";
+import { previewsBy } from "../plugin-state.ts";
 import type { Item } from "../shared.ts";
 import { useCommands, useViewing } from "./commands.ts";
 import { useItems } from "./item.tsx";

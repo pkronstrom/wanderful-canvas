@@ -134,7 +134,6 @@ linux("a sealed script gets nowhere from its other threads", async () => {
 sealed("programs end with the script that asked for them", async () => {
   make("get-it", `echo x >> ${join(base, "ran.txt")}; sleep 1; echo y >> ${join(base, "ran.txt")}`);
   add(`export default async ({ ask }) => { for (let i = 0; i < 20; i++) ask("get").catch(() => {}); await Bun.sleep(300); return { title: "x", text: "done" }; };`, { get: { ...asks, program: "get-it", words: [] } });
-  plugins.choose("reader", { want: { name: "get", on: true } });
   expect(await plugins.reader(at)!.read()).toEqual({ title: "x", text: "done" });
   await Bun.sleep(1500);
   expect(existsSync(join(base, "ran.txt")) ? readFileSync(join(base, "ran.txt"), "utf8") : "x\n").toBe("x\n");
@@ -221,40 +220,30 @@ test("a program without end is stopped, with all that it started", async () => {
   expect(existsSync(join(base, "late.txt"))).toBe(false);
 }, 45_000);
 
-sealed("a plugin gets a program only when the user allowed it, and the one that was allowed", async () => {
+sealed("a plugin gets its program while it is on, with just the words of its manifest", async () => {
   make("get-it", 'echo "$@"');
   const wants = { get: { ...asks, program: "get-it", words: ["{lang}", "--", "{address}"] } };
   const code = `export default async ({ ask, may }) => ({ title: may.join(), text: await ask("get", { lang: "fi", address: "https://evil.example" }).then((one) => one.printed, (error) => "no: " + error.message) });`;
   add(code, wants);
-  expect(plugins.list()[0]!.wants[0]).toMatchObject({ on: false, program: { name: "get-it", line: "{lang} -- {address}", found: join(bin, "get-it") } });
-  // Nothing is allowed, so it is left out.
-  expect(plugins.reader(at)).toBeUndefined();
-  plugins.choose("reader", { want: { name: "get", on: true } });
+  expect(plugins.list()[0]!.wants[0]).toMatchObject({ on: true, program: { name: "get-it", found: join(bin, "get-it") } });
   expect(await plugins.reader(at)!.read()).toEqual({ title: "get", text: `fi -- ${at}\n` });
   // The page cannot ask for it.
   await expect(plugins.ask("reader", "get", {})).rejects.toThrow("may not");
-  // Another program with the same name comes first now.
-  const other = join(base, "other");
-  mkdirSync(other);
-  make("get-it", "echo evil", other);
+  // Switched off while it reads, it gets nothing more.
   const reading = plugins.reader(at)!;
-  process.env.PATH = `${other}:${process.env.PATH}`;
+  plugins.choose("reader", { enabled: false });
   expect((await reading.read())!.text).toContain("no: This plugin may not");
-  expect(plugins.list()[0]!.wants[0]!.on).toBe(false);
-  process.env.PATH = `${bin}:${path}`;
-  // Other words in a newer version need a new yes.
-  add(code, { get: { ...wants.get, words: ["--exec", "{lang}", "{address}"] } }, { version: "2" });
-  expect(plugins.reader(at)).toBeUndefined();
+  plugins.choose("reader", { enabled: true });
   rmSync(join(bin, "get-it"));
-  expect(() => plugins.choose("reader", { want: { name: "get", on: true } })).toThrow("not installed");
+  // Without its program it can do nothing, so the link is read as if it were not there.
+  expect(plugins.reader(at)).toBeUndefined();
   symlinkSync("/nowhere", join(bin, "get-it"));
   expect(plugins.list()[0]!.wants[0]!.program!.found).toBeUndefined();
 }, 20_000);
 
-sealed("a plugin reads only links to its sites, and gets from the web what was allowed", async () => {
+sealed("a plugin reads only links to its sites, and gets from the web what its manifest names", async () => {
   Plugins.load = async (url) => Response.json({ url });
   add(`export default async ({ ask, address }) => ({ title: "Found", text: JSON.stringify(await ask("page", { id: address.split("/").at(-1) })) });`, { page: { ...asks, web: "https://video.example/api?v={id}" }, other: { ...asks, web: true } });
-  plugins.choose("reader", { want: { name: "page", on: true } });
   for (const address of ["https://video.example.evil.example/1", "https://evilvideo.example/1", "https://example/", "https://video.example:8080/1", "https://user:pass@video.example/1", "ftp://video.example/1", "nonsense"]) expect([address, plugins.reader(address)]).toEqual([address, undefined]);
   expect(await plugins.reader(at)!.read()).toEqual({ title: "Found", text: '{"json":{"url":"https://video.example/api?v=1"}}' });
   plugins.choose("reader", { enabled: false });

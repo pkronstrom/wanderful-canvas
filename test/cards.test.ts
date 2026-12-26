@@ -50,18 +50,13 @@ const add = (code: string, more: object = {}, manifest: object = {}) => {
   plugins.add(from);
   plugins.choose("reader", { enabled: true });
 };
-const allow = (...names: string[]) => names.forEach((name) => plugins.choose("reader", { want: { name, on: true } }));
 const at = "https://site.example/1";
 const withPicture = (picture: unknown) => `export default async () => ({ title: "T", text: "words", card: { title: "T", picture: ${JSON.stringify(picture)} } })`;
 
-mac("the picture of a card comes only from what the plugin asked for and the user allowed", async () => {
+mac("the picture of a card comes only from what the manifest names", async () => {
   const asked: string[] = [];
   Plugins.load = async (url) => { asked.push(url); return url.startsWith("https://covers") ? new Response(png) : Response.json({ not: "a picture" }); };
   add(withPicture({ want: "cover", values: { id: "../7", address: "https://evil.example/" } }));
-  allow("page");
-  expect((await plugins.reader(at)!.read())!.card).toEqual({ title: "T", facts: [], links: [] });
-  expect(asked).toEqual([]);
-  allow("cover");
   expect(Buffer.from((await plugins.reader(at)!.read())!.card!.picture!).equals(png)).toBe(true);
   expect(asked).toEqual(["https://covers.example/..%2F7.png"]);
   // No picture, not named in the manifest, or an address: the rest of the card stays.
@@ -73,34 +68,26 @@ mac("the picture of a card comes only from what the plugin asked for and the use
 }, 30_000);
 
 const echo = `export default async ({ types, may, ask }) => ({ title: "T", text: JSON.stringify([types, may, await Promise.all(["page", "cover", "other"].map((one) => ask(one, { id: "1" }).then(() => "got", (error) => error.message)))]) })`;
-mac("what only types use that are off is refused, whatever was allowed", async () => {
+mac("what only types use that are off is refused", async () => {
   Plugins.load = async () => Response.json({});
   add(echo, { types });
-  // After installing, the types are on, and still nothing is asked before the user allows it.
   expect(plugins.list()[0]!.types.map(({ on }) => on)).toEqual([true, true]);
-  expect(plugins.reader(at)).toBeUndefined();
-  allow("page", "cover", "other");
   const say = async () => JSON.parse((await plugins.reader(at)!.read())!.text);
   expect(await say()).toEqual([["book", "film"], ["page", "cover", "other"], ["got", "got", "got"]]);
   plugins.choose("reader", { type: { id: "film", on: false } });
   const off = "This type of link is switched off. See Settings, Plugins.";
   expect(await say()).toEqual([["book"], ["page", "cover"], ["got", "got", off]]);
   await expect(plugins.ask("reader", "other", { id: "1" })).rejects.toThrow("switched off");
-  // Of the types that are on, nothing is allowed.
-  plugins.choose("reader", { want: { name: "page", on: false } });
-  plugins.choose("reader", { want: { name: "cover", on: false } });
-  expect(plugins.reader(at)).toBeUndefined();
   plugins.choose("reader", { type: { id: "book", on: false } });
   expect(plugins.reader(at)).toBeUndefined();
   expect(() => plugins.choose("reader", { type: { id: "nope", on: true } })).toThrow("does not have this type");
-  // What was switched off stays off in a newer version, and a new type is announced.
+  // What was switched off stays off in a newer version, and a new type is on.
   add(echo, { types: [...types, { id: "play", name: "Play", shows: "The stage", uses: ["page"] }] }, { version: "2" });
   expect(plugins.list()[0]!.types.map(({ id, on }) => [id, on])).toEqual([["book", false], ["film", false], ["play", true]]);
 }, 30_000);
 
 mac("a program that only a type uses that is off does not run", async () => {
   add(`export default async ({ ask, may }) => ({ title: "T", text: may.join() + await ask("run").then(() => "ran", (error) => error.message) })`, { types: [{ id: "book", name: "Book", shows: "x", uses: ["run"] }, { id: "film", name: "Film", shows: "x", uses: [] }] }, { wants: { run: { ...about, program: "ls", words: [] } } });
-  allow("run");
   plugins.choose("reader", { type: { id: "book", on: false } });
   expect((await plugins.reader(at)!.read())!.text).toBe("This plugin may not do that. See Settings, Plugins.");
 }, 20_000);
@@ -109,7 +96,7 @@ test("types in a manifest are checked", () => {
   const bad = [[], "x", [null], [{ ...types[0], id: "A b" }], [{ ...types[0], id: "constructor" }], [types[0], types[0]], [{ ...types[0], uses: ["nope"] }], [{ ...types[0], uses: ["constructor"] }], [{ ...types[0], uses: "page" }], [{ ...types[0], name: "\u202ex" }], [{ ...types[0], shows: "" }], Array.from({ length: 13 }, (_, at) => ({ ...types[0], id: `t${at}x` }))];
   for (const types of bad) expect(() => add("1", { types })).toThrow("plugin");
   add("1", { types });
-  expect(plugins.list()[0]!.details.map(({ name }) => name)).toContain("Type Book");
+  expect(plugins.list()[0]!.types.map(({ name }) => name)).toContain("Book");
 });
 
 test("a card and its picture are kept with the box, agents get the text, and reading again takes an old card away", async () => {
