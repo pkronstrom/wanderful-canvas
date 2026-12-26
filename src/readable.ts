@@ -44,8 +44,8 @@ function visiting(address: string, tools: Tools): Visiting {
   return self;
 }
 
-/** Gets the text behind an address: from a plugin when there is one for it, and otherwise, or when that fails, by itself. */
-export async function readLink(address: string, tools: Tools = {}): Promise<LinkFound> {
+/** Gets the text behind an address: from a plugin when there is one for it, and otherwise, or when that fails, by itself. `only`: from the plugin or not at all. */
+export async function readLink(address: string, tools: Tools = {}, only = false): Promise<LinkFound> {
   const visits = visiting(address, tools);
   const plugin = tools.reader?.(address);
   let problem: string | undefined;
@@ -56,6 +56,7 @@ export async function readLink(address: string, tools: Tools = {}): Promise<Link
     if (!(error instanceof UserError)) console.error("plugin", error);
     problem = `${plugin!.name}: ${error instanceof UserError ? error.message : "It did not work."}`;
   }
+  if (only) return { title: "", text: "", ...(problem !== undefined && { problem }) };
   const previewer = problem === undefined ? tools.previewer?.(address) : undefined;
   if (previewer && (await visits.visit()).page) {
     // Without a preview, the link is only plainer. That is no news for the user.

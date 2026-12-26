@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { confined } from "../src/tools/sandbox.ts";
+import { Project } from "../src/runs.ts";
 import { folders, openProject } from "./helpers.ts";
 
 let base: string, root: string, box: string, p: Awaited<ReturnType<typeof openProject>>;
@@ -135,4 +136,64 @@ test("boxes made by agents are the same after a restart", async () => {
   p = await openProject(base);
   expect(item(id)).toEqual(before);
   expect(readdirSync(box).filter((name) => name.startsWith("Plan"))).toEqual(["Plan.md"]);
+});
+
+const remove = async (...ids: string[]) => (await p.do(["canvas_remove", { ids }]), tools()[0]!);
+test("an agent takes its own boxes off the canvas without a question, and they can be restored", async () => {
+  const [one, two] = [(await put({ text: "# One" })).box!.id, (await put({ link: "https://example.com/two" })).box!.id];
+  await remove(one.slice(0, 8), two);
+  await p.ended();
+  expect(tools()[0]).toMatchObject({ state: "done", output: expect.stringContaining('"One"') });
+  expect([item(one).removed, item(two).removed, existsSync(join(box, "One.md"))]).toEqual([true, true, false]);
+  await p.project.removeItem(one, false);
+  expect(readFileSync(join(box, "One.md"), "utf8")).toBe("# One");
+});
+
+test("for a box of the user's it asks once with all names, and a no leaves everything", async () => {
+  const [own, theirs] = [(await put({ text: "# Own" })).box!.id, await mine("# Theirs")];
+  for (const yes of [false, true]) {
+    await remove(own, theirs);
+    await p.until("the question", () => tools()[0]?.ask);
+    expect(tools()[0]).toMatchObject({ ask: { reason: "Put 2 boxes in the bin", canAllowAll: false }, change: [{ after: "Own\nTheirs" }] });
+    await p.project.decide(p.id, tools()[0]!.ask!.action, tools()[0]!.ask!.key, yes, false);
+    await p.ended();
+    expect([item(own).removed, item(theirs).removed]).toEqual([yes, yes]);
+  }
+});
+
+test("what is locked, hidden, unknown or on no canvas is not removed, and nothing beside it either", async () => {
+  const own = (await put({ text: "# Own" })).box!.id;
+  const [secret, locked] = [await mine("# Secret"), await mine("# Locked")];
+  await p.project.setPrivate(secret, true);
+  await p.project.setLayout([{ id: locked, x: 0, y: 0, w: 300, h: 200, locked: true } as never], "test");
+  for (const bad of [secret, locked, "ffff0000", "", p.id]) {
+    await remove(own, bad);
+    await p.ended();
+    expect([bad, tools()[0]!.state === "done", item(own).removed]).toEqual([bad, false, false]);
+  }
+  expect(tools()[0]!.output).not.toContain("Secret");
+});
+
+test("fields that a model filled with nothing do not count", async () => {
+  const blank = { text: "", path: "", id: "", replace: [], pictures: [], page: { name: "", html: "" }, file: { name: "", text: "" }, suggest_pin: false };
+  expect(await put({ ...blank, link: "https://example.com/a" })).toMatchObject({ state: "done", box: { title: "example.com/a" } });
+  expect((await put(blank)).state).toBe("failed");
+});
+
+test("a link to a site that a plugin knows is read by that plugin alone, and all others wait", async () => {
+  const [reader, known] = [Project.reader, Project.known];
+  const asked: unknown[] = [];
+  await p.project.close();
+  Project.known = (address) => address.startsWith("https://books.example/");
+  Project.reader = async (address, only) => { asked.push([address, only]); return { title: "Dune", text: "# Dune", card: { title: "Dune", facts: [], links: [] } }; };
+  p = await openProject(base);
+  try {
+    const book = await put({ link: "https://books.example/1" });
+    expect(book.output).toContain("makes a card");
+    await p.until("the card", () => item(book.box!.id).card);
+    expect((await put({ link: "https://other.example/?q=words" })).output).toContain("nothing was read");
+    expect(asked).toEqual([["https://books.example/1", true]]);
+  } finally {
+    [Project.reader, Project.known] = [reader, known];
+  }
 });

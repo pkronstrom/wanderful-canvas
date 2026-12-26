@@ -36,6 +36,7 @@ import type { Checked } from "./checker.ts";
 import { MAX_QUERY, type Through } from "./websearch.ts";
 import { ABOUT, FETCHED, type Fetched, fetchText, type Started, type TextHost, wantsText } from "./fetch-text.ts";
 
+type Removing = { boxes: { id: string; title: string }[]; asked: boolean };
 /** Tools whose effects cannot be repeated safely. Commands count, because nobody can tell in advance. */
 const CHANGES = new Set(["write", "edit", "bash"]);
 
@@ -98,9 +99,15 @@ export type Put = { id?: string; text?: string; pictures?: WebPicture[]; page?: 
 /** What the gate let an agent change. `whole`: it knew all of the text before. */
 export type Passed = { before: string; after: string; asked: boolean; whole: boolean };
 /** `merged`: somebody else changed other lines meanwhile. `unread`: the agent has not read all of the note. `there`: where the box was already, so none was made. `missing`: pictures that could not be loaded, with the reason. */
-/** `unfetched`: a link of which only the address is there. `path`: of a file that was made, for changing it. */
-export type PutDone = { path?: string; id: string; title: string; unfetched?: boolean; merged?: boolean; unread?: boolean; there?: string; missing?: string[] };
+/** `unfetched`: a link of which only the address is there. `reading`: a plugin that knows its site gets the rest now. `path`: of a file that was made, for changing it. */
+export type PutDone = { path?: string; id: string; title: string; unfetched?: boolean; reading?: boolean; merged?: boolean; unread?: boolean; there?: string; missing?: string[] };
 export type BoxChange = { refuse: string } | { id: string; title: string; before: string; after: string; ask: boolean; whole: boolean };
+/** Boxes that an agent wants to take off the canvas. `ask`: some of them are not its own. */
+export type Removal = { refuse: string } | { boxes: { id: string; title: string }[]; ask: boolean };
+
+/** Without fields that a model filled with nothing, as some do with all that they do not use. */
+const filled = <T extends object>(args: T): T => Object.fromEntries(Object.entries(args).filter(([, value]) => !isEmpty(value))) as T;
+const isEmpty = (value: unknown): boolean => value === null || value === "" || (typeof value === "object" && Object.values(value).every(isEmpty));
 
 export type ToolHost = {
   /** The project folder, as a real path. */
@@ -126,6 +133,10 @@ export type ToolHost = {
   boxChange(conversationId: number, wanted: Put): Promise<BoxChange>;
   /** Makes a box, or changes the words of a note. `call` is the same when a call is run again. */
   put(conversationId: number, call: string, wanted: Put, passed?: Passed): Promise<PutDone>;
+  /** What an agent wants to take off the canvas, and whether the user has to be asked. */
+  toRemove(conversationId: number, ids: readonly string[]): Promise<Removal>;
+  /** Puts these boxes in the bin. `asked`: the user said yes. */
+  remove(conversationId: number, boxes: readonly { id: string }[], asked: boolean): Promise<void>;
   /** Commands that Auto mode let through and that run now, with the reason. */
   autos: Map<number, string>;
   mode(conversationId: number): Mode;
@@ -328,25 +339,37 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
         pictures: opt(arr(obj({ address: str({ description: "The https address of the picture itself, one you have seen" }), name: str({ description: "What it shows, in a few words" }), from: opt(str({ description: "The page it is from" })) }), { description: "Makes a gallery of pictures from the web, at most 24. They are saved in the project. text is its # heading, and words above the pictures. The user is asked once for all of them" })),
         page: opt(obj({ name: str({ description: "What sets this one apart, in a few words" }), html: str({ description: `One complete HTML document, with its CSS, scripts and SVG inside. It is drawn in the box and can be used full screen. Nothing loads from the web and nothing can be stored, so no CDNs, web fonts, remote pictures or localStorage. It is laid out 1280 pixels wide; for a phone screen say so with <meta name="viewport" content="width=390">` }) }, { description: "Makes a box that shows a page" })),
         file: opt(obj({ name: str({ description: "A short name with its ending" }), text: str({ description: "All that is in the file" }) }, { description: "Makes a box with a new file, kept with the canvas and not in the project's own folders. Only of a kind that is drawn there: .csv and .tsv as a table, and those that you were told plugins draw. Change it later with edit" })),
-        link: opt(str({ description: "A web address. Only the address is kept, and nothing is read" })),
+        link: opt(str({ description: "A web address, with nothing else beside it. When a plugin knows its site it becomes a card, with a picture and facts. A link inside a note never does. Otherwise only the address is kept" })),
         path: opt(str({ description: "A file in the project. The box follows that file" })),
         id: opt(str({ description: "The note to change, as canvas gives it" })),
         suggest_pin: opt(bool({ description: "Suggest to the user that every conversation should know of this box. Only for what the whole project depends on" })),
       }),
       replay: "safe",
       execute: async (args, api, context) => {
-        const { suggest_pin: pin, ...wanted } = args;
+        const { suggest_pin: pin, ...wanted } = filled(args);
         const box = await host.put(api.conversationId, String(api.taskId), { ...wanted, pin }, await api.memo<Passed>("wanderful.box", context));
         const name = `${shortId(box.id)} "${nameFor(box.title)}"`;
         const said = [
-          box.there ? `Nothing new was made: ${name} is ${box.there} already.` : `${args.id ? "Changed" : "Made"} ${name}.`,
+          box.there ? `Nothing new was made: ${name} is ${box.there} already.` : `${wanted.id ? "Changed" : "Made"} ${name}.`,
           box.path && `It is the file ${box.path}. Change it with edit.`,
+          box.reading && "A plugin knows this site and makes a card of it now. canvas_open gives its text.",
           box.unfetched && "Only the address is in it: nothing was read. If the question needs it, canvas_open with fetch asks the user.",
           box.missing?.length && `These pictures could not be loaded: ${box.missing.join("; ")}`,
           box.merged && "Somebody else changed other lines in the meantime, and both are kept. Open it to see all of it.",
           box.unread && "You have not read all of this note as it is now.",
         ];
         return { output: [{ type: "text", text: said.filter(Boolean).join(" ") }], details: { [BOX]: { id: box.id, title: box.title } } };
+      },
+    }),
+    defineTool({
+      name: "canvas_remove",
+      description: "Take boxes off the user's canvas: notes, links, files and pictures, not conversations. They go to the bin, and the user can restore them. Only when the user asks for it, or when you replaced a box of your own by a better one. Those that you made here go right away. For others the user is asked once, so give all of them in one call. A box that shows a file of the project only stops showing it.",
+      parameters: obj({ ids: arr(str(), { description: "Their ids, as canvas gives them" }) }),
+      replay: "safe",
+      execute: async (_args, api, context) => {
+        const { boxes, asked } = (await api.memo<Removing>("wanderful.remove", context))!;
+        await host.remove(api.conversationId, boxes, asked);
+        return { output: [{ type: "text", text: `Now in the bin: ${boxes.map(({ id, title }) => `${shortId(id)} "${nameFor(title)}"`).join(", ")}.` }] };
       },
     }),
     // One of these makes its whole round run in order, so two changes from one answer never overlap.
@@ -395,7 +418,7 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
     }
     if (["find", "grep", "canvas", "canvas_open", "skill"].includes(name)) return { kind: "allow" as const };
     if (name === "bash") return { kind: "ask" as const, reason: "Run a command", canAllowAll: false };
-    if (name === "canvas_put" && path === undefined) return { kind: "allow" as const };
+    if ((name === "canvas_put" && path === undefined) || name === "canvas_remove") return { kind: "allow" as const };
     if (path === undefined) return { kind: "refuse" as const, why: "This tool needs a path." };
     if (host.hidden(conversationId).has(path)) return { kind: "refuse" as const, why: "The user hid this from agents." };
     const verdict = reading(root, path);
@@ -430,7 +453,7 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
   const gate = hook(ToolTask, {
     beforeTool: async (call, api, context) => {
       const { waiting } = host;
-      const args = call.arguments as Record<string, unknown>;
+      const args = (call.name === "canvas_put" ? filled(call.arguments as object) : call.arguments) as Record<string, unknown>;
       const changes = CHANGES.has(call.name);
       const conversationId: number = api.conversationId;
       const what = `${call.name} ${typeof args.command === "string" ? args.command : String(args.path ?? "")}`;
@@ -530,6 +553,19 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
         shows.subject = found.title;
         shows.change = [{ before: found.before, after: known?.after ?? found.after }];
         if (found.ask || known?.asked) verdict = { kind: "ask", reason: `Change “${found.title}” on the canvas`, canAllowAll: false };
+      }
+      if (call.name === "canvas_remove") {
+        const known = await api.memo<Removing>("wanderful.remove", context);
+        const looked = await host.toRemove(conversationId, args.ids as string[]);
+        // Known from before a restart: some may be in the bin already, and the call does the rest.
+        if ("refuse" in looked && !known) return { block: looked.refuse };
+        const { boxes, asked } = known ?? (await api.memo<Removing>("wanderful.remove", { boxes: (looked as Exclude<Removal, { refuse: string }>).boxes, asked: (looked as Exclude<Removal, { refuse: string }>).ask }, context));
+        const count = boxes.length === 1 ? `“${boxes[0]!.title}”` : `${boxes.length} boxes`;
+        shows.subject = count;
+        if (asked) {
+          shows.change = [{ after: boxes.map(({ title }) => title).join("\n") }];
+          verdict = { kind: "ask", reason: `Put ${count} in the bin`, canAllowAll: false };
+        }
       }
       if (call.name === "canvas_put" && Array.isArray(args.pictures) && verdict.kind === "allow") {
         // Getting them tells other computers something, and an address can carry words out. So the user sees every one.

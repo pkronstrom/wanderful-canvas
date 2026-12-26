@@ -166,7 +166,7 @@ export function PluginPage({ plugin: one, manager, back }: { plugin: PluginInfo;
       {missing.length > 0 && <p>Not installed on this computer: {missing.join(", ")}. What needs {missing.length > 1 ? "them" : "it"} does not work, all else does.</p>}
       {types.length > 0 ? <section aria-label="Kinds of links"><h3>Kinds of links</h3>
         {types.map(({ id: type, name, shows, on }) => <Tick key={type} on={on} set={(on) => void run("set", { type: { id: type, on } })} says={shows}>{name}</Tick>)}
-        {previews && <Tick on={previews.page!.agents} set={(agents) => void run("set", { want: { name: previews.name, agents } })} says="An agent can put words of your project into an address, and its site gets them before you see it">Also load links from agents</Tick>}
+        {previews && <Tick on={previews.page!.agents} set={(agents) => void run("set", { want: { name: previews.name, agents } })} says="An agent can put words of your project into an address, and its site gets them before you see it">Also load other links from agents</Tick>}
       </section> : <ul>{does.map((one) => <li key={one}>{one}</li>)}</ul>}
       {services.length > 0 && <section aria-label="Services"><h3>Services</h3>{services.map((want) => <Service key={want.name} want={want} run={run} />)}</section>}
       <section aria-label="About"><About of={one} /></section>

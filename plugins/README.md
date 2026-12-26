@@ -225,7 +225,7 @@ return { title, text: "", card: { title, subtitle, picture: { want: "page", valu
 - With `"*"` in `for`, your script also gets links that no plugin names the site of, or for which that plugin gave nothing. Never videos. There it may
   ask only for "page-data", so that no service hears of links that are not its own. Give `undefined` when a page says too little: the link stays one row.
   What goes wrong there is not shown in the box.
-- Links from agents still wait for a click on "Preview". The user can let them load by themselves, with a choice of its own that Wanderful shows.
+- A link that an agent adds to a site that you name in `for` is read right away, only by your script. Links to all other sites wait for a click on "Preview". The user can let them load by themselves, with a choice of its own that Wanderful shows.
   Switching the plugin on does not do it.
 
 **Sound.** When what is said can only be heard, offer the sound beside `title` and `text`. The box then has a button, “Transcribe”:

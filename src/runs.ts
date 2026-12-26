@@ -19,7 +19,7 @@ import { summarise } from "./engine/summary.ts";
 import { searchesThrough, searchWeb } from "./engine/websearch.ts";
 import type { Models } from "./engine/models.ts";
 import { type Answers, isServed } from "./services/model-servers.ts";
-import { type BoxChange, type Passed, type Put, type PutDone, type WebPicture, REFUSED, type Waiting } from "./engine/tools.ts";
+import { type BoxChange, type Passed, type Put, type PutDone, type Removal, type WebPicture, REFUSED, type Waiting } from "./engine/tools.ts";
 import { markOf, MAX_GONE, MAX_MARKS } from "./marks.ts";
 import { compose, Files, fit, formsOf, give, giveLines, giveName, type Given, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf, isHtml, isPdf, pageWidth } from "./items.ts";
 import { lockedSays, withLock } from "./lock.ts";
@@ -193,6 +193,8 @@ export class Project {
             return item && (item.kind === "note" || !project!.mayChange(byEngine(id)!.id, item)) ? { id: item.id, title: item.title, note: item.kind === "note" } : undefined;
           },
           boxChange: (id, wanted) => project!.boxChange(byEngine(id)!.id, wanted),
+          toRemove: (id, wanted) => project!.toRemove(byEngine(id)!.id, wanted),
+          remove: (id, boxes, asked) => project!.removeFor(byEngine(id)!.id, boxes, asked),
           put: (id, call, wanted, passed) => project!.put(byEngine(id)!.id, call, wanted, passed),
           mode: (id) => byEngine(id)?.mode ?? "ask",
           check: async (id, command, signal) => {
@@ -890,10 +892,10 @@ export class Project {
       this.setItem(this.boxes.described(item));
       if (maker && kind === "note") await this.sees(maker, this.items.get(id)!);
     });
-    // What the user brings is read right away. An address from an agent waits for the user's click.
-    // Only when the user chose it, a page behind one is read by itself too.
+    // What the user brings is read right away. Of what an agent brings only links to sites that a plugin knows, because an address
+    // can carry words to its site. All others wait for the user's click, unless the user chose otherwise.
     const item = this.items.get(wanted.id);
-    if (item?.version === 1 && !item.removed && (!more.madeBy || (item.kind === "link" && Project.previewed(item.text)?.agents))) this.readItem(wanted.id, true);
+    if (item?.version === 1 && !item.removed && (!more.madeBy || (item.kind === "link" && (Project.previewed(item.text)?.agents || Project.known(item.text))))) this.readItem(wanted.id, true);
   }
 
   /** What a new reference points to, as its text. One to another reference points to the same as that one. */
@@ -968,7 +970,9 @@ export class Project {
   }
 
   /** Reads what is behind an address. Tests put their own here. */
-  static reader: (address: string) => Promise<LinkFound> = (address) => readLink(address, { reader: (address) => new Plugins().reader(address), previewer: (address) => new Plugins().previewer(address) });
+  static reader: (address: string, only?: boolean) => Promise<LinkFound> = (address, only) => readLink(address, { reader: (address) => new Plugins().reader(address), previewer: (address) => new Plugins().previewer(address) }, only);
+  /** Whether a plugin that is on names the site of an address. Tests put their own here. */
+  static known = (address: string) => !!new Plugins().reader(address);
   /** What the plugins would do with an address. Tests put their own here. */
   static previewed = (address: string) => new Plugins().previewed(address);
   private reader = Project.reader;
@@ -1034,7 +1038,7 @@ export class Project {
   private async fetchWords(item: Item, added: boolean): Promise<void> {
     const bytes = item.kind === "file" ? await this.files.read(item.file!.hash) : undefined;
     if (item.kind === "file" && !bytes) throw new UserError("The file is not there any more.");
-    const { title, text, problem, card, sound, plain }: LinkFound = bytes ? await readApart({ kind: "pdf", name: item.title }, bytes) : await this.reader(item.text);
+    const { title, text, problem, card, sound, plain }: LinkFound = bytes ? await readApart({ kind: "pdf", name: item.title }, bytes) : await this.reader(item.text, added && item.madeBy !== undefined && !Project.previewed(item.text)?.agents);
     if (this.closing) return;
     // What a plugin got before is better than what is found without it.
     await (text && !(problem && item.file) ? this.keepWords(item, title, text, { card, sound, plain }) : this.keepTitle(item, title));
@@ -1490,7 +1494,7 @@ export class Project {
     if (!item || found.length > 1) return { refuse: `There is no single box ${wanted.id} on the canvas. Look at the canvas for the ids.` };
     if (item.kind !== "note") {
       const path = this.pathFor(item);
-      return { refuse: path ? `This is a file, not a note. Change it with edit: ${path}` : "Only the text of notes can be changed. Make a new box instead." };
+      return { refuse: path ? `This is a file, not a note. Change it with edit: ${path}` : "Only the text of notes can be changed. Make a new box instead, and take this one away with canvas_remove." };
     }
     if (item.problem) return { refuse: "The file of this note is gone or cannot be read. Tell the user." };
     if (this.boxes.isProjects(item.id)) return { refuse: `This box shows ${item.path}, a file of the project. Change that file with edit or write.` };
@@ -1515,6 +1519,25 @@ export class Project {
     }
     if (!after.trim()) return { refuse: "This would leave the note empty. Nothing was changed." };
     return { id: item.id, title: item.title, before: item.text, after, ask: !this.mayChange(me, item), whole };
+  }
+
+  private async toRemove(me: string, ids: readonly string[]): Promise<Removal> {
+    const { items } = this.canvas(me);
+    const boxes: Item[] = [];
+    for (const wanted of new Set(ids.map((one) => one.trim().toLowerCase()))) {
+      const found = wanted.length < 4 ? [] : items.filter(({ id }) => id.toLowerCase().startsWith(wanted));
+      const item = found[0];
+      if (!item || found.length > 1) return { refuse: `There is no single box ${wanted} on the canvas. Look at the canvas for the ids. Nothing was removed.` };
+      if (item.tab !== this.get(me).tab) return { refuse: `${wanted} is on another canvas. Only boxes on this one can be removed. Nothing was removed.` };
+      if (this.layout.get(item.id)?.locked) return { refuse: `The user locked ${wanted}, so it stays. Nothing was removed.` };
+      if (!boxes.includes(item)) boxes.push(item);
+    }
+    if (!boxes.length) return { refuse: "Give the ids of the boxes." };
+    return { boxes: boxes.map(({ id, title }) => ({ id, title })), ask: !boxes.every((item) => this.mayChange(me, item)) };
+  }
+  private async removeFor(me: string, boxes: readonly { id: string }[], asked: boolean): Promise<void> {
+    if (!asked && boxes.some(({ id }) => !this.items.get(id)!.removed && !this.mayChange(me, this.items.get(id)!))) throw new UserError("The user pinned one of these just now, so nothing was done. Try again, and the user is asked.");
+    for (const { id } of boxes) await this.removeItem(id, true);
   }
 
   /** Does what the gate let through. What others changed in the meantime is kept, or nothing is done. */
@@ -1586,7 +1609,7 @@ export class Project {
       } else await this.addItem(link === undefined ? { id, kind: "note", text } : { id, kind: "link", text: link }, more);
     }
     const item = this.items.get(id)!;
-    return { id, title: item.title, path: file && this.pathFor(item), missing, unfetched: item.kind === "link" && !item.file };
+    return { id, title: item.title, path: file && this.pathFor(item), missing, ...(item.kind === "link" && !item.file && (this.readings.has(id) ? { reading: true } : { unfetched: true })) };
   }
 
   /** Whether an item goes with the next question of a conversation. */
