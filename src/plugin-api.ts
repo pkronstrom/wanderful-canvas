@@ -33,7 +33,7 @@ export type FileView = {
    * only these notes. The user can always see one as plain text, and without the plugin it is an ordinary note.
    */
   notes?: { key: string; values: string[] };
-  /** It can also save from the small box on the canvas, while that is the chosen one, and not only when it is open in full. */
+  /** It can also save from the small box on the canvas, once the user has chosen it, and not only when it is open in full. A save that comes a moment after the user went on still counts. */
   small?: true;
   /** Those from `for` that it only shows. Wanderful saves nothing from it there, and gives it files of up to 20 MB instead of 1.5 MB. */
   readOnly?: string[];
