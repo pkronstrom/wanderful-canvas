@@ -370,10 +370,10 @@ export class Plugins {
     if (viewOf({ opens: seam(manifest, "file.view")?.for ?? [], readOnly: onlyReads(manifest) }, name)?.readOnly) throw new UserError(`${manifest.name} only reads this kind of file, so nothing was saved.`);
   }
 
-  /** The same for a note: it changes only those with its mark. */
+  /** The same for a note: it changes only those with its mark, and only while it is on. */
   checkNote(id: string, words: string): void {
     const manifest = this.manifest(id);
-    const notes = seam(manifest, "file.view")?.notes;
+    const notes = this.choices()[id]?.enabled === true && seam(manifest, "file.view")?.notes;
     if (!notes || !isMarked(notes, words)) throw new UserError(`${manifest.name} does not show this note any more, so nothing was saved.`);
   }
 

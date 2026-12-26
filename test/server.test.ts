@@ -122,6 +122,7 @@ test("a plugin changes only notes with its mark, and never over what somebody el
   writeFileSync(`${folder}/dist/view.js`, "1");
   writeFileSync(`${folder}/plugin.json`, JSON.stringify({ api: 2, id: "marker", name: "Marker", version: "1", description: "Shows", attaches: [{ to: "file.view", run: "dist/view.js", notes: { key: "pie", values: ["yes"] } }] }));
   expect((await call("plugins/add", { folder })).status).toBe(200);
+  await call("plugins/marker/set", { enabled: true });
   const { id } = (await (await call("projects", { path: root, place: "contained" })).json()) as ProjectInfo;
   const save = async (item: string, more: object) => { const answer = await call(`projects/${id}/item/${item}/text`, more); return [answer.status, (await answer.json()) as { error?: string; stamp?: string; text?: string }] as const; };
   const words = (n: number) => `---\npie: yes\n---\n${n}`;
@@ -132,6 +133,9 @@ test("a plugin changes only notes with its mark, and never over what somebody el
   expect(await save("marked", { text: words(3), stamp, plugin: "marker" })).toMatchObject([409, { text: words(2) }]);
   expect(await save("plain", { text: words(1), stamp: "", plugin: "marker" })).toMatchObject([400, { error: "Marker does not show this note any more, so nothing was saved." }]);
   expect((await save("marked", { text: words(4), stamp, plugin: "nobody" }))[0]).toBe(400);
+  await call("plugins/marker/set", { enabled: false });
+  const { stamp: now } = (await save("marked", { text: words(2), stamp }))[1];
+  expect((await save("marked", { text: words(5), stamp: now, plugin: "marker" }))[0]).toBe(400);
 });
 
 test("a plugin is switched on in one step", async () => {
