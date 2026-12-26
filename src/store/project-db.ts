@@ -8,6 +8,8 @@ import type { Tab, ExchangeState, FileRef, Frame, Item, ItemKind, Mark, Mode, Mo
 import { privateDir } from "./paths.ts";
 import { schemaVersion, type Upgrade, upgrade } from "./upgrade.ts";
 
+/** `path`: not there until the tab has its first file, and never for the first tab. */
+export type TabFolder = { tab: string; name: string; first: boolean; path?: string; ino?: number };
 /** `mine`: Wanderful made the file. `ownName`: the user named it, so it is never renamed. */
 export type BoxFile = { itemId: string; path: string; stamp?: Stamp; mine: boolean; ownName: boolean };
 
@@ -217,6 +219,8 @@ const UPGRADES: Upgrade[] = [
   (tx) => tx.exec("ALTER TABLE item_version ADD COLUMN sound TEXT"),
   // Conversations that were taken out of the bin for good.
   (tx) => tx.exec("ALTER TABLE conversation ADD COLUMN trashed INTEGER NOT NULL DEFAULT 0"),
+  // The folder of a tab's files, and what stays the same about it when somebody moves it.
+  (tx) => tx.exec("ALTER TABLE map ADD COLUMN folder TEXT; ALTER TABLE map ADD COLUMN folder_ino INTEGER;"),
 ];
 
 /** As stored in allow_changes, which began as a yes or no. */
@@ -301,6 +305,19 @@ export class ProjectDb {
   }
   setNote(key: string, value: string | undefined) {
     return value === undefined ? this.db.run("DELETE FROM meta WHERE key = ?", key) : this.db.run("INSERT OR REPLACE INTO meta VALUES (?, ?)", key, value);
+  }
+
+  /** Where each tab keeps its files, also removed ones. The oldest is the first, whatever the order on the page. */
+  async tabFolders(): Promise<TabFolder[]> {
+    const rows = await this.db.all<{ id: string; name: string; folder: string | null; folder_ino: number | null }>("SELECT id, name, folder, folder_ino FROM map ORDER BY rowid");
+    return rows.map((row, index) => ({ tab: row.id, name: row.name, first: index === 0, path: row.folder ?? undefined, ino: row.folder_ino ?? undefined }));
+  }
+  /** Keeps a tab's folder, and the new paths of the files that moved with it. Both or neither. */
+  setTabFolder({ tab, path, ino }: Pick<TabFolder, "tab" | "path" | "ino">, moved: readonly BoxFile[] = []) {
+    return this.db.transaction(async (tx) => {
+      await tx.run("UPDATE map SET folder = ?, folder_ino = ? WHERE id = ?", path ?? null, ino ?? null, tab);
+      for (const row of moved) await tx.run("UPDATE box_file SET path = ? WHERE item_id = ?", row.path, row.itemId);
+    });
   }
 
   async boxFiles(): Promise<BoxFile[]> {

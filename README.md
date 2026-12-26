@@ -45,7 +45,7 @@ Settings, Providers:
 |---|---|
 | `~/.wanderful` | Settings, sign-ins and keys, and the conversations of each project |
 | `~/Wanderful` | Canvases that belong to no project |
-| `.wanderful/` in a project, or the project's folder itself | The boxes, as ordinary files |
+| `.wanderful/` in a project, or the project's folder itself | The boxes, as ordinary files. Each canvas after the first has a folder of its own, and `Canvas.md` lists what is on all of them |
 
 What you ask, and what you connect to a question, goes to the provider of the model you chose.
 

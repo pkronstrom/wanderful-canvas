@@ -198,11 +198,22 @@ export class CanvasFolder {
     return to;
   }
 
-  /** Removes what is left of an emptied canvas folder: our own folders, only when nothing is in them. */
-  leave(): void {
+  /** What stays the same about a folder here when it is renamed or moved. Nothing when there is no such folder. */
+  folderIno(path: string): number | undefined {
+    const found = info(this.full(path));
+    return found?.isDirectory() ? found.ino : undefined;
+  }
+  /** Where a folder went that was renamed or moved in another program. */
+  findFolder(ino: number): string | undefined {
+    const inside: string[] = [];
+    for (const _ of this.walk(inside));
+    return inside.find((path) => info(join(this.dir, path))?.ino === ino);
+  }
+
+  /** Removes what is left of an emptied canvas folder: our own folders, only when nothing is in them. `tabs`: those of tabs. */
+  leave(tabs: readonly string[] = []): void {
     const only = (dir: string, ...names: string[]) => !!info(dir)?.isDirectory() && readdirSync(dir).every((name) => names.includes(name));
-    const files = join(this.dir, "files");
-    if (only(files)) rmdirSync(files);
+    for (const dir of [...tabs.flatMap((tab) => [join(this.dir, tab, "files"), join(this.dir, tab)]), join(this.dir, "files")]) if (only(dir)) rmdirSync(dir);
     if (this.place === "contained" && only(this.dir, ".gitignore")) rmSync(this.dir, { recursive: true });
   }
 
@@ -242,7 +253,8 @@ export class CanvasFolder {
     return found.sort((a, b) => a.localeCompare(b));
   }
 
-  private *walk(): Generator<Found> {
+  /** `folders` gets every folder that was looked into. */
+  private *walk(folders?: string[]): Generator<Found> {
     const todo = [""];
     let looked = 0;
     for (let sub = todo.shift(); sub !== undefined; sub = todo.shift()) {
@@ -256,7 +268,9 @@ export class CanvasFolder {
         if (entry.name.startsWith(".") || ++looked > MAX_LOOKED_AT) continue;
         const path = sub ? `${sub}/${entry.name}` : entry.name;
         if (entry.isDirectory()) {
-          if (!SKIP.has(entry.name)) todo.push(path);
+          if (SKIP.has(entry.name)) continue;
+          todo.push(path);
+          folders?.push(path);
         } else if (entry.isFile()) {
           let found: ReturnType<typeof info>;
           try {
@@ -280,8 +294,8 @@ export class CanvasFolder {
   }
 
   /** What a crash left halfway. */
-  private clearParts(): void {
-    for (const dir of [this.dir, join(this.dir, "files")]) {
+  clearParts(sub = ""): void {
+    for (const dir of [join(this.dir, sub), join(this.dir, sub, "files")]) {
       try {
         for (const name of readdirSync(dir)) if (PART.test(name)) rmSync(join(dir, name), { force: true });
       } catch {} // not there, or not ours to clean

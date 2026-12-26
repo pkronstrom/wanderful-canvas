@@ -33,7 +33,7 @@ test("a scratch canvas starts with its brief, sends it with the first question, 
     expect(tree).toMatch(/└─ Conversation bbbbbbbb .*\n(.*\n)*.*└─ Added note \w{8} "Friction" \[made by an agent\]/);
     expect(tree).toContain("1 more is hidden from agents by the user.");
     for (const not of ["Surprise", "another canvas", "note " + tab.slice(0, 8)]) expect(tree).not.toContain(not);
-    expect(await p.project.pickup(tab, { open: "cccccccc" })).toStartWith(`File: ${realpathSync(join(root, ".wanderful", "Mine.md"))}\n[added by the user, pinned by the user]\n`);
+    expect(await p.project.pickup(tab, { open: "cccccccc" })).toStartWith(`File: ${realpathSync(join(root, ".wanderful", "Checkout redesign", "Mine.md"))}\n[added by the user, pinned by the user]\n`);
     for (const not of ["dddddddd", "eeeeeeee"]) await expect(p.project.pickup(tab, { open: not })).rejects.toThrow("There is no");
     await p.project.editItem(`${tab}-brief`, "# Brief: Checkout redesign\n\nNew goal");
     expect(await changed()).toContain("Revised brief");
@@ -63,7 +63,7 @@ test("an agent in another program changes a canvas like the page does, and it ne
     await p.project.editItem("cccccccc-n", "# Mine\n\nGuest second");
     await expect(go("update", { box: "cccccccc", text: "# Lost", stamp: old })).rejects.toThrow("changed since you read it");
     const read = await stamp("cccccccc");
-    writeFileSync(join(root, ".wanderful", "Mine.md"), "# Mine\n\nGuest third");
+    writeFileSync(join(root, ".wanderful", "Side", "Mine.md"), "# Mine\n\nGuest third");
     await expect(go("update", { box: "cccccccc", text: "# Lost", stamp: read })).rejects.toThrow("changed since you read it");
     expect(box("cccccccc")).toMatchObject({ text: "# Mine\n\nGuest third", outside: undefined });
     const told = await go("update", { box: "cccccccc", text: "# Mine\n\nGuest fourth", stamp: await stamp("cccccccc") });

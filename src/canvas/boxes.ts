@@ -2,11 +2,11 @@ import { basename, join, relative } from "node:path";
 import { Changed, UserError } from "../errors.ts";
 import { type Files, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf, isPdf } from "../items.ts";
 import type { Item, Place } from "../shared.ts";
-import type { BoxFile, ProjectDb } from "../store/project-db.ts";
+import type { BoxFile, ProjectDb, TabFolder } from "../store/project-db.ts";
 import { sameFile as sameName } from "../tools/rules.ts";
 import { CanvasFolder, hashOf, type Stamp } from "./folder.ts";
 import { MARK } from "./index-file.ts";
-import { fileName, freeName, keptName } from "./names.ts";
+import { fileName, folderName, freeName, keptName } from "./names.ts";
 
 /** Larger files are only in the canvas folder, not also in Wanderful's own storage. */
 export const MAX_KEPT = 5_000_000;
@@ -76,6 +76,7 @@ export class Boxes {
     const boxes = new Boxes(root, bin, place, db, files, host, CanvasFolder.open(root, place, bin), CanvasFolder.open(root, "expanded", bin));
     boxes.index = await db.note(INDEX);
     for (const row of await db.boxFiles()) boxes.rows.set(row.itemId, row);
+    for (const { path } of await db.tabFolders()) if (path) boxes.folder.clearParts(path);
     return boxes;
   }
 
@@ -130,6 +131,55 @@ export class Boxes {
     return path && relative(this.folder.dir, path);
   }
 
+  /** Where new files of a tab go: nothing for the first one, whose files are at the top. A folder that the user renamed or moved is followed. */
+  async folderOf(tab: string): Promise<string | undefined> {
+    const all = await this.db.tabFolders();
+    const own = all.find((one) => one.tab === tab);
+    if (!own || own.first) return undefined;
+    if (own.path !== undefined) {
+      // One that is there is it, also with another number: a copy on another computer has other ones.
+      if (this.folder.folderIno(own.path) !== undefined) return own.path;
+      const moved = own.ino === undefined ? undefined : this.folder.findFolder(own.ino);
+      if (moved) {
+        await this.follows(own, moved);
+        return moved;
+      }
+      // Not made yet, or deleted.
+      if (!this.folder.taken(own.path)) return own.path;
+    }
+    const path = folderName(own.name, (name) => this.folder.taken(name) || all.some((one) => one.path !== undefined && sameName(one.path) === sameName(name)));
+    await this.db.setTabFolder({ tab, path });
+    return path;
+  }
+  /** A tab's folder is somewhere else now, with all that is in it. */
+  private async follows({ tab, path: before }: TabFolder, path: string): Promise<void> {
+    const moved = [...this.rows.values()].filter((row) => this.at(row).dir === this.folder.dir && row.path.startsWith(`${before}/`)).map((row) => ({ ...row, path: `${path}${row.path.slice(before!.length)}` }));
+    await this.db.setTabFolder({ tab, path, ino: this.folder.folderIno(path) }, moved);
+    this.walked.clear();
+    for (const row of moved) {
+      this.rows.set(row.itemId, row);
+      const item = this.host.items.get(row.itemId);
+      if (item) await this.show(item, false, item.problem);
+    }
+  }
+  /** Renames the folder of a tab, if it has one. `next`: where the name has to be free too. */
+  async renameFolder(tab: string, name: string, next?: CanvasFolder): Promise<void> {
+    if (!(await this.hasFolder(tab))) return;
+    const from = (await this.folderOf(tab))!;
+    const all = await this.db.tabFolders();
+    const up = from.split("/").slice(0, -1).map((step) => `${step}/`).join("");
+    const to = `${up}${folderName(name, (wanted) => {
+      const path = `${up}${wanted}`;
+      if (next?.taken(path)) return true;
+      return sameName(path) !== sameName(from) && (this.folder.taken(path) || all.some((one) => one.path !== undefined && sameName(one.path) === sameName(path)));
+    })}`;
+    if (to === from) return;
+    // The folder first: cut off in between, it is found again.
+    if (this.folder.folderIno(from) !== undefined) this.folder.rename(from, to);
+    await this.follows((await this.db.tabFolders()).find((one) => one.tab === tab)!, to);
+  }
+  hasFolder = async (tab: string) => (await this.db.tabFolders()).some((one) => one.tab === tab && one.path !== undefined);
+
   /** Writes the index when it says something else now. A `Canvas.md` that is not ours is left alone. */
   async writeIndex(text: string): Promise<void> {
     if (text === this.indexed) return;
@@ -167,7 +217,8 @@ export class Boxes {
   async add(item: Item, { upgrade = false, name }: { upgrade?: boolean; name?: string } = {}): Promise<void> {
     const bytes = await this.saved(item);
     if (!bytes) return;
-    const path = item.kind === "note" ? this.folder.free(name ? keptName(name) : fileName(item.title, ".md")) : this.folder.free(item.kind === "link" ? fileName(item.title, ".md") : keptName(item.title), "files");
+    const home = await this.folderOf(item.tab);
+    const path = item.kind === "note" ? this.folder.free(name ? keptName(name) : fileName(item.title, ".md"), home) : this.folder.free(item.kind === "link" ? fileName(item.title, ".md") : keptName(item.title), home ? `${home}/files` : "files");
     const row: BoxFile = { itemId: item.id, path, mine: true, ownName: item.kind !== "note" || !!name };
     await this.set(row);
     try {
@@ -176,6 +227,7 @@ export class Boxes {
       this.rows.delete(item.id);
       throw error;
     }
+    if (home) await this.db.setTabFolder({ tab: item.tab, path: home, ino: this.folder.folderIno(home) });
     // What was there before the upgrade is kept twice, so nothing depends on the new folder alone.
     if (!upgrade) this.keepOnce(item);
   }
@@ -341,6 +393,7 @@ export class Boxes {
   }
 
   async restore(item: Item): Promise<void> {
+    await this.folderOf(item.tab); // it may be somewhere else by now
     const row = this.rows.get(item.id);
     if (!row) return this.add(item);
     if (!row.mine) {
@@ -499,6 +552,8 @@ export class Boxes {
     if (place === this.place) return;
     const next = CanvasFolder.open(this.root, place, this.bin); // or it says why not, before anything has changed
     await this.check(true); // what is in the files now is saved first
+    // Never into a folder of the project that has the same name.
+    if (place === "expanded") for (const { tab, name, path } of await this.db.tabFolders()) if (path !== undefined && next.taken(path)) await this.renameFolder(tab, name, next);
     await this.db.setNote(MOVING, place);
     await store();
     this.place = place;
@@ -532,8 +587,13 @@ export class Boxes {
     if (this.index !== undefined) from.drop(this.index, MARK);
     this.index = this.indexed = undefined;
     await this.db.setNote(INDEX, undefined);
+    const tabs = (await this.db.tabFolders()).filter((one) => one.path !== undefined);
+    for (const { tab, path } of tabs) {
+      const ino = this.folder.folderIno(path!);
+      await this.db.setTabFolder({ tab, path: ino === undefined && !left.length ? undefined : path, ino });
+    }
     if (left.length) return left;
-    from.leave();
+    from.leave(tabs.map((one) => one.path!));
     this.old = undefined;
     await this.db.setNote(MOVING, undefined);
     return left;

@@ -16,23 +16,27 @@ const plain = (text: string) => oneLine(text.replace(/```[^]*?(```|$)/g, " ").re
 /** What is on the canvas, for reading it in another program. `pathTo` gives where a box's file is from here. */
 export function indexOf(canvas: Canvas, pathTo: (item: Item) => string | undefined): string {
   // With one canvas there is nothing to tell apart.
-  const where = (tab: string) => (canvas.tabs.length > 1 ? ` · ${safe(canvas.tabs.find((one) => one.id === tab)?.name ?? "")}` : "");
-  const hidden = [...canvas.private.values()].reduce((sum, one) => sum + one, 0);
-  const boxes = canvas.items.map((item) => {
-    const path = item.kind === "link" ? item.text : pathTo(item);
-    return `- ${path ? `[${safe(item.title)}](${target(path)})` : safe(item.title)}${where(item.tab)}`;
+  const many = canvas.tabs.length > 1;
+  const level = many ? "###" : "##";
+  const lines = canvas.tabs.flatMap(({ id: tab, name }) => {
+    const hidden = canvas.private.get(tab);
+    const boxes = canvas.items.filter((item) => item.tab === tab).map((item) => {
+      const path = item.kind === "link" ? item.text : pathTo(item);
+      return `- ${path ? `[${safe(item.title)}](${target(path)})` : safe(item.title)}`;
+    });
+    const conversations = canvas.conversations.filter((one) => one.tab === tab).flatMap(({ id, name }) => {
+      const answer = canvas.exchanges.findLast((item) => item.conversationId === id && item.closed && said(item).trim());
+      if (!canvas.exchanges.some((item) => item.conversationId === id)) return [];
+      return [`- ${safe(name)}${answer ? ` · ${safe(cut(plain(said(answer)), 120))}` : ""}`];
+    });
+    return [
+      ...(many ? ["", `## ${safe(name)}`] : []),
+      ...(boxes.length ? ["", `${level} Notes and files`, "", ...boxes] : []),
+      ...(conversations.length ? ["", `${level} Conversations`, "", ...conversations] : []),
+      ...(hidden ? ["", `${hidden} hidden`] : []),
+    ];
   });
-  const conversations = canvas.conversations.flatMap(({ id, name, tab }) => {
-    const answer = canvas.exchanges.findLast((item) => item.conversationId === id && item.closed && said(item).trim());
-    if (!canvas.exchanges.some((item) => item.conversationId === id)) return [];
-    return [`- ${safe(name)}${where(tab)}${answer ? ` · ${safe(cut(plain(said(answer)), 120))}` : ""}`];
-  });
-  return [
-    MARK, "", `# ${safe(canvas.name)}`,
-    ...(boxes.length ? ["", "## Notes and files", "", ...boxes] : []),
-    ...(conversations.length ? ["", "## Conversations", "", ...conversations] : []),
-    ...(hidden ? ["", `${hidden} hidden`] : []), "",
-  ].join("\n");
+  return [MARK, "", `# ${safe(canvas.name)}`, ...lines, ""].join("\n");
 }
 
 /** A conversation as a document: what was asked and answered, without the steps in between. */

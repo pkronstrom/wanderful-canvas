@@ -55,7 +55,7 @@ Only what the user asked for. Look at `tree` first, and say afterwards what you 
 | `wanderful remove <canvas> <box>` | to the bin. A conversation goes with everything that branched from it |
 | `wanderful restore <canvas> <box>` | back from the bin |
 | `wanderful connect <canvas> <box> <conversation>` | it goes with the next question there. `disconnect` undoes it. `add` takes `--to <conversation>` |
-| `wanderful rename <canvas> [<conversation>] --name <name>` | the conversation, or the canvas |
+| `wanderful rename <canvas> [<conversation>] --name <name>` | the conversation, or the canvas. The folder of its files is renamed too, so `read` gives new paths |
 
 - `update` takes the whole note, so `read` all of it first, also the later parts, and keep what you were not asked to change. `read` gives the stamp. If the note was changed meanwhile nothing is saved: read it again and redo your change on the new words.
 - Do not change or remove a box of the user's unless they mean that box. When in doubt, add a note beside it.

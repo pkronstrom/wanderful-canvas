@@ -8,7 +8,7 @@ import { changedLines, merge } from "./merge.ts";
 import { stillOf, webPicture } from "./pictures.ts";
 import { NO_VIDEO, videoOf } from "./video.ts";
 import { createHash } from "node:crypto";
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, readdirSync, rmSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileName } from "./canvas/names.ts";
@@ -107,6 +107,13 @@ const MAX_TABS = 200;
 const MAX_FRAMES = 2000;
 /** Answers with fewer characters than this in all are not summarised. */
 const SHORT = 300;
+const foldersIn = (dir: string) => {
+  try {
+    return readdirSync(dir, { withFileTypes: true }).flatMap((one) => (one.isDirectory() && !one.name.startsWith(".") ? [join(dir, one.name)] : []));
+  } catch {
+    return [];
+  }
+};
 const tabName = (wanted: string) => wanted.replace(/\s+/g, " ").trim().slice(0, 60) || "Canvas";
 /** One part of an address in Markdown, where brackets would end it. */
 const addressed = (part: string) => encodeURIComponent(part).replace(/[()]/g, (one) => (one === "(" ? "%28" : "%29"));
@@ -444,7 +451,10 @@ export class Project {
   async renameTab(id: string, wanted: string): Promise<void> {
     await this.inLine(async () => {
       this.tab(id);
-      await this.setTabs(this.tabs.map((one) => (one.id === id ? { ...one, name: tabName(wanted) } : one)));
+      const name = tabName(wanted);
+      if (this.turn.taken && (await this.boxes.hasFolder(id))) throw new UserError("An agent is changing files. Wait until it is done, then rename the canvas.");
+      await this.boxes.renameFolder(id, name);
+      await this.setTabs(this.tabs.map((one) => (one.id === id ? { ...one, name } : one)));
     });
   }
   /** Everything on it stays as it is, files too, and comes back with it. */
@@ -779,7 +789,10 @@ export class Project {
     } catch {} // a file name with a percent sign
     const root = realPath(this.info.path);
     // Also where the canvas kept its files before the user moved them out of there.
-    for (const from of [root, this.boxes.dir, join(root, ".wanderful")]) {
+    const places = [root, this.boxes.dir, join(root, ".wanderful")];
+    // Those of a gallery are beside its note, in the folder of its tab, whatever that is called now.
+    const tabs = /^(\.\/)?files\//.test(named) ? places.flatMap((place) => foldersIn(place)) : [];
+    for (const from of [...places, ...tabs]) {
       const path = realPath(resolve(from, named));
       if (reading(root, path) !== "allowed") continue;
       const file = Bun.file(path);
@@ -795,17 +808,20 @@ export class Project {
   /** How a picture is taken from the web. Tests put their own here. */
   webPicture: (address: string) => Promise<Uint8Array> = webPicture;
   /** Saves pictures from the web with the canvas's files, and gives the note that shows them. */
-  private async gallery(id: string, text: string, pictures: WebPicture[]): Promise<{ text: string; missing: string[] }> {
+  private async gallery(id: string, tab: string, text: string, pictures: WebPicture[]): Promise<{ text: string; missing: string[] }> {
     if (!pictures.length || pictures.length > MAX_GALLERY) throw new UserError(`A gallery takes 1 to ${MAX_GALLERY} pictures.`);
     const plain = (words: string) => words.replace(/[\[\]\s]+/g, " ").trim().slice(0, 120);
     const words = text.trim() || "# Pictures";
-    const folder = join("files", `${fileName(titleOf("note", words), "")} ${id.slice(0, 4)}`);
+    const home = (await this.inLine(() => this.boxes.folderOf(tab))) ?? "";
+    // From the note, which is in the same folder.
+    const beside = join("files", `${fileName(titleOf("note", words), "")} ${id.slice(0, 4)}`);
+    const folder = join(home, beside);
     const got = await Promise.all(
       pictures.map(async ({ address, name, from }, index) => {
         try {
           const bytes = await this.webPicture(address);
-          const path = join(folder, `${index + 1} ${fileName(plain(name), `.${imageType(bytes)!.slice(6).replace("jpeg", "jpg")}`)}`);
-          const target = join(this.boxes.dir, path);
+          const path = join(beside, `${index + 1} ${fileName(plain(name), `.${imageType(bytes)!.slice(6).replace("jpeg", "jpg")}`)}`);
+          const target = join(this.boxes.dir, home, path);
           await mkdir(dirname(target), { recursive: true });
           // Not through a link that leads out of the canvas's folder.
           if (realPath(dirname(target)) !== join(realPath(this.boxes.dir), folder)) throw new UserError("The folder for pictures leads somewhere else.");
@@ -1582,7 +1598,7 @@ export class Project {
       const more = { tab: this.get(me).tab, madeBy, private: this.get(me).private, suggested: wanted.pin === true && !this.get(me).private };
       if (pictures) {
         if (!this.items.has(id)) {
-          const made = await this.gallery(id, text ?? "", pictures);
+          const made = await this.gallery(id, more.tab, text ?? "", pictures);
           missing = made.missing;
           await this.addItem({ id, kind: "note", text: made.text }, more);
         }

@@ -96,11 +96,11 @@ test("a canvas is removed with everything on it and comes back, but never the on
   await p.project.stop(there);
   await done(there);
   await p.project.removeTab(RESEARCH, true);
-  expect(existsSync(join(root, ".wanderful", "Kept.md"))).toBe(true);
+  expect(existsSync(join(root, ".wanderful", "Research", "Kept.md"))).toBe(true);
   await expect(note("22222222-b", "late", RESEARCH)).rejects.toThrow("removed");
   expect((await run(p.id, "canvas", { search: "Kept" })).output).toContain("Nothing on the canvas");
   // Its file can still be read, like any other in the folder.
-  expect((await run(p.id, "read", { path: ".wanderful/Kept.md" })).output).toContain("words");
+  expect((await run(p.id, "read", { path: ".wanderful/Research/Kept.md" })).output).toContain("words");
   await p.project.removeTab(RESEARCH, false);
   expect((await run(p.id, "canvas", { search: "Kept" })).output).toContain("Kept");
 });
@@ -110,8 +110,8 @@ test("a project from before there were tabs opens with all of it on Main", async
   await p.project.close();
   const db = new Database(join(base, "home/projects/p/project.db"));
   const { value } = db.query("SELECT value FROM meta WHERE key = 'schema'").get() as { value: string };
-  db.exec("ALTER TABLE conversation DROP COLUMN trashed; ALTER TABLE item_version DROP COLUMN sound; ALTER TABLE item_version DROP COLUMN card; ALTER TABLE layout DROP COLUMN z; ALTER TABLE layout DROP COLUMN locked; ALTER TABLE exchange DROP COLUMN skill; DROP TABLE mark; DROP TABLE frame; ALTER TABLE used DROP COLUMN named; ALTER TABLE item DROP COLUMN trashed; ALTER TABLE conversation DROP COLUMN summary; ALTER TABLE map DROP COLUMN position; ALTER TABLE map DROP COLUMN removed_at; UPDATE map SET name = 'Map'");
-  db.query("UPDATE meta SET value = ? WHERE key = 'schema'").run(String(Number(value) - 11));
+  db.exec("ALTER TABLE map DROP COLUMN folder; ALTER TABLE map DROP COLUMN folder_ino; ALTER TABLE conversation DROP COLUMN trashed; ALTER TABLE item_version DROP COLUMN sound; ALTER TABLE item_version DROP COLUMN card; ALTER TABLE layout DROP COLUMN z; ALTER TABLE layout DROP COLUMN locked; ALTER TABLE exchange DROP COLUMN skill; DROP TABLE mark; DROP TABLE frame; ALTER TABLE used DROP COLUMN named; ALTER TABLE item DROP COLUMN trashed; ALTER TABLE conversation DROP COLUMN summary; ALTER TABLE map DROP COLUMN position; ALTER TABLE map DROP COLUMN removed_at; UPDATE map SET name = 'Map'");
+  db.query("UPDATE meta SET value = ? WHERE key = 'schema'").run(String(Number(value) - 12));
   db.close();
   p = await openProject(base);
   expect(p.map().tabs.map((one) => one.name)).toEqual(["Main"]);

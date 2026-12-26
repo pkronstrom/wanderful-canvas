@@ -32,6 +32,17 @@ export function keptName(name: string): string {
   return `${short(stem, 150, 200)}${/^\.md$/i.test(end) && RESERVED.test(stem) ? " file" : ""}${end}`;
 }
 
+/** Has a meaning of its own on the canvas, or is not searched for files that were moved. */
+const NOT_A_TAB = /^(files|conversations|node_modules|dist|build|target|__pycache__)$/i;
+/** A folder for a tab. A dot in its name is not an extension. */
+export function folderName(title: string, taken: (name: string) => boolean): string {
+  const name = fileName(title, "");
+  for (let number = 1; ; number++) {
+    const wanted = number === 1 ? name : `${name} ${number}`;
+    if (!NOT_A_TAB.test(wanted) && !taken(wanted)) return wanted;
+  }
+}
+
 /** `name`, or the first numbered one that is not taken. */
 export function freeName(name: string, taken: (name: string) => boolean): string {
   if (!taken(name)) return name;
