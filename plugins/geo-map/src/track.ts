@@ -1,8 +1,8 @@
 import L from "leaflet";
 import type { Init } from "../../../src/plugin-api.ts";
 import { el, mapOn, remember, resumed, say } from "./frame.ts";
-import { countText, type Gpx, type Height, type Line, mainLines, measure, type Measure, metres, pathsOf, placeAt, readGpx, sumOf, thin, timeText, wordsFor } from "./gpx.ts";
-import { kmText } from "./plan.ts";
+import { countText, type Gpx, type Height, type Line, mainLines, measure, type Measure, metres, pathsOf, placeAt, readGpx, sumOf, thin, wordsFor } from "./gpx.ts";
+import { kmText, timeText } from "./plan.ts";
 
 /** A file can hold any number of them, and each would be an element on the page. What is left out is counted there. */
 const MOST = 300;

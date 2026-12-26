@@ -29,7 +29,7 @@ test("distances are estimates until there are directions, and directions go when
   expect(stepsOf(plan).map((step) => Math.round(step.straight))).toEqual([111, 56]);
   expect(totalOf(plan)).toBe("166.8 km in straight lines");
   const led = { ...plan, legs: [{ from: "a", to: "b", mode: "foot", by: "x.example", km: 120, min: 1500, line: [[24, 60], [26, 60]] as [number, number][] }, { from: "b", to: "c", mode: "foot", by: "x.example" }] };
-  expect(totalOf(led)).toContain("120.0 km, 1500 min by foot, from x.example. 1 of 2 legs have no directions");
+  expect(totalOf(led)).toContain("120.0 km, 25h 0min by foot, from x.example. 1 of 2 legs have no directions");
   expect(withOrder(led, ["a", "c", "b"]).legs).toEqual([]);
   expect(without(led, "c").legs).toHaveLength(1);
   expect(suggest(plan)).toEqual(["a", "c", "b"]);
@@ -60,7 +60,7 @@ test("broken legs count as no directions, and broken places are kept but not use
     expect(totalOf(file(one))).toBe("166.8 km in straight lines");
     expect(file(one).legs[0]!.line).toBeUndefined();
   }
-  expect(totalOf(file(leg({ km: 1, min: 2 }, good)))).toContain("1.00 km, 2 min");
+  expect(totalOf(file(leg({ km: 1, min: 2 }, good)))).toContain("1.00 km, 2min");
   expect(file({ type: "Feature", geometry: { type: "Point", coordinates: ["a", 1] }, properties: {} }).rest).toHaveLength(1);
 });
 

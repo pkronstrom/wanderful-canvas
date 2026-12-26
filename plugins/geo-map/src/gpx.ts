@@ -1,4 +1,4 @@
-import { isPoint, kmText, straight } from "./plan.ts";
+import { isPoint, kmText, straight, timeText } from "./plan.ts";
 
 export type Point = { lat: number; lng: number; /** Metres above the sea. */ ele?: number; /** Seconds. */ time?: number };
 /** `parts`: a recording that was stopped and started again has more than one. A planned route has one. */
@@ -310,7 +310,6 @@ export function pathsOf(lines: readonly Line[], most = 20_000): [number, number]
 
 // ---- words
 
-export const timeText = (seconds: number) => { const min = Math.round(seconds / 60); return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60} min`; };
 export const metres = (ele: number) => `${Math.round(ele).toLocaleString("en")} m`;
 /** Tracks say what was done and routes what was planned. Many files hold the same way as both, so they are never added up. */
 export const mainLines = ({ lines }: Gpx): Line[] => { const tracks = lines.filter((one) => one.kind === "track"); return tracks.length ? tracks : lines; };
