@@ -37,7 +37,7 @@ const cut = (one: HTMLElement) => {
   return full > one.clientHeight + 4;
 };
 
-/** The thicker piece in the middle of the lower edge: it fits the box to what is in it. Every open box has it, and it shows when that would change something. */
+/** The thicker piece in the middle of the lower edge: it fits the box to what is in it. Every open box has it, and it shows when that would change something. It comes before the question field, so that it never lies over it. */
 export function TallHandle({ id, title, layout }: { id: string; title: string; layout?: NodeLayout }) {
   const act = useCommands();
   const handle = useRef<HTMLButtonElement>(null);
@@ -70,5 +70,5 @@ export function TallHandle({ id, title, layout }: { id: string; title: string; l
     handle.current?.blur();
   };
   const says = offer === "more" ? "Show all of it" : "Fit to what is in it";
-  return <span ref={place}>{offer && <button ref={handle} className="tall" title={says} aria-label={`${says}: ${title}`} onClick={fit} />}</span>;
+  return <span ref={place} className="grip">{offer && <button ref={handle} className="tall" title={says} aria-label={`${says}: ${title}`} onClick={fit} />}</span>;
 }

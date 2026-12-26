@@ -214,7 +214,7 @@ mark{background:color-mix(in srgb,var(--bc,var(--mag)) 9%,transparent);color:inh
 .target{position:absolute;z-index:9;border:2px dashed var(--mag);border-radius:6px;pointer-events:none}
 .edges .next path{stroke-dasharray:5 4}
 
-.cm{position:fixed;z-index:50;min-width:210px;max-width:min(320px,calc(100vw - 16px));padding:4px;background:var(--paper);border:1px solid var(--line);border-radius:6px;box-shadow:0 8px 24px #0003;cursor:default}.cm button{display:flex;align-items:center;gap:9px;width:100%;min-height:30px;padding:3px 9px;text-align:left}.cm button:is(:hover,:focus-visible){background:var(--soft);outline:0}.cm :is(.i,i){width:13px;height:13px;color:var(--mut);flex:none}.cm span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cm{position:fixed;z-index:50;max-height:calc(var(--page,100dvh) - 16px);overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;min-width:210px;max-width:min(320px,calc(100vw - 16px));padding:4px;background:var(--paper);border:1px solid var(--line);border-radius:6px;box-shadow:0 8px 24px #0003;cursor:default}.cm button{display:flex;align-items:center;gap:9px;width:100%;min-height:30px;padding:3px 9px;text-align:left}.cm button:is(:hover,:focus-visible){background:var(--soft);outline:0}.cm :is(.i,i){width:13px;height:13px;color:var(--mut);flex:none}.cm span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .narrow{display:none}
 [data-theme=technical] .node .nt{font-family:var(--mono)}
 [data-theme=technical] .node{border-radius:1px}
@@ -510,7 +510,7 @@ details.fold{margin:14px 0 0}details.fold>summary{display:flex;align-items:cente
 .low>.hd .hb .pen{display:grid;width:24px;opacity:1;margin:0}.low:has(>.hd :focus-visible)>.hd .hb{opacity:1;pointer-events:auto}@media(hover:hover){.low:hover>.hd .hb{opacity:1;pointer-events:auto}}@media(hover:none){.low.on>.hd .hb{opacity:1;pointer-events:auto}}@media(pointer:coarse){.low>.hd .hb .pen{width:36px}}
 .med .sum .ans ul{margin:0;padding-left:14px}.med .sum .ans li{margin:0 0 2px}.med .sum{margin-bottom:3px}
 /* The thicker piece of the lower edge, where more words are than fit */
-.tall{position:absolute;z-index:3;left:50%;bottom:0;width:76px;height:12px;margin-left:-38px;padding:0;background:none}
+.grip{position:relative;z-index:3;flex:none;height:0}.tall{position:absolute;left:50%;bottom:0;width:76px;height:12px;margin-left:-38px;padding:0;background:none}
 .tall:after{content:"";position:absolute;left:14px;right:14px;bottom:0;height:4px;border-radius:3px 3px 0 0;background:color-mix(in srgb,var(--mut) 55%,var(--line))}.tall:is(:hover,:focus-visible):after{height:6px;background:var(--deep)}
 @media(pointer:coarse){.tall{height:26px}}
 .calm .tall{opacity:var(--show);pointer-events:var(--hit)}

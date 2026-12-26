@@ -379,6 +379,7 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, z, hidden, 
             {uses.length > 0 && <p className="what"><UsedOn uses={uses} /></p>}
             {item.problem ? <Trouble item={item} /> : item.kind === "note" ? (reading ? <div className="nv" {...whole()} data-passage={item.id}><Markdown text={item.text} breaks /></div> : <NoteBody item={item} focus={focus && !hidden && !item.text} />) : isSketch(item) && !reading ? <Sketch item={item} active={active} /> : item.kind === "image" ? <Picture item={item} /> : item.kind === "link" ? <LinkBody item={item} /> : item.kind === "ref" ? <RefBody item={item} /> : isPage(item) ? <WebPage item={item} /> : plugin ? <PluginCard item={item} plugin={plugin} covered={reading} /> : <FileBody item={item} />}
           </div>}
+          {open && !slim && <TallHandle id={id} title={title} layout={layout} />}
           {asking && <div className={`qa ${text || picked ? "has" : ""}`}><form className="cp" onSubmit={(event) => { event.preventDefault(); void send(); }}>
             <textarea ref={field} rows={1} name="question" value={text} aria-label={`Ask about ${title}`} placeholder="Ask about this" onChange={(event) => { delete event.target.dataset.fresh; setText(event.target.value); }}
               {...slash.field} onPointerDown={(event) => delete event.currentTarget.dataset.fresh} onBlur={(event) => { delete event.target.dataset.fresh; slash.field.onBlur(); }}
@@ -388,7 +389,6 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, z, hidden, 
           </form>{modelRow}</div>}
         </>
       )}
-      {open && !slim && <TallHandle id={id} title={title} layout={layout} />}
       <div className={`rz ${open && !slim ? "" : "side"}`} data-size={id} />
     </section>
   );

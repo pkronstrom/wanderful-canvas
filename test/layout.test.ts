@@ -1,6 +1,6 @@
 import { middleOf, sideAt } from "../src/page/edge-dot.tsx";
 import { expect, test } from "bun:test";
-import { align, allOnGrid, around, spread, holds, within, type Box, beside, inBand, nearest, organize, place, type Rect, settle, shift, route, snapped } from "../src/page/layout.ts";
+import { align, allOnGrid, around, atCorner, spread, holds, within, type Box, beside, inBand, nearest, organize, place, type Rect, settle, shift, route, snapped } from "../src/page/layout.ts";
 
 const overlaps = (rects: Map<string, Rect>) => {
   const all = [...rects.values()];
@@ -192,4 +192,19 @@ test("the dot is in the middle of the border that the pointer is near, and gone 
   // As near on the screen when the map is far away.
   expect(sideAt(rect, { x: 440, y: 200 }, 0.5)).toBe("right");
   expect([middleOf(rect, "right"), middleOf(rect, "left"), middleOf(rect, "top"), middleOf(rect, "bottom", 11)]).toEqual([{ x: 400, y: 500 }, { x: 100, y: 500 }, { x: 250, y: 0 }, { x: 250, y: 1011 }]);
+});
+
+test("a finger takes the corner of a box as well when the map is small", () => {
+  const box = { x: 100, y: 100, w: 300, h: 200 };
+  /** So many pixels of the screen outside the corner, or inside when below zero. */
+  const by = (px: number, zoom: number, chosen: boolean, rect = box) => atCorner(rect, { x: rect.x + rect.w + px / zoom, y: rect.y + rect.h + px / zoom }, zoom, chosen);
+  for (const zoom of [0.4, 1, 2]) {
+    expect([-20, 20].map((px) => by(px, zoom, true))).toEqual([true, true]);
+    expect([-20, 1].map((px) => by(px, zoom, false))).toEqual([true, false]);
+    expect([-30, 30].map((px) => by(px, zoom, true))).toEqual([false, false]);
+  }
+  // Only near the corner, not along the edges, and never most of a tiny box.
+  expect(atCorner(box, { x: 400, y: 150 }, 1, true)).toBe(false);
+  expect(atCorner(box, { x: 150, y: 300 }, 1, true)).toBe(false);
+  expect(atCorner(box, { x: 240, y: 190 }, 0.05, true)).toBe(false);
 });

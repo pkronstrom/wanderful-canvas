@@ -14,19 +14,21 @@ export function Menu({ menu, close }: { menu: MenuAt; close: () => void }) {
   const [place, setPlace] = useState({ left: menu.x, top: menu.y });
   useLayoutEffect(() => {
     const { offsetWidth: w, offsetHeight: h } = box.current!;
+    box.current!.scrollTop = 0; // other rows can come in the place of the first ones
     setPlace({ left: Math.max(8, Math.min(innerWidth - w - 8, menu.x)), top: Math.max(8, Math.min(innerHeight - h - 8, menu.y)) });
     const before = document.activeElement as HTMLElement | null;
     box.current!.querySelector("button")?.focus({ preventScroll: true });
     return () => { if (document.activeElement === document.body) before?.focus?.({ preventScroll: true }); };
   }, [menu]);
   useEffect(() => {
+    // One that is longer than the window is scrolled itself.
     const leave = (event: Event) => { if (!box.current?.contains(event.target as Node)) close(); };
     document.addEventListener("pointerdown", leave, true);
-    document.addEventListener("wheel", close, { passive: true });
+    document.addEventListener("wheel", leave, { passive: true });
     addEventListener("blur", close);
     return () => {
       document.removeEventListener("pointerdown", leave, true);
-      document.removeEventListener("wheel", close);
+      document.removeEventListener("wheel", leave);
       removeEventListener("blur", close);
     };
   }, [close]);
@@ -40,7 +42,7 @@ export function Menu({ menu, close }: { menu: MenuAt; close: () => void }) {
     all[(all.indexOf(document.activeElement as HTMLButtonElement) + step + all.length) % all.length]!.focus();
   };
   return (
-    <div className="cm" role="menu" aria-label={menu.title} ref={box} style={place} onKeyDown={keys} onContextMenu={(event) => event.preventDefault()}>
+    <div className="cm" role="menu" aria-label={menu.title} ref={box} style={place} onKeyDown={keys} onPointerDown={(event) => event.stopPropagation()} onContextMenu={(event) => event.preventDefault()}>
       {menu.groups.map((group) => (
         <div role="group" key={group[0]!.label}>
           {group.map(({ label, icon, run }) => <button key={label} role="menuitem" onClick={() => { close(); run(); }}>{icon ? <Icon name={icon} /> : <i />}<span>{label}</span></button>)}

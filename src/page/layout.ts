@@ -27,6 +27,17 @@ export function clear(rect: Rect, others: Rect[]): Rect {
   return placed;
 }
 
+/** How far from the corner of a box a finger may be to take hold of it, in pixels on the screen, so also when the map is small. */
+const REACH = 24;
+/** Whether a finger at `x` and `y` takes a box by its lower right corner. `chosen`: also from just outside it. */
+export function atCorner(rect: Rect, { x, y }: { x: number; y: number }, zoom: number, chosen: boolean): boolean {
+  const out = chosen ? REACH / zoom : 0;
+  // Most of a very small box is still for moving the map and for choosing it.
+  const inside = (size: number) => Math.min(REACH / zoom, size / (chosen ? 2 : 3));
+  const [right, below] = [x - rect.x - rect.w, y - rect.y - rect.h];
+  return right <= out && below <= out && right >= -inside(rect.w) && below >= -inside(rect.h);
+}
+
 /** Sent to the back: others may lie on it, so it is in nobody's way. */
 export const isBackground = (z: number | undefined) => z !== undefined && z < 0;
 /** Its place in the stack on the page. Ordinary boxes have those that the styles give them, from 0 to 6, and what lies over all boxes starts at a million. */

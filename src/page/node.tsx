@@ -163,9 +163,9 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
               );
             })}
           </div>
+          <TallHandle id={id} title={title} layout={layout} />
           {active && <Notes conversation={conversation} known />}
           {asking && composer()}
-          <TallHandle id={id} title={title} layout={layout} />
           <div className="rz" data-size={id} />
         </>
       ) : (

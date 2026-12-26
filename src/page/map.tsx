@@ -13,7 +13,7 @@ import { FrameArea } from "./frame.tsx";
 import { keptNote, Marks, noteAt, NoteWindow, type OpenNote, Painter, type Pins } from "./marks.tsx";
 import { type Paint, PEN } from "./paint-bar.tsx";
 import { COLOURS } from "./strokes.ts";
-import { align, allOnGrid, around, beside, besidePin, type Box, clear, covers, fits, GRID, holds, inBand, isBackground, isOn, ITEM_WIDTH, nearest, organize, piled, place, putDown, type Rect, restack, route, settle, shift, snapped, spread, toGrid, WIDTH, wire, within } from "./layout.ts";
+import { align, allOnGrid, around, atCorner, beside, besidePin, type Box, clear, covers, fits, GRID, holds, inBand, isBackground, isOn, ITEM_WIDTH, nearest, organize, piled, place, putDown, type Rect, restack, route, settle, shift, snapped, spread, toGrid, WIDTH, wire, within } from "./layout.ts";
 import { ownLines, usePeek } from "./bare.ts";
 import { pastedRef, RefsContext, shortly } from "./refs.ts";
 import { huesOf, nameOf, parentOf, useByConversation, useStable } from "./model.ts";
@@ -49,6 +49,8 @@ type Port = { id: string; exchange?: string };
 
 const EMPTY: Exchange[] = [];
 const MAX_AT_ONCE = 20;
+/** The least zoom at which words can be written: a field then has letters of 12 pixels. */
+const READABLE = 0.75;
 const SUMMARISE = "Look over the whole canvas and open what matters. Then tell me briefly: what this is about, what has been decided, what is still open or waiting for me, and where conversations disagree. Name the conversations you mean.";
 const stored = <T,>(key: string): T | undefined => {
   try {
@@ -272,20 +274,21 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     const z = Math.max(0.04, Math.min(1, (W - 60) / w, (H - 110) / h));
     move({ x: (W - w * z) / 2 - left * z, y: Math.max(24, (H - 50 - h * z) / 2) - top * z, z });
   }, [move]);
-  /** On a phone: brings the field that is written in to a readable size, above the keyboard and the tools. */
+  /** With fingers: brings the field that is written in above the keyboard and the tools. The zoom stays, unless the words would be too small to read. */
   const reveal = useCallback(() => {
     const field = document.activeElement;
     const node = field?.closest("[data-node]");
     if (!TOUCH || !node || !stage.current?.contains(node) || !field!.matches("textarea, input")) return;
     const box = stage.current.getBoundingClientRect();
     const at = field!.getBoundingClientRect();
-    if (cam.current.z < 0.9) zoom(1 / cam.current.z, at.left - box.left, at.top - box.top);
-    const [near, around] = [field!.getBoundingClientRect(), node.getBoundingClientRect()];
+    if (cam.current.z < READABLE) zoom(READABLE / cam.current.z, at.left - box.left, at.top - box.top);
+    // With the button beside it, but not all of a wide box: then the field itself could be out of sight.
+    const near = (field!.closest(".cp") ?? field!).getBoundingClientRect();
     let { x, y } = cam.current;
     y -= Math.max(0, near.bottom - (box.bottom - 60));
     y += Math.max(0, box.top + 10 - (near.top + y - cam.current.y));
-    x -= Math.max(0, around.right - (box.right - 10));
-    x += Math.max(0, box.left + 10 - (around.left + x - cam.current.x));
+    x -= Math.max(0, near.right - (box.right - 10));
+    x += Math.max(0, box.left + 10 - (near.left + x - cam.current.x));
     if (x !== cam.current.x || y !== cam.current.y) move({ ...cam.current, x, y });
   }, [move, zoom]);
   // The keyboard makes the map lower, some time after the field has the focus.
@@ -340,6 +343,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
         zoom(Math.exp(-event.deltaY * 0.01), event.clientX - box.left, event.clientY - box.top);
         return;
       }
+      if ((event.target as Element).closest(".cm")) return; // a long menu is scrolled itself
       const inside = (event.target as Element).closest<HTMLElement>(".sc, .nv, .pick, textarea, pre");
       if (inside && inside.scrollHeight > inside.clientHeight + 1 && Math.abs(event.deltaY) >= Math.abs(event.deltaX)) return;
       // A table that is wider than its box goes sideways in it.
@@ -371,9 +375,10 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
       if (last) pinching.current();
     };
     const go = (event: TouchEvent) => {
-      if (event.touches.length < 2) return;
+      // Nor does the browser scroll the words under a corner that is held.
+      if (event.touches.length < 2 && dragging.current?.type !== "size") return;
       if (event.cancelable) event.preventDefault();
-      if (!last || event.touches.length > 2) return;
+      if (event.touches.length < 2 || !last || event.touches.length > 2) return;
       const now = middle(event);
       move({ ...cam.current, x: cam.current.x + now.x - last.x, y: cam.current.y + now.y - last.y });
       zoom(now.distance / last.distance, now.x, now.y);
@@ -712,11 +717,14 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
   };
   const newNote = async (from: { clientX: number; clientY: number }) => {
     const id = crypto.randomUUID();
-    const rect = clear({ ...at(from), w: ITEM_WIDTH, h: 120 }, inTheWay());
+    const wanted = { ...at(from), w: ITEM_WIDTH, h: 120 };
+    const by = shift([wanted], inTheWay());
+    const rect = { ...wanted, x: wanted.x + by.x, y: wanted.y + by.y };
     try {
       await act.addItem({ kind: "note", text: "", pin: true }, { id, x: Math.round(rect.x), y: Math.round(rect.y), open: true }, undefined, tab);
       setActive(id);
       setFocusItem(id);
+      setTimeout(() => show(id), 80); // the nearest free place may be out of sight
     } catch (error) {
       fail(error);
     }
@@ -750,6 +758,9 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
       setMenu({ x: from.clientX, y: from.clientY, title, groups: shown });
       return true;
     };
+    /** What is needed less often. Its rows open in the place of this menu, so that all of it fits on a phone and “Remove” is in sight. */
+    const more = (label: string, title: string, ...groups: Parameters<typeof choose>[1][]): Choice | false =>
+      groups.some((group) => group.some((choice) => choice && (!viewing || choice.reads))) && { label, icon: "more", reads: true, run: () => void choose(title, ...groups) };
     const formats = plugins.filter((one) => one.enabled).flatMap((one) => one.exports.map((format) => ({ ...format, plugin: one.id, by: one.name })));
     /** The rows open in the place of this menu. `ids`: only these boxes. */
     const exporting = (ids?: string[]): Choice | false => formats.length > 0 && { label: "Export…", icon: "out", reads: true, run: () => {
@@ -809,13 +820,16 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     ], [
       { label: "Fit to the screen", icon: "full", run: () => fit(chosen.map((one) => latest.current.get(one)!)) },
       { label: "Tidy", icon: "tidy", run: () => tidyChosen() },
-      { label: "Align left", run: () => together(align(chosenRects(), "x")) },
-      { label: "Align top", run: () => together(align(chosenRects(), "y")) },
-      chosen.length > 2 && { label: "Space evenly down", run: () => together(spread(chosenRects(), "y")) },
-      chosen.length > 2 && { label: "Space evenly across", run: () => together(spread(chosenRects(), "x")) },
+      more("Arrange…", `Arrange ${group.size} boxes`, [
+        { label: "Align left", run: () => together(align(chosenRects(), "x")) },
+        { label: "Align top", run: () => together(align(chosenRects(), "y")) },
+        chosen.length > 2 && { label: "Space evenly down", run: () => together(spread(chosenRects(), "y")) },
+        chosen.length > 2 && { label: "Space evenly across", run: () => together(spread(chosenRects(), "x")) },
+      ], real.length ? order(real) : []),
       { label: `Frame around ${group.size} boxes`, icon: "frame", run: () => { addFrame(around(chosen.map((one) => latest.current.get(one)!))); setGroup(new Set()); } },
       real.length > 0 && exporting(real),
-    ], real.length ? [...order(real), locks(real)] : [], [
+      real.length > 0 && locks(real),
+    ], [
       free.length > 0 && { label: free.length < chosen.length ? `Remove ${free.length}, keep the locked` : `Remove ${group.size} boxes`, icon: "trash", run: () => latestRemove.current() }]);
     const item = items.find((one) => one.id === id);
     if (item) {
@@ -823,7 +837,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
       return choose(item.title, [
         canOpen(item, plugins) && { label: "Open full screen", icon: "full", reads: true, run: () => act.openReader(id) },
         item.kind === "link" && { label: "Open link", icon: "full", reads: true, run: () => void window.open(item.text, "_blank", "noopener,noreferrer") },
-        !isBareLink(item) && fold, size,
+        !isBareLink(item) && fold,
       ], [
         !!refs.get(id)?.from && { label: "Continue here", icon: "branch", run: () => goOnHere(id) },
         { label: "Attach to a new agent", icon: "chat", run: () => { const rect = latest.current.get(id)!; addBlank(undefined, { x: rect.x + rect.w + 110, y: rect.y }, [id]); } },
@@ -831,15 +845,19 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
         to && !item.attached.includes(to.id) && item.text !== `box/${to.id}` && { label: `${lasts(item) ? "Connect" : "Attach"} to “${nameOf(to)}”`, icon: "link", run: () => connect([id], to.id) },
         ...conversations.filter((one) => item.attached.includes(one.id)).slice(0, 5).map((one): Choice => ({ label: `Disconnect from “${nameOf(one)}”`, icon: "close", run: () => act.attach([id], one.id, false) })),
       ], [
-        textChoice(item) && { label: textChoice(item)!, icon: "file", run: () => act.readItem(id) },
-        service && canHearAgain(item) && { label: `Transcribe again with ${service.name}`, icon: "file", run: () => void act.hear(id, service.id) },
-        ...[...copiesOf(item), referenceToItem(project, item)].map(copying),
-        !!item.file && { label: "Save a copy", icon: "file", reads: true, run: () => act.saveFile(item) },
+        { label: "Copy…", icon: "copy", reads: true, run: () => void choose(`Copy from ${item.title}`, [
+          ...[...copiesOf(item), referenceToItem(project, item)].map(copying),
+          !!item.file && { label: "Save a copy", icon: "file", reads: true, run: () => act.saveFile(item) },
+        ]) },
         exporting([id]),
-      ], [
         !item.private && pin(id, item.pinned),
-        hide(id, item.private),
-      ], [...order([id]), locks([id])], [
+        locked && locks([id]),
+        more("More…", `More for ${item.title}`, [
+          textChoice(item) && { label: textChoice(item)!, icon: "file", run: () => act.readItem(id) },
+          service && canHearAgain(item) && { label: `Transcribe again with ${service.name}`, icon: "file", run: () => void act.hear(id, service.id) },
+          hide(id, item.private),
+        ], [size, ...order([id]), !locked && locks([id])]),
+      ], [
         !locked && { label: "Remove", icon: "trash", run: () => act.removeItem(id) },
         // Without a Trash it would be gone at once. There it goes by way of the bin, which asks.
         state.folder.trash && !locked && !!item.own && !!item.path && { label: "Move its file to the Trash", icon: "trash", run: () => act.trashItem(id) },
@@ -854,7 +872,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     const tell = (what: "rename" | "settings") => void nodeOf(id)?.dispatchEvent(new CustomEvent("wanderful:change", { detail: what }));
     return choose(nameOf(conversation), [
       { label: "Open full screen", icon: "full", reads: true, run: () => act.openReader(id) },
-      fold, size,
+      fold,
     ], [
       answer && { label: "Branch from the latest answer", icon: "branch", run: () => addBlank(answer.id) },
       comment(from),
@@ -865,7 +883,6 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
         act.saveAsNote(id, { id: crypto.randomUUID(), x: Math.round(spot.x), y: Math.round(spot.y), open: true });
       } },
     ], [
-      // The rows open in the place of this menu.
       { label: "Copy…", icon: "copy", reads: true, run: () => void choose(`Copy from ${nameOf(conversation)}`, [
         said && copying({ label: said === pointed ? "This answer" : "Latest answer", said: "Copied the answer", type: "text/plain", from: () => answerOf(said) }),
         answer && copying({ label: "Whole conversation", said: "Copied the conversation", type: "text/plain", from: () => wholeOf(nameOf(conversation), own.get(id)!) }),
@@ -877,8 +894,9 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
       { label: "Model and permissions…", icon: "cog", run: () => tell("settings") },
       { label: "Rename", icon: "edit", run: () => tell("rename") },
       !conversation.private && pin(id, conversation.pinned),
-      hide(id, conversation.private),
-    ], [...order([id]), locks([id])], [
+      locked && locks([id]),
+      more("More…", `More for ${nameOf(conversation)}`, [hide(id, conversation.private)], [size, ...order([id]), !locked && locks([id])]),
+    ], [
       !locked && { label: "Remove", icon: "trash", run: () => act.remove(id) },
     ]);
   };
@@ -954,8 +972,17 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
       if (group.size) setGroup(new Set());
       return setDrag({ type: "area", id, ...start, from, to: from, size, ...(size ? { along: [], inner: [] } : inside(id)) });
     }
-    // A locked box holds nothing: the map moves, except where words are marked or something is drawn in the chosen one.
     const under = target.closest<HTMLElement>("[data-node]")?.dataset.node;
+    // The corner is small for a finger, and smaller the further the map is zoomed out. The chosen box can be taken from just outside it too.
+    if (finger && !viewing && !target.closest("input, textarea, select, .tools, .sk")) {
+      // A button there is still pressed by a tap. In a calm look only the chosen box shows its corner. A draft has none.
+      const corner = [active, calm ? undefined : under].find((id) => id && !isLocked(id) && !live.some((blank) => blank.id === id) && latest.current.has(id) && atCorner(latest.current.get(id)!, at(event), cam.current.z, id === active));
+      if (corner) {
+        const from = latest.current.get(corner)!;
+        return setDrag({ type: "size", id: corner, ...start, from, to: from });
+      }
+    }
+    // A locked box holds nothing: the map moves, except where words are marked or something is drawn in the chosen one.
     if (under && isLocked(under) && !target.closest("input, textarea, select, .fm, .on .ans, .on .nv, .on .sk")) return setDrag({ type: "pan", ...start, from: cam.current });
     const size = target.closest<HTMLElement>("[data-size]");
     const handle = target.closest<HTMLElement>("[data-drag]");
