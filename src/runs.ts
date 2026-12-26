@@ -1401,6 +1401,18 @@ export class Project {
     if (!board.boxes.length) throw new UserError("There is nothing here to export.");
     return board;
   }
+  /** The file of a box for an export, if it has one that is still there. */
+  contentOf = async (id: string, small = false): Promise<Uint8Array | undefined> => {
+    const item = this.items.get(id);
+    const file = (small && item?.small) || item?.file;
+    if (!item || item.removed || !file) return undefined;
+    try {
+      return await this.file(file.hash);
+    } catch (error) {
+      if (error instanceof UserError) return undefined;
+      throw error;
+    }
+  };
   private async describeTab(tab: string, { ids, hidden, root }: { ids?: readonly string[]; hidden?: boolean; root?: string }): Promise<Board> {
     const canvas = this.canvas();
     const on = canvas.tabs.find((one) => one.id === tab);

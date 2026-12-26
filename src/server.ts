@@ -242,8 +242,11 @@ export function serve({ port, secret, page, projects, access, db, services, jobs
       if (what === "kept-exports" && method === "POST") return project.keepExports(body.on === true);
       if (what === "place" && method === "POST") return projects.setPlace(id, placeOf(text(body, "place")));
       if (what === "export" && method === "POST") {
-        const { format, make } = plugins.exporter(text(body, "plugin"), text(body, "format"));
-        return { files: await make(await project.board(text(body, "tab"), { ids: body.ids === undefined ? undefined : list(body.ids), hidden: body.hidden === true, root: format.root })) };
+        const { format, make, zip } = plugins.exporter(text(body, "plugin"), text(body, "format"));
+        const board = await project.board(text(body, "tab"), { ids: body.ids === undefined ? undefined : list(body.ids), hidden: body.hidden === true, root: format.root });
+        if (!format.zip) return { files: await make(board, project.contentOf) };
+        const { name, bytes } = await zip(board, project.contentOf);
+        return new Response(bytes as Uint8Array<ArrayBuffer>, { headers: { ...SAFE, "content-type": "application/zip", "x-name": encodeURIComponent(name) } });
       }
       if (what === "tabs" && method === "POST") return project.orderTabs(list(body.ids));
       if (what === "tab" && item && method === "POST") {
@@ -412,7 +415,7 @@ export function serve({ port, secret, page, projects, access, db, services, jobs
           if (raw) body = JSON.parse(raw);
         } catch {}
         const result = await call(request.method, path, body ?? {});
-        return result === NOT_FOUND ? json({ error: "Not found" }, 404) : json(result);
+        return result === NOT_FOUND ? json({ error: "Not found" }, 404) : result instanceof Response ? result : json(result);
       } catch (error) {
         if (error instanceof URIError) return json({ error: "Wrong address" }, 400);
         if (error instanceof Changed) return json({ error: error.message, text: error.text, stamp: error.stamp }, 409);

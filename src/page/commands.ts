@@ -66,7 +66,7 @@ export type Commands = {
   addFiles(files: File[], conversation: string): void;
   saveFile(item: Item): void;
   /** Makes files of the canvas that is open, or only of these boxes, and gives them to the user. `hidden`: also of those that are hidden. */
-  exportTo(to: { plugin: string; format: string; print?: true }, ids?: string[], hidden?: boolean): void;
+  exportTo(to: { plugin: string; format: string; print?: true; png?: true }, ids?: string[], hidden?: boolean): void;
   /** Puts it on the clipboard and says so. */
   copy(what: Copy): void;
   /** Makes a conversation or an item the current one. */

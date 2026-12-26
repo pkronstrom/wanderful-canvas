@@ -66,9 +66,10 @@ export type Export = { to: "export"; run: string; formats: Format[] };
  * `name`: for the menu. `end`: how the names of its files end, such as ".svg". `root`: the name of a file or folder, such as ".git". The paths of
  * boxes then start from the nearest folder above the canvas that holds it, and otherwise from the folder of the canvas. `print`: the one
  * file is a page for the print window of the browser, where the user can save it as PDF. Its `end` is ".html".
+ * `zip`: all files go into one archive, named after the canvas, and `end` is ".zip". `png`: the browser makes a PNG of the one file, and `end` is ".svg".
  * `updates`: the one file of each canvas can also stay in its folder, where Wanderful writes it again after changes. Give the same for the same board.
  */
-export type Format = { id: string; name: string; end: string; root?: string; print?: true; updates?: true };
+export type Format = { id: string; name: string; end: string; root?: string; print?: true; zip?: true; png?: true; updates?: true };
 
 /** `why` and `learns` are shown to the user. */
 export type Want = WebWant | PageWant | SoundWant | ProgramWant;
@@ -132,8 +133,12 @@ export type ProgramAnswer = { printed: string; files: { name: string; text: stri
 // ---- export
 
 export type Exporter = (what: { /** The id of a format in plugin.json. */ format: string; board: Board }) => Promise<Made> | Made;
-/** Text files. A name has no folder in it, and ends as the format says. */
-export type Made = { files: { name: string; text: string }[] };
+/**
+ * Files. A name has no folder in it, and ends as the format says. In a `zip` it is free, with `/` between folders. A script never gets what is in the
+ * file of a box, but can say where it goes: `{ box }` in a text becomes the address (`data:`) of that picture, and "data:," when there is none.
+ */
+export type Made = { files: ({ name: string; text: Text } | { /** Only in a `zip`: the file of this box as it is. */ name: string; box: string })[] };
+export type Text = string | (string | { box: string })[];
 /**
  * One canvas, or a part of it. What the user hid or removed is not in it, and no line leads to it. `project` and `name`: of the project and the canvas.
  * `boxes`: from the lowest to the highest, where one covers another. `lines`: only between these boxes.

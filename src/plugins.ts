@@ -17,6 +17,7 @@ import { lineFor, listenersOf, wordOf } from "./services/provider.ts";
 import type { FolderSound } from "./services/services.ts";
 import { fileName } from "./canvas/names.ts";
 import { type PluginInfo, type PluginOffer, type PluginShelf, type PluginWant, type SoundOffer, viewOf } from "./shared.ts";
+import { type ContentOf, madeBy, type TextFile, zippedBy } from "./made.ts";
 import { videoOf } from "./video.ts";
 import { appDir, privateDir } from "./store/paths.ts";
 
@@ -67,22 +68,9 @@ function readPackage(dir: string, installed = false): Package {
   return { manifest, files: readme === undefined ? files : { ...files, "README.md": readme } };
 }
 /** A format, and what makes its files. */
-export type Exporting = { format: Format; make(board: Board): Promise<{ name: string; text: string }[]> };
+export type Exporting = { format: Format; make(board: Board, contentOf?: ContentOf): Promise<TextFile[]> };
 /** `id`: of the plugin and the format. */
 export type Keeping = Exporting & { id: string; version: string; /** The user wants it. Otherwise its files go away. */ on: boolean };
-const MAX_MADE = 20;
-/** The files that an export gave, each with a name that is safe and ends as its format says. */
-function madeBy(raw: unknown, { end, print, updates }: Format): { name: string; text: string }[] {
-  const files = (raw as { files?: unknown } | null | undefined)?.files;
-  if (!Array.isArray(files) || !files.length) throw new UserError("It gave no files.");
-  if (files.length > (print || updates ? 1 : MAX_MADE)) throw new UserError("It gave too many files.");
-  const made = files.map((one: { name?: unknown; text?: unknown } | null) => {
-    if (typeof one?.name !== "string" || typeof one.text !== "string" || !one.name.toLowerCase().endsWith(end)) throw new UserError(`It gave a file that is not ${end}.`);
-    return { name: fileName(one.name.slice(0, -end.length), end), text: one.text };
-  });
-  if (new Set(made.map(({ name }) => name.toLowerCase())).size < made.length) throw new UserError("It gave two files with the same name.");
-  return made;
-}
 /** The folder that comes with Wanderful. Beside the program when it is one file. */
 const ownShelf = () => join(import.meta.dir.startsWith("/$bunfs") ? dirname(process.execPath) : join(import.meta.dir, ".."), "plugins");
 const idsIn = (dir: string) => (existsSync(dir) ? readdirSync(dir, { withFileTypes: true }).filter((one) => ID.test(one.name) && one.isDirectory()).map(({ name }) => name).sort() : []);
@@ -155,7 +143,7 @@ export class Plugins {
       readme: readme.slice(0, 20_000),
       types: typesOf(manifest).map((one) => ({ ...one, on: isTypeOn(choice, one.id) })),
       wants: this.wants(manifest, choice),
-      exports: (seam(manifest, "export")?.formats ?? []).map(({ id, name, print, updates }) => ({ id, name, ...(print && { print }), ...(updates && { kept: choice?.keeps?.includes(id) === true }) })),
+      exports: (seam(manifest, "export")?.formats ?? []).map(({ id, name, print, png, updates }) => ({ id, name, ...(print && { print }), ...(png && { png }), ...(updates && { kept: choice?.keeps?.includes(id) === true }) })),
     };
   }
   private wants(manifest: Checked, choice: Choice | undefined): PluginWant[] {
@@ -186,20 +174,26 @@ export class Plugins {
   }
 
   /** A format of a plugin that is on, and what makes its files. */
-  exporter(id: string, format: string): Exporting {
+  exporter(id: string, format: string): Exporting & { /** For a format that is one archive. */ zip(board: Board, contentOf: ContentOf): Promise<{ name: string; bytes: Uint8Array }> } {
     const manifest = this.manifest(id);
     const place = this.choices()[id]?.enabled === true ? seam(manifest, "export") : undefined;
     const wanted = place?.formats.find((one) => one.id === format);
     if (!place || !wanted) throw new UserError("The plugin that makes this format is not on. See Settings, Plugins.");
-    return { format: wanted, make: async (board) => {
+    const run = async <T>(board: Board, read: (made: unknown) => Promise<T>): Promise<T> => {
       const code = readPart(join(this.dir, id), place.run);
       if (!code) throw new UserError("Its script is not there any more.");
       try {
-        return madeBy(await runExport({ code, format, board }), wanted);
+        return await read(await runExport({ code, format, board }));
       } catch (error) {
         throw new UserError(`${manifest.name} could not export this. ${whyOf(error)}`);
       }
-    } };
+    };
+    const none: ContentOf = async () => { throw new UserError("Files of boxes come only in a download."); };
+    return {
+      format: wanted,
+      make: (board, contentOf = none) => run(board, (made) => madeBy(made, wanted, board, contentOf)),
+      zip: (board, contentOf) => run(board, async (made) => ({ name: fileName(board.part && board.boxes.length === 1 ? board.boxes[0]!.title : board.name, ".zip"), bytes: await zippedBy(made, board, contentOf) })),
+    };
   }
 
   /** The formats that plugins which are on can keep up to date, also those that the user does not want. */

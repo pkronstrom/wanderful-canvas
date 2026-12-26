@@ -770,8 +770,8 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     const formats = plugins.filter((one) => one.enabled).flatMap((one) => one.exports.map((format) => ({ ...format, plugin: one.id, by: one.name })));
     /** The rows open in the place of this menu. `ids`: only these boxes. */
     const exporting = (ids?: string[]): Choice | false => {
-      const rows = (ids?: string[], hidden?: boolean) => formats.map(({ id, name, plugin, print, by }): Choice => ({
-        label: formats.some((one) => one.name === name && one.plugin !== plugin) ? `${name}, ${by}` : name, icon: "file", reads: true, run: () => act.exportTo({ plugin, format: id, print }, ids, hidden),
+      const rows = (ids?: string[], hidden?: boolean) => formats.map(({ id, name, plugin, print, png, by }): Choice => ({
+        label: formats.some((one) => one.name === name && one.plugin !== plugin) ? `${name}, ${by}` : name, icon: "file", reads: true, run: () => act.exportTo({ plugin, format: id, print, png }, ids, hidden),
       }));
       const list = (ids?: string[], hidden?: boolean) => void choose("Export", rows(ids, hidden));
       const isHidden = (id: string) => [...items, ...conversations].some((one) => one.id === id && one.private);

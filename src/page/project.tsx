@@ -3,8 +3,8 @@ import type { Frame, LiveEvent, MapState, Mark, NodeLayout, Place } from "../sha
 import type { Target } from "../ref-link.ts";
 import { lockedSays, withLock } from "../lock.ts";
 import { PEEK_KEY } from "./bare.ts";
-import { download, printPage } from "./export.ts";
-import { bytesOf, Conflict, follow, messageOf, post, postAgain, SignedOut, upload } from "./api.ts";
+import { download, pngOf, printPage } from "./export.ts";
+import { bytesOf, Conflict, follow, messageOf, post, postAgain, postFor, SignedOut, upload } from "./api.ts";
 import { type Commands, CommandsContext, onlyViewing, ViewingContext } from "./commands.ts";
 import { copy, referenceTo } from "./copy.ts";
 import { dueOf, newsOf } from "../path.ts";
@@ -424,8 +424,13 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
       addFiles: (files, conversation) => document.dispatchEvent(new CustomEvent("wanderful:add", { detail: { pieces: files.map((file) => ({ file })), to: conversation } })),
       copy: (what) => void copy(what).then(() => setToast({ text: what.said }), fail),
       saveFile: (item) => void bytesOf(item.file!.hash).then((bytes) => download(item.title, bytes), fail),
-      exportTo: ({ plugin, format, print }, ids, hidden) => void post<{ files: { name: string; text: string }[] }>(`projects/${id}/export`, { plugin, format, tab: now.current.tab, ids, hidden }).then(({ files }) => {
+      exportTo: ({ plugin, format, print, png }, ids, hidden) => void postFor(`projects/${id}/export`, { plugin, format, tab: now.current.tab, ids, hidden }).then(async (answer) => {
+        // An archive comes as it is.
+        const zip = answer.headers.get("x-name");
+        if (zip) return download(decodeURIComponent(zip), await answer.blob());
+        const { files } = (await answer.json()) as { files: { name: string; text: string }[] };
         if (print) return printPage(files[0]!.text);
+        if (png) return download(files[0]!.name.replace(/\.svg$/i, ".png"), await pngOf(files[0]!.text));
         for (const { name, text } of files) download(name, text);
       }).catch(fail),
       branch: async (branch, at) => {

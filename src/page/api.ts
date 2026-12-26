@@ -68,8 +68,9 @@ export async function enter(password: string): Promise<void> {
 export const get = <T>(path: string): Promise<T> => again(path, { headers: headers() });
 /** Like `post`, for what does no harm when it arrives twice. */
 export const postAgain = <T>(path: string, body: unknown = {}): Promise<T> => again(path, { method: "POST", headers: headers(), body: JSON.stringify(body) });
-export const post = async <T>(path: string, body: unknown = {}): Promise<T> =>
-  (await check(await reach(path, { method: "POST", headers: headers(), body: JSON.stringify(body) }))).json();
+/** For an answer that may be something else than JSON. */
+export const postFor = async (path: string, body: unknown = {}): Promise<Response> => check(await reach(path, { method: "POST", headers: headers(), body: JSON.stringify(body) }));
+export const post = async <T>(path: string, body: unknown = {}): Promise<T> => (await postFor(path, body)).json();
 
 /** Sends a file's content as it is. */
 export const upload = async (project: string, file: Blob): Promise<string> =>
