@@ -24,9 +24,9 @@ import type { Models } from "./engine/models.ts";
 import { type Answers, isServed } from "./services/model-servers.ts";
 import { type BoxChange, type Passed, type Put, type PutDone, type Removal, type WebPicture, REFUSED, type Waiting } from "./engine/tools.ts";
 import { markOf, MAX_GONE, MAX_MARKS } from "./marks.ts";
-import { compose, Files, fit, formsOf, give, giveLines, giveName, type Given, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf, isHtml, isPdf, pageWidth } from "./items.ts";
+import { compose, Files, fit, formsOf, give, giveLines, giveName, type Given, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf, isHtml, pageWidth } from "./items.ts";
 import { lockedSays, withLock } from "./lock.ts";
-import { type UserAnswer, MAX_DATA, type ConversationInfo, type Exchange, type FileRef, type Frame, type Item, type LiveEvent, type MapState, type Mark, type Mode, type ModelRef, type NewItem, type NodeLayout, type Place, type ProjectInfo, type RunningCommand, type SeenItem, type Helpers, type Tab, type SkillsState, type Hearing, isSound } from "./shared.ts";
+import { type UserAnswer, isPdf, isTextFile, MAX_DATA, wordsRef, type ConversationInfo, type Exchange, type FileRef, type Frame, type Item, type LiveEvent, type MapState, type Mark, type Mode, type ModelRef, type NewItem, type NodeLayout, type Place, type ProjectInfo, type RunningCommand, type SeenItem, type Helpers, type Tab, type SkillsState, type Hearing, isSound } from "./shared.ts";
 import { amountOf } from "./amount.ts";
 import { type Canvas, type Doc, followed, type How, open as openBox, originalOf, overview, search, type Seen, titleNow } from "./overview.ts";
 import { targetOf, targetText } from "./ref-link.ts";
@@ -1185,7 +1185,7 @@ export class Project {
 
   /** The text of a file or of what a link leads to, when there is any. */
   private async wordsOf(item: Item): Promise<string | undefined> {
-    const from = item.kind === "link" ? item.file : item.kind === "file" && item.gives !== "name" ? (isPdf(item) || (isSound(item) && item.small) ? item.small : item.file) : undefined;
+    const from = wordsRef(item);
     const bytes = from && (await this.files.read(from.hash));
     return bytes && textOf(bytes);
   }
@@ -1485,7 +1485,7 @@ export class Project {
     return this.inLine(async () => {
       const item = this.item(id);
       check?.(item.title);
-      if (item.kind !== "file" || item.gives === "name" || isPdf(item)) throw new UserError("Only text files can be changed like this.");
+      if (!isTextFile(item)) throw new UserError("Only text files can be changed like this.");
       const bytes = new TextEncoder().encode(words);
       if (bytes.length > MAX_DATA) throw new UserError("This has become too big to save.");
       const { hash } = this.addFile(bytes);

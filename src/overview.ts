@@ -1,9 +1,9 @@
-import { isPdf, shortId } from "./items.ts";
+import { GONE, shortId } from "./items.ts";
 import { targetOf, type Target } from "./ref-link.ts";
 import { ASK_TO_HEAR, nameFor, NOT_HEARD, NOT_READ, NOT_READ_THERE } from "./names.ts";
 import { type Range, readLine } from "./reading.ts";
 import { between, numbersOf, oneLine, outlineOf, PAGE, pageEnd, type Section, sectionsOf } from "./sections.ts";
-import { type Exchange, isSound, type Item, type Part } from "./shared.ts";
+import { type Exchange, isPdf, isSound, type Item, type Part } from "./shared.ts";
 
 /** What agents can see of the canvas, in plain text. Nothing here changes anything. */
 export type Canvas = {
@@ -217,7 +217,7 @@ export function conversationDoc(canvas: Canvas, one: Canvas["conversations"][num
 async function itemDoc(canvas: Canvas, item: Item): Promise<Doc> {
   const words = await canvas.textOf(item);
   const path = words === undefined ? undefined : canvas.pathOf?.(item);
-  const about = [item.kind === "link" && item.text, path && `(The file ${path}. Change it with edit.)`].filter((one) => one !== false && one !== undefined && one !== "") as string[];
+  const about = [item.kind === "link" && item.text, path && `(The file ${path}. Change it with edit.)`, item.problem && words !== undefined && `(${GONE[0]!.toUpperCase()}${GONE.slice(1)}.)`].filter((one) => one !== false && one !== undefined && one !== "") as string[];
   const text = words ?? (item.kind === "link" ? `(${canvas.asks ? NOT_READ : NOT_READ_THERE})` : isSound(item) ? `(${NOT_HEARD}${canvas.asks ? ASK_TO_HEAR : ""})` : `(${isPdf(item) ? "A PDF" : `A ${item.kind}`}. Its content cannot be read here. The user can attach it to this conversation.)`);
   return { id: item.id, kind: item.kind, title: item.title, text, readable: words !== undefined, outside: item.kind !== "note" && words !== undefined, about, sections: words === undefined ? [] : sectionsOf(text), version: item.version, stable: text.length };
 }

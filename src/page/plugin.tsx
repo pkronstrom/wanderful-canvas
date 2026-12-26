@@ -1,6 +1,6 @@
 import { createContext, type FormEvent, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { Init, Look, Said } from "../plugin-api.ts";
-import { type Exchange, isMarked, type Item, MAX_DATA, type PluginInfo, viewOf } from "../shared.ts";
+import { type Exchange, isMarked, isTextFile, type Item, MAX_DATA, type PluginInfo, viewOf } from "../shared.ts";
 import { bytesOf, get, messageOf, post } from "./api.ts";
 import { useCommands, useViewing } from "./commands.ts";
 import { Keeper, type Told } from "./keeper.ts";
@@ -11,7 +11,7 @@ import { quoted, sourced } from "./quote.ts";
 export const PluginsContext = createContext<readonly PluginInfo[]>([]);
 /** The plugin that shows this box, when there is one and it is on. A file too big to save again is shown as text, unless the plugin only reads it. */
 export const pluginFor = (item: Item, all: readonly PluginInfo[]): PluginInfo | undefined =>
-  item.kind === "note" ? (item.problem ? undefined : all.find((one) => one.enabled && one.notes && isMarked(one.notes, item.text))) : item.kind === "file" && item.gives !== "name" && !item.problem ? all.find((one) => one.enabled && item.file!.size <= (viewOf(one, item.title)?.most ?? -1)) : undefined;
+  item.kind === "note" ? (item.problem ? undefined : all.find((one) => one.enabled && one.notes && isMarked(one.notes, item.text))) : isTextFile(item) && !item.problem ? all.find((one) => one.enabled && item.file!.size <= (viewOf(one, item.title)?.most ?? -1)) : undefined;
 /** Notes that the user wants to see as plain text, in this browser. */
 const watchers = new Set<() => void>();
 const watch = (tell: () => void) => (watchers.add(tell), () => void watchers.delete(tell));

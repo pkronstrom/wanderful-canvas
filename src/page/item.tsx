@@ -3,7 +3,7 @@ import { isPage, pageWidth, WebPage } from "./web.tsx";
 import { tick } from "./tick.ts";
 import { useFirstModel } from "./picker.tsx";
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { Exchange, FileRef, Item, NodeLayout, SeenItem, Told, UsedItem } from "../shared.ts";
+import { type Exchange, type FileRef, isPdf, type Item, type NodeLayout, type SeenItem, type Told, type UsedItem, wordsRef } from "../shared.ts";
 import { type Amount, amountOf, MAX_SENT, partOf, readOf, SHORT } from "../amount.ts";
 import { follow, merge } from "../merge.ts";
 import { type Due, lasts } from "../path.ts";
@@ -21,7 +21,7 @@ import { useSlash } from "./skills.tsx";
 import { TallHandle, whole } from "./tall.tsx";
 import { AskButton, useAsking, useDraft } from "./exchange.tsx";
 import { Sound } from "./sound.tsx";
-import { canOpen, Found, isPdf, LinkState, textRef, WholeText } from "./found.tsx";
+import { canOpen, Found, LinkState, textRef, WholeText } from "./found.tsx";
 import { videoOf } from "../video.ts";
 import { TOUCH } from "./look.ts";
 import { Icon, Markdown } from "./parts.tsx";
@@ -398,7 +398,7 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, z, hidden, 
 
 /** How long the text is that an agent gets. In boxes from before that was stored, the bytes come close. */
 function charsOf(item: Item): number {
-  const file = item.kind === "note" ? undefined : isPdf(item) ? item.small : item.file;
+  const file = wordsRef(item);
   return item.kind === "note" ? item.text.length : (file?.chars ?? file?.size ?? 0);
 }
 /** Letters are not what models count, but four of them come to about one of theirs. */

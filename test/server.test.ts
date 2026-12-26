@@ -98,6 +98,7 @@ test("a save from a plugin is refused for files that it only reads, and for too 
   writeFileSync(`${folder}/dist/view.js`, "1");
   writeFileSync(`${folder}/plugin.json`, JSON.stringify({ api: 2, id: "viewer", name: "Viewer", version: "1", description: "Shows", attaches: [{ to: "file.view", run: "dist/view.js", for: [".mine", ".log"], readOnly: [".log"] }] }));
   expect((await call("plugins/add", { folder })).status).toBe(200);
+  await call("plugins/viewer/set", { enabled: true });
   const { id } = (await (await call("projects", { path: root, place: "contained" })).json()) as ProjectInfo;
   const put = async (item: string, name: string, words: string) => {
     const { hash } = (await (await fetch(`${origin}/api/projects/${id}/file`, { method: "POST", body: words, headers: { authorization: `Bearer ${key}` } })).json()) as { hash: string };

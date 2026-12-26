@@ -1,7 +1,7 @@
 import { isSketch } from "./sketch.tsx";
 import { isPage } from "./web.tsx";
 import { useEffect, useState } from "react";
-import { type FileRef, isSound, type Item, type PluginInfo } from "../shared.ts";
+import { type FileRef, isPdf, isTextFile, type Item, type PluginInfo, wordsRef } from "../shared.ts";
 import { bytesOf } from "./api.ts";
 import { useCommands, useViewing } from "./commands.ts";
 import { Markdown } from "./parts.tsx";
@@ -10,13 +10,12 @@ import { beginning, factsInLines, withoutHead } from "./preview.ts";
 import { Sound } from "./sound.tsx";
 import { FewRows, useTable, WholeTable } from "./table.tsx";
 
-export const isPdf = (item: Item) => item.kind === "file" && (/pdf$/i.test(item.file!.mime) || /\.pdf$/i.test(item.title));
 /** Larger ones would make the page slow. */
 const MAX_SHOWN = 2_000_000;
 /** A file that is text itself, as the app saw when it was added. */
-const isText = (item: Item) => item.kind === "file" && !isPdf(item) && !(isSound(item) && item.small) && item.gives !== "name" && item.file!.size <= MAX_SHOWN;
+const isText = (item: Item) => isTextFile(item) && item.file!.size <= MAX_SHOWN;
 /** The text of a link, a PDF, a recording or a text file. */
-export const textRef = (item: Item) => (item.kind === "link" || isText(item) ? item.file : isPdf(item) || isSound(item) ? item.small : undefined);
+export const textRef = (item: Item) => (isTextFile(item) && !isText(item) ? undefined : wordsRef(item));
 /** Code, tables of data and the like are shown letter by letter. */
 const isPlain = (item: Item) => isText(item) && !/\.(md|markdown)$/i.test(item.title) && !/markdown/i.test(item.file!.mime);
 const Words = ({ item, text }: { item: Item; text: string }) => <div className="nv still" data-passage={item.id}>{isPlain(item) ? <pre className="ft">{text}</pre> : <Markdown text={item.kind === "link" ? factsInLines(text) : text} />}</div>;

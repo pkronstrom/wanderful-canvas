@@ -362,12 +362,14 @@ export class Plugins {
   }
 
   /**
-   * Refuses a change of a file that this plugin only reads. The page refuses it already. This is for a page that is still open
+   * Refuses a change of a file that this plugin only reads or does not show, or while it is off. The page refuses it already. This is for a page that is still open
    * from before, and for mistakes there.
    */
   checkChange(id: string, name: string): void {
     const manifest = this.manifest(id);
-    if (viewOf({ opens: seam(manifest, "file.view")?.for ?? [], readOnly: onlyReads(manifest) }, name)?.readOnly) throw new UserError(`${manifest.name} only reads this kind of file, so nothing was saved.`);
+    const view = this.choices()[id]?.enabled === true && viewOf({ opens: seam(manifest, "file.view")?.for ?? [], readOnly: onlyReads(manifest) }, name);
+    if (!view) throw new UserError(`${manifest.name} is off or does not show this kind of file, so nothing was saved.`);
+    if (view.readOnly) throw new UserError(`${manifest.name} only reads this kind of file, so nothing was saved.`);
   }
 
   /** The same for a note: it changes only those with its mark, and only while it is on. */

@@ -1,7 +1,7 @@
 import { basename, dirname, join, relative } from "node:path";
 import { Changed, UserError } from "../errors.ts";
-import { type Files, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf, isPdf } from "../items.ts";
-import type { Item, Place } from "../shared.ts";
+import { type Files, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf } from "../items.ts";
+import { isPdf, type Item, type Place } from "../shared.ts";
 import type { BoxFile, KeptFile, ProjectDb, TabFolder } from "../store/project-db.ts";
 import { sameFile as sameName } from "../tools/rules.ts";
 import { CONVERSATIONS, KeptFiles, goesBy } from "./kept-files.ts";

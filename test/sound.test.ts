@@ -7,7 +7,7 @@ import { NAME, soundFromFile, soundFromWeb } from "../src/services/fetch.ts";
 import { Jobs, type Place, type Source, WAITS } from "../src/services/jobs.ts";
 import { type Keys, Services } from "../src/services/services.ts";
 import { type Heard, joined, saidIn, written } from "../src/services/text.ts";
-import type { Item } from "../src/shared.ts";
+import { type Item, wordsRef } from "../src/shared.ts";
 import { findProgram } from "../src/programs.ts";
 import { hearing } from "./fake-hearing.ts";
 import { folders, openProject } from "./helpers.ts";
@@ -300,6 +300,11 @@ test("the text of a recording and of a link in their boxes, and reading the page
   await project.keepSaid("rec", from, said);
   expect(item("rec")).toMatchObject({ gives: "all", version: 2 });
   expect(await textIn("rec")).toBe(`# Talk.wav\n\n${said}`);
+  expect(wordsRef(item("rec"))).toEqual(item("rec").small);
+  // What a plugin would save is text, and would take the place of the sound.
+  const sound = item("rec").file!.hash;
+  await expect(project.rewrite("rec", "text", sound)).rejects.toThrow("Only text files");
+  expect(item("rec").file!.hash).toBe(sound);
   await expect(project.keepSaid("rec", { kind: "file", hash: "x" }, said)).rejects.toThrow("changed in the meantime");
 
   const { Project } = await import("../src/runs.ts");

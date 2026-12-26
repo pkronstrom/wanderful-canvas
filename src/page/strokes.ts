@@ -90,6 +90,13 @@ export function readSvg(text: string): Stroke[] {
   return found;
 }
 
+/** Whether a file holds only what is drawn here. In another one, the next line would take away what a different program put there. */
+export function isOurs(text: string): boolean {
+  let paths = 0;
+  const rest = text.replace(/<path fill="[^"]*" d="[^"]*" data-stroke="[^"]*"\/>/g, () => (paths++, ""));
+  return rest.replace(/\s+/g, "") === toSvg([]).replace(/\s+/g, "") && readSvg(text).length === paths;
+}
+
 /** What is on the page now, after the file changed elsewhere: theirs, with what was drawn and erased here since `before`. */
 export function join(before: readonly Stroke[], mine: readonly Stroke[], theirs: readonly Stroke[]): Stroke[] {
   const [had, have, got] = [before, mine, theirs].map((list) => new Set(list.map((one) => one.id))) as [Set<string>, Set<string>, Set<string>];

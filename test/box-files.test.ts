@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Changed, UserError } from "../src/errors.ts";
+import { give } from "../src/items.ts";
 import type { NewItem } from "../src/shared.ts";
 import { folders, openProject } from "./helpers.ts";
 
@@ -139,7 +140,11 @@ test("a deleted file is missing, and its text can be brought back", async () => 
   rmSync(join(box, "Plan.md"));
   await p.project.checkFiles();
   expect(item(id)).toMatchObject({ problem: "missing", text: "Plan" });
+  // Agents hear that these may not be the newest words.
+  expect(await p.project.pickup(item(id).tab, { open: id })).toContain("the last words known");
+  expect(give(item(id)).sent).toContain("the last words known");
   await p.project.recoverItem(id);
+  expect(await p.project.pickup(item(id).tab, { open: id })).not.toContain("the last words known");
   expect([item(id).problem, words("Plan.md")]).toEqual([undefined, "Plan"]);
   await expect(p.project.recoverItem(id)).rejects.toThrow(UserError);
 });

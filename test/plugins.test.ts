@@ -152,7 +152,10 @@ test("what a plugin saves goes to the file, as a new version once an agent had i
 test("nothing is saved from a plugin that only reads a file, whatever the page says", () => {
   write({ attaches: [{ to: "file.view", run: "dist/view.js", for: [".demo.json", ".log"], readOnly: [".log"] }] });
   plugins.add(from);
+  expect(() => plugins.checkChange("demo", "Mine.demo.json")).toThrow("is off");
+  plugins.choose("demo", { enabled: true });
   expect(() => plugins.checkChange("demo", "Mine.demo.json")).not.toThrow();
+  expect(() => plugins.checkChange("demo", "Mine.txt")).toThrow("does not show");
   for (const name of ["Day.log", "Day.LOG"]) expect(() => plugins.checkChange("demo", name)).toThrow("only reads");
   for (const id of ["nope", "../demo", ""]) expect(() => plugins.checkChange(id, "Mine.demo.json")).toThrow("not installed");
 });

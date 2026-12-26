@@ -128,6 +128,16 @@ export type SoundOffer = { plugin: string; want: string; values: Record<string, 
 export type Hearing = { state: "waiting" | "getting" | "preparing" | "listening" | "stopped" | "failed"; by: string; from?: string; done?: number; problem?: string };
 /** A file with sound, such as a recording or a video. */
 export const isSound = ({ kind, file, title }: Pick<Item, "kind" | "file" | "title">) => kind === "file" && (/^(audio|video)\//i.test(file!.mime) || /\.(mp3|m4a|m4b|aac|wav|flac|ogg|oga|opus|aiff?|caf|amr|mp4|m4v|mov|mkv|webm|avi)$/i.test(title));
+export const isPdf = ({ kind, file, title }: Pick<Item, "kind" | "file" | "title">) => kind === "file" && (/pdf$/i.test(file!.mime) || /\.pdf$/i.test(title));
+/** Where the text of a box is: what was found behind a link, taken from a PDF or heard in a recording, or the file itself. A note has its own. */
+export function wordsRef(item: Pick<Item, "kind" | "file" | "small" | "title" | "gives">): FileRef | undefined {
+  if (item.kind === "link") return item.file;
+  if (item.kind !== "file") return undefined;
+  if (isPdf(item) || (isSound(item) && item.small)) return item.small;
+  return item.gives === "name" ? undefined : item.file;
+}
+/** A file that is text itself, so a plugin can show it and save other words in it. */
+export const isTextFile = (item: Pick<Item, "kind" | "file" | "small" | "title" | "gives">) => item.kind === "file" && wordsRef(item) === item.file;
 
 /** Bytes of a file that a plugin can change. */
 export const MAX_DATA = 1_500_000;

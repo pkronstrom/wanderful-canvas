@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join as at } from "node:path";
 import { Changed } from "../src/errors.ts";
-import { hits, join, readSvg, type Stroke, toSvg } from "../src/page/strokes.ts";
+import { hits, isOurs, join, readSvg, type Stroke, toSvg } from "../src/page/strokes.ts";
 import { folders, openProject } from "./helpers.ts";
 
 const line = (id: string, x = 10): Stroke => ({ id, colour: "#d3302f", size: 5, points: [[x, 10, 0.5], [x + 50, 40, 0.7], [x + 90, 90, 0.4]], even: true });
@@ -27,6 +27,14 @@ test("a sketch is read back as it was drawn, and nothing else is taken from a fi
   const strokes = [line("a"), line("b", 200)];
   expect(readSvg(toSvg(strokes))).toEqual(strokes);
   expect(readSvg('<svg><path fill="url(#x)" data-stroke="a 5 0 1,1,1"/><path fill="#fff" data-stroke="a 5 0 1,x,1"/><path fill="#fff" d="M0 0"/></svg>')).toEqual([]);
+});
+
+test("a sketch that holds something of another program is not drawn on, so nothing of it is lost", () => {
+  const mine = toSvg([line("a"), { ...line("b"), shape: "rect", points: [[1, 1, 0.5], [9, 9, 0.5]] }]);
+  expect([isOurs(toSvg([])), isOurs(mine), isOurs(mine.replaceAll("\n", "\r\n"))]).toEqual([true, true, true]);
+  for (const other of ['<text x="1" y="1">Door</text>', '<path fill="#fff" d="M0 0"/>', '<path fill="red" d="M0 0" data-stroke="c 5 0 1,1,1"/>', "<!-- mine -->"])
+    expect(isOurs(mine.replace("</svg>", `${other}</svg>`))).toBe(false);
+  expect(isOurs(mine.replace('data-stroke="a', 'transform="scale(2)" data-stroke="a'))).toBe(false);
 });
 
 test("what was drawn in two places at once is all kept, and what was erased stays away", () => {

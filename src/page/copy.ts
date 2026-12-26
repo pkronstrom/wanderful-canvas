@@ -1,5 +1,5 @@
 import { transcriptOf } from "../canvas/transcript.ts";
-import type { Exchange, Item } from "../shared.ts";
+import { type Exchange, type Item, wordsRef } from "../shared.ts";
 import { addressOf, type Target, targetOf } from "../ref-link.ts";
 import { bytesOf } from "./api.ts";
 
@@ -37,11 +37,10 @@ async function png(item: Item): Promise<Blob> {
 /** What can be copied from a box. Nothing for a file that has no text. */
 export function copiesOf(item: Item): Copy[] {
   const text = (label: string, said: string, from: Copy["from"]): Copy => ({ label, said, type: "text/plain", from });
-  const pdf = item.kind === "file" && (/pdf$/i.test(item.file?.mime ?? "") || /\.pdf$/i.test(item.title));
   if (item.kind === "note") return item.text.trim() ? [text("Copy the text", "Copied the text", () => item.text)] : [];
   if (item.kind === "link") return [text("Copy the address", "Copied the address", () => item.text), ...(item.file ? [text("Copy the text of the page", "Copied the text", () => words(item.file!.hash))] : [])];
   if (item.kind === "image") return item.file ? [{ label: "Copy the picture", said: "Copied the picture", type: "image/png", from: () => png(item) }] : [];
-  const readable = pdf ? item.small : item.gives !== "name" ? item.file : undefined;
+  const readable = wordsRef(item);
   return readable ? [text("Copy the text", "Copied the text", () => words(readable.hash))] : [];
 }
 

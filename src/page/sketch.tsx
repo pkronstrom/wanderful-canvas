@@ -4,7 +4,7 @@ import { bytesOf } from "./api.ts";
 import { useCommands, useViewing } from "./commands.ts";
 import type { Made } from "./incoming.ts";
 import { isShape, PaintBar, PEN, type Tool } from "./paint-bar.tsx";
-import { hits, join, outline, PAPER, pulled, readSvg, SIZES, type Stroke, toSvg } from "./strokes.ts";
+import { hits, isOurs, join, outline, PAPER, pulled, readSvg, SIZES, type Stroke, toSvg } from "./strokes.ts";
 
 export const isSketch = (item: Item) => item.kind === "image" && item.text === "sketch";
 /** How long the pen rests before what was drawn is saved. */
@@ -46,6 +46,8 @@ export function Sketch({ item, active, large }: { item: Item; active: boolean; l
   const viewing = useViewing();
   const [strokes, setStrokes] = useState<Stroke[]>();
   const [failed, setFailed] = useState(false);
+  /** The file as another program left it, which can only be looked at. */
+  const [foreign, setForeign] = useState<string>();
   const [paint, setPaint] = useState(PEN);
   const { tool, colour } = paint;
   const erasing = tool === "eraser";
@@ -82,7 +84,16 @@ export function Sketch({ item, active, large }: { item: Item; active: boolean; l
     let gone = false;
     bytesOf(hash).then((bytes) => {
       if (gone || base.current?.hash === hash) return;
-      const theirs = readSvg(new TextDecoder().decode(bytes));
+      const svg = new TextDecoder().decode(bytes);
+      if (!isOurs(svg)) {
+        // What was drawn just before is still kept, for when the file can be drawn on again.
+        clearTimeout(timer.current);
+        drawing.current = undefined;
+        base.current = undefined;
+        return setForeign(svg);
+      }
+      setForeign(undefined);
+      const theirs = readSvg(svg);
       // What was drawn just before the page was closed is still here.
       const open = base.current ? { before: base.current.strokes, mine: now.current } : kept(id);
       base.current = { hash, strokes: theirs };
@@ -207,6 +218,7 @@ export function Sketch({ item, active, large }: { item: Item; active: boolean; l
   }, [large, ready]);
 
   if (failed) return <p className="what">This sketch could not be loaded.</p>;
+  if (foreign !== undefined) return <Foreign svg={foreign} title={item.title} />;
   if (!strokes) return <p className="what">Loading…</p>;
   return (
     <div className={`sk ${large ? "large" : ""}`} onKeyDown={(event) => {
@@ -225,6 +237,17 @@ export function Sketch({ item, active, large }: { item: Item; active: boolean; l
       )}
     </div>
   );
+}
+
+/** A picture, so nothing in it runs. */
+function Foreign({ svg, title }: { svg: string; title: string }) {
+  const [address, setAddress] = useState<string>();
+  useEffect(() => {
+    const made = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+    setAddress(made);
+    return () => URL.revokeObjectURL(made);
+  }, [svg]);
+  return <div className="sk">{address && <img src={address} alt={title} draggable={false} />}<p className="what">Another program changed this sketch, so it cannot be drawn on here.</p></div>;
 }
 
 function Line({ stroke }: { stroke: Stroke }) {
