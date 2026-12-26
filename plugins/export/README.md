@@ -19,6 +19,12 @@ A board in the open format [JSON Canvas](https://jsoncanvas.org), made to open w
 Paths start at the vault, which is the closest folder above with `.obsidian` in it, or else the folder of the canvas. Files that are kept apart in
 `.wanderful` cannot be seen in Obsidian, so there they are cards with words: choose "Tidy in this folder" for a project in a vault.
 
+## Excalidraw (`.excalidraw`)
+
+A drawing that you can go on with in Excalidraw. Each box has all its words, up to 6000 signs, so boxes grow and what is below them moves down.
+Frames are frames, connections are arrows that hold on to their boxes, and links can be opened. Excalidraw shows no Markdown, so words are plain.
+Pictures are boxes with their name.
+
 ## Map (`.svg`)
 
 A small picture: each box with its title and first words, the frames, and the connections as arrows. Dashed ones show what a conversation was given.

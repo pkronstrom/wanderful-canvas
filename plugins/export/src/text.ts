@@ -4,6 +4,9 @@ export const safe = (text: string) => text.toWellFormed().replace(/[\u0000-\u000
 /** The first words of some Markdown, without its signs. */
 export const plain = (text: string) => text.slice(0, 3000).replace(/^---\n[^]*?\n---\n/, "").replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/^\s*(```.*|[#>]+\s|[-*+]\s|\d+\.\s)/gm, "").replace(/\*\*|__|`/g, "").replace(/\*(\S[^*\n]*)\*/g, "$1").replace(/\s+/g, " ").trim();
 
+/** All of some Markdown as plain words, line by line. */
+export const readable = (text: string) => text.toWellFormed().replace(/\r\n?/g, "\n").replace(/^---\n[^]*?\n---\n/, "").replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/^```.*$/gm, "").replace(/^([ \t]*)[-*+][ \t]/gm, "$1• ").replace(/^[ \t]*(#+|>)[ \t]/gm, "").replace(/\*\*|__|`/g, "").replace(/\*(\S[^*\n]*)\*/g, "$1").replace(/\t/g, "  ").replace(/\n{3,}/g, "\n\n").trim();
+
 /** What a reader sees as one sign, such as an emoji of several parts. More or less: Intl.Segmenter does not work in a sealed process. */
 const signsOf = (text: string): string[] => text.match(/\p{RI}{2}|.(?:[\p{M}\p{Emoji_Modifier}]|\u200d.)*/gsu) ?? [];
 /** How wide a sign is, as a part of the size of the letters. Nothing here can measure a font, so it is rather too much than too little. */

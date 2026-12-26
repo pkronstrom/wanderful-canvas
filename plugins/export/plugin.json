@@ -2,14 +2,15 @@
   "api": 2,
   "id": "export",
   "name": "Export",
-  "version": "0.1.0",
-  "description": "Takes a canvas to other programs: as a board for Obsidian, or as a picture that shows its boxes and connections.",
+  "version": "0.2.0",
+  "description": "Takes a canvas to other programs: as a board for Obsidian or Excalidraw, or as a picture that shows its boxes and connections.",
   "attaches": [
     {
       "to": "export",
       "run": "dist/export.js",
       "formats": [
         { "id": "obsidian", "name": "Obsidian canvas", "end": ".canvas", "root": ".obsidian", "updates": true },
+        { "id": "excalidraw", "name": "Excalidraw", "end": ".excalidraw", "updates": true },
         { "id": "map", "name": "Map", "end": ".svg", "updates": true }
       ]
     }
