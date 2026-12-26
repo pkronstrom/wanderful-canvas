@@ -1,0 +1,10 @@
+{
+  "api": 2,
+  "id": "svg-map",
+  "name": "Map",
+  "version": "0.1.0",
+  "description": "Draws a small map of a canvas: its boxes with their titles and first words, the frames and the connections.",
+  "attaches": [
+    { "to": "export", "run": "dist/export.js", "formats": [{ "id": "svg", "name": "Map", "end": ".svg", "updates": true }] }
+  ]
+}

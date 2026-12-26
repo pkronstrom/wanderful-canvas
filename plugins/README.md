@@ -13,7 +13,7 @@ It attaches to one or more of these places, called seams:
 |---|---|---|---|
 | `file.view` | Shows and changes one kind of file, by the end of its name | in a sealed frame on the page | `geo-map`, `diff` |
 | `link.read` | Gives the text behind links to some sites | in a sealed process on the server | `video-transcript` |
-| `export` | Makes files of a canvas, of chosen boxes or of one conversation | in a sealed process on the server | `obsidian-canvas` |
+| `export` | Makes files of a canvas, of chosen boxes or of one conversation | in a sealed process on the server | `obsidian-canvas`, `svg-map` |
 | `provider` | Gives models, for chats, summaries or sound. It stands under Settings, Providers, with a tag that names the plugin | no script: Wanderful starts programs | none here |
 
 ```text
@@ -323,6 +323,7 @@ projects with their files in the open, and off at first for those that keep them
 **What it gives.** Text files, each with a `name` without a folder. Wanderful makes the names safe.
 
 - It asks for nothing: no web and no programs. A plugin that only exports has no `wants`.
+- `Intl.Segmenter` does not work in the sealed process, though it does in `bun test`. Try your export in a test copy too.
 - Limits: 30 seconds, 500 MB of memory, 20 files, and 4 MB for the canvas and for all files together. It works where `link.read` works.
 - A page to print runs no script and loads nothing. Put styles and pictures (`data:`) in it.
 
