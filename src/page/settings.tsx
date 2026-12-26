@@ -81,7 +81,8 @@ function LookSettings({ look, setLook }: Appearance) {
   return (
     <div className="appearance">
       <h2>Look</h2>
-      <label>Theme <select name="theme" value={look.theme} onChange={(event) => setLook({ ...look, theme: event.target.value as Look["theme"] })}><option value="minimal">Minimal</option><option value="hidden">Hidden</option><option value="technical">Technical</option><option value="technical-dark">Technical dark</option><option value="transit">Transit (trial)</option></select></label>
+      <label>Theme <select name="theme" value={look.theme} onChange={(event) => setLook({ ...look, theme: event.target.value as Look["theme"] })}><option value="minimal">Minimal</option><option value="hidden">Hidden</option><option value="technical">Technical</option><option value="transit">Transit (trial)</option></select></label>
+      <label>Light or dark <select name="shade" value={look.shade ?? ""} onChange={(event) => setLook({ ...look, shade: (event.target.value || undefined) as Look["shade"] })}><option value="">Same as the device</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
       <div>Text size<TextSize look={look} setLook={setLook} /></div>
       <Ticks look={look} setLook={setLook} />
       <label><input type="checkbox" name="debug" checked={look.debug} onChange={() => setLook({ ...look, debug: !look.debug })} />Debug info, such as tokens</label>
