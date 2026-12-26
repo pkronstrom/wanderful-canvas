@@ -89,3 +89,14 @@ test("a plugin can bring an icon, which is a path and nothing else", () => {
   expect(icon("M2 4l4-1.5 4 1.5z")).toMatchObject({ attaches: [{ new: { icon: "M2 4l4-1.5 4 1.5z" } }] });
   for (const bad of ["", 7, "x", "url(https://a.example/)", 'M0 0"><script>', `M${"1 ".repeat(400)}`]) expect(() => icon(bad)).toThrow("icon");
 });
+
+test("an export names its formats, and asks for nothing", () => {
+  const one = { id: "map", name: "Map", end: ".svg" };
+  const out = (more: object = {}, rest: object = {}) => read({ attaches: [{ to: "export", run: "dist/export.js", formats: [{ ...one, ...more }] }], ...rest });
+  expect(out({ root: ".git", other: 1 }).attaches).toEqual([{ to: "export", run: "dist/export.js", formats: [{ ...one, root: ".git" }] }]);
+  expect(filesOf(out())).toEqual(["dist/export.js"]);
+  expect(out({ end: ".html", print: true }).attaches[0]).toMatchObject({ formats: [{ print: true }] });
+  for (const more of [{ id: "" }, { id: "constructor" }, { name: "" }, { name: "a\nb" }, { end: "svg" }, { end: "" }, { end: ".a/b" }, { end: ".SVG" }, { root: ".." }, { root: "." }, { root: "a/b" }, { root: "" }, { root: 1 }, { print: true }, { end: ".html", print: "yes" }]) expect([more, tried(() => out(more))]).toEqual([more, "refused"]);
+  for (const formats of [undefined, [], {}, [null], [one, one], Array.from({ length: 9 }, (_, n) => ({ ...one, id: `map${n}` }))]) expect(tried(() => read({ attaches: [{ to: "export", run: "dist/export.js", formats }] }))).toBe("refused");
+  expect(() => out({}, { wants: { it: { ...asks, web: true } } })).toThrow("asks for nothing");
+});

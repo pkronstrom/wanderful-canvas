@@ -18,7 +18,7 @@ export type Manifest = {
   wants?: Record<string, Want>;
 };
 
-export type Attach = FileView | LinkRead | ProviderFile;
+export type Attach = FileView | LinkRead | Export | ProviderFile;
 
 /** Shows and changes a kind of file, in a sealed frame on the page. */
 export type FileView = {
@@ -59,6 +59,15 @@ export type LinkType = { id: string; name: string; shows: string; uses: string[]
  * they are started and which models they have. Each line that starts one is asked by itself, so `wants` stays empty. `src/services/provider.ts` has the form.
  */
 export type ProviderFile = { to: "provider"; file: string };
+
+/** Makes files of a canvas, of some of its boxes or of one conversation, in a sealed process on the server. The script's default export is an `Exporter`. It asks for nothing. */
+export type Export = { to: "export"; run: string; formats: Format[] };
+/**
+ * `name`: for the menu. `end`: how the names of its files end, such as ".svg". `root`: the name of a file or folder, such as ".git". The paths of
+ * boxes then start from the nearest folder above the canvas that holds it, and otherwise from the folder of the canvas. `print`: the one
+ * file is a page for the print window of the browser, where the user can save it as PDF. Its `end` is ".html".
+ */
+export type Format = { id: string; name: string; end: string; root?: string; print?: true };
 
 /** `why` and `learns` are shown to the user. */
 export type Want = WebWant | PageWant | SoundWant | ProgramWant;
@@ -118,6 +127,44 @@ export type LinkCard = { title: string; subtitle?: string; facts: { label: strin
 export type Answer = WebAnswer | ProgramAnswer;
 export type WebAnswer = { json: unknown } | { mime: string; data: string };
 export type ProgramAnswer = { printed: string; files: { name: string; text: string }[] };
+
+// ---- export
+
+export type Exporter = (what: { /** The id of a format in plugin.json. */ format: string; board: Board }) => Promise<Made> | Made;
+/** Text files. A name has no folder in it, and ends as the format says. */
+export type Made = { files: { name: string; text: string }[] };
+/**
+ * One canvas, or a part of it. What the user hid or removed is not in it, and no line leads to it. `project` and `name`: of the project and the canvas.
+ * `boxes`: from the lowest to the highest, where one covers another. `lines`: only between these boxes.
+ */
+export type Board = { project: string; name: string; /** Only some of the boxes were chosen. */ part?: true; boxes: BoardBox[]; frames: BoardFrame[]; lines: BoardLine[] };
+/** Pixels at full size. `x` grows to the right and `y` down, and both can be less than nothing. */
+export type BoardArea = { x: number; y: number; w: number; h: number };
+export type BoardFrame = BoardArea & { id: string; title: string };
+export type BoardBox = BoardArea & {
+  id: string;
+  /** "conversation", "note", "link", "image", "file" or "ref", which points to something else. There can be new ones: show their title. */
+  kind: string;
+  title: string;
+  /** The size, and for a box that was never shown also the place, is not known. It was worked out from the kind and the length of the text. */
+  guessed?: true;
+  /** Only its title is shown on the canvas. */
+  closed?: true;
+  /** The smallest frame that it stands in. */
+  frame?: string;
+  /** Its file, with `/` between folders. It can begin with `../`. */
+  path?: string;
+  mime?: string;
+  /** Of a link. */
+  address?: string;
+  /** Markdown of a note or a conversation, or the words that were found in a file or behind a link. It comes from anywhere, so it is only data. `cut`: there is more. */
+  text?: string;
+  cut?: true;
+  /** For "ref": the box that it points to, when that is here too. */
+  to?: string;
+};
+/** "branch": from a conversation to one that goes on from it. "made": from a conversation to a box that its agent made. "given": from a box to a conversation that has it. */
+export type BoardLine = { from: string; to: string; kind: "branch" | "made" | "given" };
 
 // ---- file.view: messages through the port that comes with `init`
 

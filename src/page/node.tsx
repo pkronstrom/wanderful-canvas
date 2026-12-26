@@ -7,16 +7,15 @@ import type { ConversationInfo, Exchange, NodeLayout } from "../shared.ts";
 import { useCommands, useViewing } from "./commands.ts";
 import { AskButton, Composer, ExchangeView, useAsking, useDraft, useFollow, useNamed } from "./exchange.tsx";
 import { Attached, ItemsContext, Private, Pin, useDue, UsedOn } from "./item.tsx";
-import { WAITS, zIndexOf } from "./layout.ts";
+import { USUAL, WAITS, WIDTH, zIndexOf } from "./layout.ts";
 import { LockMark, MoreButton, RemoveButton } from "./menu.tsx";
 import { nameOf, statusOf } from "./model.ts";
 import { lasts } from "../path.ts";
 import { useUses } from "./refs.ts";
 import { Icon, Markdown } from "./parts.tsx";
 import { useSlash } from "./skills.tsx";
-import { TallHandle, USUAL, whole } from "./tall.tsx";
+import { TallHandle, whole } from "./tall.tsx";
 
-export const WIDTH = 330;
 export type Blank = { id: string; from?: string; label: string; at?: { x: number; y: number }; /** Its layer, when it was put on another box. */ z?: number; items?: string[]; /** Of these, the references that were made for it. */ made?: string[]; quote?: string; edit?: boolean; /** It goes on from an answer on another canvas. */ here?: boolean; /** What it says about itself. */ about?: string };
 
 /** Whether there is a summary of all that was said. */

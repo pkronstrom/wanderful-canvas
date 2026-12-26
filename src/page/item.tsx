@@ -15,7 +15,7 @@ import { useFile } from "./item-file.ts";
 import { Address, LinkCard, PreviewButton, PreviewLook } from "./link-card.tsx";
 import { isBareLink, isOnlyAddress, startsOpen } from "./links.ts";
 import { useCommands, useViewing } from "./commands.ts";
-import { zIndexOf } from "./layout.ts";
+import { ITEM_WIDTH, zIndexOf } from "./layout.ts";
 import { LockMark, MoreButton, RemoveButton } from "./menu.tsx";
 import { useSlash } from "./skills.tsx";
 import { TallHandle, whole } from "./tall.tsx";
@@ -26,7 +26,6 @@ import { videoOf } from "../video.ts";
 import { TOUCH } from "./look.ts";
 import { Icon, Markdown } from "./parts.tsx";
 
-export const ITEM_WIDTH = 250;
 /** Everything on the map that is not a conversation, by id. */
 export const ItemsContext = createContext<ReadonlyMap<string, Item>>(new Map());
 export const useItems = () => useContext(ItemsContext);

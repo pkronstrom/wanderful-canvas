@@ -1,6 +1,6 @@
 import { UserError } from "./errors.ts";
 import { MAX_READ_ONLY } from "./shared.ts";
-import type { Attach, FileView, LinkRead, LinkType, Manifest, ProgramWant, ProviderFile, Want } from "./plugin-api.ts";
+import type { Attach, Export, FileView, Format, LinkRead, LinkType, Manifest, ProgramWant, ProviderFile, Want } from "./plugin-api.ts";
 import { checkProvider, lineFor, type Provider, type ProviderModel, type ProviderServer, readProvider } from "./services/provider.ts";
 
 /** One that was read and checked. */
@@ -96,8 +96,24 @@ const linkRead = (raw: Raw): LinkRead => ({
   for: names(raw.for, /^\*$|^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/, 20, "This plugin does not say which sites it reads, as in youtube.com."),
   ...(raw.types !== undefined && { types: linkTypes(raw.types) }),
 });
+/** The step of a path that marks a root. It may start with a dot, as such folders do, but leads nowhere else. */
+const ROOT = /^\.?[A-Za-z0-9_-][A-Za-z0-9._-]{0,60}$/;
+function format(raw: unknown): Format {
+  if (!isObject(raw) || typeof raw.id !== "string" || !PLUGIN_ID.test(raw.id) || taken(raw.id)) throw new UserError("This plugin has a format without a proper id.");
+  if (typeof raw.end !== "string" || !/^(\.[a-z0-9-]{1,20}){1,3}$/.test(raw.end)) throw new UserError("This plugin does not say how the names of its files end, as in .svg.");
+  if (raw.root !== undefined && (typeof raw.root !== "string" || !ROOT.test(raw.root))) throw new UserError("This plugin's root is not the name of one file or folder.");
+  if (raw.print !== undefined && raw.print !== true) throw new UserError("This plugin does not say properly what is printed.");
+  if (raw.print && raw.end !== ".html") throw new UserError("Only a format that ends in .html can be printed.");
+  return { id: raw.id, name: words(raw.name, "name of a format", 40), end: raw.end, ...(raw.root !== undefined && { root: raw.root }), ...(raw.print && { print: true as const }) };
+}
+function exports(raw: Raw): Export {
+  if (!Array.isArray(raw.formats) || !raw.formats.length || raw.formats.length > 8) throw new UserError("This plugin does not say which formats it makes, or has too many.");
+  const formats = raw.formats.map(format);
+  if (new Set(formats.map(({ id }) => id)).size < formats.length) throw new UserError("This plugin has the same format twice.");
+  return { to: "export", run: pathIn(raw.run, ".js"), formats };
+}
 /** The places where a plugin can attach. A new one is one entry here, its types in plugin-api.ts, and where it is called. */
-const SEAMS: Record<string, (raw: Raw) => Place> = { "file.view": fileView, "link.read": linkRead };
+const SEAMS: Record<string, (raw: Raw) => Place> = { "file.view": fileView, "link.read": linkRead, export: exports };
 
 function attaches(raw: unknown): Place[] {
   if (!Array.isArray(raw) || !raw.length || !raw.every(isObject)) throw new UserError("This plugin does not say where it attaches.");
@@ -202,6 +218,7 @@ export function readManifest(text: string, installed = false, read: (name: strin
   if (given) return { ...about, attaches: [given], wants: linesOf(given.provider) };
   const made: Checked = { ...about, attaches: attaches(from.attaches), wants: wants(from.wants) };
   if (Object.values(made.wants).some((want) => "program" in want || want.gives) && !seam(made, "link.read")) throw new UserError("Only a plugin that reads links can ask for a program or for sound.");
+  if (Object.keys(made.wants).length && made.attaches.every(({ to }) => to === "export")) throw new UserError("A plugin that only exports asks for nothing.");
   if (readsAny(made) && !Object.values(made.wants).some(({ gives }) => gives === "page-data")) throw new UserError("Only a plugin that asks for what a page says about itself can read links to any site.");
   if (typesOf(made).some(({ uses }) => uses.some((name) => !Object.hasOwn(made.wants, name)))) throw new UserError("A type of link of this plugin uses something that the plugin does not ask for.");
   return made;
@@ -218,4 +235,5 @@ export const filesOf = ({ attaches }: Checked): string[] => [...new Set(attaches
 /** Where it attaches, in plain words. */
 export const doesOf = ({ attaches }: Checked): string[] => attaches.flatMap((one) => (one.to === "file.view"
   ? [`Opens every box whose name ends in ${one.for.join(", ")}`, ...(one.readOnly ? [`Only reads ${one.readOnly.join(", ")}, and never changes these files. Gets them up to ${MAX_READ_ONLY / 1e6} MB`] : [])]
-  : one.to === "link.read" ? [`Reads links to ${sitesOf(one.for)}`] : [`Gives models: ${one.provider.servers.flatMap(({ models }) => models.map(({ name }) => name)).join(", ")}`]));
+  : one.to === "link.read" ? [`Reads links to ${sitesOf(one.for)}`]
+  : one.to === "export" ? [`Exports canvases and boxes as ${one.formats.map(({ name, end }) => `${name} (${end})`).join(", ")}`] : [`Gives models: ${one.provider.servers.flatMap(({ models }) => models.map(({ name }) => name)).join(", ")}`]));

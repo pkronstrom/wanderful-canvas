@@ -1,5 +1,7 @@
 import { Boxes, MAX_KEPT, readNote } from "./canvas/boxes.ts";
-import { inGit } from "./canvas/folder.ts";
+import { boardOf } from "./board.ts";
+import type { Board } from "./plugin-api.ts";
+import { inGit, rootOf } from "./canvas/folder.ts";
 import { briefOf, byWhom, treeOf } from "./pickup.ts";
 import { stampOf } from "./outside.ts";
 import { indexOf } from "./canvas/index-file.ts";
@@ -107,6 +109,7 @@ const NOTHING_HERE = "(From Wanderful: there is nothing else on this canvas yet,
 
 const MAX_GALLERY = 24;
 const MAX_PAGE = 400_000;
+const MAX_BOARD = 4_000_000;
 const MAX_TABS = 200;
 const MAX_FRAMES = 2000;
 /** Answers with fewer characters than this in all are not summarised. */
@@ -1293,11 +1296,43 @@ export class Project {
     if (maker && item.kind === "note") await this.sees(maker, item, []);
   }
 
+  /** A conversation that names boxes by their titles, and not what is hidden. */
+  private plainText(id: string, { of, hides }: Names): string {
+    return transcriptOf(this.get(id).name, this.exchanges.get(id)!.map(toExchange), { of: (id, title) => of(id, title) && safe(title), hides, made: () => [] });
+  }
+
+  /** A canvas for an export. `ids`: only these boxes, and with `hidden` also those that are hidden. `root`: what the folder holds that paths start from. */
+  async board(tab: string, { ids, hidden, root }: { ids?: readonly string[]; hidden?: boolean; root?: string } = {}): Promise<Board> {
+    const canvas = this.canvas();
+    const on = canvas.tabs.find((one) => one.id === tab);
+    if (!on) throw new UserError("This canvas is not there any more.");
+    const wanted = (one: { id: string; tab: string; removed: boolean; private: boolean }) => one.tab === tab && !one.removed && (ids ? ids.includes(one.id) && (!one.private || !!hidden) : !one.private);
+    const start = rootOf(this.boxes.dir, root);
+    const from = (path: string | undefined) => (path && existsSync(path) ? relative(start, path) : undefined);
+    const names = this.namesIn(canvas)("");
+    const talks = [...this.conversations.values()].filter(wanted);
+    const kept = (id: string) => { const path = this.boxes.talks.pathOf(id); return path && join(this.boxes.dir, path); };
+    const board = boardOf({
+      project: this.info.name, name: on.name, part: !!ids,
+      conversations: talks.map(({ id, name, from: start }) => ({ id, name, from: start, path: from(kept(id)), text: this.exchanges.get(id)!.some((one) => one.closed) ? this.plainText(id, names) : "" })),
+      items: await Promise.all([...this.items.values()].filter(wanted).map(async (item) => ({
+        ...item, found: await this.wordsOf(item), path: from(this.boxes.pathOf(item.id)),
+        // The name of a reference is that of what it points to, and that can be hidden.
+        title: item.kind === "ref" ? titleNow(item, originalOf(canvas, item)) : item.title,
+      }))),
+      exchanges: talks.flatMap(({ id }) => this.exchanges.get(id)!.map(toExchange)),
+      frames: [...this.frames.values()].filter((one) => one.tab === tab && !one.removed),
+      layout: this.layout,
+    });
+    if (!board.boxes.length) throw new UserError("There is nothing here to export.");
+    if (JSON.stringify(board).length > MAX_BOARD) throw new UserError("This is too much to export at once. Choose fewer boxes.");
+    return board;
+  }
+
   /** Makes a note of a conversation: what was asked and answered. */
   async saveConversation(conversationId: string, id: string): Promise<void> {
     // Agents can read it on the canvas, so it does not name what is hidden from them.
-    const { of, hides } = this.namesIn(this.canvas())("");
-    const text = transcriptOf(this.get(conversationId).name, this.exchanges.get(conversationId)!.map(toExchange), { of: (id, title) => of(id, title) && safe(title), hides, made: () => [] });
+    const text = this.plainText(conversationId, this.namesIn(this.canvas())(""));
     if (text.length > MAX_NOTE) throw new UserError("This conversation is too long for one note.");
     // A note of a hidden conversation is hidden too.
     await this.addItem({ id, kind: "note", text }, { tab: this.get(conversationId).tab, private: this.get(conversationId).private });

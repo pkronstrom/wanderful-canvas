@@ -51,12 +51,16 @@ function sealedWords(program: string, source?: string): string[] {
 }
 
 /** Runs the script of a plugin for one link, in a process of its own that reaches nothing. What it needs, it asks for with `answer`. */
-export async function runSealed(start: Start, answer: Answers): Promise<Said | undefined> {
-  if (!canSeal()) throw new UserError("Plugins that read links work only on a Mac, and on Linux with an Intel or AMD processor and Python.");
+export const runSealed = (start: Start, answer: Answers): Promise<Said | undefined> => inTurn(start, answer, SEAL.seconds, saidOf);
+/** The same for an export. It asks for nothing, and what it gives can be anything. */
+export const runExport = (start: Start, seconds = 30): Promise<unknown> => inTurn(start, async () => { throw new UserError("An export asks for nothing."); }, seconds, (done) => done);
+
+async function inTurn<T>(start: Start, answer: Answers, seconds: number, read: (done: unknown) => T): Promise<T | undefined> {
+  if (!canSeal()) throw new UserError("Plugins that read links or export work only on a Mac, and on Linux with an Intel or AMD processor and Python.");
   if (running >= 2) await new Promise<void>((go) => waiting.push(go));
   else running++;
   try {
-    return await run(start, answer);
+    return await run(start, answer, seconds, read);
   } finally {
     const next = waiting.shift();
     if (next) next();
@@ -64,10 +68,17 @@ export async function runSealed(start: Start, answer: Answers): Promise<Said | u
   }
 }
 
-async function run(start: Start, answer: Answers): Promise<Said | undefined> {
+/** What a script says about a link. */
+function saidOf(done: unknown): Said {
+  const { title, text, card, sound } = (done ?? {}) as Partial<Said>;
+  if (typeof title !== "string" || typeof text !== "string" || (!text.trim() && card === undefined)) throw new UserError("It gave no text.");
+  return { title, text, ...(card !== undefined && { card }), ...(sound !== undefined && { sound }) };
+}
+
+async function run<T>(start: Start, answer: Answers, seconds: number, read: (done: unknown) => T): Promise<T | undefined> {
   const program = realpathSync(process.execPath);
   const source = import.meta.dir.startsWith("/$bunfs") ? undefined : realpathSync(join(import.meta.dir, "sealed/child.ts"));
-  const child = Bun.spawn(sealedWords(program, source), { stdin: "pipe", stdout: "pipe", stderr: "ignore", env: {}, cwd: "/", timeout: SEAL.seconds * 1000, killSignal: "SIGKILL" });
+  const child = Bun.spawn(sealedWords(program, source), { stdin: "pipe", stdout: "pipe", stderr: "ignore", env: {}, cwd: "/", timeout: seconds * 1000, killSignal: "SIGKILL" });
   const stop = () => child.kill("SIGKILL");
   process.on("exit", stop);
   const watch = setInterval(async () => {
@@ -84,7 +95,7 @@ async function run(start: Start, answer: Answers): Promise<Said | undefined> {
   const over = new AbortController();
   let asks = 0;
   /** `done`: nothing more comes. */
-  const hear = (line: FromSealed): { done: Said | undefined } | undefined => {
+  const hear = (line: FromSealed): { done: T | undefined } | undefined => {
     if ("ask" in line) {
       const { ask, what, values } = line;
       if (++asks > SEAL.asks) throw new UserError("It asked for too much.");
@@ -93,9 +104,7 @@ async function run(start: Start, answer: Answers): Promise<Said | undefined> {
     }
     if ("problem" in line) throw new UserError(String(line.problem).replace(/\s+/g, " ").slice(0, 300) || "It did not work.");
     if (!("done" in line)) return { done: undefined };
-    const { title, text, card, sound } = (line.done ?? {}) as Partial<Said>;
-    if (typeof title !== "string" || typeof text !== "string" || (!text.trim() && card === undefined)) throw new UserError("It gave no text.");
-    return { done: { title, text, ...(card !== undefined && { card }), ...(sound !== undefined && { sound }) } };
+    return { done: read(line.done) };
   };
   try {
     tell(start);

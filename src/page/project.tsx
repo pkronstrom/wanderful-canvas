@@ -3,6 +3,7 @@ import type { Frame, LiveEvent, MapState, Mark, NodeLayout, Place } from "../sha
 import type { Target } from "../ref-link.ts";
 import { lockedSays, withLock } from "../lock.ts";
 import { PEEK_KEY } from "./bare.ts";
+import { download, printPage } from "./export.ts";
 import { bytesOf, Conflict, follow, messageOf, post, postAgain, SignedOut, upload } from "./api.ts";
 import { type Commands, CommandsContext, onlyViewing, ViewingContext } from "./commands.ts";
 import { copy, referenceTo } from "./copy.ts";
@@ -420,13 +421,11 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
       },
       addFiles: (files, conversation) => document.dispatchEvent(new CustomEvent("wanderful:add", { detail: { pieces: files.map((file) => ({ file })), to: conversation } })),
       copy: (what) => void copy(what).then(() => setToast({ text: what.said }), fail),
-      saveFile: (item) => void bytesOf(item.file!.hash).then((bytes) => {
-        const link = document.createElement("a");
-        link.href = URL.createObjectURL(new Blob([bytes]));
-        link.download = item.title;
-        link.click();
-        setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
-      }, fail),
+      saveFile: (item) => void bytesOf(item.file!.hash).then((bytes) => download(item.title, bytes), fail),
+      exportTo: ({ plugin, format, print }, ids, hidden) => void post<{ files: { name: string; text: string }[] }>(`projects/${id}/export`, { plugin, format, tab: now.current.tab, ids, hidden }).then(({ files }) => {
+        if (print) return printPage(files[0]!.text);
+        for (const { name, text } of files) download(name, text);
+      }).catch(fail),
       branch: async (branch, at) => {
         const node: NodeLayout = { id: branch.id, ...at, open: true };
         // The place comes first, so the branch appears where its draft was.

@@ -65,6 +65,8 @@ export type Commands = {
   /** Adds files from a field, beside its conversation. */
   addFiles(files: File[], conversation: string): void;
   saveFile(item: Item): void;
+  /** Makes files of the canvas that is open, or only of these boxes, and gives them to the user. `hidden`: also of those that are hidden. */
+  exportTo(to: { plugin: string; format: string; print?: true }, ids?: string[], hidden?: boolean): void;
   /** Puts it on the clipboard and says so. */
   copy(what: Copy): void;
   /** Makes a conversation or an item the current one. */
@@ -82,7 +84,7 @@ export const useCommands = () => useContext(CommandsContext)!;
 export const ViewingContext = createContext(false);
 export const useViewing = () => useContext(ViewingContext);
 /** What view mode leaves: reading, answering an agent that waits or stopping it, and saving words that were written before it was turned on. */
-const STAYS = new Set<keyof Commands>(["select", "goTo", "openReader", "copy", "saveFile", "decide", "answer", "goOn", "stop", "editItem", "setMarks", "saveSketch", "saveData", "keepCopy"]);
+const STAYS = new Set<keyof Commands>(["select", "goTo", "openReader", "copy", "saveFile", "exportTo", "decide", "answer", "goOn", "stop", "editItem", "setMarks", "saveSketch", "saveData", "keepCopy"]);
 /** The controls are not shown in view mode. This refuses what comes another way, such as with a key. */
 export function onlyViewing(act: Commands): Commands {
   /** Yes or no, but not what is allowed from now on. */

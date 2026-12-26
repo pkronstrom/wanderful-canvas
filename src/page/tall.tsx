@@ -2,8 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import type { NodeLayout } from "../shared.ts";
 import { useCommands } from "./commands.ts";
 
-/** As high as a conversation gets by itself. */
-export const USUAL = 430;
 /**
  * What can be shown whole takes this mark, and the handle of its box then fits the box to it. Nothing given: it is as
  * high as its words or its picture. What has no height of its own says how high it would be.

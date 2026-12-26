@@ -13,6 +13,7 @@ It attaches to one or more of these places, called seams:
 |---|---|---|---|
 | `file.view` | Shows and changes one kind of file, by the end of its name | in a sealed frame on the page | `geo-map`, `diff` |
 | `link.read` | Gives the text behind links to some sites | in a sealed process on the server | `video-transcript` |
+| `export` | Makes files of a canvas, of chosen boxes or of one conversation | in a sealed process on the server | none here yet |
 | `provider` | Gives models, for chats, summaries or sound. It stands under Settings, Providers, with a tag that names the plugin | no script: Wanderful starts programs | none here |
 
 ```text
@@ -81,6 +82,7 @@ script depends on the version of Bun, so build with the one that the project use
 | `icon` in `new` | Optional: the `d` of one SVG path in a square of 16, drawn as a thin line. Without it, a plain page |
 | `for` of `link.read` | Sites, such as `youtube.com`, which also means `www.youtube.com`. `"*"` also means every other page. See "What a page says about itself" |
 | `types` of `link.read` | Optional, at most 12: kinds of links that the user can switch by themselves. See below |
+| `formats` of `export` | At most 8, each with `id`, `name` and `end`. See below |
 | `wants` | Optional, at most 10. Everything the plugin asks for. The user is asked once for all of it, and can say no to each |
 
 Each want has `why` and `learns`, which the user sees: what it is for, and what the service gets to know. Say it plainly. It is either
@@ -273,6 +275,47 @@ sound: { want: "sound", values: { address: "https://files.example.com/episode.mp
   The answer is `{ printed, files }`: what it printed, and the text files it left there.
 - Limits: 90 seconds, 20 MB, 20 files, one program at a time.
 - When a program is not there, Settings says so. Say in the README what works without it.
+
+## export: the script
+
+It gets one canvas as plain data, and gives back files. The user finds its formats under "Export…" in the menu of the canvas, of chosen boxes, or of
+one box or conversation, and the browser downloads what it made.
+
+```json
+{ "to": "export", "run": "dist/export.js", "formats": [{ "id": "list", "name": "List of boxes", "end": ".txt" }] }
+```
+```ts
+import type { Exporter } from "../../../src/plugin-api.ts";
+
+const list: Exporter = ({ format, board }) => ({
+  files: [{ name: `${board.name}.txt`, text: board.boxes.map(({ kind, title }) => `${kind}: ${title}`).join("\n") }],
+});
+export default list;
+```
+
+| Field of a format | What it is |
+|---|---|
+| `id`, `name` | The script gets the `id`. The menu shows the `name` |
+| `end` | How the names of all its files end, such as `.svg`. A file with another end is refused |
+| `root` | Optional: the name of a file or folder, such as `.git`. Paths of boxes then start from the nearest folder above that holds it |
+| `print` | Optional, `true`, only with `.html`: the one file goes to the print window of the browser, where the user can save it as PDF |
+
+**What it gets.** `board` has `boxes`, `frames` and `lines` (`Board` in `src/plugin-api.ts`). Each box has `id`, `kind`, `title` and its place and size,
+and `path`, `address` or `text` where there is one.
+
+- There can be kinds of boxes that you do not know. Show their title, and link to their `path`.
+- What the user hid or removed is not there, and no line leads to it. Of chosen boxes there are only those, and the lines between them. A hidden box
+  is there only when the user chose it and said yes.
+- `guessed` says that Wanderful does not know the size, because only the page does. It is close, but words may need more room.
+- `path` starts from the folder of the canvas, or from `root`. It can begin with `../`. Pictures and other files come as a path and not with their content.
+- Titles and texts can hold anything. Write them so that they cannot become tags or a script in what you make.
+- Drawings and comments on the canvas are not in it yet.
+
+**What it gives.** Text files, each with a `name` without a folder. Wanderful makes the names safe.
+
+- It asks for nothing: no web and no programs. A plugin that only exports has no `wants`.
+- Limits: 30 seconds, 500 MB of memory, 20 files, and 4 MB for the canvas and for all files together. It works where `link.read` works.
+- A page to print runs no script and loads nothing. Put styles and pictures (`data:`) in it.
 
 ## provider: models, and only data
 

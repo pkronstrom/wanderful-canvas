@@ -13,12 +13,12 @@ import { FrameArea } from "./frame.tsx";
 import { keptNote, Marks, noteAt, NoteWindow, type OpenNote, Painter, type Pins } from "./marks.tsx";
 import { type Paint, PEN } from "./paint-bar.tsx";
 import { COLOURS } from "./strokes.ts";
-import { align, allOnGrid, around, beside, besidePin, type Box, clear, covers, fits, GRID, holds, inBand, isBackground, isOn, nearest, organize, piled, place, putDown, type Rect, restack, route, settle, shift, snapped, spread, toGrid, wire, within } from "./layout.ts";
+import { align, allOnGrid, around, beside, besidePin, type Box, clear, covers, fits, GRID, holds, inBand, isBackground, isOn, ITEM_WIDTH, nearest, organize, piled, place, putDown, type Rect, restack, route, settle, shift, snapped, spread, toGrid, WIDTH, wire, within } from "./layout.ts";
 import { ownLines, usePeek } from "./bare.ts";
 import { pastedRef, RefsContext, shortly } from "./refs.ts";
 import { huesOf, nameOf, parentOf, useByConversation, useStable } from "./model.ts";
 import { TOUCH } from "./look.ts";
-import { type Blank, BlankNode, BlankReader, Node, WIDTH } from "./node.tsx";
+import { type Blank, BlankNode, BlankReader, Node } from "./node.tsx";
 import { Icon } from "./parts.tsx";
 import { linksIn, makeOf, type Piece, piecesOf } from "./incoming.ts";
 import { videoOf } from "../video.ts";
@@ -30,7 +30,7 @@ import { FromFolder } from "./place.tsx";
 import { textChoice } from "./found.tsx";
 import { useService } from "./services.tsx";
 import { canHearAgain } from "./sound.tsx";
-import { DueContext, ITEM_WIDTH, ItemNode, PickFiles } from "./item.tsx";
+import { DueContext, ItemNode, PickFiles } from "./item.tsx";
 
 type Camera = { x: number; y: number; z: number };
 type Drag =
@@ -750,6 +750,21 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
       setMenu({ x: from.clientX, y: from.clientY, title, groups: shown });
       return true;
     };
+    const formats = plugins.filter((one) => one.enabled).flatMap((one) => one.exports.map((format) => ({ ...format, plugin: one.id, by: one.name })));
+    /** The rows open in the place of this menu. `ids`: only these boxes. */
+    const exporting = (ids?: string[]): Choice | false => formats.length > 0 && { label: "Export…", icon: "out", reads: true, run: () => {
+      const list = (ids?: string[], hidden?: boolean) => void choose("Export", formats.map(({ id, name, plugin, print, by }): Choice => ({
+        label: formats.some((one) => one.name === name && one.plugin !== plugin) ? `${name}, ${by}` : name, icon: "file", reads: true, run: () => act.exportTo({ plugin, format: id, print }, ids, hidden),
+      })));
+      const isHidden = (id: string) => [...items, ...conversations].some((one) => one.id === id && one.private);
+      const [closed, open] = [ids?.filter(isHidden) ?? [], ids?.filter((id) => !isHidden(id))];
+      if (!closed.length) return list(ids);
+      const them = closed.length === 1 ? "it" : "them";
+      void choose("Hidden boxes", [
+        { label: ids!.length === 1 ? "This box is hidden. Export it anyway…" : `${closed.length} of these ${closed.length === 1 ? "is" : "are"} hidden. Export ${them} too…`, icon: "out", reads: true, run: () => list(ids, true) },
+        open!.length > 0 && { label: `Leave ${them} out…`, icon: "hidden", reads: true, run: () => list(open) },
+      ]);
+    } };
     const frame = frames.find((one) => one.id === target.closest<HTMLElement>("[data-frame]")?.dataset.frame);
     if (frame) {
       const inside = within(areas.get(frame.id)!, latest.current);
@@ -774,6 +789,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
       { label: "Add from the folder…", icon: "folder", run: () => setFolder({ from }) },
     ], [
       conversations.some((one) => own.get(one.id)?.length) && { label: "Summarise the canvas", icon: "tidy", run: () => { const id = crypto.randomUUID(); void act.branch({ id, questionId: `${id}-1`, question: SUMMARISE }, at(from)); } },
+      items.length + conversations.length > 0 && exporting(),
     ]);
     const open = layouts.get(id)?.open ?? startsOpen(items.find((one) => one.id === id));
     const locked = isLocked(id);
@@ -798,6 +814,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
       chosen.length > 2 && { label: "Space evenly down", run: () => together(spread(chosenRects(), "y")) },
       chosen.length > 2 && { label: "Space evenly across", run: () => together(spread(chosenRects(), "x")) },
       { label: `Frame around ${group.size} boxes`, icon: "frame", run: () => { addFrame(around(chosen.map((one) => latest.current.get(one)!))); setGroup(new Set()); } },
+      real.length > 0 && exporting(real),
     ], real.length ? [...order(real), locks(real)] : [], [
       free.length > 0 && { label: free.length < chosen.length ? `Remove ${free.length}, keep the locked` : `Remove ${group.size} boxes`, icon: "trash", run: () => latestRemove.current() }]);
     const item = items.find((one) => one.id === id);
@@ -818,6 +835,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
         service && canHearAgain(item) && { label: `Transcribe again with ${service.name}`, icon: "file", run: () => void act.hear(id, service.id) },
         ...[...copiesOf(item), referenceToItem(project, item)].map(copying),
         !!item.file && { label: "Save a copy", icon: "file", reads: true, run: () => act.saveFile(item) },
+        exporting([id]),
       ], [
         !item.private && pin(id, item.pinned),
         hide(id, item.private),
@@ -854,6 +872,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
         copying(referenceTo(project, { box: id }, nameOf(conversation), "Reference")),
         pointed?.closed && pointed.sent && copying(referenceTo(project, { box: id, answer: pointed.id }, shortly(pointed.question), "Reference to this answer")),
       ]) },
+      exporting([id]),
     ], [
       { label: "Model and permissions…", icon: "cog", run: () => tell("settings") },
       { label: "Rename", icon: "edit", run: () => tell("rename") },

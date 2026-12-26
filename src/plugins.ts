@@ -6,15 +6,16 @@ import { hostOf, previewsBy, usedOf } from "./plugin-state.ts";
 import { imageType } from "./items.ts";
 import type { Drawn } from "./drawn.ts";
 import { changesOf, type Checked, checkAddress, doesOf, filesOf, PLUGIN_ID as ID, readManifest, readsAny, seam, startName, typesOf } from "./manifest.ts";
-import type { Answer, Want, WebAnswer } from "./plugin-api.ts";
+import type { Answer, Board, Format, Want, WebAnswer } from "./plugin-api.ts";
 import { fillWords, findProgram, runForSound, runProgram } from "./programs.ts";
 import type { LinkFound, PageOf, Reader } from "./readable.ts";
-import { runSealed } from "./sealed.ts";
+import { runExport, runSealed } from "./sealed.ts";
 import { soundFromWeb } from "./services/fetch.ts";
 import type { Place, Source } from "./services/jobs.ts";
 import type { Served } from "./services/model-servers.ts";
 import { lineFor, listenersOf, wordOf } from "./services/provider.ts";
 import type { FolderSound } from "./services/services.ts";
+import { fileName } from "./canvas/names.ts";
 import { type PluginInfo, type PluginOffer, type PluginShelf, type PluginWant, type SoundOffer, viewOf } from "./shared.ts";
 import { videoOf } from "./video.ts";
 import { appDir, privateDir } from "./store/paths.ts";
@@ -63,6 +64,19 @@ function readPackage(dir: string, installed = false): Package {
   }
   const readme = readPart(dir, "README.md");
   return { manifest, files: readme === undefined ? files : { ...files, "README.md": readme } };
+}
+const MAX_MADE = 20;
+/** The files that an export gave, each with a name that is safe and ends as its format says. */
+function madeBy(raw: unknown, { end, print }: Format): { name: string; text: string }[] {
+  const files = (raw as { files?: unknown } | null | undefined)?.files;
+  if (!Array.isArray(files) || !files.length) throw new UserError("It gave no files.");
+  if (files.length > (print ? 1 : MAX_MADE)) throw new UserError("It gave too many files.");
+  const made = files.map((one: { name?: unknown; text?: unknown } | null) => {
+    if (typeof one?.name !== "string" || typeof one.text !== "string" || !one.name.toLowerCase().endsWith(end)) throw new UserError(`It gave a file that is not ${end}.`);
+    return { name: fileName(one.name.slice(0, -end.length), end), text: one.text };
+  });
+  if (new Set(made.map(({ name }) => name.toLowerCase())).size < made.length) throw new UserError("It gave two files with the same name.");
+  return made;
 }
 /** The folder that comes with Wanderful. Beside the program when it is one file. */
 const ownShelf = () => join(import.meta.dir.startsWith("/$bunfs") ? dirname(process.execPath) : join(import.meta.dir, ".."), "plugins");
@@ -136,6 +150,7 @@ export class Plugins {
       readme: readme.slice(0, 20_000),
       types: typesOf(manifest).map((one) => ({ ...one, on: isTypeOn(choice, one.id) })),
       wants: this.wants(manifest, choice),
+      exports: (seam(manifest, "export")?.formats ?? []).map(({ id, name, print }) => ({ id, name, ...(print && { print }) })),
     };
   }
   private wants(manifest: Checked, choice: Choice | undefined): PluginWant[] {
@@ -163,6 +178,23 @@ export class Plugins {
         return whyOf(error), [];
       }
     });
+  }
+
+  /** A format of a plugin that is on, and what makes its files. */
+  exporter(id: string, format: string): { format: Format; make(board: Board): Promise<{ name: string; text: string }[]> } {
+    const manifest = this.manifest(id);
+    const place = this.choices()[id]?.enabled === true ? seam(manifest, "export") : undefined;
+    const wanted = place?.formats.find((one) => one.id === format);
+    if (!place || !wanted) throw new UserError("The plugin that makes this format is not on. See Settings, Plugins.");
+    return { format: wanted, make: async (board) => {
+      const code = readPart(join(this.dir, id), place.run);
+      if (!code) throw new UserError("Its script is not there any more.");
+      try {
+        return madeBy(await runExport({ code, format, board }), wanted);
+      } catch (error) {
+        throw new UserError(`${manifest.name} could not export this. ${whyOf(error)}`);
+      }
+    } };
   }
 
   /** What agents hear of: files that they can make, and that plugins which are on draw. */

@@ -2,6 +2,11 @@
 export type Rect = { x: number; y: number; w: number; h: number };
 export type Box = { id: string; parent?: string; w: number; h: number; at?: { x: number; y: number }; /** Its layer, see `NodeLayout`. */ z?: number };
 
+/** Of a box that nobody sized: a conversation, and anything else. */
+export const WIDTH = 330;
+export const ITEM_WIDTH = 250;
+/** As high as a conversation gets by itself. */
+export const USUAL = 430;
 const BESIDE = 110;
 /** Between boxes that make room by themselves. */
 const GAP = 12;

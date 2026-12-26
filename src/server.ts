@@ -240,6 +240,10 @@ export function serve({ port, secret, page, projects, access, db, services, jobs
       if (what === "git-known" && method === "POST") return project.gitKnown();
       if (what === "conversation-files" && method === "POST") return project.keepConversations(body.on === true);
       if (what === "place" && method === "POST") return projects.setPlace(id, placeOf(text(body, "place")));
+      if (what === "export" && method === "POST") {
+        const { format, make } = plugins.exporter(text(body, "plugin"), text(body, "format"));
+        return { files: await make(await project.board(text(body, "tab"), { ids: body.ids === undefined ? undefined : list(body.ids), hidden: body.hidden === true, root: format.root })) };
+      }
       if (what === "tabs" && method === "POST") return project.orderTabs(list(body.ids));
       if (what === "tab" && item && method === "POST") {
         if (path[4] === "add") return project.addTab(item, text(body, "name"));
@@ -396,6 +400,8 @@ export function serve({ port, secret, page, projects, access, db, services, jobs
         }
         // A server may have to be started and load its model for this.
         if (path[0] === "services" && path[1] === "try") server.timeout(request, 0);
+        // The script of a plugin has its own limit, and may have to wait for others.
+        if (path[0] === "projects" && path[2] === "export") server.timeout(request, 0);
         if (request.method !== "GET" && request.method !== "POST") return json({ error: "Not found" }, 404);
         // Read first: an answer to a request that was not read leaves the connection stuck.
         const raw = request.method === "POST" ? await request.text() : "";

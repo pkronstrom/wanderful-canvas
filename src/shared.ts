@@ -171,6 +171,8 @@ export type PluginInfo = {
   /** For making a new file of its kind. */
   create?: { label: string; name: string; text: string; /** An SVG path. */ icon?: string };
   wants: PluginWant[];
+  /** The formats that it exports to. */
+  exports: { id: string; name: string; /** Its page goes to the print window. */ print?: true }[];
   /** Empty for a plugin that is on or off as a whole. */
   types: PluginType[];
   /** It gives models, and nothing for the canvas. */

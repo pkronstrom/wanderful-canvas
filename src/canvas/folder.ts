@@ -19,6 +19,14 @@ const SKIP = new Set(["node_modules", "dist", "build", "target", "__pycache__"])
 const MAX_LOOKED_AT = 5000;
 const MAX_OTHERS = 500;
 
+/** The nearest folder from `dir` up that holds something with this name, or else `dir` itself. */
+export function rootOf(dir: string, holds?: string): string {
+  for (let at = dir; holds; at = dirname(at)) {
+    if (existsSync(join(at, holds))) return at;
+    if (at === dirname(at)) break;
+  }
+  return dir;
+}
 const info = (path: string) => {
   try {
     return lstatSync(path, { throwIfNoEntry: false });
