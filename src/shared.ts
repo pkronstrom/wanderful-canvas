@@ -371,9 +371,10 @@ export type Frame = { id: string; tab: string; title: string; removed: boolean }
 /**
  * `z`: its layer. Without one it is an ordinary box, which gives way when another grows. With one, the user put it over or
  * under others, so it stays. Less than nothing is the background, where new boxes may lie on it.
+ * `roomy`: the user made it higher than its words, so it keeps `h` also when they need less. Without it, `h` is only the most that a box of words takes.
  * `locked`: it cannot be moved, resized or removed. False takes the lock off, and left out changes nothing.
  */
-export type NodeLayout = { id: string; x?: number; y?: number; w?: number; h?: number; open?: boolean; lowW?: number; lowH?: number; z?: number; locked?: boolean };
+export type NodeLayout = { id: string; x?: number; y?: number; w?: number; h?: number; open?: boolean; lowW?: number; lowH?: number; z?: number; roomy?: boolean; locked?: boolean };
 
 /** Where a canvas keeps its files: right in the project's folder, or apart in `.wanderful` inside it. */
 export type Place = "expanded" | "contained";

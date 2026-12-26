@@ -13,9 +13,9 @@ const SPARE = 64;
 
 /**
  * A box of words has a height that it may take, and is lower when it holds less: the question field comes and goes, and would
- * leave an empty strip behind. So making it higher than its words does nothing.
+ * leave an empty strip behind. Only a user who pulls its corner past the words gets the empty room, which it then keeps.
  */
-export const highest = (node: HTMLElement | null | undefined) => (node?.style.maxHeight ? bestHeight(node) : Infinity);
+export const wordsHeight = (node: HTMLElement | null | undefined) => (node?.dataset.words !== undefined ? bestHeight(node) : Infinity);
 
 /** How high a box has to be to show all that is in it, and no higher. */
 export function bestHeight(node: HTMLElement): number {
@@ -66,7 +66,7 @@ export function TallHandle({ id, title, layout }: { id: string; title: string; l
     return () => { cancelAnimationFrame(frame); size.disconnect(); words.disconnect(); node.removeEventListener("load", look, true); };
   }, [sized]);
   const fit = () => {
-    act.arrange([{ ...layout, id, h: bestHeight(nodeOf()) }]);
+    act.arrange([{ ...layout, id, h: bestHeight(nodeOf()), roomy: undefined }]);
     handle.current?.blur();
   };
   const says = offer === "more" ? "Show all of it" : "Fit to what is in it";

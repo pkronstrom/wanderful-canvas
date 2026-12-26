@@ -73,7 +73,7 @@ const nodes = (body: Body): NodeLayout[] => {
   const layer = (value: unknown) => (number(value) === undefined ? undefined : Math.max(-100_000, Math.min(100_000, Math.round(value as number))));
   return body.nodes.map((node: Body) => ({
     id: text(node, "id"), x: number(node.x), y: number(node.y), w: number(node.w), h: number(node.h), lowW: number(node.lowW), lowH: number(node.lowH),
-    open: typeof node.open === "boolean" ? node.open : undefined, z: layer(node.z), locked: typeof node.locked === "boolean" ? node.locked : undefined,
+    open: typeof node.open === "boolean" ? node.open : undefined, z: layer(node.z), roomy: node.roomy === true || undefined, locked: typeof node.locked === "boolean" ? node.locked : undefined,
   }));
 };
 const placeOf = (value: string): Place => {

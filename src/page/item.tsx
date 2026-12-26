@@ -19,7 +19,7 @@ import { ITEM_WIDTH, zIndexOf } from "./layout.ts";
 import { LockMark, MoreButton, RemoveButton } from "./menu.tsx";
 import { useSlash } from "./skills.tsx";
 import { TallHandle, whole } from "./tall.tsx";
-import { AskButton, useAsking, useDraft } from "./exchange.tsx";
+import { AskButton, freshen, useAsking, useDraft } from "./exchange.tsx";
 import { Sound } from "./sound.tsx";
 import { bring, heightInField, heightOf, letterAt, sameSpot } from "./spot.ts";
 import { canOpen, Found, LinkState, textRef, WholeText } from "./found.tsx";
@@ -98,7 +98,7 @@ function RefBody({ item }: { item: Item }) {
 }
 
 /** A note shows its Markdown until it is clicked. It is edited in place, and stored when the user pauses or leaves it. Until then the words are kept in this browser. */
-function NoteBody({ item, focus, large = false }: { item: Item; focus: boolean; large?: boolean }) {
+function NoteBody({ item, focus, active, large = false }: { item: Item; focus: boolean; /** The box is chosen. The first click only does that. */ active: boolean; large?: boolean }) {
   const act = useCommands();
   const [draft, setDraft] = useDraft(`note:${item.id}`);
   const [draftOf, setDraftOf] = useDraft(`note-of:${item.id}`);
@@ -119,6 +119,8 @@ function NoteBody({ item, focus, large = false }: { item: Item; focus: boolean; 
     if (focus) setEditing(true);
   }, [focus]);
   const page = useRef<HTMLDivElement>(null);
+  /** Whether the box was chosen when the press began: the click itself chooses it before it comes here. */
+  const pressed = useRef(false);
   /** The place in the words where the user is, and how high it is on the screen. It stays there when the note changes between shown and written. */
   const spot = useRef<{ at: number; y: number }>(undefined);
   useLayoutEffect(() => {
@@ -241,7 +243,7 @@ function NoteBody({ item, focus, large = false }: { item: Item; focus: boolean; 
     <>
       {theirs && <p className="what" role="alert">The same lines were changed somewhere else while you were writing. <button className="lk" onClick={() => choose(theirs, "one")}>Keep mine</button> <button className="lk" onClick={() => choose(theirs, "other")}>Use the other</button></p>}
       {viewing ? <div className="nv" {...whole()}>{text.trim() ? <Markdown text={text} breaks /> : <p className="empty">An empty note.</p>}</div> : !editing && text.trim() ? (
-        <div ref={page} className="nv" {...whole()} data-passage={item.id} tabIndex={0} aria-label="Note. Press Enter to edit" title="Click to edit"
+        <div ref={page} className="nv" {...whole()} data-passage={item.id} tabIndex={0} aria-label="Note. Press Enter to edit" title={active ? "Click to edit" : undefined} onPointerDown={() => { pressed.current = active; }}
           onClick={(event) => {
             const box = (event.target as Element).closest("[data-check]");
             const all = [...event.currentTarget.querySelectorAll("[data-check]")];
@@ -251,7 +253,7 @@ function NoteBody({ item, focus, large = false }: { item: Item; focus: boolean; 
               keepDraft(next);
               return void save();
             }
-            if (!(event.target as Element).closest("a, button") && getSelection()?.isCollapsed !== false) {
+            if (pressed.current && !(event.target as Element).closest("a, button") && getSelection()?.isCollapsed !== false) {
               const letter = letterAt(event.currentTarget, event.clientX, event.clientY);
               const at = letter === undefined ? undefined : sameSpot(event.currentTarget.textContent!, letter, latest.current);
               if (at !== undefined) spot.current = { at, y: heightOf(event.currentTarget, letter!) ?? event.clientY };
@@ -312,7 +314,7 @@ export function NoteReader({ item, exchanges, conversations, close }: { item: It
         {plain && <button className="chip" onClick={plain.run}>{plain.label}</button>}
         <button className="ib" onClick={close} aria-label="Back to the map" title="Back to the map"><Icon name="close" /></button>
       </header>
-      <div className="rs"><div className={`col ${plugin || isSketch(item) || isPage(item) || isPdf(item) ? "paper" : isTable(item) ? "doc wide" : "doc"}`}>{item.problem ? <Trouble item={item} /> : plugin ? <PluginCard key={`${item.id} ${plugin.id}`} item={item} plugin={plugin} large exchanges={exchanges} /> : isSketch(item) ? <Sketch item={item} active large /> : isPage(item) ? <WebPage item={item} large /> : isPdf(item) ? <PdfPages item={item} /> : item.kind !== "note" ? <>{item.card && <LinkCard item={item} large />}<WholeText item={item} /></> : <NoteBody item={item} focus={!item.text && !TOUCH} large />}</div></div>
+      <div className="rs"><div className={`col ${plugin || isSketch(item) || isPage(item) || isPdf(item) ? "paper" : isTable(item) ? "doc wide" : "doc"}`}>{item.problem ? <Trouble item={item} /> : plugin ? <PluginCard key={`${item.id} ${plugin.id}`} item={item} plugin={plugin} large exchanges={exchanges} /> : isSketch(item) ? <Sketch item={item} active large /> : isPage(item) ? <WebPage item={item} large /> : isPdf(item) ? <PdfPages item={item} /> : item.kind !== "note" ? <>{item.card && <LinkCard item={item} large />}<WholeText item={item} /></> : <NoteBody active item={item} focus={!item.text && !TOUCH} large />}</div></div>
       {item.kind === "note" && connected.length > 0 && <div className="note calm"><span>Changes go with the next question in {connected.map((one, index) => <span key={one.id}>{index > 0 && ", "}<button className="lk" onClick={() => act.openReader(one.id)}>{one.name || "New conversation"}</button></span>)}</span></div>}
     </section>
   );
@@ -354,13 +356,13 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, z, hidden, 
     if (now !== field.current && now?.closest("[data-node]")?.getAttribute("data-node") === id && now.matches("input, textarea, iframe, svg")) return;
     field.current.focus({ preventScroll: true });
     // Until the user types or clicks here, a paste makes another box, and Delete takes this one away.
-    if (!TOUCH && !text) field.current.dataset.fresh = "";
+    if (!TOUCH && !text) freshen(field.current, "box");
   }, [asked, open]);
   useLayoutEffect(() => {
     if (!focus || hidden || !field.current || TOUCH || (item.kind === "note" && !item.text)) return;
     field.current.focus({ preventScroll: true });
     // Until the user types or clicks here, another paste makes another box, and undo takes this one back.
-    field.current.dataset.fresh = "";
+    freshen(field.current, "box");
   }, [focus, hidden]);
   const send = async () => {
     if (!text.trim() || sending) return;
@@ -376,8 +378,8 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, z, hidden, 
   /** Words take no more room than they need. What is drawn fills the height that it was given. */
   const words = (item.kind === "note" && !plugin && !isPage(item) && !isSketch(item)) || (item.kind === "link" && (!!item.card || !videoOf(item.text)));
   return (
-    <section className={`node item is-${isSketch(item) ? "sketch" : isPage(item) ? "page" : item.kind} ${open && !slim ? "" : "low"} ${active ? "on" : ""} ${lit ? "lit" : ""} ${layout?.locked ? "locked" : ""}`} data-node={id} tabIndex={-1} aria-label={title} aria-current={active || undefined}
-      style={{ left: x, top: y, zIndex: zIndexOf(z), width: (open ? layout?.w : layout?.lowW) ?? (open && isPage(item) ? pageWidth(item) : ITEM_WIDTH), [words ? "maxHeight" : "height"]: open && !slim ? layout?.h : undefined, visibility: hidden ? "hidden" : undefined }}>
+    <section className={`node item is-${isSketch(item) ? "sketch" : isPage(item) ? "page" : item.kind} ${open && !slim ? "" : "low"} ${active ? "on" : ""} ${lit ? "lit" : ""} ${layout?.locked ? "locked" : ""}`} data-node={id} data-words={words ? "" : undefined} tabIndex={-1} aria-label={title} aria-current={active || undefined}
+      style={{ left: x, top: y, zIndex: zIndexOf(z), width: (open ? layout?.w : layout?.lowW) ?? (open && isPage(item) ? pageWidth(item) : ITEM_WIDTH), [words && !layout?.roomy ? "maxHeight" : "height"]: open && !slim ? layout?.h : undefined, visibility: hidden ? "hidden" : undefined }}>
       <header className="hd" data-drag={id} onDoubleClick={() => opens && act.openReader(id)}>
         <Icon name={videoOf(item.text) && item.kind === "link" ? "play" : isSketch(item) ? "sketch" : isPage(item) ? "page" : ICON[item.kind]} />
         {isOnlyAddress(item) ? <span className="nt"><a data-node-title={id} href={item.text} target="_blank" rel="noopener noreferrer" title={item.text} draggable={false}>{title}</a></span> : <button className="nt" data-node-title={id} title={points ? `Go to “${title}”` : (item.path ?? title)} onClick={() => (points ? act.goTo(points) : act.select(id))}>{!open && (item.card || item.file?.plain) ? <><span>{title}</span><small>{hostOf(item.text)}</small></> : title}</button>}
@@ -402,13 +404,13 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, z, hidden, 
           {item.suggested && !viewing && <p className="what sug">Every conversation should know this? <button className="lk" onClick={() => act.setPinned(id, true)}>Pin</button> <button className="lk" onClick={() => act.setPinned(id, false)}>No</button></p>}
           {!slim && <div className="ibody" {...(plugin || isSketch(item) || isPage(item) || item.kind === "image" ? {} : whole())}>
             {uses.length > 0 && <p className="what"><UsedOn uses={uses} /></p>}
-            {item.problem ? <Trouble item={item} /> : item.kind === "note" && !plugin ? (reading ? <div className="nv" {...whole()} data-passage={item.id}><Markdown text={item.text} breaks /></div> : <NoteBody item={item} focus={focus && !hidden && !item.text} />) : isSketch(item) && !reading ? <Sketch item={item} active={active} /> : item.kind === "image" ? <Picture item={item} /> : item.kind === "link" ? <LinkBody item={item} /> : item.kind === "ref" ? <RefBody item={item} /> : isPage(item) ? <WebPage item={item} /> : plugin ? <PluginCard key={plugin.id} item={item} plugin={plugin} active={active} covered={reading} /> : <FileBody item={item} />}
+            {item.problem ? <Trouble item={item} /> : item.kind === "note" && !plugin ? (reading ? <div className="nv" {...whole()} data-passage={item.id}><Markdown text={item.text} breaks /></div> : <NoteBody item={item} active={active} focus={focus && !hidden && !item.text} />) : isSketch(item) && !reading ? <Sketch item={item} active={active} /> : item.kind === "image" ? <Picture item={item} /> : item.kind === "link" ? <LinkBody item={item} /> : item.kind === "ref" ? <RefBody item={item} /> : isPage(item) ? <WebPage item={item} /> : plugin ? <PluginCard key={plugin.id} item={item} plugin={plugin} active={active} covered={reading} /> : <FileBody item={item} />}
           </div>}
           {open && !slim && <TallHandle id={id} title={title} layout={layout} />}
           {asking && <div className={`qa ${text || picked ? "has" : ""}`}><form className="cp" onSubmit={(event) => { event.preventDefault(); void send(); }}>
             <textarea ref={field} rows={1} name="question" value={text} aria-label={`Ask about ${title}`} placeholder="Ask about this" onChange={(event) => { delete event.target.dataset.fresh; setText(event.target.value); }}
               {...slash.field} onPointerDown={(event) => delete event.currentTarget.dataset.fresh} onBlur={(event) => { delete event.target.dataset.fresh; slash.field.onBlur(); }}
-              onKeyDown={(event) => { if (slash.keys(event)) return; if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } if ((event.key === "Delete" || event.key === "Backspace") && event.currentTarget.dataset.fresh !== undefined && !text) { event.preventDefault(); act.removeItem(id); } }} />
+              onKeyDown={(event) => { if (slash.keys(event)) return; if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }} />
             {slash.list}
             <button className="go" aria-label="Send" title="Send" disabled={!text.trim() || sending}><Icon name="send" /></button>
           </form>{modelRow}</div>}

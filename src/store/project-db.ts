@@ -248,6 +248,8 @@ const UPGRADES: Upgrade[] = [
         aside TEXT
       ) STRICT;
     `),
+  // Higher than its words.
+  (tx) => tx.exec("ALTER TABLE layout ADD COLUMN roomy INTEGER NOT NULL DEFAULT 0"),
 ];
 /** Where kept files are remembered, and by what. */
 const KEPT = { conversation_file: "conversation_id", export_file: "id" } as const;
@@ -514,23 +516,23 @@ export class ProjectDb {
 
   async layout(person: string): Promise<NodeLayout[]> {
     const rows = await this.db.all<Record<string, string | number | null>>(
-      "SELECT node_id AS id, x, y, w, h, open, low_w, low_h, z, locked FROM layout WHERE person_id = ? AND layout = ?",
+      "SELECT node_id AS id, x, y, w, h, open, low_w, low_h, z, roomy, locked FROM layout WHERE person_id = ? AND layout = ?",
       person,
       LAYOUT,
     );
     const number = (value: unknown) => (value as number | null) ?? undefined;
     return rows.map((row) => ({
       id: row.id as string, x: number(row.x), y: number(row.y), w: number(row.w), h: number(row.h), lowW: number(row.low_w), lowH: number(row.low_h),
-      open: row.open === null ? undefined : row.open === 1, z: number(row.z), locked: row.locked === 1 || undefined,
+      open: row.open === null ? undefined : row.open === 1, z: number(row.z), roomy: row.roomy === 1 || undefined, locked: row.locked === 1 || undefined,
     }));
   }
 
   async setLayout(nodes: NodeLayout[], person: string): Promise<void> {
     await this.db.transaction(async (tx) => {
-      for (const { id, x, y, w, h, open, lowW, lowH, z, locked } of nodes)
+      for (const { id, x, y, w, h, open, lowW, lowH, z, roomy, locked } of nodes)
         await tx.run(
-          "INSERT OR REPLACE INTO layout (person_id, layout, node_id, x, y, w, h, open, low_w, low_h, z, locked) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-          person, LAYOUT, id, x ?? null, y ?? null, w ?? null, h ?? null, open === undefined ? null : open ? 1 : 0, lowW ?? null, lowH ?? null, z ?? null, locked ? 1 : 0,
+          "INSERT OR REPLACE INTO layout (person_id, layout, node_id, x, y, w, h, open, low_w, low_h, z, roomy, locked) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          person, LAYOUT, id, x ?? null, y ?? null, w ?? null, h ?? null, open === undefined ? null : open ? 1 : 0, lowW ?? null, lowH ?? null, z ?? null, roomy ? 1 : 0, locked ? 1 : 0,
         );
     });
   }

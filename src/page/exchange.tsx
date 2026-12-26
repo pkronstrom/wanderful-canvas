@@ -209,12 +209,19 @@ export const AskButton = ({ title, on, toggle }: { title: string; on: boolean; t
   <button className={`ib ask ${on ? "act" : ""}`} onClick={toggle} aria-expanded={on} aria-label={`Ask in ${title}`} title="Ask"><Icon name="chat" /></button>
 );
 
+/**
+ * The question field of a box that was just chosen. Until the user writes or clicks in it, keys that make no letter are about the
+ * box, and so is what is pasted with "box". Not right after the page opened, when nobody has chosen anything.
+ */
+export const freshen = (field: HTMLTextAreaElement, pastes: "box" | "words") => { if (navigator.userActivation?.hasBeenActive !== false) field.dataset.fresh = pastes; };
+
 /** `asked`: the user tapped to write here, so it takes the focus on a phone too. */
 export function Composer({ conversation, working, focus, asked, sent }: { conversation: ConversationInfo; working: boolean; focus?: boolean; asked?: boolean; sent?: () => void }) {
   const act = useCommands();
   const [text, setText] = useDraft(conversation.id);
   const [sending, setSending] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
+  const chosen = useRef(false);
   const slash = useSlash(text, setText, box);
   /** The same words keep the same id until they are taken, so a retry after a lost reply is not a second question. */
   const pending = useRef<{ text: string; id: string }>(undefined);
@@ -233,6 +240,9 @@ export function Composer({ conversation, working, focus, asked, sent }: { conver
   useLayoutEffect(() => {
     // Words that were just marked stay so.
     if ((asked || (focus && !TOUCH)) && getSelection()?.isCollapsed !== false) box.current?.focus({ preventScroll: true });
+    // Only when the box is chosen, not when its first question was just sent.
+    if (asked && !chosen.current && !focus && !TOUCH && !text && document.activeElement === box.current) freshen(box.current!, "words");
+    chosen.current = !!asked;
   }, [focus, asked]);
   const send = async (event?: FormEvent) => {
     event?.preventDefault();
@@ -258,7 +268,8 @@ export function Composer({ conversation, working, focus, asked, sent }: { conver
     <form className="cp" onSubmit={send} data-composer={conversation.id}>
       <PickFiles className="ib clip" label="Add files to the question" take={(files) => act.addFiles(files, conversation.id)} />
       <textarea ref={box} rows={1} value={text} name="question" aria-label={`Question in ${conversation.name || "the new conversation"}`} placeholder={canAsk ? (working ? "Ask next" : "Ask") : "Pick a model first"}
-        onChange={(event) => setText(event.target.value)} {...slash.field}
+        onChange={(event) => { delete event.target.dataset.fresh; setText(event.target.value); }} {...slash.field}
+        onPointerDown={(event) => delete event.currentTarget.dataset.fresh} onBlur={(event) => { delete event.target.dataset.fresh; slash.field.onBlur(); }}
         onKeyDown={(event) => { if (slash.keys(event)) return; if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }} />
       {slash.list}
       {stop}

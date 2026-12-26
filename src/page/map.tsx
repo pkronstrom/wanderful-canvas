@@ -1,7 +1,7 @@
 import { isBareLink, startsOpen } from "./links.ts";
 import { chosenIn } from "../amount.ts";
 import { answerOf, type Copy, copiesOf, referenceTo, referenceToItem, wholeOf } from "./copy.ts";
-import { highest } from "./tall.tsx";
+import { wordsHeight } from "./tall.tsx";
 import { type PointerEvent as ReactPointer, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { lasts, pathOf } from "../path.ts";
 import { targetText } from "../ref-link.ts";
@@ -29,6 +29,7 @@ import { EdgeDot, type Side } from "./edge-dot.tsx";
 import { canOpen } from "./found.tsx";
 import { FromFolder } from "./place.tsx";
 import { useKeptPlaces } from "./places.ts";
+import { wheelOwner } from "./wheel.ts";
 import { textChoice } from "./found.tsx";
 import { useService } from "./services.tsx";
 import { canHearAgain } from "./sound.tsx";
@@ -306,7 +307,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
   }, [reveal]);
   // A box that grows, or makes room for another, takes its field along.
   useLayoutEffect(reveal, [rects, reveal]);
-  const nodeOf = (id: string) => world.current?.querySelector(`[data-node="${escape(id)}"]`);
+  const nodeOf = (id: string) => world.current?.querySelector<HTMLElement>(`[data-node="${escape(id)}"]`);
   const show = useCallback((id: string) => {
     const rect = latest.current.get(id);
     if (!rect) return;
@@ -341,6 +342,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
   });
   useEffect(() => {
     const el = stage.current!;
+    const movesMap = wheelOwner(el);
     const wheel = (event: WheelEvent) => {
       if (event.ctrlKey || event.metaKey) {
         event.preventDefault();
@@ -349,11 +351,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
         return;
       }
       if ((event.target as Element).closest(".cm")) return; // a long menu is scrolled itself
-      const inside = (event.target as Element).closest<HTMLElement>(".sc, .nv, .pick, textarea, pre");
-      if (inside && inside.scrollHeight > inside.clientHeight + 1 && Math.abs(event.deltaY) >= Math.abs(event.deltaX)) return;
-      // A table that is wider than its box goes sideways in it.
-      const table = (event.target as Element).closest<HTMLElement>(".ans table");
-      if (table && table.scrollWidth > table.clientWidth + 1 && Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+      if (!movesMap(event)) return;
       event.preventDefault();
       move({ ...cam.current, x: cam.current.x - event.deltaX, y: cam.current.y - event.deltaY });
     };
@@ -550,7 +548,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     const paste = (event: ClipboardEvent) => {
       const { take, active } = latestTake.current;
       const target = event.target as HTMLElement;
-      const field = target.closest?.("input, textarea:not([data-fresh]), select, [contenteditable]");
+      const field = target.closest?.(`input, textarea:not([data-fresh="box"]), select, [contenteditable]`);
       const pieces = piecesOf(event.clipboardData, shift);
       const files = pieces.some((piece) => piece.file);
       if (!pieces.length || (field && !files)) return;
@@ -756,6 +754,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     act.setFrame({ id, tab, title: `Frame ${number}`, removed: false }, { id, ...at });
     setNaming(id);
   };
+  const allOf = (one: ConversationInfo): Copy => ({ label: "Whole conversation", said: "Copied the conversation", type: "text/plain", from: () => wholeOf(nameOf(one), own.get(one.id)!) });
   const copying = (what: Copy): Choice => ({ label: what.label, icon: "copy", reads: true, run: () => act.copy(what) });
   const hide = (id: string, isPrivate: boolean): Choice => ({ label: isPrivate ? "Let agents see this" : "Hide from other agents", icon: "hidden", run: () => act.setPrivate(id, !isPrivate) });
   const lay = (nodes: NodeLayout[]) => act.arrange(nodes.map((node) => ({ ...layouts.get(node.id), ...node })));
@@ -911,7 +910,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     ], [
       more("Copy…", "copy", `Copy from ${nameOf(conversation)}`, [
         said && copying({ label: said === pointed ? "This answer" : "Latest answer", said: "Copied the answer", type: "text/plain", from: () => answerOf(said) }),
-        answer && copying({ label: "Whole conversation", said: "Copied the conversation", type: "text/plain", from: () => wholeOf(nameOf(conversation), own.get(id)!) }),
+        answer && copying(allOf(conversation)),
         copying(referenceTo(project, { box: id }, nameOf(conversation), "Reference")),
         pointed?.closed && pointed.sent && copying(referenceTo(project, { box: id, answer: pointed.id }, shortly(pointed.question), "Reference to this answer")),
       ]),
@@ -1074,7 +1073,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
       // Its far edges go to the grid.
       const line = (from: number, size: number) => (snap && !event.altKey ? toGrid(from + size) - from : size);
       const { x, y, w, h } = now.from;
-      setDrag({ ...now, to: { ...now.from, w: Math.max(200, line(x, w + dx / z)), h: tall(now.id) ? Math.min(Math.max(isOpen(now.id) ? 140 : 100, line(y, h + dy / z)), highest(world.current?.querySelector<HTMLElement>(`.node[data-node="${escape(now.id)}"]`))) : h } });
+      setDrag({ ...now, to: { ...now.from, w: Math.max(200, line(x, w + dx / z)), h: tall(now.id) ? Math.max(isOpen(now.id) ? Math.min(140, wordsHeight(nodeOf(now.id))) : 100, line(y, h + dy / z)) : h } });
     }
     else {
       setPointer(at(event));
@@ -1094,7 +1093,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
   const isOpen = (id: string) => layouts.get(id)?.open ?? startsOpen(items.find((one) => one.id === id));
   /** Collapsed notes, files and pictures are only their title, and some links are never more, so just their width can change. */
   const tall = (id: string) => (isOpen(id) && !items.some((one) => one.id === id && isBareLink(one))) || conversations.some((one) => one.id === id);
-  const sized = (id: string, { w, h }: Rect): NodeLayout => ({ ...layouts.get(id), id, ...(isOpen(id) ? { w, ...(tall(id) && { h }) } : { lowW: w, lowH: tall(id) ? h : undefined }) });
+  const sized = (id: string, { w, h }: Rect): NodeLayout => ({ ...layouts.get(id), id, ...(isOpen(id) ? { w, ...(tall(id) && { h, roomy: h > wordsHeight(nodeOf(id)) + 4 || undefined }) } : { lowW: w, lowH: tall(id) ? h : undefined }) });
   /** What boxes have to go past when they are put down at `rects`: all others but the background and what they lie right on. */
   const past = (ids: string[], rects: Rect[], on: typeof isOn = bare ? isOn : () => false) => [...held].flatMap(([one, other]) => (ids.includes(one) || isBackground(layers.get(one)) || rects.some((rect) => on(rect, other)) ? [] : [other]));
   const spotFor = ({ x, y }: Rect) => ({ x: Math.round(x), y: Math.round(y) });
@@ -1244,8 +1243,21 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     document.addEventListener("keydown", key, true);
     return () => document.removeEventListener("keydown", key, true);
   }, [chosen.length > 0, covered]);
+  const boxOfFresh = (target: Element) => (target.matches("textarea[data-fresh]") ? target.closest<HTMLElement>("[data-node]")?.dataset.node : undefined);
+  /** With a box chosen and no words marked, this copies the box: its words, or a reference to it when it has none. */
+  const copyBox = (event: React.ClipboardEvent) => {
+    const id = (event.target as HTMLElement).dataset.nodeTitle ?? boxOfFresh(event.target as Element);
+    if (!id || group.size || getSelection()?.isCollapsed === false) return;
+    const [item, talk] = [items.find((one) => one.id === id), conversations.find((one) => one.id === id)];
+    if (item) act.copy(copiesOf(item)[0] ?? referenceToItem(project, item));
+    else if (talk && own.get(id)?.length) act.copy(allOf(talk));
+    else return;
+    event.preventDefault();
+  };
   const keys = (event: React.KeyboardEvent) => {
-    const id = (event.target as HTMLElement).dataset.nodeTitle;
+    if (event.defaultPrevented) return;
+    // The question field of a chosen box, before anything was written in it.
+    const id = (event.target as HTMLElement).dataset.nodeTitle ?? boxOfFresh(event.target as Element);
     const frame = frames.find((one) => one.id === (event.target as HTMLElement).dataset.frame);
     const step = { ArrowLeft: [-24, 0], ArrowRight: [24, 0], ArrowUp: [0, -24], ArrowDown: [0, 24] }[event.key];
     const rect = frame ? areas.get(frame.id) : id && latest.current.get(id);
@@ -1369,7 +1381,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
   });
   return (
     <>
-    <div className={`stage ${calm ? "calm" : ""} ${bare ? "bare" : ""} ${bare && !viewing ? "lift" : ""} ${peek ? "peek" : ""}`} ref={stage} inert={covered} onPointerDown={down} onMouseDown={(event) => { const { type } = dragging.current ?? {}; if (type === "band" || (type === "pan" && (event.target as Element).closest(".locked"))) event.preventDefault(); }} onPointerMove={over} onPointerUp={up} onPointerCancel={up} onPointerOver={hover}
+    <div className={`stage ${calm ? "calm" : ""} ${bare ? "bare" : ""} ${bare && !viewing ? "lift" : ""} ${peek ? "peek" : ""}`} ref={stage} inert={covered} onPointerDown={down} onMouseDown={(event) => { const { type } = dragging.current ?? {}; if (type === "band" || type === "size" || (type === "pan" && (event.target as Element).closest(".locked"))) event.preventDefault(); }} onPointerMove={over} onPointerUp={up} onPointerCancel={up} onPointerOver={hover}
       onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = viewing ? "none" : "copy"; if (viewing) return; const to = targetAt(event); if (to !== overNode) setOver(to); }}
       onDragLeave={(event) => { if (!stage.current!.contains(event.relatedTarget as Element)) setOver(undefined); }}
       onDrop={(event) => {
@@ -1384,7 +1396,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
       onContextMenu={(event) => {
         // Marked words keep the browser's menu, with Copy in it. Some phones send this after the long press.
         if (press.current.fired || (event.button === 2 || event.ctrlKey ? getSelection()?.isCollapsed !== false && openMenu(event.target as Element, event, true) : (event.target as Element).closest(".hd, .is-image") || !(event.target as Element).closest("[data-node]"))) event.preventDefault();
-      }} onKeyDown={keys} onScroll={() => { stage.current!.scrollLeft = 0; stage.current!.scrollTop = 0; }}
+      }} onKeyDown={keys} onCopy={copyBox} onScroll={() => { stage.current!.scrollLeft = 0; stage.current!.scrollTop = 0; }}
       onFocus={(event) => {
         if (!event.target.matches(":focus-visible")) return;
         if (calm) pointAt(event.target);
