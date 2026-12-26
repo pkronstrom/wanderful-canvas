@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
+import type { PdfNote } from "../src/pdf-notes.ts";
+import { baked } from "../src/page/pdf-bake.ts";
 import { drawnAt } from "../src/page/pdf.ts";
+import { pdf } from "./helpers.ts";
 import { joined, nearest, type Piece, placeOf, rectsOf, wordsIn } from "../src/pdf-words.ts";
 
 const piece = (str: string, transform: number[], hasEOL = false): Piece => ({ str, transform, width: 50, fontName: "f", hasEOL });
@@ -44,4 +47,24 @@ test("marked words get one box for a line, also when it is made of several piece
 test("words that moved are looked for near where they were", () => {
   expect(nearest([{ from: 5, to: 9 }, { from: 70, to: 74 }], 60)).toEqual({ from: 70, to: 74 });
   expect(nearest([], 60)).toBeUndefined();
+});
+
+test("a copy has the notes as other programs know them, and the words of the PDF as they were", async () => {
+  const { getDocumentProxy } = await import("unpdf");
+  const notes: PdfNote[] = [
+    { id: "h", kind: "highlight", page: 1, colour: "#ffd400", quote: "Ferns", from: 0, rects: [[50, 90, 30, 12]], text: "Größe?" },
+    { id: "l", kind: "highlight", page: 1, colour: "#ffd400", quote: "gone", from: 0, rects: [[50, 90, 30, 12]], lost: true },
+    { id: "c", kind: "comment", page: 2, x: 100, y: 200, text: "Why?", by: "an agent" },
+    { id: "d", kind: "drawing", page: 2, colour: "#d3302f", size: 1.5, points: [[10, 10, 1], [60, 40, 1]], shape: "arrow" },
+    { id: "p", kind: "drawing", page: 2, colour: "#1c1c1e", size: 1.5, points: [[10, 10, 1]], even: true },
+    { id: "x", kind: "comment", page: 9, x: 1, y: 1, text: "No such page" },
+  ];
+  const copy = await getDocumentProxy(await baked(await getDocumentProxy(pdf("Ferns", "Hosta")), notes));
+  const on = async (page: number) => (await (await copy.getPage(page)).getAnnotations()).filter((one) => one.subtype !== "Popup");
+  const [first] = await on(1);
+  expect((await on(1)).length).toBe(1);
+  expect([first.subtype, first.contentsObj.str, first.rect.map(Math.round), [...first.color]]).toEqual(["Highlight", "Größe?", [50, 698, 80, 710], [255, 212, 0]]);
+  expect((await on(2)).map((one) => [one.subtype, one.contentsObj.str, one.titleObj.str])).toEqual([["Highlight", "Why?", "an agent"], ["Ink", "", ""], ["Ink", "", ""]]);
+  const { items } = await (await copy.getPage(2)).getTextContent();
+  expect(items.map((one) => "str" in one && one.str).join("")).toBe("Hosta");
 });

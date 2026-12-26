@@ -32,6 +32,8 @@ function pieces({ shape, size, points }: Drawn): [Spot, Spot][] {
     : Array.from({ length: 32 }, (_, i) => [(ax + bx) / 2 + (Math.cos((i * Math.PI) / 16) * (bx - ax)) / 2, (ay + by) / 2 + (Math.sin((i * Math.PI) / 16) * (by - ay)) / 2]);
   return corners.map((one, i) => [one, corners[(i + 1) % corners.length]!]);
 }
+/** The lines of a shape, each from point to point. */
+export const straight = (shape: Drawn): Spot[][] => pieces(shape);
 /** A piece with round ends. All go round the same way, so where they cross stays filled. */
 function rounded([[ax, ay], [bx, by]]: [Spot, Spot], size: number): string {
   const [r, long] = [size / 2, Math.hypot(bx - ax, by - ay) || 1];

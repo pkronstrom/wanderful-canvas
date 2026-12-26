@@ -9,7 +9,9 @@ import { type Paint, PaintBar, PEN } from "./paint-bar.tsx";
 import { Icon } from "./parts.tsx";
 import type { MarkPassage } from "./passage.tsx";
 import { joined, nearest, type PageText as Text, type Piece, placeOf, rectsOf, wordsIn } from "../pdf-words.ts";
+import { download } from "./export.ts";
 import { drawnAt, openPdf } from "./pdf.ts";
+import { baked } from "./pdf-bake.ts";
 import { Drawings, type Layer, NoteList, NoteWords, Over, TOOLS, topOf, usePdfNotes, type Writing } from "./pdf-notes.tsx";
 
 // ---- the first page, in the box
@@ -371,6 +373,22 @@ function Pages({ item, doc, first, text }: { item: Item; doc: PDFDocumentProxy; 
   const [paint, setPaint] = useState<Paint>();
   const [writing, setWriting] = useState<Writing>();
   const [listed, setListed] = useState(false);
+  const [copying, setCopying] = useState<{ problem?: string }>();
+  const saveCopy = async () => {
+    setCopying({});
+    try {
+      // One of its own, because the notes would show twice in the one that is open.
+      const { doc: copy, close } = await openPdf(await bytesOf(item.file!.hash));
+      try {
+        download(`${item.title.replace(/\.pdf$/i, "")} with notes.pdf`, (await baked(copy, notes!)) as Uint8Array<ArrayBuffer>);
+      } finally {
+        close();
+      }
+      setCopying(undefined);
+    } catch {
+      setCopying({ problem: "The copy could not be made. The notes are still here." });
+    }
+  };
   const notesOf = useMemo(() => Map.groupBy((notes ?? []).filter((one) => !(one.kind === "highlight" && one.lost)), (one) => one.page), [notes]);
   const near = useCallback(async ({ page, x, y }: Comment) => {
     const text = await textOf(doc, page);
@@ -491,13 +509,13 @@ function Pages({ item, doc, first, text }: { item: Item; doc: PDFDocumentProxy; 
         {!!notes?.length && <button className="chip" aria-pressed={listed} onClick={() => setListed(!listed)}>{notes.length} {notes.length === 1 ? "note" : "notes"}</button>}
         {text && <button className="chip" onClick={text}>As text</button>}
       </div>
-      {file.problem && <p className="what pdq" role="alert">{file.problem}</p>}
+      {(file.problem ?? copying?.problem) && <p className="what pdq" role="alert">{file.problem ?? copying?.problem}</p>}
       {ready && paint && <PaintBar className="pdt" tools={TOOLS} paint={paint} set={setPaint} fingers undo={file.canUndo ? () => undo(true) : undefined} redo={file.canRedo ? () => undo(false) : undefined} done={() => setPaint(undefined)} />}
       <div className="pdx">
       <div className="pds" ref={root} tabIndex={0} aria-label="Pages" onClick={pressed} data-passage={item.id} onScroll={scrolled}>
         {wide > 0 && Array.from({ length: doc.numPages }, (_, i) => <PdfPage key={i} doc={doc} number={i + 1} size={sizes[i + 1] ?? first} scale={scale} root={root} sized={sized} hits={byPage.get(i + 1)} now={now?.page === i + 1 ? now : undefined} notes={notesOf.get(i + 1)} layer={layer} />)}
       </div>
-      {listed && !!notes?.length && <NoteList notes={notes} pages={doc.numPages} show={show} open={open} change={ready ? change : undefined} close={() => setListed(false)} />}
+      {listed && !!notes?.length && <NoteList notes={notes} pages={doc.numPages} show={show} open={open} change={ready ? change : undefined} copy={copying && !copying.problem ? undefined : () => void saveCopy()} close={() => setListed(false)} />}
       </div>
       {writing && <NoteWords key={writing.note.id} writing={writing} notes={notes ?? []} item={item} change={change} viewing={viewing} close={() => setWriting(undefined)} />}
     </>

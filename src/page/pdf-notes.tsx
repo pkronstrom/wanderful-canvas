@@ -297,13 +297,13 @@ export function NoteWords({ writing, notes, item, change, viewing, close }: {
 
 const KIND = { highlight: "Highlight", comment: "Comment", drawing: "Drawing" };
 /** All notes, page by page. First those whose place is not in the PDF any more. */
-export function NoteList({ notes, pages, show, open, change, close }: { notes: PdfNote[]; pages: number; show: (note: PdfNote) => void; open: Layer["open"]; change?: Change; close: () => void }) {
+export function NoteList({ notes, pages, show, open, change, copy, close }: { notes: PdfNote[]; pages: number; show: (note: PdfNote) => void; open: Layer["open"]; change?: Change; /** Not there while one is made. */ copy?: () => void; close: () => void }) {
   const byAgents = notes.filter((one) => one.by).map((one) => one.id);
   const isLost = (note: PdfNote) => note.page > pages || (note.kind === "highlight" && !!note.lost);
   const groups = Map.groupBy(notes.toSorted((a, b) => Number(isLost(b)) - Number(isLost(a)) || a.page - b.page || topOf(a) - topOf(b)), (one) => (isLost(one) ? "Not found in this version of the PDF" : `Page ${one.page}`));
   return (
     <aside className="pdn" aria-label="Notes">
-      <header>{change && byAgents.length > 0 && <button className="lk" onClick={() => change({ drop: byAgents })} title="Takes away all that agents marked here. Can be undone">Remove {byAgents.length} by agents</button>}<button className="ib" onClick={close} aria-label="Close the notes" title="Close the notes"><Icon name="close" /></button></header>
+      <header><button className="lk" disabled={!copy} onClick={copy} title="A new PDF with the notes in it, for other programs. This one stays as it is">Save a copy</button>{change && byAgents.length > 0 && <button className="lk" onClick={() => change({ drop: byAgents })} title="Takes away all that agents marked here. Can be undone">Remove {byAgents.length} by agents</button>}<button className="ib" onClick={close} aria-label="Close the notes" title="Close the notes"><Icon name="close" /></button></header>
       {[...groups].map(([name, all]) => (
         <section key={name}>
           <h3>{name}</h3>
