@@ -30,7 +30,7 @@ const lengthOf = (messages: readonly Message[]) => messages.reduce((sum, message
 export type ToolPart = Extract<Exchange["parts"][number], { type: "tool" }>;
 type Reply = Parameters<ReturnType<typeof fauxProvider>["setResponses"]>[0][number];
 
-async function modelsOf(fake: ((messages: Message[]) => Reply) | undefined): Promise<{ models: Models; model: ModelRef; served?: ModelServers }> {
+export async function modelsOf(fake: ((messages: Message[]) => Reply) | undefined): Promise<{ models: Models; model: ModelRef; served?: ModelServers }> {
   if (fake) {
     const faux = fauxProvider({ tokensPerSecond: 5e7, models: [{ id: "faux-1", contextWindow: 1_000_000 }] });
     faux.setResponses(Array(2000).fill((context: { messages: Message[] }) => fake(context.messages)));
