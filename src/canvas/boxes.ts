@@ -1,9 +1,10 @@
-import { basename, join, relative } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import { Changed, UserError } from "../errors.ts";
 import { type Files, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf, isPdf } from "../items.ts";
 import type { Item, Place } from "../shared.ts";
 import type { BoxFile, ProjectDb, TabFolder } from "../store/project-db.ts";
 import { sameFile as sameName } from "../tools/rules.ts";
+import { CONVERSATIONS, ConversationFiles, goesBy } from "./conversation-files.ts";
 import { CanvasFolder, hashOf, type Stamp } from "./folder.ts";
 import { MARK } from "./index-file.ts";
 import { fileName, folderName, freeName, keptName } from "./names.ts";
@@ -31,12 +32,6 @@ export function writeNote(text: string, before?: Uint8Array): Uint8Array {
   const windows = old ? old.split("\r\n").length - 1 > old.split(/(?<!\r)\n/).length - 1 : false;
   return new TextEncoder().encode((old?.startsWith("\ufeff") ? "\ufeff" : "") + (windows ? text.replaceAll("\n", "\r\n") : text));
 }
-
-/** Whether a file already goes by this title, also with a number after it. */
-const namedAfter = (path: string, title: string) => {
-  const [stem, wanted] = [basename(path).replace(/\.md$/i, ""), fileName(title, "")];
-  return stem === wanted || (stem.startsWith(`${wanted} `) && /^\d+$/.test(stem.slice(wanted.length + 1)));
-};
 
 export type Host = {
   items: ReadonlyMap<string, Item>;
@@ -69,11 +64,11 @@ export class Boxes {
   private index?: string;
   private indexed?: string;
 
-  private constructor(private root: string, private bin: string, private place: Place, private db: ProjectDb, private files: Files, private host: Host, private folder: CanvasFolder, private project: CanvasFolder) {}
+  private constructor(private root: string, private bin: string, private place: Place, private db: ProjectDb, private files: Files, private host: Host, private folder: CanvasFolder, private project: CanvasFolder, readonly talks: ConversationFiles) {}
 
   static async open(root: string, dir: string, place: Place, db: ProjectDb, files: Files, host: Host): Promise<Boxes> {
     const bin = join(dir, "bin");
-    const boxes = new Boxes(root, bin, place, db, files, host, CanvasFolder.open(root, place, bin), CanvasFolder.open(root, "expanded", bin));
+    const boxes = new Boxes(root, bin, place, db, files, host, CanvasFolder.open(root, place, bin), CanvasFolder.open(root, "expanded", bin), await ConversationFiles.open(db));
     boxes.index = await db.note(INDEX);
     for (const row of await db.boxFiles()) boxes.rows.set(row.itemId, row);
     for (const { path } of await db.tabFolders()) if (path) boxes.folder.clearParts(path);
@@ -92,7 +87,7 @@ export class Boxes {
     return folder.find(row.stamp!, this.known(folder), this.walked.get(folder));
   }
   private live = () => [...this.rows.values()].filter((row) => this.host.items.get(row.itemId)?.removed === false);
-  private known = (folder: CanvasFolder) => this.live().filter((row) => this.at(row).dir === folder.dir).map((row) => row.path).concat(this.index !== undefined && folder.dir === this.folder.dir ? [this.index] : []);
+  private known = (folder: CanvasFolder) => this.live().filter((row) => this.at(row).dir === folder.dir).map((row) => row.path).concat(folder.dir === this.folder.dir ? [...(this.index === undefined ? [] : [this.index]), ...this.talks.paths()] : []);
   private item = (row: BoxFile) => this.host.items.get(row.itemId)!;
 
   /** The real path of a box's file. */
@@ -154,7 +149,10 @@ export class Boxes {
   /** A tab's folder is somewhere else now, with all that is in it. */
   private async follows({ tab, path: before }: TabFolder, path: string): Promise<void> {
     const moved = [...this.rows.values()].filter((row) => this.at(row).dir === this.folder.dir && row.path.startsWith(`${before}/`)).map((row) => ({ ...row, path: `${path}${row.path.slice(before!.length)}` }));
-    await this.db.setTabFolder({ tab, path, ino: this.folder.folderIno(path) }, moved);
+    const there = (one: string) => (one.startsWith(`${before}/`) ? `${path}${one.slice(before!.length)}` : one);
+    const talks = this.talks.all().map((one) => ({ ...one, path: there(one.path), aside: one.aside && there(one.aside) }));
+    await this.db.setTabFolder({ tab, path, ino: this.folder.folderIno(path) }, moved, talks);
+    this.talks.follow(talks);
     this.walked.clear();
     for (const row of moved) {
       this.rows.set(row.itemId, row);
@@ -178,6 +176,16 @@ export class Boxes {
     if (this.folder.folderIno(from) !== undefined) this.folder.rename(from, to);
     await this.follows((await this.db.tabFolders()).find((one) => one.tab === tab)!, to);
   }
+  /** Brings the file of a conversation up to date. `text` gets the folder it is in, for its links. */
+  async writeTalk(id: string, tab: string, name: string, text: (from: string) => string): Promise<void> {
+    const home = await this.folderOf(tab);
+    const dir = home ? `${home}/${CONVERSATIONS}` : CONVERSATIONS;
+    await this.talks.write(this.folder, id, dir, name, text(dirname(this.talks.pathOf(id) ?? `${dir}/x`)));
+    if (home) await this.db.setTabFolder({ tab, path: home, ino: this.folder.folderIno(home) });
+  }
+  dropTalk = (id: string) => this.talks.away(this.folder, id);
+  /** The files in the canvas folder that boxes and conversations have. */
+  shown = () => this.known(this.folder);
   hasFolder = async (tab: string) => (await this.db.tabFolders()).some((one) => one.tab === tab && one.path !== undefined);
 
   /** Writes the index when it says something else now. A `Canvas.md` that is not ours is left alone. */
@@ -461,7 +469,7 @@ export class Boxes {
         if (path) {
           this.seen.delete(row.itemId);
           const title = item.kind === "note" || basename(path) === basename(row.path) ? item.title : basename(path);
-          await this.set({ ...row, path, ownName: row.ownName || (basename(path) !== basename(row.path) && !namedAfter(path, item.title)) });
+          await this.set({ ...row, path, ownName: row.ownName || (basename(path) !== basename(row.path) && !goesBy(path, item.title)) });
           await this.show({ ...item, title, version: item.version + (title === item.title ? 0 : 1) }, title !== item.title);
           return false;
         }
@@ -485,7 +493,7 @@ export class Boxes {
       if (Date.now() - at < RENAME_AFTER) continue;
       this.edited.delete(id);
       const [row, item] = [this.rows.get(id), this.host.items.get(id)];
-      if (!row?.stamp || !item?.text.trim() || item.removed || item.problem || row.ownName || !row.mine || this.stuck.has(id) || namedAfter(row.path, item.title)) continue;
+      if (!row?.stamp || !item?.text.trim() || item.removed || item.problem || row.ownName || !row.mine || this.stuck.has(id) || goesBy(row.path, item.title)) continue;
       const path = this.folder.free(fileName(item.title, ".md"), row.path.split("/").slice(0, -1).join("/") || undefined, row.path);
       try {
         this.folder.rename(row.path, path);
@@ -583,6 +591,14 @@ export class Boxes {
         left.push(row.path);
       }
       await this.show(this.item(row));
+    }
+    for (const row of this.talks.all()) {
+      try {
+        await this.talks.take(this.folder, from, row);
+      } catch (error) {
+        if (!(error instanceof UserError)) throw error;
+        left.push(row.path);
+      }
     }
     if (this.index !== undefined) from.drop(this.index, MARK);
     this.index = this.indexed = undefined;

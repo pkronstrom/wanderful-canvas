@@ -25,7 +25,7 @@ import { SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
 import type { ExchangeState, ModelRef, Part, Tokens } from "../shared.ts";
 import type { Content } from "../items.ts";
 import { reading, realPath } from "../tools/rules.ts";
-import { toParts, toTokens } from "./parts.ts";
+import { toModel, toParts, toTokens } from "./parts.ts";
 import type { SqliteDatabase } from "./sqlite.ts";
 import { Answer, Decision, GoOn, HOLD, Look, type ToolHost, wanderfulTools } from "./tools.ts";
 
@@ -36,6 +36,7 @@ export type Outcome = {
   state: Extract<ExchangeState, "finished" | "failed" | "stopped">;
   parts: Part[];
   tokens?: Tokens;
+  model?: ModelRef;
   error?: string;
   firstEntry?: number;
   lastEntry?: number;
@@ -213,7 +214,7 @@ export class Engine {
     const firstEntry = end.type === "input" ? end.entry : run.firstEntry;
     if (firstEntry === undefined) return { state: "stopped", parts: [], error: "Not sent." };
     const entries = await this.exchangeEntries(conversation, firstEntry);
-    const result = { parts: toParts(entries), tokens: toTokens(entries), firstEntry, lastEntry: entries.at(-1)?.id };
+    const result = { parts: toParts(entries), tokens: toTokens(entries), model: toModel(entries), firstEntry, lastEntry: entries.at(-1)?.id };
     if (end.status === "done") {
       // Ended at "End here": the last word is a tool call, not an answer.
       const last = entries.findLast((entry) => AssistantEntry.is(entry))?.model?.[0];

@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { indexOf, MARK, transcriptOf } from "../src/canvas/index-file.ts";
+import { indexOf, MARK } from "../src/canvas/index-file.ts";
+import { transcriptOf } from "../src/canvas/transcript.ts";
 import type { Exchange, Item } from "../src/shared.ts";
 import { folders, openProject } from "./helpers.ts";
 
@@ -65,6 +66,6 @@ test("a conversation is saved as a note", async () => {
   await p.ask("Which plants?");
   await p.ended();
   await p.project.saveConversation(p.id, "saved");
-  expect(p.map().items[0]).toMatchObject({ title: "Which plants?", text: "# Which plants?\n\n## Which plants?\n\nSeen: Which plants?\n", attached: [] });
-  expect(transcriptOf("x", [exchange("one\ntwo", "a")])).toBe("# x\n\n## one two\n\n> one\n> two\n\na\n");
+  expect(p.map().items[0]).toMatchObject({ title: "Which plants?", text: "# Which plants?\n\n## User: Which plants?\n\n### Agent\n\nSeen: Which plants?\n", attached: [] });
+  expect(transcriptOf("x", [exchange("one\ntwo", "a")])).toBe("# x\n\n## User: one two\n\n> one\n> two\n\n### Agent\n\na\n");
 });

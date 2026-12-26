@@ -254,6 +254,8 @@ export type Exchange = {
   wait?: string;
   error?: string;
   tokens?: Tokens;
+  /** What answered. Missing in those from before this was stored. */
+  model?: ModelRef;
   createdAt: number;
   /** It has ended for good and never changes, so conversations can branch from it. */
   closed: boolean;
@@ -352,7 +354,7 @@ export type ProjectListItem = ProjectInfo & { missing: boolean; status?: "workin
 export type MapState = {
   project: ProjectInfo;
   /** Where the canvas's files are. `trash`: the computer has a Trash. Without one, what leaves the bin is deleted. `git`: the project is in a repository. `became`: it was not at first, and the user was not told yet. */
-  folder: { path: string; /** Why some boxes have no file. */ problem?: string; git: boolean; became: boolean; trash: boolean };
+  folder: { path: string; /** Why some boxes have no file. */ problem?: string; git: boolean; became: boolean; trash: boolean; /** Conversations are kept there as text too. */ conversations: boolean };
   /** In the order the user gave them. */
   tabs: Tab[];
   /** Oldest first, so a branch always comes after what it branched from. */

@@ -238,6 +238,7 @@ export function serve({ port, secret, page, projects, access, db, services, jobs
       if (what === "name" && method === "POST") return projects.rename(id, text(body, "name"));
       if (what === "show-folder" && method === "POST") return showFolder(project.info.path);
       if (what === "git-known" && method === "POST") return project.gitKnown();
+      if (what === "conversation-files" && method === "POST") return project.keepConversations(body.on === true);
       if (what === "place" && method === "POST") return projects.setPlace(id, placeOf(text(body, "place")));
       if (what === "tabs" && method === "POST") return project.orderTabs(list(body.ids));
       if (what === "tab" && item && method === "POST") {

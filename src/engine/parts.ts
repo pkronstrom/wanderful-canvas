@@ -1,7 +1,7 @@
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { AssistantEntry, type EntryRecord, type LiveState, ToolResultEntry } from "@earendil-works/pi-durable";
 import { createEditTool } from "@earendil-works/pi-durable/tools";
-import type { Part, Question, Tokens, ToolState } from "../shared.ts";
+import type { ModelRef, Part, Question, Tokens, ToolState } from "../shared.ts";
 import type { Waiting } from "./tools.ts";
 
 /** Where a result says which box it read. */
@@ -91,6 +91,12 @@ export function toParts(entries: readonly EntryRecord[], live?: LiveState, waiti
     }
   });
   return parts;
+}
+
+/** Which model gave the last answer of an exchange, and how long it thought. */
+export function toModel(entries: readonly EntryRecord[]): ModelRef | undefined {
+  const last = entries.findLast((entry) => AssistantEntry.is(entry))?.model?.[0] as AssistantMessage | undefined;
+  return last && { provider: last.provider, modelId: last.model, ...(last.thinkingLevel ? { thinking: last.thinkingLevel } : {}) };
 }
 
 /** What an exchange cost. Attempts that failed count too. */

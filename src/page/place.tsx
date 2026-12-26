@@ -63,7 +63,7 @@ export function NewCanvases() {
 }
 
 /** The part of Settings that is only about the open project. */
-export function ProjectSettings({ id, place, folder }: { id: string; place: Place; folder: { path: string; git: boolean } }) {
+export function ProjectSettings({ id, place, folder }: { id: string; place: Place; folder: { path: string; git: boolean; conversations: boolean } }) {
   const [error, setError] = useState<string>();
   const [wanted, setWanted] = useState(place);
   const [moving, setMoving] = useState(false);
@@ -81,6 +81,7 @@ export function ProjectSettings({ id, place, folder }: { id: string; place: Plac
       <p>They are now in <code>{folder.path}</code></p>
       {wanted !== place && <p>Only what Wanderful made or you dropped here is moved. Your other files stay where they are, and you can switch back.</p>}
       {wanted !== place && <button className="chip pri" disabled={moving} onClick={move}>{moving ? "Moving…" : "Move the files"}</button>}
+      <fieldset className="where"><legend>Conversations</legend><label><input type="checkbox" name="conversations" checked={folder.conversations} onChange={() => { setError(undefined); post(`projects/${id}/conversation-files`, { on: !folder.conversations }).catch((error) => setError(messageOf(error))); }} /><span>Keep conversations there as text too<small>One Markdown file for each in <code>conversations</code>, new after every answer. For reading in other programs: changes made there do not come back. Hidden ones are left out, and switching this off takes the files away.{folder.git && " This is a git repository, so they can end up in git."}</small></span></label></fieldset>
       {error && <p className="err" role="alert">{error}</p>}
     </>
   );

@@ -141,6 +141,16 @@ export class CanvasFolder {
   drop(path: string, mark: string): void {
     if (this.starts(path, mark)) rmSync(this.full(path));
   }
+  /** Removes a file only while it holds exactly this. */
+  dropSame(path: string, hash: string): boolean {
+    if (this.read(path)?.stamp.hash !== hash) return false;
+    trying(`“${basename(path)}”`, () => rmSync(this.full(path)));
+    return true;
+  }
+  dropEmpty(path: string): void {
+    const dir = this.full(path);
+    if (info(dir)?.isDirectory() && !readdirSync(dir).length) rmdirSync(dir);
+  }
   starts = (path: string, mark: string) => {
     const found = info(join(this.dir, path))?.isFile() && this.read(path);
     return !!found && new TextDecoder().decode(found.bytes.subarray(0, 200)).startsWith(mark);
@@ -213,7 +223,8 @@ export class CanvasFolder {
   /** Removes what is left of an emptied canvas folder: our own folders, only when nothing is in them. `tabs`: those of tabs. */
   leave(tabs: readonly string[] = []): void {
     const only = (dir: string, ...names: string[]) => !!info(dir)?.isDirectory() && readdirSync(dir).every((name) => names.includes(name));
-    for (const dir of [...tabs.flatMap((tab) => [join(this.dir, tab, "files"), join(this.dir, tab)]), join(this.dir, "files")]) if (only(dir)) rmdirSync(dir);
+    const inside = (dir: string) => [join(dir, "files"), join(dir, "conversations")];
+    for (const dir of [...tabs.flatMap((tab) => [...inside(join(this.dir, tab)), join(this.dir, tab)]), ...inside(this.dir)]) if (only(dir)) rmdirSync(dir);
     if (this.place === "contained" && only(this.dir, ".gitignore")) rmSync(this.dir, { recursive: true });
   }
 
@@ -295,7 +306,7 @@ export class CanvasFolder {
 
   /** What a crash left halfway. */
   clearParts(sub = ""): void {
-    for (const dir of [join(this.dir, sub), join(this.dir, sub, "files")]) {
+    for (const dir of [join(this.dir, sub), join(this.dir, sub, "files"), join(this.dir, sub, "conversations")]) {
       try {
         for (const name of readdirSync(dir)) if (PART.test(name)) rmSync(join(dir, name), { force: true });
       } catch {} // not there, or not ours to clean

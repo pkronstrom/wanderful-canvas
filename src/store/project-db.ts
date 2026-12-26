@@ -8,6 +8,8 @@ import type { Tab, ExchangeState, FileRef, Frame, Item, ItemKind, Mark, Mode, Mo
 import { privateDir } from "./paths.ts";
 import { schemaVersion, type Upgrade, upgrade } from "./upgrade.ts";
 
+/** The file that shows a conversation. Without a stamp it was not written yet. */
+export type ConversationFile = { id: string; path: string; stamp?: BoxFile["stamp"]; moved: boolean; aside?: string };
 /** `path`: not there until the tab has its first file, and never for the first tab. */
 export type TabFolder = { tab: string; name: string; first: boolean; path?: string; ino?: number };
 /** `mine`: Wanderful made the file. `ownName`: the user named it, so it is never renamed. */
@@ -221,6 +223,19 @@ const UPGRADES: Upgrade[] = [
   (tx) => tx.exec("ALTER TABLE conversation ADD COLUMN trashed INTEGER NOT NULL DEFAULT 0"),
   // The folder of a tab's files, and what stays the same about it when somebody moves it.
   (tx) => tx.exec("ALTER TABLE map ADD COLUMN folder TEXT; ALTER TABLE map ADD COLUMN folder_ino INTEGER;"),
+  // Conversations as files, and what answered each question.
+  (tx) =>
+    tx.exec(`
+      ALTER TABLE exchange ADD COLUMN model TEXT;
+      -- moved: the user put it somewhere else. aside: where the latest one is that was changed in another program.
+      CREATE TABLE conversation_file (
+        conversation_id TEXT PRIMARY KEY REFERENCES conversation,
+        path TEXT NOT NULL,
+        hash TEXT, size INTEGER, mtime REAL, ino INTEGER,
+        moved INTEGER NOT NULL,
+        aside TEXT
+      ) STRICT;
+    `),
 ];
 
 /** As stored in allow_changes, which began as a yes or no. */
@@ -262,6 +277,7 @@ export type ExchangeRow = {
   wait?: string;
   error?: string;
   tokens?: Tokens;
+  model?: ModelRef;
   firstEntry?: number;
   lastEntry?: number;
   createdAt: number;
@@ -313,8 +329,9 @@ export class ProjectDb {
     return rows.map((row, index) => ({ tab: row.id, name: row.name, first: index === 0, path: row.folder ?? undefined, ino: row.folder_ino ?? undefined }));
   }
   /** Keeps a tab's folder, and the new paths of the files that moved with it. Both or neither. */
-  setTabFolder({ tab, path, ino }: Pick<TabFolder, "tab" | "path" | "ino">, moved: readonly BoxFile[] = []) {
+  setTabFolder({ tab, path, ino }: Pick<TabFolder, "tab" | "path" | "ino">, moved: readonly BoxFile[] = [], talks: readonly ConversationFile[] = []) {
     return this.db.transaction(async (tx) => {
+      for (const one of talks) await tx.run("UPDATE conversation_file SET path = ?, aside = ? WHERE conversation_id = ?", one.path, one.aside ?? null, one.id);
       await tx.run("UPDATE map SET folder = ?, folder_ino = ? WHERE id = ?", path ?? null, ino ?? null, tab);
       for (const row of moved) await tx.run("UPDATE box_file SET path = ? WHERE item_id = ?", row.path, row.itemId);
     });
@@ -328,6 +345,16 @@ export class ProjectDb {
   }
   setBoxFile({ itemId, path, stamp, mine, ownName }: BoxFile) {
     return this.db.run("INSERT OR REPLACE INTO box_file (item_id, path, hash, size, mtime, mine, own_name, ino) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", itemId, path, stamp?.hash ?? null, stamp?.size ?? null, stamp?.mtime ?? null, mine ? 1 : 0, ownName ? 1 : 0, stamp?.ino ?? null);
+  }
+  async conversationFiles(): Promise<ConversationFile[]> {
+    const rows = await this.db.all<{ conversation_id: string; path: string; hash: string | null; size: number; mtime: number; ino: number | null; moved: number; aside: string | null }>("SELECT * FROM conversation_file");
+    return rows.map((row) => ({ id: row.conversation_id, path: row.path, stamp: row.hash === null ? undefined : { hash: row.hash, size: row.size, mtime: row.mtime, ino: row.ino ?? undefined }, moved: row.moved === 1, aside: row.aside ?? undefined }));
+  }
+  setConversationFile({ id, path, stamp, moved, aside }: ConversationFile) {
+    return this.db.run("INSERT OR REPLACE INTO conversation_file (conversation_id, path, hash, size, mtime, ino, moved, aside) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", id, path, stamp?.hash ?? null, stamp?.size ?? null, stamp?.mtime ?? null, stamp?.ino ?? null, moved ? 1 : 0, aside ?? null);
+  }
+  dropConversationFile(id: string) {
+    return this.db.run("DELETE FROM conversation_file WHERE conversation_id = ?", id);
   }
   /** Takes back a box that was just added and whose file could not be written. */
   dropItem(id: string) {
@@ -571,6 +598,7 @@ export class ProjectDb {
       seen: row.seen ? JSON.parse(row.seen as string) : undefined,
       error: (row.error as string) ?? undefined,
       tokens: row.tokens ? JSON.parse(row.tokens as string) : undefined,
+      model: row.model ? JSON.parse(row.model as string) : undefined,
       firstEntry: (row.first_entry as number) ?? undefined,
       lastEntry: (row.last_entry as number) ?? undefined,
       createdAt: row.created_at as number,
@@ -661,12 +689,13 @@ export class ProjectDb {
       const now = Date.now();
       await tx.run("UPDATE run SET state = ?, ended_at = ? WHERE id = ?", row.state, now, runId);
       await tx.run(
-        `UPDATE exchange SET state = ?, parts = ?, error = ?, tokens = ?, first_entry = ?, last_entry = ?, closed_at = ?
+        `UPDATE exchange SET state = ?, parts = ?, error = ?, tokens = ?, model = ?, first_entry = ?, last_entry = ?, closed_at = ?
          WHERE id = ? AND closed_at IS NULL`,
         row.state,
         JSON.stringify(row.parts),
         row.error ?? null,
         row.tokens ? JSON.stringify(row.tokens) : null,
+        row.model ? JSON.stringify(row.model) : null,
         row.firstEntry ?? null,
         row.lastEntry ?? null,
         row.closed ? now : null,

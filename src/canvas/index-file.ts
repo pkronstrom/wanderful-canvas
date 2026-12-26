@@ -1,14 +1,10 @@
 import type { Canvas } from "../overview.ts";
-import type { Exchange, Item } from "../shared.ts";
+import type { Item } from "../shared.ts";
+import { cut, oneLine, safe, said, target } from "./transcript.ts";
 
 /** The first line of the index. A file without it is not ours. */
 export const MARK = "<!-- Made by Wanderful. Changes to this file are overwritten. -->";
 
-const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
-const cut = (text: string, length: number) => (text.length > length ? `${text.slice(0, length + 1).replace(/\s\S*$/, "").slice(0, length)}…` : text);
-const safe = (text: string) => oneLine(text).replace(/[\\[\]<>*_`#|]/g, "\\$&");
-const target = (path: string) => `<${path.replace(/[%<>]/g, (sign) => encodeURIComponent(sign))}>`;
-const said = (exchange: Exchange) => exchange.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n\n");
 
 /** Markdown as plain words. */
 const plain = (text: string) => oneLine(text.replace(/```[^]*?(```|$)/g, " ").replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/^\s*([#>]+|[-*+]|\d+\.)\s+/gm, "").replace(/[*_`|]+/g, ""));
@@ -37,14 +33,4 @@ export function indexOf(canvas: Canvas, pathTo: (item: Item) => string | undefin
     ];
   });
   return [MARK, "", `# ${safe(canvas.name)}`, ...lines, ""].join("\n");
-}
-
-/** A conversation as a document: what was asked and answered, without the steps in between. */
-export function transcriptOf(name: string, exchanges: Exchange[]): string {
-  const parts = exchanges.filter((item) => item.closed).map((item) => {
-    const short = cut(oneLine(item.question), 100);
-    const full = short === item.question.trim() ? "" : `${item.question.trim().split("\n").map((line) => `> ${line}`).join("\n")}\n\n`;
-    return `## ${safe(short)}\n\n${full}${said(item).trim() || "(No answer)"}`;
-  });
-  return `# ${safe(name)}\n\n${parts.join("\n\n")}\n`;
 }

@@ -1,4 +1,4 @@
-import { transcriptOf } from "../canvas/index-file.ts";
+import { transcriptOf } from "../canvas/transcript.ts";
 import type { Exchange, Item } from "../shared.ts";
 import { addressOf, type Target, targetOf } from "../ref-link.ts";
 import { bytesOf } from "./api.ts";

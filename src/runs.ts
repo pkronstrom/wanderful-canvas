@@ -2,7 +2,8 @@ import { Boxes, MAX_KEPT, readNote } from "./canvas/boxes.ts";
 import { inGit } from "./canvas/folder.ts";
 import { briefOf, byWhom, treeOf } from "./pickup.ts";
 import { stampOf } from "./outside.ts";
-import { indexOf, transcriptOf } from "./canvas/index-file.ts";
+import { indexOf } from "./canvas/index-file.ts";
+import { fileOf, type Names, safe, target, transcriptOf, unheaded } from "./canvas/transcript.ts";
 import { Changed, UserError } from "./errors.ts";
 import { changedLines, merge } from "./merge.ts";
 import { stillOf, webPicture } from "./pictures.ts";
@@ -61,6 +62,7 @@ const toExchange = (row: ExchangeRow): Exchange => ({
   wait: row.state === "running" ? row.wait : undefined,
   error: row.error,
   tokens: row.tokens,
+  model: row.model,
   createdAt: row.createdAt,
   closed: row.closed,
   sent: row.firstEntry !== undefined || (!row.closed && row.state !== "queued" && row.state !== "failed"),
@@ -77,6 +79,8 @@ const said = (doc: Doc, ranges: readonly Range[]): [Doc & { length: number }, Ra
 };
 const MAX_QUOTE = 4000;
 const GIT = "git";
+/** Whether conversations are kept as files too, once the user chose. */
+const TALKS = "conversations";
 const OUTSIDE = "outside";
 /** Whether there may be text to fetch for a box. */
 const canRead = (item: Item) => item.kind === "link" || isPdf(item);
@@ -262,6 +266,8 @@ export class Project {
     const before = await this.db.note(GIT);
     if (before === undefined) await this.gitKnown(inGit(this.info.path));
     else this.knowsGit = before === "yes";
+    const keeps = await this.db.note(TALKS);
+    this.keepsTalks = keeps === undefined ? undefined : keeps === "yes";
     this.boxes = await Boxes.open(this.info.path, dir, this.info.place, this.db, this.files, {
       items: this.items,
       put: async (item, store) => {
@@ -282,14 +288,115 @@ export class Project {
     if (this.checking) return;
     this.checking = this.inLine(async () => {
       if (this.closing) return;
-      const before = this.boxes.trouble;
+      const before = this.trouble;
       await this.boxes.check();
-      if (this.boxes.trouble !== before) this.tell({ type: "snapshot", ...this.snapshot() });
+      await this.writeConversations();
+      if (this.trouble !== before) this.tell({ type: "snapshot", ...this.snapshot() });
       await this.writeIndex();
     })
       .catch((error) => void (this.closing || console.error("files", error)))
       .finally(() => (this.checking = undefined));
   }
+  private get trouble(): string | undefined {
+    return this.boxes.trouble ?? this.talkTrouble;
+  }
+  private talkTrouble?: string;
+  /** Conversations whose file may have to say something else. */
+  private unwritten = new Set<string>();
+  /** What the user chose, or else only where the files are in the open and Git does not take them. */
+  private keepsTalks?: boolean;
+  private get keeps(): boolean {
+    return this.keepsTalks ?? (this.info.place === "expanded" && !inGit(this.info.path));
+  }
+  async keepConversations(on: boolean): Promise<void> {
+    await this.inLine(async () => {
+      await this.db.setNote(TALKS, on ? "yes" : "no");
+      this.keepsTalks = on;
+      this.tell({ type: "snapshot", ...this.snapshot() });
+      await this.writeConversations();
+    });
+  }
+  /** Brings the files of conversations up to date, and takes those away that are hidden, removed or not wanted. */
+  async writeConversations(): Promise<void> {
+    if (!this.unwritten.size) return;
+    const ids = [...this.conversations.keys()].filter((id) => this.unwritten.has(id));
+    this.talkTrouble = undefined;
+    const { keeps } = this;
+    const names = this.namesIn(this.canvas());
+    for (const id of ids) {
+      const row = this.conversations.get(id)!;
+      this.unwritten.delete(id);
+      try {
+        if (!keeps || row.removed || row.private) await this.boxes.dropTalk(id);
+        // The files of a canvas that was removed stay as they are.
+        else if (this.tabs.some((one) => one.id === row.tab && !one.removed) && this.exchanges.get(id)!.some((one) => one.closed))
+          await this.boxes.writeTalk(id, row.tab, unheaded(row.name) || "Conversation", (from) => this.conversationText(id, names(from)));
+      } catch (error) {
+        this.unwritten.add(id);
+        if (!(error instanceof UserError)) throw error;
+        this.talkTrouble ??= error.message;
+      }
+    }
+  }
+  /** A conversation as its file shows it. */
+  private conversationText(id: string, names: Names & { linked(id: string): string | undefined }): string {
+    const row = this.conversations.get(id)!;
+    const list = this.exchanges.get(id)!.map(toExchange);
+    const closed = list.filter((one) => one.closed);
+    const day = (at: number) => { const date = new Date(at); return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((one) => String(one).padStart(2, "0")).join("-"); };
+    const parent = row.from && this.find(row.from.exchange)?.conversationId;
+    const { model } = row;
+    return fileOf({
+      type: "conversation", canvas: this.info.name, tab: this.tabs.find((one) => one.id === row.tab)?.name,
+      provider: model?.provider, model: model?.modelId, thinking: model?.thinking, mode: { ask: "ask first", edits: "file changes", auto: "auto" }[row.mode],
+      created: day(closed[0]!.createdAt), updated: day(closed.at(-1)!.createdAt), branched_from: parent && names.linked(parent),
+    }, transcriptOf(row.name, list, names, model));
+  }
+  /** How files name what is on the canvas: as Obsidian does, or with an ordinary link where such a name would not be clear. Nothing for what is hidden. */
+  private namesIn(canvas: Canvas) {
+    const items = new Map(canvas.items.map((one) => [one.id, one]));
+    const talks = new Map(canvas.conversations.map((one) => [one.id, one.name]));
+    const stem = (path: string) => basename(path).replace(/\.md$/i, "");
+    const count = new Map<string, number>();
+    for (const path of this.boxes.shown()) count.set(stem(path).toLowerCase(), (count.get(stem(path).toLowerCase()) ?? 0) + 1);
+    const hidden = new Set([...this.items.values()].flatMap((one) => (one.private && !one.removed ? (this.boxes.pathOf(one.id) ?? []) : [])));
+    const wiki = (path: string, title: string) => {
+      const name = stem(path);
+      if (/[[\]|#^\\]/.test(name) || (count.get(name.toLowerCase()) ?? 0) > 1) return undefined;
+      const words = title.replace(/[[\]|\s]+/g, " ").trim();
+      return !words || words === name ? `[[${name}]]` : `[[${name}|${words}]]`;
+    };
+    return (from: string) => {
+      const link = (path: string, title: string) => wiki(path, title) ?? `[${safe(title)}](${target(relative(from, path))})`;
+      const of = (id: string, title: string): string | undefined => {
+        const item = items.get(id);
+        const path = item ? this.boxes.linkTo(id) : talks.has(id) ? this.boxes.talks.pathOf(id) : undefined;
+        if (path) return link(path, item?.title ?? talks.get(id)!);
+        if (item?.kind === "link") return `[${safe(item.title)}](${target(item.text)})`;
+        const known = this.items.get(id) ?? this.conversations.get(id);
+        return known?.private ? undefined : safe(item?.title ?? talks.get(id) ?? title);
+      };
+      return {
+        of,
+        hides: (path: string) => hidden.has(resolve(this.info.path, path)) || hidden.has(resolve(realPath(this.info.path), path)),
+        made: (exchange: string) => canvas.items.flatMap((one) => (one.madeBy === exchange ? (of(one.id, one.title) ?? []) : [])),
+        linked: (id: string) => {
+          const [path, name] = [this.boxes.talks.pathOf(id), talks.get(id)];
+          return name === undefined ? undefined : ((path && wiki(path, name)) ?? name);
+        },
+      };
+    };
+  }
+  /** Conversations whose words name this box or conversation, or that made it. */
+  private naming(id: string): string[] {
+    const maker = this.items.get(id)?.madeBy;
+    return [...this.conversations.keys()].filter((one) => {
+      const row = this.conversations.get(one)!;
+      if (row.from && this.exchanges.get(id)?.some((exchange) => exchange.id === row.from!.exchange)) return true;
+      return this.exchanges.get(one)?.some((exchange) => exchange.id === maker || exchange.used.some((it) => it.id === id) || exchange.parts.some((part) => part.type === "tool" && part.box?.id === id));
+    });
+  }
+
   /** Not before there is something to write down, so a folder that was only opened stays as it is. */
   async writeIndex(): Promise<void> {
     if (!this.changed) return;
@@ -323,6 +430,7 @@ export class Project {
       // From before thinking levels were stored. The engine took that for no thinking.
       if (row.model && !row.model.thinking) await this.useModel(row, row.model);
     }
+    for (const id of this.conversations.keys()) this.unwritten.add(id);
     const turn = await this.db.turn();
     for (const run of await this.db.openRuns()) {
       const exchange = this.find(run.exchangeId);
@@ -1187,7 +1295,9 @@ export class Project {
 
   /** Makes a note of a conversation: what was asked and answered. */
   async saveConversation(conversationId: string, id: string): Promise<void> {
-    const text = transcriptOf(this.get(conversationId).name, this.exchanges.get(conversationId)!.map(toExchange));
+    // Agents can read it on the canvas, so it does not name what is hidden from them.
+    const { of, hides } = this.namesIn(this.canvas())("");
+    const text = transcriptOf(this.get(conversationId).name, this.exchanges.get(conversationId)!.map(toExchange), { of: (id, title) => of(id, title) && safe(title), hides, made: () => [] });
     if (text.length > MAX_NOTE) throw new UserError("This conversation is too long for one note.");
     // A note of a hidden conversation is hidden too.
     await this.addItem({ id, kind: "note", text }, { tab: this.get(conversationId).tab, private: this.get(conversationId).private });
@@ -1419,6 +1529,7 @@ export class Project {
       }
       // Nothing is to be told of what is hidden now.
       if (before && !seen.private) await this.shownAnew([id]);
+      if (before !== seen.private) await this.writeConversations();
     });
   }
 
@@ -1660,7 +1771,9 @@ export class Project {
   private setItem(given: Item): void {
     const item = { ...given, reading: this.readState.get(given.id), hearing: this.hearing(given.id), outside: this.outside.get(given.id) };
     if (this.items.get(item.id)?.version !== item.version) this.isNew(item.id);
+    const before = this.items.get(item.id);
     this.items.set(item.id, item);
+    if (before?.title !== item.title || before.path !== item.path || before.private !== item.private || before.removed !== item.removed) for (const id of this.naming(item.id)) this.unwritten.add(id);
     this.tell({ type: "item", item });
     this.lookAtTexts(item);
   }
@@ -2018,6 +2131,7 @@ export class Project {
     const conversation = typeof row === "string" ? this.get(row) : row;
     await this.db.setMode(conversation.id, mode);
     conversation.mode = mode;
+    this.unwritten.add(conversation.id);
     this.tellInfo(conversation);
     // A question that is on the screen already may not need the user any more.
     if (mode !== "ask") await this.lookAgain((item) => item.conversationId === conversation.engineId);
@@ -2117,7 +2231,7 @@ export class Project {
     const git = inGit(this.info.path);
     return {
       project: this.info,
-      folder: { path: this.boxes.dir, problem: this.boxes.trouble, git, became: git && !this.knowsGit && this.info.place === "expanded", trash: Project.hasTrash },
+      folder: { path: this.boxes.dir, problem: this.trouble, git, became: git && !this.knowsGit && this.info.place === "expanded", trash: Project.hasTrash, conversations: this.keeps },
       tabs: this.tabs,
       conversations: [...this.conversations.values()].map((row) => this.describe(row, hash)),
       exchanges: [...this.exchanges.values()].flat().map(toExchange),
@@ -2160,6 +2274,9 @@ export class Project {
   }
 
   private tell(event: LiveEvent): void {
+    if (event.type === "exchange" && event.exchange.closed) this.unwritten.add(event.exchange.conversationId);
+    if (event.type === "conversation") for (const id of [event.conversation.id, ...this.naming(event.conversation.id)]) this.unwritten.add(id);
+    if (event.type === "snapshot" || event.type === "tabs") for (const id of this.conversations.keys()) this.unwritten.add(id);
     this.changed ||= event.type === "item" || event.type === "tabs" || event.type === "conversation" || event.type === "snapshot" || (event.type === "exchange" && event.exchange.closed);
     for (const listener of this.listeners) listener.send(event);
   }
