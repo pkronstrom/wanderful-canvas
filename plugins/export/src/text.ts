@@ -38,3 +38,14 @@ export function linesOf(text: string, width: number, size: number, most: number)
   while (last.length && widthOf(last.join(""), 1) + wide("…") > room) last.pop();
   return [...lines.slice(0, most - 1), `${last.join("").trimEnd()}…`];
 }
+
+export const isWeb = (address: string) => /^https?:\/\//i.test(address);
+const cut = (text: string, most: number) => (text.length > most ? `${text.slice(0, most)}…` : text);
+/** What there is to read in a box. Notes and conversations whole, a file with plain words nearly so, and of all else, such as a page behind a link or a PDF, how it begins. */
+export function bodyOf({ kind, title, text = "", mime = "", path = "" }: import("../../../src/plugin-api.ts").BoardBox): string {
+  const [first = "", ...rest] = text.trim().split("\n");
+  // Its first line is often the title.
+  const words = first.replace(/^#+\s*/, "").trim() === title.trim() ? rest.join("\n").trim() : text.trim();
+  if (kind === "note" || kind === "conversation") return words;
+  return cut(words, /^text\/|json|xml|yaml/.test(mime) || /\.(csv|tsv|txt|json|ya?ml|toml)$/i.test(path) ? 20_000 : 600);
+}

@@ -2,16 +2,22 @@
   "api": 2,
   "id": "export",
   "name": "Export",
-  "version": "0.2.0",
-  "description": "Takes a canvas to other programs: as a board for Obsidian or Excalidraw, or as a picture that shows its boxes and connections.",
+  "version": "0.3.0",
+  "description": "Takes a canvas, or boxes that you choose, to other programs: as Markdown, a web page, PDF, a picture, or a board for Obsidian or Excalidraw.",
   "attaches": [
     {
       "to": "export",
       "run": "dist/export.js",
       "formats": [
+        { "id": "markdown", "name": "Markdown", "end": ".md" },
+        { "id": "archive", "name": "Markdown and files", "end": ".zip", "zip": true },
+        { "id": "page", "name": "Web page", "end": ".html" },
+        { "id": "pdf", "name": "PDF", "end": ".html", "print": true },
+        { "id": "png", "name": "Picture (PNG)", "end": ".svg", "png": true },
+        { "id": "svg", "name": "Picture (SVG)", "end": ".svg" },
+        { "id": "map", "name": "Small map (SVG)", "end": ".svg", "updates": true },
         { "id": "obsidian", "name": "Obsidian canvas", "end": ".canvas", "root": ".obsidian", "updates": true },
-        { "id": "excalidraw", "name": "Excalidraw", "end": ".excalidraw", "updates": true },
-        { "id": "map", "name": "Map", "end": ".svg", "updates": true }
+        { "id": "excalidraw", "name": "Excalidraw", "end": ".excalidraw", "updates": true }
       ]
     }
   ]

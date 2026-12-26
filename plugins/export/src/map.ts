@@ -1,17 +1,18 @@
-import type { Board, BoardArea, BoardBox } from "../../../src/plugin-api.ts";
+import type { Board, BoardArea, BoardBox, Text } from "../../../src/plugin-api.ts";
 import { linesOf, plain, safe } from "./text.ts";
 
 const MARGIN = 24;
 /** Its own ground, so it can be read on any page. In the dark colours where the device is dark. */
-const STYLE = `
+export const COLOURS = `
 :root{--sea:#edf5f0;--paper:#fff;--ink:#172c25;--deep:#007453;--mut:#475e56;--line:#a9c2b5;--soft:#e0ece5}
-@media (prefers-color-scheme:dark){:root{--sea:#101e19;--paper:#1b3028;--ink:#e1f5ea;--deep:#66e3af;--mut:#adc6b9;--line:#4c7060;--soft:#182a23}}
+@media (prefers-color-scheme:dark){:root{--sea:#101e19;--paper:#1b3028;--ink:#e1f5ea;--deep:#66e3af;--mut:#adc6b9;--line:#4c7060;--soft:#182a23}}`;
+const STYLE = `${COLOURS}
 text{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--ink)}
 .sea{fill:var(--sea)}.frame{fill:var(--soft);stroke:var(--line)}.frame-title,.words{fill:var(--mut)}.title,.frame-title{font-weight:600}
 .box{fill:var(--paper);stroke:var(--line)}.talk{stroke:var(--deep);stroke-width:2}
 .edge{fill:none;stroke:var(--mut);stroke-width:1.5}.given{stroke-dasharray:5 4}.tip{fill:var(--mut)}`;
 
-const n = (value: number) => String(Math.round(value));
+export const n = (value: number) => String(Math.round(value));
 
 /** A web address by its site. */
 const siteOf = (address: string) => { try { return new URL(address).hostname.replace(/^www\./, ""); } catch { return ""; } };
@@ -23,7 +24,7 @@ function wordsOf({ title, text, address, closed }: BoardBox): string {
   return (words.startsWith(title) ? words.slice(title.length).trim() : words) || siteOf(address ?? "");
 }
 
-const textAt = (kind: string, x: number, y: number, size: number, line: string) => `<text class="${kind}" x="${n(x)}" y="${n(y)}" font-size="${n(size)}">${safe(line)}</text>`;
+export const textAt = (kind: string, x: number, y: number, size: number, line: string) => `<text class="${kind}" x="${n(x)}" y="${n(y)}" font-size="${n(size)}">${safe(line)}</text>`;
 
 /** `most`: how large the letters of its title may be. In a low box they are smaller. */
 function boxOf(box: BoardBox, most: number): string {
@@ -59,18 +60,19 @@ function pathOf(a: BoardArea, b: BoardArea): string {
   return `M${n(x1)} ${n(y1)}C${bend.map(n).join(" ")} ${n(x2)} ${n(y2)}`;
 }
 
-export function mapOf({ project, name, boxes, frames, lines }: Board): string {
+/** Frames, lines and boxes on their ground. `boxOf` draws one box, with letters of a size for this canvas. */
+export function drawn({ project, name, boxes, frames, lines }: Board, most: number, boxOf: (box: BoardBox, size: number) => Exclude<Text, string>): Exclude<Text, string> {
   const all: BoardArea[] = [...boxes, ...frames];
   const [left, top] = [Math.min(...all.map(({ x }) => x)), Math.min(...all.map(({ y }) => y))];
   const [right, bottom] = [Math.max(...all.map(({ x, w }) => x + w)), Math.max(...all.map(({ y, h }) => y + h))];
   // A large canvas is shown smaller, so its titles are larger.
-  const scale = Math.min(2.5, Math.max(1, (right - left) / 1400));
+  const scale = Math.min(most, Math.max(1, (right - left) / 1400));
   const size = 14 * scale;
   // Room for the title of a frame, which stands on it.
   const [x, y] = [left - MARGIN, top - MARGIN - size];
   const [w, h] = [right - x + MARGIN, bottom - y + MARGIN];
   const byId = new Map(boxes.map((box) => [box.id, box]));
-  return [
+  const ground = [
     `<svg xmlns="http://www.w3.org/2000/svg" role="img" width="${n(w)}" height="${n(h)}" viewBox="${n(x)} ${n(y)} ${n(w)} ${n(h)}">`,
     `<title>${safe(project === name ? name : `${project}: ${name}`)}</title>`,
     `<style>${STYLE}\n</style>`,
@@ -78,8 +80,9 @@ export function mapOf({ project, name, boxes, frames, lines }: Board): string {
     `<rect class="sea" x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}"/>`,
     ...frames.map((frame) => `<rect class="frame" x="${n(frame.x)}" y="${n(frame.y)}" width="${n(frame.w)}" height="${n(frame.h)}" rx="8"/>${linesOf(frame.title, frame.w, size, 1).map((line) => textAt("frame-title", frame.x + 2, frame.y - size * 0.4, size, line)).join("")}`),
     ...lines.map(({ from, to, kind }) => `<path class="edge${kind === "given" ? " given" : ""}" marker-end="url(#tip)" d="${pathOf(byId.get(from)!, byId.get(to)!)}"/>`),
-    ...boxes.map((box) => boxOf(box, size)),
-    "</svg>",
-    "",
-  ].join("\n");
+  ];
+  return [`${ground.join("\n")}\n`, ...boxes.flatMap((box) => [...boxOf(box, size), "\n"]), "</svg>\n"];
 }
+
+/** `link`: where a click on a box leads. */
+export const mapOf = (board: Board, link?: (box: BoardBox) => string): string => drawn(board, 2.5, (box, size) => [link ? `<a href="${safe(link(box))}">${boxOf(box, size)}</a>` : boxOf(box, size)]).join("");

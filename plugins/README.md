@@ -82,7 +82,7 @@ script depends on the version of Bun, so build with the one that the project use
 | `icon` in `new` | Optional: the `d` of one SVG path in a square of 16, drawn as a thin line. Without it, a plain page |
 | `for` of `link.read` | Sites, such as `youtube.com`, which also means `www.youtube.com`. `"*"` also means every other page. See "What a page says about itself" |
 | `types` of `link.read` | Optional, at most 12: kinds of links that the user can switch by themselves. See below |
-| `formats` of `export` | At most 8, each with `id`, `name` and `end`. See below |
+| `formats` of `export` | At most 12, each with `id`, `name` and `end`. See below |
 | `wants` | Optional, at most 10. Everything the plugin asks for. The user is asked once for all of it, and can say no to each |
 
 Each want has `why` and `learns`, which the user sees: what it is for, and what the service gets to know. Say it plainly. It is either
@@ -298,8 +298,10 @@ export default list;
 | `id`, `name` | The script gets the `id`. The menu shows the `name` |
 | `end` | How the names of all its files end, such as `.svg`. A file with another end is refused |
 | `root` | Optional: the name of a file or folder, such as `.git`. Paths of boxes then start from the nearest folder above that holds it |
-| `updates` | Optional, `true`, not with `print`: the one file of each canvas can also stay in its folder, always up to date, if the user wants that. See below |
+| `updates` | Optional, `true`, not with `print`, `zip` or `png`: the one file of each canvas can also stay in its folder, always up to date, if the user wants that. See below |
 | `print` | Optional, `true`, only with `.html`: the one file goes to the print window of the browser, where the user can save it as PDF |
+| `zip` | Optional, `true`, and `end` has to be `.zip`: all files go into one archive, which gets its name from the canvas, or from the box when there is only one |
+| `png` | Optional, `true`, only with `.svg`: the browser makes a PNG of the one picture, at twice its size where that is not too large |
 
 **What it gets.** `board` has `boxes`, `frames` and `lines` (`Board` in `src/plugin-api.ts`). Each box has `id`, `kind`, `title` and its place and size,
 and `path`, `address` or `text` where there is one.
@@ -308,7 +310,8 @@ and `path`, `address` or `text` where there is one.
 - What the user hid or removed is not there, and no line leads to it. Of chosen boxes there are only those, and the lines between them. A hidden box
   is there only when the user chose it and said yes.
 - `guessed` says that Wanderful does not know the size, because only the page does. It is close, but words may need more room.
-- `path` starts from the folder of the canvas, or from `root`. It can begin with `../`. Pictures and other files come as a path and not with their content.
+- `path` starts from the folder of the canvas, or from `root`. It can begin with `../`. Pictures and other files come as a path and not with
+  their content, but you can say where it goes: see below.
 - Titles and texts can hold anything. Write them so that they cannot become tags or a script in what you make.
 - Drawings and comments on the canvas are not in it yet.
 
@@ -321,11 +324,19 @@ files go away. When the whole plugin is off, the last ones stay.
 - A file that somebody changed is kept beside it as "… (changed elsewhere)" before it is written again. Changes there do not come back to the canvas.
 - One file for each canvas, named after `board.name`. When it is an `.svg`, `Canvas.md` shows it.
 
-**What it gives.** Text files, each with a `name` without a folder. Wanderful makes the names safe.
+**What it gives.** Text files, each with a `name` without a folder. Wanderful makes the names safe. In a `zip`, names can have folders with `/`, and one
+that leads out of the archive is refused.
+
+**The files of boxes.** Your script never sees them. It says where they go, by the `id` of a box that it was given:
+
+- In a text: `text: ["<img src=\"", { box: box.id }, "\">"]`. The picture comes there as a `data:` address. Without a picture it is `data:,`.
+- In a `zip`: `{ name: "files/photo.png", box: box.id }` is the file as it is. When it is gone, it is left out.
+- Only in a download: a format that is written to the folder automatically cannot have them.
+- Limits: 60 MB in texts, and 300 MB in an archive.
 
 - It asks for nothing: no web and no programs. A plugin that only exports has no `wants`.
 - `Intl.Segmenter` does not work in the sealed process, though it does in `bun test`. Try your export in a test copy too.
-- Limits: 30 seconds, 500 MB of memory, 20 files, and 4 MB for the canvas and for all files together. It works where `link.read` works.
+- Limits: 30 seconds, 500 MB of memory, 20 files (5000 in a `zip`), and 4 MB for the canvas and for all that the script gives. It works where `link.read` works.
 - A page to print runs no script and loads nothing. Put styles and pictures (`data:`) in it.
 
 ## provider: models, and only data
