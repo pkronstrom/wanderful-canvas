@@ -28,6 +28,7 @@ import { plainChoice, PluginsContext } from "./plugin.tsx";
 import { EdgeDot, type Side } from "./edge-dot.tsx";
 import { canOpen } from "./found.tsx";
 import { FromFolder } from "./place.tsx";
+import { useKeptPlaces } from "./places.ts";
 import { textChoice } from "./found.tsx";
 import { useService } from "./services.tsx";
 import { canHearAgain } from "./sound.tsx";
@@ -97,6 +98,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
   const peek = usePeek(bare);
   const stage = useRef<HTMLDivElement>(null);
   const world = useRef<HTMLDivElement>(null);
+  useKeptPlaces(world);
   const cam = useRef<Camera>(stored<Camera>(`camera:${tab}`) ?? (first ? stored<Camera>(`camera:${project}`) : undefined) ?? { x: 0, y: 0, z: 0 });
   const [sizes, setSizes] = useState<ReadonlyMap<string, { w: number; h: number }>>(new Map());
   /** The draft that is open over the whole map. */

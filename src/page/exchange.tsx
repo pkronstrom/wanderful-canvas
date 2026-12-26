@@ -8,6 +8,7 @@ import { useCommands, useViewing } from "./commands.ts";
 import { Attached, PickFiles, Used, useDue, useItems } from "./item.tsx";
 import { TOUCH } from "./look.ts";
 import { Icon, type Mark, Parts } from "./parts.tsx";
+import { AT_END } from "./places.ts";
 import { useSlash } from "./skills.tsx";
 
 const NONE: ConversationInfo[] = [];
@@ -136,7 +137,7 @@ export function useFollow(changes: unknown) {
   }, [changes]);
   const onScroll = () => {
     const el = box.current!;
-    atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+    atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < AT_END;
   };
   return { box, onScroll, atEnd };
 }

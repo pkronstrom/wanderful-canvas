@@ -13,6 +13,7 @@ import { nameOf, statusOf } from "./model.ts";
 import { lasts } from "../path.ts";
 import { useUses } from "./refs.ts";
 import { Icon, Markdown } from "./parts.tsx";
+import { keptFolds } from "./places.ts";
 import { useSlash } from "./skills.tsx";
 import { TallHandle, whole } from "./tall.tsx";
 
@@ -72,7 +73,8 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
   const viewing = useViewing();
   const { id } = conversation;
   const open = layout?.open ?? true;
-  const [folds, setFolds] = useState<Record<string, boolean>>({});
+  const [folds, setFolds] = useState<Record<string, boolean>>(() => keptFolds.get(id) ?? {});
+  useEffect(() => void keptFolds.set(id, folds), [id, folds]);
   const [renaming, setRenaming] = useState(false);
   const [setting, setSetting] = useState(false);
   const closeSettings = useCallback(() => setSetting(false), []);
