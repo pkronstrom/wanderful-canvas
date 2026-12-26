@@ -291,6 +291,8 @@ html:has(.settings[open]){overflow:hidden}.settings{margin:auto;padding:0;width:
 .themes svg{width:100%;background:var(--sea);border-radius:4px;font:600 10px system-ui}
 .themes [data-preview=technical]{font-family:var(--mono)}
 .themes [data-preview=folio]{font:700 12px Georgia,serif}
+.appearance>.sample{display:block;position:relative;height:calc(210px*var(--text));margin:8px 0 12px;padding:0;border:1px solid var(--line);border-radius:8px;overflow:hidden}/* All of it grows with the text, so that no box covers another. */
+.sample .stage{zoom:var(--text)}.sample .world{--text:1;left:max(0px,calc(50% - 256px))}
 .appearance>*{display:flex;align-items:center;gap:10px}.appearance>:not(h2){min-height:48px;padding:8px 0;border-top:1px solid var(--hair)}.appearance :is(select,.size){margin-left:auto}.appearance label{cursor:pointer}
 .size{display:inline-flex;align-items:center;gap:4px}.size .chip{min-width:36px;justify-content:center}.size output{min-width:4em;text-align:center;font-variant-numeric:tabular-nums}
 .plugins section{padding:12px 0;border-top:1px solid var(--hair)}.plugins .job{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:4px 0}.plugins .job>span{flex:1}.plugins .words textarea{display:block;box-sizing:border-box;width:100%;height:240px;margin:8px 0;padding:8px 10px;resize:vertical;line-height:1.5}.plugins .words .acts{display:flex;flex-wrap:wrap;align-items:center;gap:8px}

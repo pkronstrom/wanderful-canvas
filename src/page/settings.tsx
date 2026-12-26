@@ -77,6 +77,31 @@ export const QuickSettings = ({ preferences: { look, setLook, models, setModels 
   </div>
 );
 
+/** A piece of a canvas, made of the same parts and styles as a real one, so it cannot look different. Nothing in it can be used. */
+const CanvasSample = ({ theme }: { theme: Look["theme"] }) => (
+  <div className="sample" inert aria-hidden="true">
+    <div className={`stage ${theme === "hidden" ? "calm" : ""}`}>
+      <div className="world">
+        <svg className="edges">
+          {["M246 66C274 66 268 44 296 44", "M246 66C274 66 268 132 296 132"].map((path, i) => <g key={path} style={{ ["--bc" as string]: `var(--h${i + 1})` }}><path d={path} /></g>)}
+        </svg>
+        <section className="node on" style={{ left: 16, top: 18, width: 230 }}>
+          <header className="hd"><Icon name="agent" /><span className="nt">Garden pond</span></header>
+          <div className="bd"><div className="ans"><p>Dig it where it gets <strong>six hours of sun</strong>, away from trees.</p><p>Which plants do you want?</p></div></div>
+        </section>
+        <section className="node low" data-branch="" style={{ left: 296, top: 18, width: 200, ["--bc" as string]: "var(--h1)" }}>
+          <header className="hd"><Icon name="branch" /><span className="nt">Water plants</span></header>
+          <div className="med">Lilies and irises</div>
+        </section>
+        <section className="node item is-note low" style={{ left: 296, top: 112, width: 200 }}>
+          <header className="hd"><Icon name="note" /><span className="nt">Shopping list</span></header>
+          <div className="med">Liner, stones, a pump</div>
+        </section>
+      </div>
+    </div>
+  </div>
+);
+
 function LookSettings({ look, setLook }: Appearance) {
   return (
     <div className="appearance">
@@ -103,6 +128,7 @@ function LookSettings({ look, setLook }: Appearance) {
           </label>
         ))}
       </fieldset>
+      <CanvasSample theme={look.theme} />
       <label>Light or dark <select name="shade" value={look.shade ?? ""} onChange={(event) => setLook({ ...look, shade: (event.target.value || undefined) as Look["shade"] })}><option value="">Same as the device</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
       <div>Text size<TextSize look={look} setLook={setLook} /></div>
       <Ticks look={look} setLook={setLook} />
