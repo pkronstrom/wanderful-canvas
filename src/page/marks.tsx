@@ -98,7 +98,7 @@ function touches(look: Drawn | Note, x: number, y: number, reach: number): boole
 }
 
 /** `text`: words that are not stored yet, written after `before`. */
-export type OpenNote = { mark: Mark; x: number; y: number; fresh?: boolean; text?: string; before?: string };
+export type OpenNote = { mark: Mark; x: number; y: number; fresh?: boolean; text?: string; before?: string; /** Opened to ask, so Enter asks. */ asking?: boolean };
 type Open = (note: OpenNote) => void;
 /** What is being written is kept in the browser until the server has it. */
 const keptAt = ({ tab, id }: Mark) => `note:${tab}:${id}`;
@@ -228,6 +228,32 @@ function underAt(world: Element, z: number, { clientX, clientY }: Spot): Under {
 }
 const inside = ({ x, y, unit }: Under, event: Spot): [number, number] => [(event.clientX - x) / unit, (event.clientY - y) / unit];
 
+/** What was just drawn, on the screen: the place on its line for a comment, and how far it goes. */
+type Around = { edge: Spot; left: number; top: number; right: number; bottom: number };
+function around(points: readonly (readonly number[])[]): Around {
+  const all = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
+  let edge: Spot = { clientX: -Infinity, clientY: 0 };
+  for (const [x, y] of points as [number, number][]) {
+    all.left = Math.min(all.left, x); all.right = Math.max(all.right, x); all.top = Math.min(all.top, y); all.bottom = Math.max(all.bottom, y);
+    if (x - y > edge.clientX - edge.clientY) edge = { clientX: x, clientY: y };
+  }
+  return { ...all, edge };
+}
+const middleOf = ({ left, top, right, bottom }: Around): Spot => ({ clientX: (left + right) / 2, clientY: (top + bottom) / 2 });
+
+/** A question about what was drawn around. It stands on the line, and is about everything inside. */
+function askAt(on: Parameters<typeof noteAt>[0], drawn: Around): OpenNote {
+  const middle = middleOf(drawn);
+  const note = noteAt({ ...on, marks: [] }, middle, "pin");
+  const look = note.mark.look as Note;
+  const { x, y, unit, surface } = underAt(on.world, on.zoom, middle);
+  const part = (value: number) => Math.round(Math.max(0, Math.min(1, value)) * 100);
+  const view = surface?.view;
+  const spot = look.spot && view && `between ${part((drawn.left - view.left) / view.width)} and ${part((drawn.right - view.left) / view.width)} % from the left, and between ${part((drawn.top - view.top) / view.height)} and ${part((drawn.bottom - view.top) / view.height)} % from the top`;
+  const mark = { ...note.mark, look: { ...look, x: (drawn.edge.clientX - x) / unit, y: (drawn.edge.clientY - y) / unit, ...(spot ? { spot } : {}) } };
+  return { mark, x: drawn.right + 6, y: drawn.top, fresh: true, asking: true };
+}
+
 /** A new comment or text at a place on the screen, or the one that is there already. */
 export function noteAt({ tab, marks, paint, world, zoom }: { tab: string; marks: Mark[]; paint: Paint; world: Element; zoom: number }, event: Spot, kind: Note["kind"]): OpenNote {
   const at = { x: event.clientX + 12, y: event.clientY };
@@ -255,6 +281,17 @@ export function Painter({ tab, marks, paint, set, world, zoom, open, undo, redo,
   const sheet = useRef<HTMLDivElement>(null);
   const drawing = useRef<{ pointer: number; pen: boolean; under: Under; stroke?: Drawn; gone: Set<string>; swipe: string }>(undefined);
   const { tool, colour, thick } = paint;
+  /** What was drawn last, to ask about right there. It comes after a moment, so that it is not in the way of the next stroke. */
+  const [last, setLast] = useState<{ id: string; drawn: Around }>();
+  const soon = useRef(0);
+  const forget = () => { clearTimeout(soon.current); setLast(undefined); };
+  useEffect(() => {
+    const away = () => forget();
+    addEventListener("wheel", away, { capture: true, passive: true });
+    addEventListener("resize", away);
+    return () => { clearTimeout(soon.current); removeEventListener("wheel", away, true); removeEventListener("resize", away); };
+  }, []);
+  useEffect(forget, [paint]);
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || document.querySelector(".notepop, .reader, dialog[open], [role=dialog], [role=menu], .cm")) return;
@@ -285,6 +322,7 @@ export function Painter({ tab, marks, paint, set, world, zoom, open, undo, redo,
     return [event.clientX - left, event.clientY - top];
   };
   const down = (event: ReactPointer) => {
+    forget();
     const pen = event.pointerType === "pen";
     // A hand that rests beside the pen does nothing, and a pen takes over from one that came first.
     if (drawing.current?.pen && !pen) return event.stopPropagation();
@@ -334,7 +372,11 @@ export function Painter({ tab, marks, paint, set, world, zoom, open, undo, redo,
     const [xs, ys] = [stroke.points.map(([x]) => x), stroke.points.map(([, y]) => y)];
     const middle = (all: number[]) => (all.reduce((a, b) => Math.min(a, b)) + all.reduce((a, b) => Math.max(a, b))) / 2;
     const words = anchorAt(place.surface, middle(xs) + left, middle(ys) + top);
-    void act.setMarks([{ id: crypto.randomUUID(), tab, on: place.on, removed: false, look: { ...words, ...stroke, size: tidy(stroke.size / place.unit), points: kept } }]);
+    const id = crypto.randomUUID();
+    void act.setMarks([{ id, tab, on: place.on, removed: false, look: { ...words, ...stroke, size: tidy(stroke.size / place.unit), points: kept } }]);
+    const drawn = around(stroke.points.map(([x, y]) => [x + left, y + top]));
+    // Not after a dot or a small sign.
+    if (Math.max(drawn.right - drawn.left, drawn.bottom - drawn.top) >= 30) soon.current = window.setTimeout(() => setLast({ id, drawn }), 400);
   };
   // Safari would scroll or magnify under the pen.
   useEffect(() => {
@@ -349,6 +391,10 @@ export function Painter({ tab, marks, paint, set, world, zoom, open, undo, redo,
         event.stopPropagation();
         if (tool === "pin" || tool === "text") open(noteAt({ tab, marks, paint, world: world.current!, zoom: zoom() }, event, tool));
       }}><svg><path ref={line} /></svg></div>
+      {last && marks.some((mark) => mark.id === last.id) && (
+        <button type="button" className="askat" style={{ left: Math.max(8, Math.min(innerWidth - 84, last.drawn.right + 6)), top: Math.max(8, last.drawn.top - 12) }} title="Ask an agent about what you drew around"
+          onPointerDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); forget(); open(askAt({ tab, marks, paint, world: world.current!, zoom: zoom() }, last.drawn)); }}><Icon name="chat" />Ask</button>
+      )}
       <div className="tools paint" onPointerDown={(event) => event.stopPropagation()}><PaintBar tools={TOOLS} paint={paint} set={set} fingers undo={undo} redo={redo} done={done} /></div>
     </>
   );
@@ -435,13 +481,13 @@ export function NoteWindow({ note, live, from, close, again, beside }: { note: O
       onKeyDown={(event) => {
         event.stopPropagation();
         if (event.key === "Escape") { event.preventDefault(); leave.current(); }
-        if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.target === field.current) { event.preventDefault(); if (pin && (event.metaKey || event.ctrlKey)) void ask(); else leave.current(); }
+        if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.target === field.current) { event.preventDefault(); if (pin && (note.asking || event.metaKey || event.ctrlKey)) void ask(); else leave.current(); }
       }}>
-      <textarea ref={field} name="comment" rows={1} autoFocus={!viewing} readOnly={viewing || busy} value={text} maxLength={4000} onChange={(event) => write(event.target.value)} placeholder={pin ? "Comment on this spot" : "Write here"} aria-label={pin ? "Comment on this spot" : "Text on the canvas"} />
+      <textarea ref={field} name="comment" rows={1} autoFocus={!viewing} readOnly={viewing || busy} value={text} maxLength={4000} onChange={(event) => write(event.target.value)} placeholder={note.asking ? "Ask about this" : pin ? "Comment on this spot" : "Write here"} aria-label={pin ? "Comment on this spot" : "Text on the canvas"} />
       {pin && look.near && <p className="near" title={look.near}>{look.near}</p>}
       {problem && <p className="near" role="alert">{problem}</p>}
       <div className="acts">
-        {pin && !viewing && !look.asked && <button type="button" disabled={busy || waits || !text.trim()} onClick={() => void ask()} title={waits ? "Wait until this answer has ended" : "Ask an agent about this spot, in a new conversation (Cmd or Ctrl Enter)"}><Icon name="chat" />Ask</button>}
+        {pin && !viewing && !look.asked && <button type="button" className="main" disabled={busy || waits || !text.trim()} onClick={() => void ask()} title={waits ? "Wait until this answer has ended" : "Ask an agent about this spot, in a new conversation (Cmd or Ctrl Enter)"}><Icon name="chat" />Ask</button>}
         {look.asked && <button type="button" onClick={() => { act.select(look.asked!); leave.current(); }}><Icon name="chat" />Open the answer</button>}
         <span className="gap" />
         {!viewing && !fresh && <button type="button" className="ib" onClick={() => { localStorage.removeItem(keptAt(mark)); void act.setMarks([{ ...(live ?? mark), removed: true }]); close(); }} aria-label="Remove" title="Remove"><Icon name="trash" /></button>}

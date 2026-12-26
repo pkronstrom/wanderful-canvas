@@ -11,6 +11,7 @@ import { type Command, commandsOf } from "./find.ts";
 import { type Choice, Menu, type MenuAt } from "./menu.tsx";
 import { useCommands, useViewing } from "./commands.ts";
 import { FrameArea } from "./frame.tsx";
+import { useArrivals } from "./arrive.ts";
 import { keptNote, Marks, noteAt, NoteWindow, type OpenNote, Painter, type Pins } from "./marks.tsx";
 import { type Paint, PEN } from "./paint-bar.tsx";
 import { COLOURS } from "./strokes.ts";
@@ -99,6 +100,8 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
   const peek = usePeek(bare);
   const stage = useRef<HTMLDivElement>(null);
   const world = useRef<HTMLDivElement>(null);
+  const leaving = useRef<HTMLDivElement>(null);
+  useArrivals(world, leaving);
   useKeptPlaces(world);
   const cam = useRef<Camera>(stored<Camera>(`camera:${tab}`) ?? (first ? stored<Camera>(`camera:${project}`) : undefined) ?? { x: 0, y: 0, z: 0 });
   const [sizes, setSizes] = useState<ReadonlyMap<string, { w: number; h: number }>>(new Map());
@@ -145,7 +148,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
   const [naming, setNaming] = useState<string>();
   const marks = useMemo(() => state.marks.filter((mark) => !mark.removed), [state.marks]);
   const [painting, setPainting] = useState(false);
-  const [paint, setPaint] = useState<Paint>({ ...PEN, tool: "pin", colour: COLOURS[1]! });
+  const [paint, setPaint] = useState<Paint>({ ...PEN, colour: COLOURS[1]! });
   // Words that were not stored when the page was closed.
   const [note, setNote] = useState<OpenNote | undefined>(() => keptNote(tab, state.marks));
   /** The answer that a question about a comment goes on from, once that has ended. */
@@ -1404,6 +1407,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
         if (id && !event.target.matches("textarea")) show(id);
       }}>
       <div className="world" ref={world} onScrollCapture={() => setScrolled((n) => n + 1)}>
+        <div ref={leaving} aria-hidden="true" />
         {frames.map((frame) => shownAreas.has(frame.id) && (
           <FrameArea key={frame.id} frame={frame} at={shownAreas.get(frame.id)!} naming={naming === frame.id && !viewing} name={() => !viewing && setNaming(frame.id)}
             done={(title) => { setNaming(undefined); if (title) act.setFrame({ ...frame, title }); }} />

@@ -242,7 +242,7 @@ export function PassageAsk({ conversations, current, conversationOf }: { convers
         if (done) setPick(undefined);
       }}>
       <input name="question" autoFocus={!TOUCH && !pick.writing} aria-label="Question about the passage, in a new conversation" placeholder={pick.item ? "Ask in a new conversation" : "Ask about this in a new branch"} autoComplete="off" />
-      <button disabled={busy}><Icon name={pick.item ? "chat" : "branch"} />{pick.item ? "Ask" : "Branch"}</button>
+      <button className="main" disabled={busy}><Icon name={pick.item ? "chat" : "branch"} />{pick.item ? "Ask" : "Branch"}</button>
       {pick.range && (
         <div className="hl" role="group" aria-label="Highlight">
           {HIGHLIGHTS.map(([colour, name]) => <button key={colour} type="button" onClick={() => mark(colour)} aria-label={`Highlight in ${name}`} title={`Highlight in ${name}`}><i style={{ background: colour }} /></button>)}
