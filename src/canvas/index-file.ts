@@ -9,13 +9,14 @@ export const MARK = "<!-- Made by Wanderful. Changes to this file are overwritte
 /** Markdown as plain words. */
 const plain = (text: string) => oneLine(text.replace(/```[^]*?(```|$)/g, " ").replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/^\s*([#>]+|[-*+]|\d+\.)\s+/gm, "").replace(/[*_`|]+/g, ""));
 
-/** What is on the canvas, for reading it in another program. `pathTo` gives where a box's file is from here. */
-export function indexOf(canvas: Canvas, pathTo: (item: Item) => string | undefined): string {
+/** What is on the canvas, for reading it in another program. `pathTo` gives where a box's file is from here, and `pictureOf` that of a picture of a tab. */
+export function indexOf(canvas: Canvas, pathTo: (item: Item) => string | undefined, pictureOf: (tab: string) => string | undefined = () => undefined): string {
   // With one canvas there is nothing to tell apart.
   const many = canvas.tabs.length > 1;
   const level = many ? "###" : "##";
   const lines = canvas.tabs.flatMap(({ id: tab, name }) => {
     const hidden = canvas.private.get(tab);
+    const picture = pictureOf(tab);
     const boxes = canvas.items.filter((item) => item.tab === tab).map((item) => {
       const path = item.kind === "link" ? item.text : pathTo(item);
       return `- ${path ? `[${safe(item.title)}](${target(path)})` : safe(item.title)}`;
@@ -27,6 +28,7 @@ export function indexOf(canvas: Canvas, pathTo: (item: Item) => string | undefin
     });
     return [
       ...(many ? ["", `## ${safe(name)}`] : []),
+      ...(picture ? ["", `![${safe(name)}](${target(picture)})`] : []),
       ...(boxes.length ? ["", `${level} Notes and files`, "", ...boxes] : []),
       ...(conversations.length ? ["", `${level} Conversations`, "", ...conversations] : []),
       ...(hidden ? ["", `${hidden} hidden`] : []),

@@ -66,8 +66,9 @@ export type Export = { to: "export"; run: string; formats: Format[] };
  * `name`: for the menu. `end`: how the names of its files end, such as ".svg". `root`: the name of a file or folder, such as ".git". The paths of
  * boxes then start from the nearest folder above the canvas that holds it, and otherwise from the folder of the canvas. `print`: the one
  * file is a page for the print window of the browser, where the user can save it as PDF. Its `end` is ".html".
+ * `updates`: the one file of each canvas can also stay in its folder, where Wanderful writes it again after changes. Give the same for the same board.
  */
-export type Format = { id: string; name: string; end: string; root?: string; print?: true };
+export type Format = { id: string; name: string; end: string; root?: string; print?: true; updates?: true };
 
 /** `why` and `learns` are shown to the user. */
 export type Want = WebWant | PageWant | SoundWant | ProgramWant;

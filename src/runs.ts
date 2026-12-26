@@ -37,7 +37,7 @@ import { sectionsOf } from "./sections.ts";
 import { plain, readApart } from "./parse.ts";
 import { isPlainPath } from "./names.ts";
 import { drawnFor, madeName } from "./drawn.ts";
-import { Plugins } from "./plugins.ts";
+import { type Keeping, Plugins } from "./plugins.ts";
 import { type LinkFound, readLink } from "./readable.ts";
 import { pinsFor, pinText } from "./pins.ts";
 import type { Source } from "./services/jobs.ts";
@@ -83,6 +83,12 @@ const MAX_QUOTE = 4000;
 const GIT = "git";
 /** Whether conversations are kept as files too, once the user chose. */
 const TALKS = "conversations";
+/** Whether what plugins export stays up to date, once the user chose. */
+const EXPORTS = "exports";
+/** Exports are written when nothing changed for so long, and at least so often while things change. In milliseconds. */
+const [QUIET, AT_LEAST] = [10_000, 60_000];
+/** A canvas that closes waits no longer for them. The next start goes on. */
+const LAST = 5000;
 const OUTSIDE = "outside";
 /** Whether there may be text to fetch for a box. */
 const canRead = (item: Item) => item.kind === "link" || isPdf(item);
@@ -261,6 +267,7 @@ export class Project {
     project.timer = setInterval(() => {
       project!.watchCommands();
       project!.checkSoon();
+      project!.exportSoon();
     }, 2000);
     return project;
   }
@@ -271,6 +278,8 @@ export class Project {
     else this.knowsGit = before === "yes";
     const keeps = await this.db.note(TALKS);
     this.keepsTalks = keeps === undefined ? undefined : keeps === "yes";
+    const exported = await this.db.note(EXPORTS);
+    this.keepsExported = exported === undefined ? undefined : exported === "yes";
     this.boxes = await Boxes.open(this.info.path, dir, this.info.place, this.db, this.files, {
       items: this.items,
       put: async (item, store) => {
@@ -319,6 +328,83 @@ export class Project {
       await this.writeConversations();
     });
   }
+  private keepsExported?: boolean;
+  /** Where the files are kept apart it is off at first: other programs seldom look there. */
+  private get keepsExports(): boolean {
+    return this.keepsExported ?? this.info.place === "expanded";
+  }
+  async keepExports(on: boolean): Promise<void> {
+    await this.inLine(async () => {
+      await this.db.setNote(EXPORTS, on ? "yes" : "no");
+      this.keepsExported = on;
+      this.tell({ type: "snapshot", ...this.snapshot() });
+    });
+    await this.writeExports();
+  }
+  /** What plugins that are on keep up to date. Tests put their own here. */
+  static keeping: () => Keeping[] = () => new Plugins().keeping();
+  /** Since when the exports may have to say something else, and when that was last so. After a start always. */
+  private behind?: { since: number; last: number } = { since: Date.now(), last: Date.now() };
+  private fallBehind(now = Date.now()): void {
+    this.behind = { since: this.behind?.since ?? now, last: now };
+  }
+  /** What each script was given last, so none runs twice for the same. */
+  private exported = new Map<string, string>();
+  private exporting?: Promise<void>;
+  private exportProblem?: string;
+  /** Once its files are done, nothing is written any more. */
+  private done = false;
+  private exportSoon(now = Date.now()): void {
+    if (!this.behind || this.exporting || this.closing || (now - this.behind.last < QUIET && now - this.behind.since < AT_LEAST)) return;
+    this.exporting = this.writeExports()
+      .catch((error) => void (this.closing || console.error("exports", error)))
+      .finally(() => (this.exporting = undefined));
+  }
+  /** Brings what plugins make of each canvas up to date, or takes it away where the user does not want it. The scripts run beside other work. */
+  async writeExports(): Promise<void> {
+    this.behind = undefined;
+    // A folder that is gone is not made again for this.
+    if (!existsSync(this.info.path)) return;
+    let problem: string | undefined;
+    const one = async (work: () => Promise<void>) => {
+      if (this.done) return;
+      try {
+        await work();
+      } catch (error) {
+        if (!(error instanceof UserError)) throw error;
+        problem ??= error.message;
+      }
+    };
+    if (!this.keepsExports) {
+      this.exported.clear();
+      for (const { id } of this.boxes.exports.all()) await one(() => this.inLine(async () => { if (!this.done && !this.keepsExports) await this.boxes.dropExport(id); }));
+    } else for (const format of Project.keeping()) for (const { id } of this.tabs.filter((tab) => !tab.removed)) await one(() => this.writeExport(format, id));
+    if (this.done || problem === this.exportProblem) return;
+    this.exportProblem = problem;
+    // Telling this is no change of the canvas.
+    const { behind } = this;
+    this.tell({ type: "snapshot", ...this.snapshot() });
+    this.behind = behind;
+  }
+  private async writeExport({ id: by, version, format, make }: Keeping, tab: string): Promise<void> {
+    const isThere = () => this.keepsExports && this.tabs.some((one) => one.id === tab && !one.removed);
+    if (!isThere()) return;
+    const id = `${tab} ${by}`;
+    const board = await this.describeTab(tab, { root: format.root });
+    const given = createHash("sha256").update(JSON.stringify([version, board])).digest("hex");
+    if (this.exported.get(id) === given) return;
+    // Nothing is left of a canvas where all is hidden or removed.
+    const file = board.boxes.length ? (await make(board))[0] : undefined;
+    await this.inLine(async () => {
+      if (this.done || !isThere()) return;
+      if (file) await this.boxes.writeExport(id, tab, file, format.end);
+      else await this.boxes.dropExport(id);
+      this.exported.set(id, given);
+      // The index shows pictures.
+      this.changed = true;
+    });
+  }
+
   /** Brings the files of conversations up to date, and takes those away that are hidden, removed or not wanted. */
   async writeConversations(): Promise<void> {
     if (!this.unwritten.size) return;
@@ -405,7 +491,7 @@ export class Project {
     if (!this.changed) return;
     this.changed = false;
     const canvas = this.canvas();
-    if (canvas.items.length || canvas.exchanges.length) await this.boxes.writeIndex(indexOf(canvas, (item) => this.boxes.linkTo(item.id)));
+    if (canvas.items.length || canvas.exchanges.length) await this.boxes.writeIndex(indexOf(canvas, (item) => this.boxes.linkTo(item.id), (tab) => this.boxes.pictureOf(tab)));
   }
 
   /** Looks at them now, for what is about to be sent. */
@@ -1302,7 +1388,12 @@ export class Project {
   }
 
   /** A canvas for an export. `ids`: only these boxes, and with `hidden` also those that are hidden. `root`: what the folder holds that paths start from. */
-  async board(tab: string, { ids, hidden, root }: { ids?: readonly string[]; hidden?: boolean; root?: string } = {}): Promise<Board> {
+  async board(tab: string, which: { ids?: readonly string[]; hidden?: boolean; root?: string } = {}): Promise<Board> {
+    const board = await this.describeTab(tab, which);
+    if (!board.boxes.length) throw new UserError("There is nothing here to export.");
+    return board;
+  }
+  private async describeTab(tab: string, { ids, hidden, root }: { ids?: readonly string[]; hidden?: boolean; root?: string }): Promise<Board> {
     const canvas = this.canvas();
     const on = canvas.tabs.find((one) => one.id === tab);
     if (!on) throw new UserError("This canvas is not there any more.");
@@ -1324,7 +1415,6 @@ export class Project {
       frames: [...this.frames.values()].filter((one) => one.tab === tab && !one.removed),
       layout: this.layout,
     });
-    if (!board.boxes.length) throw new UserError("There is nothing here to export.");
     if (JSON.stringify(board).length > MAX_BOARD) throw new UserError("This is too much to export at once. Choose fewer boxes.");
     return board;
   }
@@ -2183,6 +2273,7 @@ export class Project {
   skillsState = (): SkillsState => this.skills.state(this.where());
   /** Skills or plugins were switched on or off, so conversations may have started with others. */
   skillsChanged(): void {
+    this.fallBehind(); // a plugin can be a new one
     const { hash } = this.instructions();
     for (const row of this.conversations.values()) this.tellInfo(row, hash);
   }
@@ -2258,6 +2349,14 @@ export class Project {
   async close(): Promise<void> {
     this.leave();
     await this.checking;
+    if (this.exporting || this.behind) {
+      let timer: ReturnType<typeof setTimeout>;
+      const last = (this.exporting ?? Promise.resolve()).then(() => this.behind && this.writeExports()).catch((error) => console.error("exports", error));
+      await Promise.race([last, new Promise((done) => (timer = setTimeout(done, LAST)))]);
+      clearTimeout(timer!);
+    }
+    this.done = true;
+    await this.inLine(async () => {}); // what is being written right now
     await this.engine.close(); // also closes the database file they share
   }
 
@@ -2266,7 +2365,7 @@ export class Project {
     const git = inGit(this.info.path);
     return {
       project: this.info,
-      folder: { path: this.boxes.dir, problem: this.trouble, git, became: git && !this.knowsGit && this.info.place === "expanded", trash: Project.hasTrash, conversations: this.keeps },
+      folder: { path: this.boxes.dir, problem: this.trouble, git, became: git && !this.knowsGit && this.info.place === "expanded", trash: Project.hasTrash, conversations: this.keeps, exports: { on: this.keepsExports, problem: this.exportProblem } },
       tabs: this.tabs,
       conversations: [...this.conversations.values()].map((row) => this.describe(row, hash)),
       exchanges: [...this.exchanges.values()].flat().map(toExchange),
@@ -2313,6 +2412,7 @@ export class Project {
     if (event.type === "conversation") for (const id of [event.conversation.id, ...this.naming(event.conversation.id)]) this.unwritten.add(id);
     if (event.type === "snapshot" || event.type === "tabs") for (const id of this.conversations.keys()) this.unwritten.add(id);
     this.changed ||= event.type === "item" || event.type === "tabs" || event.type === "conversation" || event.type === "snapshot" || (event.type === "exchange" && event.exchange.closed);
+    if (event.type !== "ping" && event.type !== "commands" && event.type !== "marks" && (event.type !== "exchange" || event.exchange.closed)) this.fallBehind();
     for (const listener of this.listeners) listener.send(event);
   }
 

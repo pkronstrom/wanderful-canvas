@@ -110,8 +110,8 @@ test("a project from before there were tabs opens with all of it on Main", async
   await p.project.close();
   const db = new Database(join(base, "home/projects/p/project.db"));
   const { value } = db.query("SELECT value FROM meta WHERE key = 'schema'").get() as { value: string };
-  db.exec("DROP TABLE conversation_file; ALTER TABLE exchange DROP COLUMN model; ALTER TABLE map DROP COLUMN folder; ALTER TABLE map DROP COLUMN folder_ino; ALTER TABLE conversation DROP COLUMN trashed; ALTER TABLE item_version DROP COLUMN sound; ALTER TABLE item_version DROP COLUMN card; ALTER TABLE layout DROP COLUMN z; ALTER TABLE layout DROP COLUMN locked; ALTER TABLE exchange DROP COLUMN skill; DROP TABLE mark; DROP TABLE frame; ALTER TABLE used DROP COLUMN named; ALTER TABLE item DROP COLUMN trashed; ALTER TABLE conversation DROP COLUMN summary; ALTER TABLE map DROP COLUMN position; ALTER TABLE map DROP COLUMN removed_at; UPDATE map SET name = 'Map'");
-  db.query("UPDATE meta SET value = ? WHERE key = 'schema'").run(String(Number(value) - 13));
+  db.exec("DROP TABLE export_file; DROP TABLE conversation_file; ALTER TABLE exchange DROP COLUMN model; ALTER TABLE map DROP COLUMN folder; ALTER TABLE map DROP COLUMN folder_ino; ALTER TABLE conversation DROP COLUMN trashed; ALTER TABLE item_version DROP COLUMN sound; ALTER TABLE item_version DROP COLUMN card; ALTER TABLE layout DROP COLUMN z; ALTER TABLE layout DROP COLUMN locked; ALTER TABLE exchange DROP COLUMN skill; DROP TABLE mark; DROP TABLE frame; ALTER TABLE used DROP COLUMN named; ALTER TABLE item DROP COLUMN trashed; ALTER TABLE conversation DROP COLUMN summary; ALTER TABLE map DROP COLUMN position; ALTER TABLE map DROP COLUMN removed_at; UPDATE map SET name = 'Map'");
+  db.query("UPDATE meta SET value = ? WHERE key = 'schema'").run(String(Number(value) - 14));
   db.close();
   p = await openProject(base);
   expect(p.map().tabs.map((one) => one.name)).toEqual(["Main"]);

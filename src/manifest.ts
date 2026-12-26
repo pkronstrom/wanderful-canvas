@@ -104,7 +104,8 @@ function format(raw: unknown): Format {
   if (raw.root !== undefined && (typeof raw.root !== "string" || !ROOT.test(raw.root))) throw new UserError("This plugin's root is not the name of one file or folder.");
   if (raw.print !== undefined && raw.print !== true) throw new UserError("This plugin does not say properly what is printed.");
   if (raw.print && raw.end !== ".html") throw new UserError("Only a format that ends in .html can be printed.");
-  return { id: raw.id, name: words(raw.name, "name of a format", 40), end: raw.end, ...(raw.root !== undefined && { root: raw.root }), ...(raw.print && { print: true as const }) };
+  if (raw.updates !== undefined && (raw.updates !== true || raw.print)) throw new UserError("This plugin does not say properly what is kept up to date.");
+  return { id: raw.id, name: words(raw.name, "name of a format", 40), end: raw.end, ...(raw.root !== undefined && { root: raw.root }), ...(raw.print && { print: true as const }), ...(raw.updates && { updates: true as const }) };
 }
 function exports(raw: Raw): Export {
   if (!Array.isArray(raw.formats) || !raw.formats.length || raw.formats.length > 8) throw new UserError("This plugin does not say which formats it makes, or has too many.");
@@ -236,4 +237,4 @@ export const filesOf = ({ attaches }: Checked): string[] => [...new Set(attaches
 export const doesOf = ({ attaches }: Checked): string[] => attaches.flatMap((one) => (one.to === "file.view"
   ? [`Opens every box whose name ends in ${one.for.join(", ")}`, ...(one.readOnly ? [`Only reads ${one.readOnly.join(", ")}, and never changes these files. Gets them up to ${MAX_READ_ONLY / 1e6} MB`] : [])]
   : one.to === "link.read" ? [`Reads links to ${sitesOf(one.for)}`]
-  : one.to === "export" ? [`Exports canvases and boxes as ${one.formats.map(({ name, end }) => `${name} (${end})`).join(", ")}`] : [`Gives models: ${one.provider.servers.flatMap(({ models }) => models.map(({ name }) => name)).join(", ")}`]));
+  : one.to === "export" ? [`Exports canvases and boxes as ${one.formats.map(({ name, end }) => `${name} (${end})`).join(", ")}`, ...one.formats.filter(({ updates }) => updates).map(({ name }) => `Keeps ${name} of each canvas up to date in its folder, unless you switch that off for a project`)] : [`Gives models: ${one.provider.servers.flatMap(({ models }) => models.map(({ name }) => name)).join(", ")}`]));

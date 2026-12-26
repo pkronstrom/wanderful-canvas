@@ -298,6 +298,7 @@ export default list;
 | `id`, `name` | The script gets the `id`. The menu shows the `name` |
 | `end` | How the names of all its files end, such as `.svg`. A file with another end is refused |
 | `root` | Optional: the name of a file or folder, such as `.git`. Paths of boxes then start from the nearest folder above that holds it |
+| `updates` | Optional, `true`, not with `print`: the one file of each canvas can also stay in its folder, always up to date. See below |
 | `print` | Optional, `true`, only with `.html`: the one file goes to the print window of the browser, where the user can save it as PDF |
 
 **What it gets.** `board` has `boxes`, `frames` and `lines` (`Board` in `src/plugin-api.ts`). Each box has `id`, `kind`, `title` and its place and size,
@@ -310,6 +311,14 @@ and `path`, `address` or `text` where there is one.
 - `path` starts from the folder of the canvas, or from `root`. It can begin with `../`. Pictures and other files come as a path and not with their content.
 - Titles and texts can hold anything. Write them so that they cannot become tags or a script in what you make.
 - Drawings and comments on the canvas are not in it yet.
+
+**Kept up to date.** With `updates`, Wanderful also keeps the file of each canvas in the folder of that canvas while the plugin is on. That is on for
+projects with their files in the open, and off at first for those that keep them in `.wanderful`. The user can change it for each project, under Settings.
+
+- It is written 10 seconds after the last change, once a minute while things go on changing, and when the canvas closes. Your script is not asked again
+  for the same board, and the same file is not written again. So give the same for the same board: no dates and no random ids.
+- A file that somebody changed is kept beside it as "… (changed elsewhere)" before it is written again. Changes there do not come back to the canvas.
+- One file for each canvas, named after `board.name`. When it is an `.svg`, `Canvas.md` shows it.
 
 **What it gives.** Text files, each with a `name` without a folder. Wanderful makes the names safe.
 

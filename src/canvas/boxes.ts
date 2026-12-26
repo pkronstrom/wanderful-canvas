@@ -2,9 +2,9 @@ import { basename, dirname, join, relative } from "node:path";
 import { Changed, UserError } from "../errors.ts";
 import { type Files, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf, isPdf } from "../items.ts";
 import type { Item, Place } from "../shared.ts";
-import type { BoxFile, ProjectDb, TabFolder } from "../store/project-db.ts";
+import type { BoxFile, KeptFile, ProjectDb, TabFolder } from "../store/project-db.ts";
 import { sameFile as sameName } from "../tools/rules.ts";
-import { CONVERSATIONS, ConversationFiles, goesBy } from "./conversation-files.ts";
+import { CONVERSATIONS, KeptFiles, goesBy } from "./kept-files.ts";
 import { CanvasFolder, hashOf, type Stamp } from "./folder.ts";
 import { MARK } from "./index-file.ts";
 import { fileName, folderName, freeName, keptName } from "./names.ts";
@@ -64,11 +64,11 @@ export class Boxes {
   private index?: string;
   private indexed?: string;
 
-  private constructor(private root: string, private bin: string, private place: Place, private db: ProjectDb, private files: Files, private host: Host, private folder: CanvasFolder, private project: CanvasFolder, readonly talks: ConversationFiles) {}
+  private constructor(private root: string, private bin: string, private place: Place, private db: ProjectDb, private files: Files, private host: Host, private folder: CanvasFolder, private project: CanvasFolder, readonly talks: KeptFiles, readonly exports: KeptFiles) {}
 
   static async open(root: string, dir: string, place: Place, db: ProjectDb, files: Files, host: Host): Promise<Boxes> {
     const bin = join(dir, "bin");
-    const boxes = new Boxes(root, bin, place, db, files, host, CanvasFolder.open(root, place, bin), CanvasFolder.open(root, "expanded", bin), await ConversationFiles.open(db));
+    const boxes = new Boxes(root, bin, place, db, files, host, CanvasFolder.open(root, place, bin), CanvasFolder.open(root, "expanded", bin), await KeptFiles.open(db, "conversation_file"), await KeptFiles.open(db, "export_file"));
     boxes.index = await db.note(INDEX);
     for (const row of await db.boxFiles()) boxes.rows.set(row.itemId, row);
     for (const { path } of await db.tabFolders()) if (path) boxes.folder.clearParts(path);
@@ -87,7 +87,7 @@ export class Boxes {
     return folder.find(row.stamp!, this.known(folder), this.walked.get(folder));
   }
   private live = () => [...this.rows.values()].filter((row) => this.host.items.get(row.itemId)?.removed === false);
-  private known = (folder: CanvasFolder) => this.live().filter((row) => this.at(row).dir === folder.dir).map((row) => row.path).concat(folder.dir === this.folder.dir ? [...(this.index === undefined ? [] : [this.index]), ...this.talks.paths()] : []);
+  private known = (folder: CanvasFolder) => this.live().filter((row) => this.at(row).dir === folder.dir).map((row) => row.path).concat(folder.dir === this.folder.dir ? [...(this.index === undefined ? [] : [this.index]), ...this.talks.paths(), ...this.exports.paths()] : []);
   private item = (row: BoxFile) => this.host.items.get(row.itemId)!;
 
   /** The real path of a box's file. */
@@ -150,9 +150,10 @@ export class Boxes {
   private async follows({ tab, path: before }: TabFolder, path: string): Promise<void> {
     const moved = [...this.rows.values()].filter((row) => this.at(row).dir === this.folder.dir && row.path.startsWith(`${before}/`)).map((row) => ({ ...row, path: `${path}${row.path.slice(before!.length)}` }));
     const there = (one: string) => (one.startsWith(`${before}/`) ? `${path}${one.slice(before!.length)}` : one);
-    const talks = this.talks.all().map((one) => ({ ...one, path: there(one.path), aside: one.aside && there(one.aside) }));
-    await this.db.setTabFolder({ tab, path, ino: this.folder.folderIno(path) }, moved, talks);
+    const [talks, exports] = [this.talks, this.exports].map((files) => files.all().map((one) => ({ ...one, path: there(one.path), aside: one.aside && there(one.aside) }))) as [KeptFile[], KeptFile[]];
+    await this.db.setTabFolder({ tab, path, ino: this.folder.folderIno(path) }, moved, { conversation_file: talks, export_file: exports });
     this.talks.follow(talks);
+    this.exports.follow(exports);
     this.walked.clear();
     for (const row of moved) {
       this.rows.set(row.itemId, row);
@@ -183,6 +184,15 @@ export class Boxes {
     await this.talks.write(this.folder, id, dir, name, text(dirname(this.talks.pathOf(id) ?? `${dir}/x`)));
     if (home) await this.db.setTabFolder({ tab, path: home, ino: this.folder.folderIno(home) });
   }
+  /** Brings what a plugin makes of a tab up to date. */
+  async writeExport(id: string, tab: string, { name, text }: { name: string; text: string }, end: string): Promise<void> {
+    const home = await this.folderOf(tab);
+    await this.exports.write(this.folder, id, home, name.slice(0, -end.length), text, end);
+    if (home) await this.db.setTabFolder({ tab, path: home, ino: this.folder.folderIno(home) });
+  }
+  dropExport = (id: string) => this.exports.away(this.folder, id);
+  /** The picture of a tab that is kept up to date, if a plugin makes one. */
+  pictureOf = (tab: string) => this.exports.all().find(({ id, path }) => id.startsWith(`${tab} `) && /\.svg$/i.test(path) && this.folder.exists(path))?.path;
   dropTalk = (id: string) => this.talks.away(this.folder, id);
   /** The files in the canvas folder that boxes and conversations have. */
   shown = () => this.known(this.folder);
@@ -592,9 +602,9 @@ export class Boxes {
       }
       await this.show(this.item(row));
     }
-    for (const row of this.talks.all()) {
+    for (const files of [this.talks, this.exports]) for (const row of files.all()) {
       try {
-        await this.talks.take(this.folder, from, row);
+        await files.take(this.folder, from, row);
       } catch (error) {
         if (!(error instanceof UserError)) throw error;
         left.push(row.path);

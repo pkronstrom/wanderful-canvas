@@ -65,12 +65,16 @@ function readPackage(dir: string, installed = false): Package {
   const readme = readPart(dir, "README.md");
   return { manifest, files: readme === undefined ? files : { ...files, "README.md": readme } };
 }
+/** A format, and what makes its files. */
+export type Exporting = { format: Format; make(board: Board): Promise<{ name: string; text: string }[]> };
+/** `id`: of the plugin and the format. */
+export type Keeping = Exporting & { id: string; version: string };
 const MAX_MADE = 20;
 /** The files that an export gave, each with a name that is safe and ends as its format says. */
-function madeBy(raw: unknown, { end, print }: Format): { name: string; text: string }[] {
+function madeBy(raw: unknown, { end, print, updates }: Format): { name: string; text: string }[] {
   const files = (raw as { files?: unknown } | null | undefined)?.files;
   if (!Array.isArray(files) || !files.length) throw new UserError("It gave no files.");
-  if (files.length > (print ? 1 : MAX_MADE)) throw new UserError("It gave too many files.");
+  if (files.length > (print || updates ? 1 : MAX_MADE)) throw new UserError("It gave too many files.");
   const made = files.map((one: { name?: unknown; text?: unknown } | null) => {
     if (typeof one?.name !== "string" || typeof one.text !== "string" || !one.name.toLowerCase().endsWith(end)) throw new UserError(`It gave a file that is not ${end}.`);
     return { name: fileName(one.name.slice(0, -end.length), end), text: one.text };
@@ -150,7 +154,7 @@ export class Plugins {
       readme: readme.slice(0, 20_000),
       types: typesOf(manifest).map((one) => ({ ...one, on: isTypeOn(choice, one.id) })),
       wants: this.wants(manifest, choice),
-      exports: (seam(manifest, "export")?.formats ?? []).map(({ id, name, print }) => ({ id, name, ...(print && { print }) })),
+      exports: (seam(manifest, "export")?.formats ?? []).map(({ id, name, print, updates }) => ({ id, name, ...(print && { print }), ...(updates && { updates }) })),
     };
   }
   private wants(manifest: Checked, choice: Choice | undefined): PluginWant[] {
@@ -181,7 +185,7 @@ export class Plugins {
   }
 
   /** A format of a plugin that is on, and what makes its files. */
-  exporter(id: string, format: string): { format: Format; make(board: Board): Promise<{ name: string; text: string }[]> } {
+  exporter(id: string, format: string): Exporting {
     const manifest = this.manifest(id);
     const place = this.choices()[id]?.enabled === true ? seam(manifest, "export") : undefined;
     const wanted = place?.formats.find((one) => one.id === format);
@@ -195,6 +199,11 @@ export class Plugins {
         throw new UserError(`${manifest.name} could not export this. ${whyOf(error)}`);
       }
     } };
+  }
+
+  /** The formats that plugins which are on can keep up to date. */
+  keeping(): Keeping[] {
+    return this.list().flatMap(({ id, version, enabled, exports }) => (enabled ? exports.filter(({ updates }) => updates).map((one) => ({ id: `${id} ${one.id}`, version, ...this.exporter(id, one.id) })) : []));
   }
 
   /** What agents hear of: files that they can make, and that plugins which are on draw. */

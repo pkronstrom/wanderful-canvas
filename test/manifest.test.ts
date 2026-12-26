@@ -97,6 +97,8 @@ test("an export names its formats, and asks for nothing", () => {
   expect(filesOf(out())).toEqual(["dist/export.js"]);
   expect(out({ end: ".html", print: true }).attaches[0]).toMatchObject({ formats: [{ print: true }] });
   for (const more of [{ id: "" }, { id: "constructor" }, { name: "" }, { name: "a\nb" }, { end: "svg" }, { end: "" }, { end: ".a/b" }, { end: ".SVG" }, { root: ".." }, { root: "." }, { root: "a/b" }, { root: "" }, { root: 1 }, { print: true }, { end: ".html", print: "yes" }]) expect([more, tried(() => out(more))]).toEqual([more, "refused"]);
+  expect(doesOf(out({ updates: true }))[1]).toStartWith("Keeps Map of each canvas up to date");
+  for (const more of [{ updates: "yes" }, { updates: true, end: ".html", print: true }]) expect(tried(() => out(more))).toBe("refused");
   for (const formats of [undefined, [], {}, [null], [one, one], Array.from({ length: 9 }, (_, n) => ({ ...one, id: `map${n}` }))]) expect(tried(() => read({ attaches: [{ to: "export", run: "dist/export.js", formats }] }))).toBe("refused");
   expect(() => out({}, { wants: { it: { ...asks, web: true } } })).toThrow("asks for nothing");
 });

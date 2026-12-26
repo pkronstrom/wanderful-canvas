@@ -16,7 +16,7 @@ This is an early version that changes fast, made for one person on one computer.
   - *Auto*: fixed rules, and then a small model, decide which commands may run without asking.
 
   Commands that you allowed with "Always allow" run without asking in every mode, with the limits of *Auto*.
-- **Export** of a canvas, chosen boxes or one conversation, in the formats that plugins bring.
+- **Export** of a canvas, chosen boxes or one conversation, in the formats that plugins bring. Some can stay up to date in the folder by themselves.
 - **Plugins** for maps, diagrams, patches, GitHub, podcasts, link cards and video transcripts. They are in `plugins/`, and off until you switch them on.
 
 ## Start

@@ -9,7 +9,8 @@ import { privateDir } from "./paths.ts";
 import { schemaVersion, type Upgrade, upgrade } from "./upgrade.ts";
 
 /** The file that shows a conversation. Without a stamp it was not written yet. */
-export type ConversationFile = { id: string; path: string; stamp?: BoxFile["stamp"]; moved: boolean; aside?: string };
+/** A file that shows a conversation, or what a plugin made of a tab. */
+export type KeptFile = { id: string; path: string; stamp?: BoxFile["stamp"]; moved: boolean; aside?: string };
 /** `path`: not there until the tab has its first file, and never for the first tab. */
 export type TabFolder = { tab: string; name: string; first: boolean; path?: string; ino?: number };
 /** `mine`: Wanderful made the file. `ownName`: the user named it, so it is never renamed. */
@@ -236,7 +237,21 @@ const UPGRADES: Upgrade[] = [
         aside TEXT
       ) STRICT;
     `),
+  // What plugins make of each tab, kept up to date. The id says of which tab, by which plugin and in which format.
+  (tx) =>
+    tx.exec(`
+      CREATE TABLE export_file (
+        id TEXT PRIMARY KEY,
+        path TEXT NOT NULL,
+        hash TEXT, size INTEGER, mtime REAL, ino INTEGER,
+        moved INTEGER NOT NULL,
+        aside TEXT
+      ) STRICT;
+    `),
 ];
+/** Where kept files are remembered, and by what. */
+const KEPT = { conversation_file: "conversation_id", export_file: "id" } as const;
+export type KeptIn = keyof typeof KEPT;
 
 /** As stored in allow_changes, which began as a yes or no. */
 const MODES: readonly Mode[] = ["ask", "edits", "auto"];
@@ -329,9 +344,9 @@ export class ProjectDb {
     return rows.map((row, index) => ({ tab: row.id, name: row.name, first: index === 0, path: row.folder ?? undefined, ino: row.folder_ino ?? undefined }));
   }
   /** Keeps a tab's folder, and the new paths of the files that moved with it. Both or neither. */
-  setTabFolder({ tab, path, ino }: Pick<TabFolder, "tab" | "path" | "ino">, moved: readonly BoxFile[] = [], talks: readonly ConversationFile[] = []) {
+  setTabFolder({ tab, path, ino }: Pick<TabFolder, "tab" | "path" | "ino">, moved: readonly BoxFile[] = [], kept: Partial<Record<KeptIn, readonly KeptFile[]>> = {}) {
     return this.db.transaction(async (tx) => {
-      for (const one of talks) await tx.run("UPDATE conversation_file SET path = ?, aside = ? WHERE conversation_id = ?", one.path, one.aside ?? null, one.id);
+      for (const [table, files] of Object.entries(kept) as [KeptIn, readonly KeptFile[]][]) for (const one of files) await tx.run(`UPDATE ${table} SET path = ?, aside = ? WHERE ${KEPT[table]} = ?`, one.path, one.aside ?? null, one.id);
       await tx.run("UPDATE map SET folder = ?, folder_ino = ? WHERE id = ?", path ?? null, ino ?? null, tab);
       for (const row of moved) await tx.run("UPDATE box_file SET path = ? WHERE item_id = ?", row.path, row.itemId);
     });
@@ -346,15 +361,15 @@ export class ProjectDb {
   setBoxFile({ itemId, path, stamp, mine, ownName }: BoxFile) {
     return this.db.run("INSERT OR REPLACE INTO box_file (item_id, path, hash, size, mtime, mine, own_name, ino) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", itemId, path, stamp?.hash ?? null, stamp?.size ?? null, stamp?.mtime ?? null, mine ? 1 : 0, ownName ? 1 : 0, stamp?.ino ?? null);
   }
-  async conversationFiles(): Promise<ConversationFile[]> {
-    const rows = await this.db.all<{ conversation_id: string; path: string; hash: string | null; size: number; mtime: number; ino: number | null; moved: number; aside: string | null }>("SELECT * FROM conversation_file");
-    return rows.map((row) => ({ id: row.conversation_id, path: row.path, stamp: row.hash === null ? undefined : { hash: row.hash, size: row.size, mtime: row.mtime, ino: row.ino ?? undefined }, moved: row.moved === 1, aside: row.aside ?? undefined }));
+  async keptFiles(table: KeptIn): Promise<KeptFile[]> {
+    const rows = await this.db.all<{ id: string; path: string; hash: string | null; size: number; mtime: number; ino: number | null; moved: number; aside: string | null }>(`SELECT *, ${KEPT[table]} AS id FROM ${table}`);
+    return rows.map((row) => ({ id: row.id, path: row.path, stamp: row.hash === null ? undefined : { hash: row.hash, size: row.size, mtime: row.mtime, ino: row.ino ?? undefined }, moved: row.moved === 1, aside: row.aside ?? undefined }));
   }
-  setConversationFile({ id, path, stamp, moved, aside }: ConversationFile) {
-    return this.db.run("INSERT OR REPLACE INTO conversation_file (conversation_id, path, hash, size, mtime, ino, moved, aside) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", id, path, stamp?.hash ?? null, stamp?.size ?? null, stamp?.mtime ?? null, stamp?.ino ?? null, moved ? 1 : 0, aside ?? null);
+  setKeptFile(table: KeptIn, { id, path, stamp, moved, aside }: KeptFile) {
+    return this.db.run(`INSERT OR REPLACE INTO ${table} (${KEPT[table]}, path, hash, size, mtime, ino, moved, aside) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, id, path, stamp?.hash ?? null, stamp?.size ?? null, stamp?.mtime ?? null, stamp?.ino ?? null, moved ? 1 : 0, aside ?? null);
   }
-  dropConversationFile(id: string) {
-    return this.db.run("DELETE FROM conversation_file WHERE conversation_id = ?", id);
+  dropKeptFile(table: KeptIn, id: string) {
+    return this.db.run(`DELETE FROM ${table} WHERE ${KEPT[table]} = ?`, id);
   }
   /** Takes back a box that was just added and whose file could not be written. */
   dropItem(id: string) {

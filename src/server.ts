@@ -239,6 +239,7 @@ export function serve({ port, secret, page, projects, access, db, services, jobs
       if (what === "show-folder" && method === "POST") return showFolder(project.info.path);
       if (what === "git-known" && method === "POST") return project.gitKnown();
       if (what === "conversation-files" && method === "POST") return project.keepConversations(body.on === true);
+      if (what === "kept-exports" && method === "POST") return project.keepExports(body.on === true);
       if (what === "place" && method === "POST") return projects.setPlace(id, placeOf(text(body, "place")));
       if (what === "export" && method === "POST") {
         const { format, make } = plugins.exporter(text(body, "plugin"), text(body, "format"));
