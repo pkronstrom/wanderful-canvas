@@ -48,7 +48,7 @@ Only what the user asked for. Look at `tree` first, and say afterwards what you 
 
 | Command | Does |
 |---|---|
-| `wanderful add <canvas> <address>` | adds a link. Wanderful reads what is behind it |
+| `wanderful add <canvas> <address>` | adds a link. Wanderful reads what is behind it, and shows a card for sites that a plugin knows. A link inside a note gets no card, so add each by itself |
 | `wanderful add <canvas> --note <file or ->` | adds a note in Markdown. Its first `# Heading` is its name |
 | `wanderful add <canvas> --file <file>` | adds a picture or another file |
 | `wanderful update <canvas> <note> --note <file or -> --stamp <stamp>` | replaces all of a note |
