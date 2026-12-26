@@ -2,7 +2,7 @@
   "api": 2,
   "id": "podcast",
   "name": "Podcasts",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Reads links to podcast episodes in Pocket Casts and Apple Podcasts: the show, the date, the length, the cover and the show notes, as a card. What is said can be written down from the sound.",
   "attaches": [
     { "to": "link.read", "run": "dist/read.js", "for": ["pca.st", "pocketcasts.com", "podcasts.apple.com"] }

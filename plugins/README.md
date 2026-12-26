@@ -306,7 +306,7 @@ thinks  = true
 | `stop` | `"idle"`, or `"never"` for one that Wanderful starts and leaves running |
 | `key` | Only a name for the key. Wanderful asks for the key itself, and sends it to this server only |
 | `id`, `word` | What the server calls the model in `/v1/models`, and what `{model}` becomes when the program has another name for it |
-| `does` | `"chat"`, also for summaries and judging. `"summaries"`: the same server loads it beside each of the others, and no chat can pick it. `"sound"`: sound to text |
+| `does` | `"chat"`, also for summaries and judging. `"summaries"`: the same server loads it beside each of the others, and no chat can pick it. `"sound"`: speech to text |
 | `context`, `thinks` | For chats and summaries: how many tokens it reads, and whether `enable_thinking` in its chat template lets it think first. They need a server on this computer with `start` |
 | `format`, `price`, `most` | For sound: `"verbose_json"`, `"json"` or `"ndjson"`, dollars for an hour, and megabytes for a file |
 
@@ -315,7 +315,7 @@ thinks  = true
 - One model at a time for each address, whatever it is for. Another one waits until the first is done, and then takes its place.
 - The judge of Auto uses a model that is there, and never starts or swaps one. One for `"summaries"` starts the server when none is there, with the last model or the first of the list.
 - A server that somebody else started is used when it lists the model, and never stopped. When it does not, the user is told.
-- The same file without a folder, in `services` in Wanderful's own folder, is for sound only. Under Settings, Jobs, Sound to text, "My own…" writes it.
+- The same file without a folder, in `services` in Wanderful's own folder, is for sound only. Under Settings, Jobs, Speech to text, "My own…" writes it.
 
 ## Rules
 

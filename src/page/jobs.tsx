@@ -96,7 +96,7 @@ function Sound({ state, set, first }: { state?: ServicesState; set(state: Servic
   useEffect(() => { if (first && state) top.current?.scrollIntoView({ block: "start" }); }, [first, !state]);
   return (
     <div className="sounds" ref={top}>
-      <Row name="Sound to text" about="Only when you press Transcribe, or say yes to an agent" state={state && (heard ? `${heard.name}, ${heard.title}` : state.services.some((one) => one.chosen) || state.gone ? "Needs your choice" : "Nothing chosen")} first={first}>
+      <Row name="Speech to text" about="Transcribes podcasts, videos and other recorded speech. Only when you press Transcribe, or say yes to an agent" state={state && (heard ? `${heard.name}, ${heard.title}` : state.services.some((one) => one.chosen) || state.gone ? "Needs your choice" : "Nothing chosen")} first={first}>
         <SoundServices state={state} set={set} />
       </Row>
     </div>

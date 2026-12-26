@@ -12,7 +12,7 @@ It needs a program for each site, which you install and allow yourself:
   Vimeo with a second, secret part are left alone.
 
 When a video has no captions, its box offers “Transcribe”. It gets the sound with the same programs, each allowed by itself, and writes down what is
-said with the service that you chose under “Sound to text” in Settings, Providers. Nothing of the sound is fetched before you press
+said with the service that you chose under “Speech to text” in Settings, Jobs. Nothing of the sound is fetched before you press
 that, or say yes to an agent that asks for it. Programmes
 in Yle Areena offer it also beside subtitles, because those are often only for a part of what is said. The name of one without subtitles needs
 something of its own to be allowed.
