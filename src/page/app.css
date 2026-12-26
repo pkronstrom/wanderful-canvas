@@ -74,7 +74,6 @@
   --h1:#6ed4be;--h2:#ff9b98;--h3:#e8c06a;--h4:#9dbdf4;--h5:#dea1de;--h6:#b2cc88;
 }
 :root{--field:var(--paper);--out:var(--mut);--focus:var(--deep)}
-[data-theme=minimal]{--ui:"Helvetica Neue",Helvetica,Arial,sans-serif}
 
 
 html,body,#app{height:100%;margin:0;overscroll-behavior:none}#app{height:var(--page,100%)}
@@ -262,6 +261,10 @@ button,.stage{-webkit-tap-highlight-color:transparent}button{touch-action:manipu
 @media(max-width:560px){.wide,.tools .wide{display:none}.narrow{display:inline-flex}#bar{gap:2px;padding-left:8px;padding-right:4px}#bar b{flex:1 1 40px;min-width:0}#bar select{max-width:104px}#bar button{padding:0 6px}.reader .cp,.reader>.att,.reader>.note{padding-left:8px;padding-right:8px}.rh{padding:4px 8px}.toasts{bottom:72px}}
 /* Notes */
 .nv{flex:1 1 auto;min-height:36px;max-height:330px;overflow:auto;padding:8px 10px;cursor:text}.nv:focus-visible{outline:1px solid var(--lit);outline-offset:-2px}.nv .ans>:first-child{margin-top:0}.nv .ans>:last-child{margin-bottom:0}.node.item[style*="height"] .nv{max-height:none}
+/* Keep the agent mark with the title while actions stay at the far edge. */
+.stage:not(.calm) .item>.hd>.nt:has(~.outside){flex:0 1 auto}
+.stage:not(.calm) .item>.hd>.outside{margin-right:auto}
+.pv.outside .i{width:11px;height:11px}
 .pv{display:inline-flex;color:var(--mut);flex:none}.pv .i{width:12px;height:12px}
 .doc{display:flex;flex-direction:column;min-height:100%;box-sizing:border-box}.doc .nv{max-height:none;overflow:visible;padding:8px 0}.doc .nb{padding:8px 0;font-size:calc(16px*var(--text));line-height:1.6}
 /* Scroll bars: thin, without a track. */
