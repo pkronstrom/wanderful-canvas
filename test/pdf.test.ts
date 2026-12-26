@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { drawnAt, joined, nearest, type Piece, placeOf, rectsOf, wordsIn } from "../src/page/pdf.ts";
+import { drawnAt } from "../src/page/pdf.ts";
+import { joined, nearest, type Piece, placeOf, rectsOf, wordsIn } from "../src/pdf-words.ts";
 
 const piece = (str: string, transform: number[], hasEOL = false): Piece => ({ str, transform, width: 50, fontName: "f", hasEOL });
 /** A page of 600 by 800: PDFs count from the lower left corner. */

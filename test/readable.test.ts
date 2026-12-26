@@ -4,27 +4,13 @@ import { join } from "node:path";
 import { Project } from "../src/runs.ts";
 import { article, type Readable } from "../src/parse.ts";
 import { readLink } from "../src/readable.ts";
-import { folders, openProject } from "./helpers.ts";
+import { folders, openProject, pdf } from "./helpers.ts";
 
 const names = async () => ["93.184.216.34"];
 const answer = (body: string | Uint8Array, type = "text/html; charset=utf-8") => async () => new Response(body as never, { headers: { "content-type": type } });
 const LONG = "Ponds need sun for some hours each day, and shade in the afternoon keeps the water cool. ".repeat(6);
 const PAGE = `<html><head><title>Ponds | Site</title><meta property="og:title" content="Ponds"></head><body><nav><a href="/x">Menu</a></nav>
   <article><h1>Ponds</h1><p>${LONG}</p><h2>Plants</h2><p>${LONG} See <a href="/lilies(1)">lilies</a>, <a href="javascript:alert(1)">bad</a>.</p><img src="https://t.example/p.gif?x=1"><script>alert(1)</script></article></body></html>`;
-/** A small PDF with these words on its pages. */
-const pdf = (...pages: string[]) => {
-  const parts = ["<</Type/Catalog/Pages 2 0 R>>", `<</Type/Pages/Count ${pages.length}/Kids[${pages.map((_, at) => `${4 + at * 2} 0 R`).join(" ")}]>>`, "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>"];
-  pages.forEach((words, at) => {
-    const draw = `BT /F1 12 Tf 50 700 Td (${words}) Tj ET`;
-    parts.push(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 600 800]/Resources<</Font<</F1 3 0 R>>>>/Contents ${5 + at * 2} 0 R>>`, `<</Length ${draw.length}>>stream\n${draw}\nendstream`);
-  });
-  let text = "%PDF-1.4\n";
-  const at = parts.map((part, index) => { const start = text.length; text += `${index + 1} 0 obj${part}endobj\n`; return start; });
-  const xref = text.length;
-  text += `xref\n0 ${parts.length + 1}\n0000000000 65535 f \n${at.map((one) => `${String(one).padStart(10, "0")} 00000 n \n`).join("")}trailer<</Size ${parts.length + 1}/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF`;
-  return new TextEncoder().encode(text);
-};
-
 test("a page becomes its article, without menus, pictures and scripts", async () => {
   const { title, text } = await readLink("http://site.example/ponds", { get: answer(PAGE), names });
   expect(title).toBe("Ponds");

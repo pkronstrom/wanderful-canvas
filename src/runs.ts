@@ -22,9 +22,9 @@ import { summarise } from "./engine/summary.ts";
 import { searchesThrough, searchWeb } from "./engine/websearch.ts";
 import type { Models } from "./engine/models.ts";
 import { type Answers, isServed } from "./services/model-servers.ts";
-import { type BoxChange, type Passed, type Put, type PutDone, type Removal, type WebPicture, REFUSED, type Waiting } from "./engine/tools.ts";
+import { type BoxChange, type Marking, type Passed, type Put, type PutDone, type Removal, type WebPicture, REFUSED, type Waiting } from "./engine/tools.ts";
 import { markOf, MAX_GONE, MAX_MARKS } from "./marks.ts";
-import { BESIDE, type NotesChange, type PdfNotes, readNotes } from "./pdf-notes.ts";
+import { AGENTS, BESIDE, noteId, type NotesChange, type PdfNotes, readNotes, withNotes } from "./pdf-notes.ts";
 import { compose, Files, fit, formsOf, give, giveLines, giveName, type Given, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf, isHtml, pageWidth } from "./items.ts";
 import { lockedSays, withLock } from "./lock.ts";
 import { type UserAnswer, isPdf, isTextFile, MAX_DATA, wordsRef, type ConversationInfo, type Exchange, type FileRef, type Frame, type Item, type LiveEvent, type MapState, type Mark, type Mode, type ModelRef, type NewItem, type NodeLayout, type Place, type ProjectInfo, type RunningCommand, type SeenItem, type Helpers, type Tab, type SkillsState, type Hearing, isSound } from "./shared.ts";
@@ -216,6 +216,7 @@ export class Project {
           boxChange: (id, wanted) => project!.boxChange(byEngine(id)!.id, wanted),
           toRemove: (id, wanted) => project!.toRemove(byEngine(id)!.id, wanted),
           remove: (id, boxes, asked) => project!.removeFor(byEngine(id)!.id, boxes, asked),
+          mark: (id, call, wanted) => project!.mark(byEngine(id)!.id, call, wanted),
           put: (id, call, wanted, passed) => project!.put(byEngine(id)!.id, call, wanted, passed),
           mode: (id) => byEngine(id)?.mode ?? "ask",
           check: async (id, command, signal) => {
@@ -1185,6 +1186,17 @@ export class Project {
   }
 
   /** The text of a file or of what a link leads to, when there is any. */
+  /** Its text as agents get it: that of a PDF with the notes on it. */
+  private async givenOf(item: Item): Promise<string | undefined> {
+    const text = await this.wordsOf(item);
+    if (!item.layer) return text;
+    try {
+      return withNotes(text, readNotes(this.boxes.notesOf(item.id)?.text ?? '{"notes":[]}').notes);
+    } catch (error) {
+      if (error instanceof UserError) return text;
+      throw error;
+    }
+  }
   private async wordsOf(item: Item): Promise<string | undefined> {
     const from = wordsRef(item);
     const bytes = from && (await this.files.read(from.hash));
@@ -1720,7 +1732,7 @@ export class Project {
       private: hidden,
       textOf: async (item) => {
         if (item.kind === "note") return item.text;
-        return this.wordsOf(item);
+        return this.givenOf(item);
       },
       pathOf: (item) => this.pathFor(item),
       asks: true,
@@ -1821,6 +1833,31 @@ export class Project {
     if (!boxes.length) return { refuse: "Give the ids of the boxes." };
     return { boxes: boxes.map(({ id, title }) => ({ id, title })), ask: !boxes.every((item) => this.mayChange(me, item)) };
   }
+  /** Marks passages in a PDF for an agent, or takes marks of agents away. */
+  private async mark(me: string, call: string, { id, marks = [], remove = [] }: Marking) {
+    const canvas = this.canvas(me);
+    const wanted = followed(canvas, id).trim().toLowerCase();
+    const found = canvas.items.filter((one) => wanted.length >= 4 && one.id.toLowerCase().startsWith(wanted));
+    const item = found[0];
+    if (found.length !== 1 || !item) throw new UserError(`There is no ${id} on the canvas. Look at the canvas for the ids.`);
+    if (!isPdf(item) || item.problem) throw new UserError(item.problem ? "The file of this PDF is not there, so nothing was marked." : "Only PDFs can be marked.");
+    if (marks.length > 50) throw new UserError("That is too much for one time. Mark the 50 that matter most.");
+    // Text of a PDF is given with a \\ before what Markdown would take for its own.
+    const sought = marks.map(({ quote, page }) => ({ quote: quote.replace(/\\([\\`*_[\]<>#|~])/g, "$1"), page }));
+    const bytes = sought.length ? await this.files.read(item.file!.hash) : undefined;
+    if (sought.length && !bytes) throw new UserError("The file is not there any more.");
+    const { places } = bytes ? await readApart({ kind: "places", sought }, bytes) : { places: [] };
+    return this.inLine(async () => {
+      const before = readNotes(this.boxes.notesOf(item.id)?.text ?? '{"notes":[]}');
+      const drop = before.notes.filter((one) => one.by && remove.includes(noteId(one.id))).map((one) => one.id);
+      const by = this.get(me).model?.modelId ?? "agent";
+      const put = places.flatMap((place, at) => (place ? [{ ...place, id: `a${call}-${at}`, kind: "highlight" as const, colour: AGENTS, by, at: new Date().toISOString(), text: marks[at]!.comment }] : []));
+      // The places of notes that are for an earlier version are looked up when the user opens it.
+      if (put.length || drop.length) await this.boxes.setNotes(item.id, { put, drop, pdf: before.notes.length ? undefined : item.file!.hash });
+      return { box: { id: item.id, title: item.title }, made: put.length, removed: drop.length, missing: places.flatMap((place, at) => (place ? [] : [marks[at]!.quote.slice(0, 80)])) };
+    });
+  }
+
   private async removeFor(me: string, boxes: readonly { id: string }[], asked: boolean): Promise<void> {
     if (!asked && boxes.some(({ id }) => !this.items.get(id)!.removed && !this.mayChange(me, this.items.get(id)!))) throw new UserError("The user pinned one of these just now, so nothing was done. Try again, and the user is asked.");
     for (const { id } of boxes) await this.removeItem(id, true);
@@ -1980,7 +2017,7 @@ export class Project {
           plans.push({ item, forms: whole(id) ? [all] : forms, free: whole(id), talk: { doc, range } });
         } else {
           const { item: there } = original;
-          const text = there.kind === "note" ? there.text : await this.wordsOf(there);
+          const text = there.kind === "note" ? there.text : await this.givenOf(there);
           const about = { changed, path: this.pathFor(there) };
           const forms = text === undefined ? [give(there)] : whole(id) ? [{ ...give(there, text, about), whole: true }] : formsOf(there, text, about);
           plans.push({ item: there, text, forms: forms.map((one): Given => ({ ...one, id, kind: "ref", title, version, sent: fromPlace(canvas, there) + one.sent })), free: text === undefined || whole(id) });
@@ -1991,7 +2028,7 @@ export class Project {
         plans.push({ item, forms: [giveName(item, changed)], free: true });
         continue;
       }
-      const text = item.kind === "note" ? item.text : await this.wordsOf(item);
+      const text = item.kind === "note" ? item.text : await this.givenOf(item);
       if (text === undefined) {
         plans.push({ item, forms: [give(item)], free: true });
         continue;

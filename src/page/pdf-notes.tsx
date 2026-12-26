@@ -1,5 +1,5 @@
 import { type PointerEvent as ReactPointer, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { both, changed, type Comment, type Drawing, type NotesChange, type PdfNote } from "../pdf-notes.ts";
+import { both, changed, type Drawing, type NotesChange, type PdfNote } from "../pdf-notes.ts";
 import type { Item } from "../shared.ts";
 import { messageOf, pdfNotes, savePdfNotes } from "./api.ts";
 import { useCommands } from "./commands.ts";
@@ -22,8 +22,8 @@ type How = { swipe?: string; silent?: boolean };
 type Change = (change: NotesChange, how?: How) => void;
 /** What a page needs to show its notes and to take new ones. `paint`: what is drawn with, if anything. */
 export type Layer = { paint?: Paint; change: Change; open: (note: PdfNote, x: number, y: number, fresh?: boolean) => void };
-/** `fresh`: it is not in the file before something is written. */
-export type Writing = { note: PdfNote; x: number; y: number; fresh?: boolean };
+/** A new comment is not in the file before something is written. */
+export type Writing = { note: PdfNote; x: number; y: number };
 export const topOf = (note: PdfNote) => (note.kind === "highlight" ? note.rects[0]![1] : note.kind === "comment" ? note.y : Math.min(...note.points.map(([, y]) => y)));
 
 const keptAt = (id: string) => `pdf-notes:${id}`;
@@ -232,8 +232,8 @@ export function Over({ page, notes = [], size, scale, layer: { paint, change, op
 }
 
 /** The words on a highlight or a comment. They are saved while they are written. */
-export function NoteWords({ writing, notes, item, change, viewing, near, close }: {
-  writing: Writing; notes: PdfNote[]; item: Item; change: Change; viewing: boolean; /** The words beside a comment. */ near: (note: Comment) => Promise<string | undefined>; close: () => void;
+export function NoteWords({ writing, notes, item, change, viewing, close }: {
+  writing: Writing; notes: PdfNote[]; item: Item; change: Change; viewing: boolean; close: () => void;
 }) {
   const act = useCommands();
   const pop = useRef<HTMLFormElement>(null);
@@ -264,7 +264,7 @@ export function NoteWords({ writing, notes, item, change, viewing, near, close }
     const question = text.trim();
     if (!question || busy) return;
     setBusy(true);
-    const words = note.kind === "highlight" ? note.quote : note.kind === "comment" ? await near(note).catch(() => undefined) : undefined;
+    const words = note.kind === "highlight" ? note.quote : note.kind === "comment" ? note.near : undefined;
     const id = crypto.randomUUID();
     const done = await act.branch({ id, questionId: `${id}-1`, question: `${words ? `${quoted(words)}\n` : ""}${sourced(`${item.title}, page ${note.page}`)}\n\n${question}`, items: [item.id] }, besideBox(item.id), true);
     setBusy(false);
@@ -297,12 +297,13 @@ export function NoteWords({ writing, notes, item, change, viewing, near, close }
 
 const KIND = { highlight: "Highlight", comment: "Comment", drawing: "Drawing" };
 /** All notes, page by page. First those whose place is not in the PDF any more. */
-export function NoteList({ notes, pages, show, open, close }: { notes: PdfNote[]; pages: number; show: (note: PdfNote) => void; open: Layer["open"]; close: () => void }) {
+export function NoteList({ notes, pages, show, open, change, close }: { notes: PdfNote[]; pages: number; show: (note: PdfNote) => void; open: Layer["open"]; change?: Change; close: () => void }) {
+  const byAgents = notes.filter((one) => one.by).map((one) => one.id);
   const isLost = (note: PdfNote) => note.page > pages || (note.kind === "highlight" && !!note.lost);
   const groups = Map.groupBy(notes.toSorted((a, b) => Number(isLost(b)) - Number(isLost(a)) || a.page - b.page || topOf(a) - topOf(b)), (one) => (isLost(one) ? "Not found in this version of the PDF" : `Page ${one.page}`));
   return (
     <aside className="pdn" aria-label="Notes">
-      <header><button className="ib" onClick={close} aria-label="Close the notes" title="Close the notes"><Icon name="close" /></button></header>
+      <header>{change && byAgents.length > 0 && <button className="lk" onClick={() => change({ drop: byAgents })} title="Takes away all that agents marked here. Can be undone">Remove {byAgents.length} by agents</button>}<button className="ib" onClick={close} aria-label="Close the notes" title="Close the notes"><Icon name="close" /></button></header>
       {[...groups].map(([name, all]) => (
         <section key={name}>
           <h3>{name}</h3>
@@ -314,7 +315,7 @@ export function NoteList({ notes, pages, show, open, close }: { notes: PdfNote[]
               open(one, box.left - 292, box.top);
             }}>
               <i style={{ background: one.kind === "comment" ? "#1f6fd6" : one.colour }} />
-              <span>{one.text && <b>{one.text}</b>}<em>{one.kind === "highlight" ? one.quote : one.text ? "" : KIND[one.kind]}</em></span>
+              <span>{one.text && <b>{one.text}</b>}<em>{one.kind === "highlight" ? one.quote : one.text ? "" : KIND[one.kind]}{one.by && ` (${one.by})`}</em></span>
             </button>
           ))}
         </section>

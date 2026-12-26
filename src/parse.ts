@@ -3,6 +3,8 @@ import { parseHTML } from "linkedom";
 import TurndownService from "turndown";
 import { UserError } from "./errors.ts";
 import { dataOf } from "./page-data.ts";
+import type { Rect } from "./pdf-notes.ts";
+import { joined, nearest, type PageText, type Piece, rectsOf, wordsIn } from "./pdf-words.ts";
 import type { PageData } from "./plugin-api.ts";
 
 /** What a link or a file says, as Markdown. */
@@ -69,6 +71,40 @@ export async function readPdf(bytes: Uint8Array, name: string): Promise<Readable
   }
 }
 
+/** Words to find in a PDF. `page`: where to look first. */
+export type Sought = { quote: string; page?: number };
+export type Place = { page: number; quote: string; from: number; rects: Rect[] };
+export type Places = { places: (Place | null)[] };
+async function placesIn(bytes: Uint8Array, sought: Sought[]): Promise<Places> {
+  const { getDocumentProxy } = await import("unpdf");
+  const file = await getDocumentProxy(bytes);
+  if (file.numPages > MAX_PAGES) throw new UserError(`This PDF has more than ${MAX_PAGES} pages.`);
+  const known = new Map<number, Promise<PageText & { lies: number[] }>>();
+  const read = (at: number) => {
+    if (!known.has(at)) known.set(at, (async () => {
+      const page = await file.getPage(at);
+      const { items, styles } = await page.getTextContent();
+      const pieces = items.filter((one) => "str" in one) as Piece[];
+      return { pieces, styles, ...joined(pieces), lies: page.getViewport({ scale: 1 }).transform as number[] };
+    })());
+    return known.get(at)!;
+  };
+  const places: (Place | null)[] = [];
+  for (const { quote, page: first = 1 } of sought) {
+    let place: Place | null = null;
+    const pages = Array.from({ length: file.numPages }, (_, i) => i + 1).sort((a, b) => Math.abs(a - first) - Math.abs(b - first));
+    for (const at of pages) {
+      const page = await read(at);
+      const found = nearest(wordsIn(page.text, quote), 0);
+      if (!found) continue;
+      place = { page: at, quote: page.text.slice(found.from, found.to), from: found.from, rects: rectsOf(page, page.lies, found.from, found.to) };
+      break;
+    }
+    places.push(place);
+  }
+  return { places };
+}
+
 /** A page: its article, or why there is none, and what it says about itself. */
 export type Page = { data: PageData } & ({ found: Readable } | { problem: string });
 /** Both from one reading, because the page was visited once. */
@@ -82,7 +118,7 @@ function readPage(html: string, url: URL): Page {
   }
 }
 
-type What = { kind: "page"; address: string } | { kind: "pdf"; name: string };
+type What = { kind: "page"; address: string } | { kind: "pdf"; name: string } | { kind: "places"; sought: Sought[] };
 const PROBLEM = "This could not be read. It may be too large or broken.";
 /** What the other process is allowed. */
 export const LIMITS = { seconds: 20, memory: 1_200_000_000 };
@@ -97,7 +133,8 @@ const waiting: (() => void)[] = [];
  */
 export async function readApart(what: Extract<What, { kind: "page" }>, bytes: Uint8Array): Promise<Page>;
 export async function readApart(what: Extract<What, { kind: "pdf" }>, bytes: Uint8Array): Promise<Readable>;
-export async function readApart(what: What, bytes: Uint8Array): Promise<Readable | Page> {
+export async function readApart(what: Extract<What, { kind: "places" }>, bytes: Uint8Array): Promise<Places>;
+export async function readApart(what: What, bytes: Uint8Array): Promise<Readable | Page | Places> {
   if (running >= 2) await new Promise<void>((go) => waiting.push(go));
   else running++;
   try {
@@ -109,7 +146,7 @@ export async function readApart(what: What, bytes: Uint8Array): Promise<Readable
     }, 200);
     const said = await new Response(run.stdout).text().finally(() => clearInterval(watch));
     if ((await run.exited) !== 0) throw new UserError(PROBLEM);
-    const found = JSON.parse(said) as Readable | Page | { problem: string };
+    const found = JSON.parse(said) as Readable | Page | Places | { problem: string };
     if ("problem" in found && !("data" in found)) throw new UserError(found.problem);
     return found;
   } finally {
@@ -123,7 +160,7 @@ export async function readApart(what: What, bytes: Uint8Array): Promise<Readable
 export async function readOne(): Promise<void> {
   const what = JSON.parse(process.argv.at(-1)!) as What;
   const bytes = await Bun.stdin.bytes();
-  const found = await (async () => (what.kind === "pdf" ? readPdf(bytes, what.name) : readPage(new TextDecoder().decode(bytes), new URL(what.address))))().catch((error) => ({ problem: error instanceof UserError ? error.message : PROBLEM }));
+  const found = await (async () => (what.kind === "pdf" ? readPdf(bytes, what.name) : what.kind === "places" ? placesIn(bytes, what.sought) : readPage(new TextDecoder().decode(bytes), new URL(what.address))))().catch((error) => ({ problem: error instanceof UserError ? error.message : PROBLEM }));
   await Bun.write(Bun.stdout, JSON.stringify(found));
   process.exit(0);
 }

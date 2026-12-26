@@ -77,3 +77,17 @@ export async function openProject(base: string, speed?: number, onFailed?: () =>
     answer: () => last().parts.filter((part) => part.type === "text").at(-1)?.text,
   };
 }
+
+/** A small PDF with these words on its pages. */
+export const pdf = (...pages: string[]) => {
+  const parts = ["<</Type/Catalog/Pages 2 0 R>>", `<</Type/Pages/Count ${pages.length}/Kids[${pages.map((_, at) => `${4 + at * 2} 0 R`).join(" ")}]>>`, "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>"];
+  pages.forEach((words, at) => {
+    const draw = `BT /F1 12 Tf 50 700 Td (${words}) Tj ET`;
+    parts.push(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 600 800]/Resources<</Font<</F1 3 0 R>>>>/Contents ${5 + at * 2} 0 R>>`, `<</Length ${draw.length}>>stream\n${draw}\nendstream`);
+  });
+  let text = "%PDF-1.4\n";
+  const at = parts.map((part, index) => { const start = text.length; text += `${index + 1} 0 obj${part}endobj\n`; return start; });
+  const xref = text.length;
+  text += `xref\n0 ${parts.length + 1}\n0000000000 65535 f \n${at.map((one) => `${String(one).padStart(10, "0")} 00000 n \n`).join("")}trailer<</Size ${parts.length + 1}/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF`;
+  return new TextEncoder().encode(text);
+};

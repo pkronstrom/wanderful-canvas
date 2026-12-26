@@ -96,6 +96,7 @@ export type Waiting = { /** Which signal makes it look at the permissions again.
 export type WebPicture = { address: string; name: string; from?: string };
 /** What an agent wants on the canvas: words, a web address or a file of the project. With `id` the words of a box that is there. */
 export type Put = { id?: string; text?: string; pictures?: WebPicture[]; page?: { name: string; html: string }; file?: { name: string; text: string }; replace?: { old: string; new: string }[]; link?: string; path?: string; pin?: boolean };
+export type Marking = { id: string; marks?: { quote: string; page?: number; comment?: string }[]; remove?: string[] };
 /** What the gate let an agent change. `whole`: it knew all of the text before. */
 export type Passed = { before: string; after: string; asked: boolean; whole: boolean };
 /** `merged`: somebody else changed other lines meanwhile. `unread`: the agent has not read all of the note. `there`: where the box was already, so none was made. `missing`: pictures that could not be loaded, with the reason. */
@@ -137,6 +138,8 @@ export type ToolHost = {
   toRemove(conversationId: number, ids: readonly string[]): Promise<Removal>;
   /** Puts these boxes in the bin. `asked`: the user said yes. */
   remove(conversationId: number, boxes: readonly { id: string }[], asked: boolean): Promise<void>;
+  /** Marks passages in a PDF, or takes marks of agents away. `call` is the same when a call is run again. */
+  mark(conversationId: number, call: string, wanted: Marking): Promise<{ box: { id: string; title: string }; made: number; removed: number; missing: string[] }>;
   /** Commands that Auto mode let through and that run now, with the reason. */
   autos: Map<number, string>;
   mode(conversationId: number): Mode;
@@ -313,7 +316,7 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
     }),
     defineTool({
       name: "canvas_open",
-      description: "Read one conversation, note, link or file from the canvas, or a web address: all of it in parts, one section, or with find only the places with some words.",
+      description: "Read one conversation, note, link or file from the canvas, or a web address: all of it in parts, one section, or with find only the places with some words. A PDF is given page by page, with what the user highlighted, wrote and drew on each.",
       parameters: obj({
         id: str({ description: "Its id, as canvas gives it; that of a reference opens what it points to, and that of a canvas gives what is on it. Or a whole web address that you were given: the user is asked first, and it gets a box" }),
         fetch: opt(bool({ description: "Get its text first: of a link that was not read, or what is said in an episode, video or recording. The user is asked, and sound takes minutes. Only when the question needs it" })),
@@ -372,6 +375,21 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
         return { output: [{ type: "text", text: `Now in the bin: ${boxes.map(({ id, title }) => `${shortId(id)} "${nameFor(title)}"`).join(", ")}.` }] };
       },
     }),
+    defineTool({
+      name: "canvas_mark",
+      description: "Mark passages in a PDF on the canvas, for the user to see on its pages: a highlight on exact words, with a comment if it helps. Use it when the user wants something found, checked or explained in the PDF itself. Mark few places, those that matter. The user sees whose they are and can remove them all at once, and the PDF is not changed. canvas_open shows what the user and agents marked on each page, with ids.",
+      parameters: obj({
+        id: str({ description: "The PDF, as canvas gives it" }),
+        marks: opt(arr(obj({ quote: str({ description: "Words exactly as they are in the PDF, from one page, long enough to be there once" }), page: opt(num({ description: "The page they are on" })), comment: opt(str({ description: "What to say about them, in a sentence or two" })) }), { description: "At most 50" })),
+        remove: opt(arr(str(), { description: "Ids of marks that agents made. Those of the user stay" })),
+      }),
+      replay: "safe",
+      execute: async (args, api) => {
+        const { box, made, missing, removed } = await host.mark(api.conversationId, String(api.taskId), args);
+        const text = [made && `Marked ${made} in ${shortId(box.id)} "${nameFor(box.title)}".`, removed && `Removed ${removed}.`, missing.length && `Not found, so not marked: ${missing.map((one) => `“${one}”`).join(", ")}. Give words exactly as canvas_open shows them.`].filter(Boolean).join(" ");
+        return { output: [{ type: "text", text: text || "Nothing was changed." }], details: { [BOX]: { id: box.id, title: box.title } } };
+      },
+    }),
     // One of these makes its whole round run in order, so two changes from one answer never overlap.
     { ...inGuard(createWriteTool()), executionMode: "sequential" as const },
     { ...inGuard(createEditTool()), executionMode: "sequential" as const },
@@ -418,7 +436,7 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
     }
     if (["find", "grep", "canvas", "canvas_open", "skill"].includes(name)) return { kind: "allow" as const };
     if (name === "bash") return { kind: "ask" as const, reason: "Run a command", canAllowAll: false };
-    if ((name === "canvas_put" && path === undefined) || name === "canvas_remove") return { kind: "allow" as const };
+    if ((name === "canvas_put" && path === undefined) || name === "canvas_remove" || name === "canvas_mark") return { kind: "allow" as const };
     if (path === undefined) return { kind: "refuse" as const, why: "This tool needs a path." };
     if (host.hidden(conversationId).has(path)) return { kind: "refuse" as const, why: "The user hid this from agents." };
     const verdict = reading(root, path);

@@ -1,6 +1,9 @@
 import { UserError } from "./errors.ts";
 import type { Drawn, Shape } from "./shared.ts";
 
+/** What agents mark is in this colour, which the user does not have. */
+export const AGENTS = "#ff9d3b";
+
 /** The file with the notes on a PDF has the name of the PDF and this. It stands beside it, and the PDF is never changed. */
 export const BESIDE = ".notes.json";
 export const isBeside = (path: string) => path.toLowerCase().endsWith(`.pdf${BESIDE}`);
@@ -11,7 +14,8 @@ export type Rect = [number, number, number, number];
 type Any = { id: string; page: number; text?: string; asked?: string; by?: string; at?: string };
 /** `from`: where its words start in the text of the page. `lost`: they are not in the PDF any more. */
 export type Highlight = Any & { kind: "highlight"; colour: string; quote: string; from: number; rects: Rect[]; lost?: true };
-export type Comment = Any & { kind: "comment"; x: number; y: number };
+/** `near`: the words beside it. */
+export type Comment = Any & { kind: "comment"; x: number; y: number; near?: string };
 export type Drawing = Any & { kind: "drawing" } & Pick<Drawn, "colour" | "size" | "points" | "shape" | "even">;
 export type PdfNote = Highlight | Comment | Drawing;
 /** `pdf`: the content of the PDF that the places are for. */
@@ -21,7 +25,7 @@ export type NotesChange = { put?: PdfNote[]; drop?: string[]; pdf?: string };
 const SHAPES: Shape[] = ["line", "arrow", "rect", "ellipse"];
 const MOST = 20_000;
 const MAX_BYTES = 20_000_000;
-const KEYS = new Set(["id", "page", "text", "asked", "by", "at", "kind", "colour", "quote", "from", "rects", "lost", "x", "y", "size", "points", "shape", "even"]);
+const KEYS = new Set(["id", "page", "text", "asked", "by", "at", "kind", "colour", "quote", "from", "rects", "lost", "x", "y", "near", "size", "points", "shape", "even"]);
 
 const number = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && Math.abs(value) < 1e6;
 const words = (value: unknown, most: number) => (typeof value === "string" && value ? value.slice(0, most) : undefined);
@@ -36,7 +40,10 @@ export function noteOf(value: unknown): PdfNote | undefined {
   if (typeof one.id !== "string" || !/^[\w-]{1,64}$/.test(one.id) || !Number.isInteger(one.page) || (one.page as number) < 1) return undefined;
   const [text, asked, by, at] = [words(one.text, 20_000), words(one.asked, 64), words(one.by, 100), words(one.at, 40)];
   const any = { id: one.id, page: one.page as number, ...(text && { text }), ...(asked && { asked }), ...(by && { by }), ...(at && { at }) };
-  if (one.kind === "comment" && number(one.x) && number(one.y)) return { ...any, kind: "comment", x: tidy(one.x), y: tidy(one.y) };
+  if (one.kind === "comment" && number(one.x) && number(one.y)) {
+    const near = words(one.near, 300);
+    return { ...any, kind: "comment", x: tidy(one.x), y: tidy(one.y), ...(near && { near }) };
+  }
   if (one.kind === "highlight") {
     const [quote, rects] = [words(one.quote, 20_000), rows(one.rects, 4, 2000) as Rect[] | undefined];
     if (!quote || !rects || !colour || !number(one.from)) return undefined;
@@ -99,4 +106,27 @@ export function writeNotes(before: string | undefined, name: string, { put = [],
   const text = `{\n${lines.join("\n")}\n}\n`;
   if (text.length > MAX_BYTES) throw new UserError("There is no more room for notes on this PDF.");
   return text;
+}
+
+/** How agents name a note. */
+export const noteId = (id: string) => (id.length > 20 ? id.slice(0, 8) : id);
+const flat = (text: string) => text.replace(/\s+/g, " ").trim();
+function told(note: PdfNote): string {
+  const said = note.text ? `: ${flat(note.text)}` : "";
+  if (note.kind === "highlight") return `highlighted “${flat(note.quote)}”${said}`;
+  if (note.kind === "comment") return `commented${note.near ? ` beside “${flat(note.near)}”` : ""}${said}`;
+  return `drew ${note.shape ? { line: "a line", arrow: "an arrow", rect: "a rectangle", ellipse: "an ellipse" }[note.shape] : "by hand"}`;
+}
+const listed = (notes: PdfNote[]) => notes.map((one) => `- ${noteId(one.id)}, ${one.by ? `the agent ${flat(one.by)}` : "the user"} ${told(one)}`).join("\n");
+/** The text of a PDF as agents read it: after the words of each page, what is marked and written there. `text`: with a heading for each page, as `readPdf` makes it. */
+export function withNotes(text: string | undefined, notes: readonly PdfNote[]): string | undefined {
+  if (!notes.length) return text;
+  const lost = notes.filter((one) => one.kind === "highlight" && one.lost);
+  const pages = Map.groupBy(notes.filter((one) => !lost.includes(one)), (one) => one.page);
+  const on = (page: number) => { const all = pages.get(page); pages.delete(page); return all ? `[Notes on page ${page}]\n${listed(all)}\n\n` : ""; };
+  // In the words of the PDF itself, # and [ have a \ before them, so nothing there can look like this.
+  const parts = (text ?? "(No text of this PDF can be read here. These are only the notes on it.)\n").split(/^(?=## Page \d+$)/m);
+  const read = parts.map((part) => { const page = /^## Page (\d+)$/m.exec(part)?.[1]; const added = page && on(Number(page)); return added ? `${part.trimEnd()}\n\n${added}` : part; }).join("");
+  const rest = [...pages.keys()].sort((a, b) => a - b).map((page) => `## Page ${page}\n\n${on(page)}`).join("");
+  return `${read.trimEnd()}\n${rest && `\n${rest.trimEnd()}\n`}${lost.length ? `\n[Notes on words that are not in the PDF any more]\n${listed(lost)}\n` : ""}`;
 }

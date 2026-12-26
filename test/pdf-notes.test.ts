@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { both, changed, noteOf, type PdfNote, readNotes, writeNotes } from "../src/pdf-notes.ts";
+import { both, changed, type Highlight, noteOf, type PdfNote, readNotes, withNotes, writeNotes } from "../src/pdf-notes.ts";
 import { Project } from "../src/runs.ts";
-import { folders, openProject } from "./helpers.ts";
+import { folders, openProject, pdf } from "./helpers.ts";
 
 const comment = (id: string, text = "Why?", page = 1): PdfNote => ({ id, kind: "comment", page, x: 10, y: 20, text });
 const mark: PdfNote = { id: "m", kind: "highlight", page: 2, colour: "#ffd400", quote: "hosta", from: 4, rects: [[1, 2, 30, 12]] };
@@ -39,14 +39,14 @@ let base: string, root: string;
 let p: Awaited<ReturnType<typeof openProject>>;
 beforeEach(async () => { ({ base, root } = folders()); p = await openProject(base); });
 afterEach(async () => { await p.project.close(); rmSync(base, { recursive: true, force: true }); });
-const pdf = async () => {
+const plain = async () => {
   await p.project.addItem({ id: "f", kind: "file", name: "Report.pdf", file: { ...p.project.addFile(new TextEncoder().encode("%PDF-1.4\nnot much of one")), mime: "application/pdf" } });
   return join(root, ".wanderful", p.map().items[0]!.path!);
 };
 const item = () => p.map().items[0]!;
 
 test("the notes on a PDF stand in a file beside it, and what another program writes there arrives", async () => {
-  const path = await pdf();
+  const path = await plain();
   const before = readFileSync(path);
   expect([await p.project.pdfNotes("f"), item().layer]).toEqual([{ notes: [] }, undefined]);
   const { hash } = await p.project.setPdfNotes("f", { put: [mark] });
@@ -65,7 +65,7 @@ test("the notes on a PDF stand in a file beside it, and what another program wri
 });
 
 test("the notes go with their PDF: renamed elsewhere, to the bin, back, and to the Trash", async () => {
-  let path = await pdf();
+  let path = await plain();
   await p.project.setPdfNotes("f", { put: [mark] });
   const moved = join(dirname(path), "sub/Other.pdf");
   mkdirSync(dirname(moved));
@@ -90,9 +90,35 @@ test("the notes go with their PDF: renamed elsewhere, to the bin, back, and to t
 });
 
 test("moving the canvas takes the notes along, and they are not offered as a file of the project", async () => {
-  await pdf();
+  await plain();
   await p.project.setPdfNotes("f", { put: [mark] });
   writeFileSync(join(root, "Else.pdf.notes.json"), "{}");
   await p.project.setPlace("expanded", async () => {});
   expect([(await p.project.pdfNotes("f")).notes.length, p.project.others()]).toEqual([1, []]);
+});
+
+test("agents read the notes with the page they are on, also when the PDF has no text", () => {
+  const text = "# Report\n\n## Page 1\n\nferns\n\n## Page 2\n\nhosta\n";
+  const notes: PdfNote[] = [{ ...mark, id: "0123456789-0123456789-0", text: "Buy\nthese" }, { ...comment("c", "Why?"), near: "ferns" } as PdfNote, { ...mark, id: "x", page: 1, lost: true }, { id: "d", kind: "drawing", page: 3, colour: "#000000", size: 1, points: [[1, 1, 1], [2, 2, 1]], shape: "arrow" }];
+  expect(withNotes(text, notes)).toBe("# Report\n\n## Page 1\n\nferns\n\n[Notes on page 1]\n- c, the user commented beside “ferns”: Why?\n\n## Page 2\n\nhosta\n\n[Notes on page 2]\n- 01234567, the user highlighted “hosta”: Buy these\n\n## Page 3\n\n[Notes on page 3]\n- d, the user drew an arrow\n\n[Notes on words that are not in the PDF any more]\n- x, the user highlighted “hosta”\n");
+  expect(withNotes(text, [])).toBe(text);
+  expect(withNotes(undefined, [comment("a")])).toContain("## Page 1\n\n[Notes on page 1]\n- a, the user commented: Why?");
+});
+
+test("an agent reads what the user marked, marks words itself, and takes away only what agents marked", async () => {
+  await p.project.addItem({ id: "report-1", kind: "file", name: "Report.pdf", file: { ...p.project.addFile(pdf("Ferns [two] need shade", "Hosta needs shade")), mime: "application/pdf" } });
+  await p.project.readItem("report-1");
+  await p.until("its text", () => item().small);
+  await p.project.setPdfNotes("report-1", { put: [{ ...mark, quote: "Hosta" }], pdf: item().file!.hash });
+  const run = async (name: string, args: Record<string, unknown>) => { await p.do([name, args]); await p.ended(); return p.tools()[0]!; };
+  expect((await run("canvas_open", { id: "report-1", section: 2 })).output).toContain("- m, the user highlighted “Hosta”");
+  expect((await run("canvas_mark", { id: "report-1", marks: [{ quote: "\\[two\\] need", comment: "Only two?" }, { quote: "shade", page: 2 }, { quote: "roses" }] })).output).toBe('Marked 2 in report-1 "Report.pdf". Not found, so not marked: “roses”. Give words exactly as canvas_open shows them.');
+  const { notes } = await p.project.pdfNotes("report-1");
+  const [, first, second] = notes as Highlight[];
+  expect([first!.page, first!.quote, first!.text, !!first!.by, second!.page, second!.rects.length]).toEqual([1, "[two] need", "Only two?", true, 2, 1]);
+  const [left, top, wide, high] = first!.rects[0]!;
+  expect([left > 60 && left < 100, Math.round(top + high) >= 100, wide > 30 && wide < 90]).toEqual([true, true, true]);
+  expect((await run("canvas_mark", { id: "report-1", remove: ["m", first!.id] })).output).toBe("Removed 1.");
+  expect((await p.project.pdfNotes("report-1")).notes.map((one) => one.id)).toEqual(["m", second!.id]);
+  expect((await run("canvas_mark", { id: "nothing-here", marks: [{ quote: "x" }] })).output).toContain("There is no nothing-here");
 });

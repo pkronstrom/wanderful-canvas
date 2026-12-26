@@ -34,7 +34,7 @@ Only when the user asks. It works for any canvas, also one the user made in the 
 | `wanderful read <canvas> <box>` | one conversation, note or file in full. Long ones come in parts: go on with `--from` |
 | `wanderful open <canvas>` | shows it to the user again |
 
-Start with `changed` for a canvas you launched, and with `tree` for any other. If the brief is no longer in this conversation, read it too: its decisions and limits still hold. Choose what matters for the request and the original task, and read that before you rely on it: the tree shows only beginnings. `read` gives the path of the file, and the text when it has any. Open pictures yourself. What the user highlighted, wrote and drew on a PDF is in the file with the same path and `.notes.json` after it, if there is one.
+Start with `changed` for a canvas you launched, and with `tree` for any other. If the brief is no longer in this conversation, read it too: its decisions and limits still hold. Choose what matters for the request and the original task, and read that before you rely on it: the tree shows only beginnings. `read` gives the path of the file, and the text when it has any. Open pictures yourself. The text of a PDF comes with what the user highlighted and wrote on each page. They keep that in the file with the same path and `.notes.json` after it: do not change it.
 
 Then do what was asked:
 

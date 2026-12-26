@@ -8,7 +8,8 @@ import { Found, Reading, textRef, WholeText } from "./found.tsx";
 import { type Paint, PaintBar, PEN } from "./paint-bar.tsx";
 import { Icon } from "./parts.tsx";
 import type { MarkPassage } from "./passage.tsx";
-import { drawnAt, joined, nearest, openPdf, type PageText as Text, type Piece, placeOf, rectsOf, wordsIn } from "./pdf.ts";
+import { joined, nearest, type PageText as Text, type Piece, placeOf, rectsOf, wordsIn } from "../pdf-words.ts";
+import { drawnAt, openPdf } from "./pdf.ts";
 import { Drawings, type Layer, NoteList, NoteWords, Over, TOOLS, topOf, usePdfNotes, type Writing } from "./pdf-notes.tsx";
 
 // ---- the first page, in the box
@@ -371,7 +372,17 @@ function Pages({ item, doc, first, text }: { item: Item; doc: PDFDocumentProxy; 
   const [writing, setWriting] = useState<Writing>();
   const [listed, setListed] = useState(false);
   const notesOf = useMemo(() => Map.groupBy((notes ?? []).filter((one) => !(one.kind === "highlight" && one.lost)), (one) => one.page), [notes]);
-  const open = useCallback((note: PdfNote, x: number, y: number, fresh?: boolean) => setWriting({ note, x, y, fresh }), []);
+  const near = useCallback(async ({ page, x, y }: Comment) => {
+    const text = await textOf(doc, page);
+    const { transform } = (await doc.getPage(page)).getViewport({ scale: 1 });
+    const far = (piece: Piece) => { const { left, top, size } = placeOf(piece, transform); return Math.hypot(Math.max(left - x, 0, x - left - piece.width), Math.max(top - y, 0, y - top - size)); };
+    return text.pieces.filter((one) => one.str.trim()).sort((a, b) => far(a) - far(b))[0]?.str.trim();
+  }, [doc]);
+  const open = useCallback((note: PdfNote, x: number, y: number, fresh?: boolean) => {
+    setWriting({ note, x, y });
+    // Agents read the words beside a new comment, because they do not see the place.
+    if (fresh && note.kind === "comment") void near(note).then((words) => words && setWriting((old) => (old?.note.id === note.id ? { ...old, note: { ...note, near: words } } : old)), () => {});
+  }, [near]);
   const layer = useMemo<Layer>(() => ({ paint: ready ? paint : undefined, change, open }), [ready, paint, change, open]);
   const placing = useRef(false);
   useEffect(() => {
@@ -410,12 +421,6 @@ function Pages({ item, doc, first, text }: { item: Item; doc: PDFDocumentProxy; 
   const show = (note: PdfNote) => {
     const to = root.current!.children[note.page - 1] as HTMLElement | undefined;
     if (to) root.current!.scrollTop = to.offsetTop + topOf(note) * scale - root.current!.clientHeight / 3;
-  };
-  const near = async ({ page, x, y }: Comment) => {
-    const text = await textOf(doc, page);
-    const { transform } = (await doc.getPage(page)).getViewport({ scale: 1 });
-    const far = (piece: Piece) => { const { left, top, size } = placeOf(piece, transform); return Math.hypot(Math.max(left - x, 0, x - left - piece.width), Math.max(top - y, 0, y - top - size)); };
-    return text.pieces.filter((one) => one.str.trim()).sort((a, b) => far(a) - far(b))[0]?.str.trim();
   };
   useEffect(() => {
     // What is undone here is on the PDF, not on the canvas behind it.
@@ -492,9 +497,9 @@ function Pages({ item, doc, first, text }: { item: Item; doc: PDFDocumentProxy; 
       <div className="pds" ref={root} tabIndex={0} aria-label="Pages" onClick={pressed} data-passage={item.id} onScroll={scrolled}>
         {wide > 0 && Array.from({ length: doc.numPages }, (_, i) => <PdfPage key={i} doc={doc} number={i + 1} size={sizes[i + 1] ?? first} scale={scale} root={root} sized={sized} hits={byPage.get(i + 1)} now={now?.page === i + 1 ? now : undefined} notes={notesOf.get(i + 1)} layer={layer} />)}
       </div>
-      {listed && !!notes?.length && <NoteList notes={notes} pages={doc.numPages} show={show} open={open} close={() => setListed(false)} />}
+      {listed && !!notes?.length && <NoteList notes={notes} pages={doc.numPages} show={show} open={open} change={ready ? change : undefined} close={() => setListed(false)} />}
       </div>
-      {writing && <NoteWords key={writing.note.id} writing={writing} notes={notes ?? []} item={item} change={change} viewing={viewing} near={near} close={() => setWriting(undefined)} />}
+      {writing && <NoteWords key={writing.note.id} writing={writing} notes={notes ?? []} item={item} change={change} viewing={viewing} close={() => setWriting(undefined)} />}
     </>
   );
 }
