@@ -38,6 +38,12 @@ test("boxes are found by title first, then by words, on every canvas, but not wh
   await p.ask("Which ferry?");
   await p.ended();
   expect(ids("ferry")).toEqual([p.id]);
+  await p.ask("Which bakery?");
+  await p.ended();
+  const [ferry, bakery] = p.map().exchanges.map((one) => one.id);
+  const answer = (words: string) => findBoxes(p.map(), words, main)[0]!.answer;
+  expect([answer("ferry"), answer("which bakery")]).toEqual([undefined, bakery]);
+  expect(ferry).not.toBe(bakery);
   expect(ids("").length).toBe(5);
   await p.project.removeTab("research", true);
   expect(ids("harbour")).toEqual(["a", "b"]);

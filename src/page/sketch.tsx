@@ -3,7 +3,7 @@ import type { Item } from "../shared.ts";
 import { bytesOf } from "./api.ts";
 import { useCommands, useViewing } from "./commands.ts";
 import type { Made } from "./incoming.ts";
-import { isShape, PaintBar, PEN, type Tool } from "./paint-bar.tsx";
+import { fingersDraw, isShape, PaintBar, PEN, penSeen, type Tool } from "./paint-bar.tsx";
 import { hits, isOurs, join, outline, PAPER, pulled, readSvg, SIZES, type Stroke, toSvg } from "./strokes.ts";
 
 export const isSketch = (item: Item) => item.kind === "image" && item.text === "sketch";
@@ -37,9 +37,6 @@ const kept = (id: string): Kept | undefined => {
   }
 };
 /** Once a pen was used, fingers move the page and only the pen draws. */
-/** Once there was a pen, fingers only move things. */
-export const PEN_SEEN = "pen-seen";
-
 /** Paper to draw on. On the map, fingers still move the map. `large`: over the whole page, where a finger draws too when there is no pen. */
 export function Sketch({ item, active, large }: { item: Item; active: boolean; large?: boolean }) {
   const act = useCommands();
@@ -152,7 +149,7 @@ export function Sketch({ item, active, large }: { item: Item; active: boolean; l
     if (viewing) return false;
     if (event.pointerType === "pen") return true;
     if (event.pointerType === "mouse") return event.button === 0 && active;
-    return !!large && !localStorage.getItem(PEN_SEEN);
+    return !!large && fingersDraw();
   };
   const erase = (event: ReactPointer) => {
     const [x, y] = at(event);
@@ -164,7 +161,7 @@ export function Sketch({ item, active, large }: { item: Item; active: boolean; l
     // The pen takes over from a hand that came down first.
     if (drawing.current && event.pointerType !== "pen") return;
     event.stopPropagation();
-    if (event.pointerType === "pen") localStorage.setItem(PEN_SEEN, "yes");
+    if (event.pointerType === "pen") penSeen();
     paper.current!.setPointerCapture(event.pointerId);
     paper.current!.focus({ preventScroll: true });
     drawing.current = { pointer: event.pointerId, before: now.current };
@@ -232,7 +229,7 @@ export function Sketch({ item, active, large }: { item: Item; active: boolean; l
       </svg>
       {(active || large) && !viewing && (
         <div className="skw" onClick={(event) => { if (event.detail) paper.current?.focus({ preventScroll: true }); }}>
-          <PaintBar tools={TOOLS} paint={paint} set={setPaint} undo={past.done.length ? () => step(true) : undefined} redo={past.undone.length ? () => step(false) : undefined} />
+          <PaintBar tools={TOOLS} paint={paint} set={setPaint} fingers={large} undo={past.done.length ? () => step(true) : undefined} redo={past.undone.length ? () => step(false) : undefined} />
         </div>
       )}
     </div>

@@ -25,8 +25,8 @@ export type Commands = {
   rename(conversation: string, name: string): void;
   remove(conversation: string): void;
   restore(conversations: string[]): void;
-  /** Can be undone, unless `silent`. A locked box stays where it is. */
-  arrange(nodes: NodeLayout[], options?: { silent?: boolean }): void;
+  /** Can be undone, unless `silent`. A locked box stays where it is. `said`: tells the user, with a button to undo it. `back`: what else happens when it is undone. */
+  arrange(nodes: NodeLayout[], options?: { silent?: boolean; said?: string; back?: () => void }): void;
   /** Adds a frame at a place, or changes its title or whether it is there. Can be undone. */
   setFrame(frame: Frame, place?: NodeLayout): void;
   /** Adds marks, changes them, or takes them away. One step to undo, also together with those before it of the same `swipe`. When they are not taken, all is as before. */
@@ -60,8 +60,8 @@ export type Commands = {
   setPrivate(id: string, on: boolean): void;
   /** Tells every conversation that this is on the canvas, or stops telling. */
   setPinned(id: string, on: boolean): void;
-  /** Whether items go with a conversation's next question. One step to undo. */
-  attach(ids: string[], conversation: string, on: boolean): void;
+  /** Whether items go with a conversation's next question. One step to undo. `said`: tells the user, with a button to undo it. */
+  attach(ids: string[], conversation: string, on: boolean, said?: string): void;
   /** Adds files from a field, beside its conversation. */
   addFiles(files: File[], conversation: string): void;
   saveFile(item: Item): void;

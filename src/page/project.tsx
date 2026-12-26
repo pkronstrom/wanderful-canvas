@@ -227,16 +227,21 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
       if ("canvas" in to) goTab(found.id);
       else select(found.id, found.answer);
     };
+    /** Says what happened, with a button that takes back that step, also when others came after it. */
+    const offerBack = (text: string, step: Step) => setToast({ text, label: "Undo", run: () => { step.back(); setPast(({ done, undone }) => ({ done: done.filter((one) => one !== step), undone })); } });
     const lay = (nodes: NodeLayout[]) => {
       setState((old) => old && { ...old, layout: put(old.layout, nodes.map((node) => withLock(old.layout.find((one) => one.id === node.id), node))) });
       void send("layout", { by: PAGE, nodes });
     };
-    const arrange: Commands["arrange"] = (nodes, { silent } = {}) => {
+    const arrange: Commands["arrange"] = (nodes, { silent, said, back } = {}) => {
       const known = new Map(now.current.state?.layout.map((node) => [node.id, node]));
       // Taking back a lock says so. Taking back anything else leaves a lock that came later.
       const before = nodes.map((node) => ({ ...(known.get(node.id) ?? { id: node.id }), locked: node.locked === undefined ? undefined : known.get(node.id)?.locked ?? false }));
       lay(nodes);
-      if (!silent) remember({ back: () => lay(before), forth: () => lay(nodes) });
+      if (silent) return;
+      const step = { back: () => { lay(before); back?.(); }, forth: () => lay(nodes) };
+      remember(step);
+      if (said) offerBack(said, step);
     };
     const rename = (conversation: string, name: string) => {
       const before = now.current.state?.conversations.find((item) => item.id === conversation)?.name;
@@ -399,14 +404,14 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
           forth: () => { for (const one of conversations) void to(one, "remove"); for (const item of items) void send(`item/${item}/remove`); },
         };
         remember(step);
-        setToast({ text: `Removed ${gone.length + items.length} boxes`, label: "Undo", run: () => { step.back(); setPast(({ done, undone }) => ({ done: done.filter((one) => one !== step), undone })); } });
+        offerBack(`Removed ${gone.length + items.length} boxes`, step);
       },
       removeItem: (item) => {
         if (stays(item)) return;
         const step = { back: () => void send(`item/${item}/restore`), forth: () => void send(`item/${item}/remove`) };
         step.forth();
         remember(step);
-        setToast({ text: "Removed from the map", label: "Undo", run: () => { step.back(); setPast(({ done, undone }) => ({ done: done.filter((one) => one !== step), undone })); } });
+        offerBack("Removed from the map", step);
       },
       trashItem: (item) => void (stays(item) ? undefined : send(`item/${item}/trash`).then((done) => done && setToast({ text: "Moved to the Trash" }))),
       setPrivate: (item, on) => {
@@ -425,10 +430,12 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
         // Saying no to a suggestion changes no pin.
         if (before !== on) remember({ back: () => set(!on), forth: () => set(on) });
       },
-      attach: (ids, conversation, on) => {
+      attach: (ids, conversation, on, said) => {
         const set = (on: boolean) => ids.forEach((item) => void send(`item/${item}/attach`, { to: conversation, on }));
+        const step = { back: () => set(!on), forth: () => set(on) };
         set(on);
-        remember({ back: () => set(!on), forth: () => set(on) });
+        remember(step);
+        if (said) offerBack(said, step);
       },
       addFiles: (files, conversation) => document.dispatchEvent(new CustomEvent("wanderful:add", { detail: { pieces: files.map((file) => ({ file })), to: conversation } })),
       copy: (what) => void copy(what).then(() => setToast({ text: what.said }), fail),
@@ -689,7 +696,7 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
         {bin && <Bin trash={state.folder.trash} tabs={removedTabs} conversations={removed} items={removedItems} close={() => setBin(false)}
           restoreTab={(one) => void tabCall(one, "restore").then((done) => done && goTab(one))} restoreItem={(one) => void post(`projects/${id}/item/${one}/restore`).catch(fail)}
           empty={empty} />}
-        {jump && <Jump state={whole} tab={tab} commands={commands} close={() => setJump(false)} go={(to) => { setJump(false); act.select(to); }} />}
+        {jump && <Jump state={whole} tab={tab} commands={commands} close={() => setJump(false)} go={(box, answer) => { setJump(false); act.goTo({ box, answer }); }} />}
         {!viewing && <PassageAsk conversations={visible} current={current?.id} conversationOf={(exchange) => state.exchanges.find((one) => one.id === exchange)?.conversationId} />}
         <GoTo select={act.select} />
       </div>

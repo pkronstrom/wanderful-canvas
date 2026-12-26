@@ -21,6 +21,7 @@ import { useSlash } from "./skills.tsx";
 import { TallHandle, whole } from "./tall.tsx";
 import { AskButton, useAsking, useDraft } from "./exchange.tsx";
 import { Sound } from "./sound.tsx";
+import { bring, heightInField, heightOf, letterAt, sameSpot } from "./spot.ts";
 import { canOpen, Found, LinkState, textRef, WholeText } from "./found.tsx";
 import { videoOf } from "../video.ts";
 import { TOUCH } from "./look.ts";
@@ -115,10 +116,25 @@ function NoteBody({ item, focus, large = false }: { item: Item; focus: boolean; 
   useLayoutEffect(() => {
     if (focus) setEditing(true);
   }, [focus]);
+  const page = useRef<HTMLDivElement>(null);
+  /** The place in the words where the user is, and how high it is on the screen. It stays there when the note changes between shown and written. */
+  const spot = useRef<{ at: number; y: number }>(undefined);
   useLayoutEffect(() => {
-    if (editing) field.current?.focus({ preventScroll: true });
+    const [here, el] = [spot.current, field.current];
+    spot.current = undefined;
+    if (editing) {
+      el?.focus({ preventScroll: true });
+      if (!here || !el) return;
+      el.setSelectionRange(here.at, here.at);
+      return bring(el, heightInField(el, here.at), here.y);
+    }
+    const now = here && page.current && sameSpot(latest.current, here.at, page.current.textContent!);
+    const y = now == null ? undefined : heightOf(page.current!, now);
+    if (y !== undefined) bring(page.current!, y, here!.y);
   }, [editing]);
   const shut = () => {
+    const el = field.current;
+    if (el) spot.current = { at: el.selectionStart, y: heightInField(el, el.selectionStart) };
     setEditing(false);
     void save();
   };
@@ -223,7 +239,7 @@ function NoteBody({ item, focus, large = false }: { item: Item; focus: boolean; 
     <>
       {theirs && <p className="what" role="alert">The same lines were changed somewhere else while you were writing. <button className="lk" onClick={() => choose(theirs, "one")}>Keep mine</button> <button className="lk" onClick={() => choose(theirs, "other")}>Use the other</button></p>}
       {viewing ? <div className="nv" {...whole()}>{text.trim() ? <Markdown text={text} breaks /> : <p className="empty">An empty note.</p>}</div> : !editing && text.trim() ? (
-        <div className="nv" {...whole()} data-passage={item.id} tabIndex={0} aria-label="Note. Press Enter to edit" title="Click to edit"
+        <div ref={page} className="nv" {...whole()} data-passage={item.id} tabIndex={0} aria-label="Note. Press Enter to edit" title="Click to edit"
           onClick={(event) => {
             const box = (event.target as Element).closest("[data-check]");
             const all = [...event.currentTarget.querySelectorAll("[data-check]")];
@@ -233,7 +249,12 @@ function NoteBody({ item, focus, large = false }: { item: Item; focus: boolean; 
               keepDraft(next);
               return void save();
             }
-            if (!(event.target as Element).closest("a, button") && getSelection()?.isCollapsed !== false) setEditing(true); }}
+            if (!(event.target as Element).closest("a, button") && getSelection()?.isCollapsed !== false) {
+              const letter = letterAt(event.currentTarget, event.clientX, event.clientY);
+              const at = letter === undefined ? undefined : sameSpot(event.currentTarget.textContent!, letter, latest.current);
+              if (at !== undefined) spot.current = { at, y: heightOf(event.currentTarget, letter!) ?? event.clientY };
+              setEditing(true);
+            } }}
           onKeyDown={(event) => { if (event.key === "Enter" && event.target === event.currentTarget) { event.preventDefault(); setEditing(true); } }}><Markdown text={text} breaks /></div>
       ) : <textarea ref={field} className="nb" data-passage={item.id} name="note" placeholder="Write a note" aria-label="Note" value={text} spellCheck={false} rows={Math.min(large ? 1000 : 12, Math.max(large ? 12 : 2, text.split("\n").length + Math.floor(text.length / (large ? 85 : 45))))} onFocus={() => setEditing(true)} onBlur={shut}
         onKeyDown={(event) => { if (event.key === "Escape") { if (!large) event.stopPropagation(); event.currentTarget.blur(); } }}

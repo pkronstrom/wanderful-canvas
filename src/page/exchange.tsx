@@ -129,12 +129,24 @@ export const STATE: Record<Exchange["state"], string> = {
 };
 
 /** Stays at the newest words while the reader is at the bottom, and keeps still when they scrolled up. */
-export function useFollow(changes: unknown) {
+export function useFollow(changes: unknown, open = true) {
   const box = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
   useLayoutEffect(() => {
     if (atEnd.current && box.current) box.current.scrollTop = box.current.scrollHeight;
   }, [changes]);
+  // The question field takes room from the words. They stay at their end then.
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    let before = el.clientHeight;
+    const sizes = new ResizeObserver(() => {
+      if (el.clientHeight < before && atEnd.current) el.scrollTop = el.scrollHeight;
+      before = el.clientHeight;
+    });
+    sizes.observe(el);
+    return () => sizes.disconnect();
+  }, [open]);
   const onScroll = () => {
     const el = box.current!;
     atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < AT_END;

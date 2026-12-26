@@ -4,10 +4,9 @@ import type { Anchor, Drawn, Mark, NodeLayout, Note } from "../shared.ts";
 import { useCommands, useViewing } from "./commands.ts";
 import { useItems } from "./item.tsx";
 import { type Rect, zIndexOf } from "./layout.ts";
-import { isShape, type Paint, PaintBar, type Tool } from "./paint-bar.tsx";
+import { fingersDraw, isShape, type Paint, PaintBar, penSeen, type Tool } from "./paint-bar.tsx";
 import { Icon } from "./parts.tsx";
 import { quoted, sourced } from "./quote.ts";
-import { PEN_SEEN } from "./sketch.tsx";
 import { hits, outline, pulled, thinned } from "./strokes.ts";
 
 /** So wide is what grows with its box: a picture, a page or a sketch. Words keep their size, and what is drawn at them too. */
@@ -290,8 +289,8 @@ export function Painter({ tab, marks, paint, set, world, zoom, open, undo, redo,
     // A hand that rests beside the pen does nothing, and a pen takes over from one that came first.
     if (drawing.current?.pen && !pen) return event.stopPropagation();
     const note = tool === "pin" || tool === "text";
-    if (pen) localStorage.setItem(PEN_SEEN, "yes");
-    else if (event.pointerType === "touch" && !note && localStorage.getItem(PEN_SEEN)) return;
+    if (pen) penSeen();
+    else if (event.pointerType === "touch" && !note && !fingersDraw()) return;
     // Two fingers move the map.
     if (!event.isPrimary) { drawing.current = undefined; line.current!.setAttribute("d", ""); return; }
     if (event.button !== 0 && event.button !== 5) return;
@@ -350,7 +349,7 @@ export function Painter({ tab, marks, paint, set, world, zoom, open, undo, redo,
         event.stopPropagation();
         if (tool === "pin" || tool === "text") open(noteAt({ tab, marks, paint, world: world.current!, zoom: zoom() }, event, tool));
       }}><svg><path ref={line} /></svg></div>
-      <div className="tools paint" onPointerDown={(event) => event.stopPropagation()}><PaintBar tools={TOOLS} paint={paint} set={set} undo={undo} redo={redo} done={done} /></div>
+      <div className="tools paint" onPointerDown={(event) => event.stopPropagation()}><PaintBar tools={TOOLS} paint={paint} set={set} fingers undo={undo} redo={redo} done={done} /></div>
     </>
   );
 }

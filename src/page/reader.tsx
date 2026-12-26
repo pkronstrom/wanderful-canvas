@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ConversationInfo, Exchange, MapState } from "../shared.ts";
-import { useCommands } from "./commands.ts";
+import { useCommands, useViewing } from "./commands.ts";
 import { Composer, ExchangeView, useFollow } from "./exchange.tsx";
 import { nameOf, statusOf } from "./model.ts";
 import { Notes } from "./node.tsx";
@@ -30,6 +30,14 @@ export function Reader({ state, id, exchange, close }: { state: MapState; id: st
     atEnd.current = false;
     box.current?.querySelector(`[data-ex="${CSS.escape(exchange)}"]`)?.scrollIntoView({ block: "start" });
   }, [exchange]);
+  const viewing = useViewing();
+  const latest = useRef(close);
+  latest.current = close;
+  /** A branch starts on the canvas, so that is where it goes. */
+  const onBranch = useCallback((exchange: string, edit?: string) => {
+    latest.current();
+    setTimeout(() => document.dispatchEvent(new CustomEvent("wanderful:branch", { detail: { exchange, edit } })));
+  }, []);
   const root = useRef<HTMLElement>(null);
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
@@ -55,7 +63,7 @@ export function Reader({ state, id, exchange, close }: { state: MapState; id: st
               {index < path.length - 1 && <p className="earl">Earlier, in {nameOf(step)}</p>}
               {index > 0 && step.from?.quote && <p className="from">About “{step.from.quote.slice(0, 300)}”</p>}
               {exchanges.map((item) => (
-                <ExchangeView key={item.id} own={step.id === id} item={item} open={isOpen(item)} toggle={() => setFolds({ ...folds, [item.id]: !isOpen(item) })}
+                <ExchangeView key={item.id} own={step.id === id} item={item} open={isOpen(item)} toggle={() => setFolds({ ...folds, [item.id]: !isOpen(item) })} onBranch={viewing ? undefined : onBranch}
                   branches={state.conversations.filter((branch) => !branch.removed && state.tabs.some((tab) => tab.id === branch.tab && !tab.removed) && branch.from?.exchange === item.id)} />
               ))}
             </section>

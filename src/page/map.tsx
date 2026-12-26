@@ -467,6 +467,18 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
   };
   const latestAgain = useRef(again);
   latestAgain.current = again;
+  const ownerNow = useRef(ownerOf);
+  ownerNow.current = ownerOf;
+  // From an answer that is shown over the whole page, also one of a conversation on another canvas.
+  useEffect(() => {
+    const branch = (event: Event) => {
+      const { exchange, edit } = (event as CustomEvent<{ exchange: string; edit?: string }>).detail;
+      if (edit !== undefined && ownerNow.current(exchange)) latestAgain.current(exchange, edit);
+      else latestAdd.current(exchange, undefined, undefined, { here: !ownerNow.current(exchange) });
+    };
+    document.addEventListener("wanderful:branch", branch);
+    return () => document.removeEventListener("wanderful:branch", branch);
+  }, []);
   const onBranch = useCallback((exchange: string, edit?: string) => (edit !== undefined ? latestAgain.current(exchange, edit) : latestAdd.current(exchange)), []);
 
   // ---- things that are pasted, dropped or picked
@@ -575,13 +587,15 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     const id = nodeAt(event);
     return conversations.some((item) => item.id === id) || live.some((blank) => blank.id === id) ? id : undefined;
   };
-  const connect = async (boxes: string[], to: string) => {
+  /** `dropped`: they were moved there, which could have been meant as only a move. */
+  const connect = async (boxes: string[], to: string, dropped = false) => {
     const rect = latest.current.get(to);
     const ids = (await forAgent(boxes.filter((id) => id !== to), { x: (rect?.x ?? 0) - ITEM_WIDTH - 110, y: rect?.y ?? 0 }, to))?.ids;
     if (!ids) return;
     if (live.some((blank) => blank.id === to)) return setBlanks((all) => all.map((one) => (one.id === to ? { ...one, items: [...new Set([...(one.items ?? []), ...ids])] } : one)));
     const fresh = ids.filter((id) => !state.items.find((one) => one.id === id)?.attached.includes(to));
-    if (fresh.length) act.attach(fresh, to, true);
+    const [one, talk] = [items.find((item) => item.id === fresh[0]), conversations.find((item) => item.id === to)];
+    if (fresh.length) act.attach(fresh, to, true, dropped && talk ? `Connected ${fresh.length > 1 || !one ? `${fresh.length} boxes` : `“${one.title || "Empty note"}”`} to “${nameOf(talk)}”` : undefined);
   };
   /** The boxes among some that an agent can be asked about: all but drafts and conversations where nothing was asked yet. */
   const askable = (ids: string[]) => ids.filter((id) => items.some((item) => item.id === id) || !!own.get(id)?.length);
@@ -1142,7 +1156,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
       // Dropped on a conversation, they are connected and go back to where they were.
       const unplaced = askable(all).filter((id) => layouts.get(id)?.x === undefined);
       if (unplaced.length) keep(still.current, ...unplaced.map((id) => ({ ...layouts.get(id), id, ...spotFor(still.current.get(id)!) })));
-      return void connect(askable(all), to);
+      return void connect(askable(all), to, true);
     }
     const { x, y, w, h } = now.to;
     const layerAt = (rect: Rect) => putDown(new Map([[now.id, rect]]), held, boxes).get(now.id);
@@ -1155,7 +1169,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
       if (to) {
         // One that was never moved has no place of its own yet, and could go elsewhere once connected.
         if (layouts.get(now.id)?.x === undefined) keep(still.current, { ...layouts.get(now.id), id: now.id, ...spotFor(now.from) });
-        return connect([now.id], to);
+        return connect([now.id], to, true);
       }
       // Where it was dropped, also right on another box. Only one that lies a little over an edge goes beside it, and with Alt not even that.
       const others = event.altKey ? [] : past([now.id], [now.to]);
@@ -1292,9 +1306,14 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     const kept = new Set([...[...areas.values()].flatMap((area) => within(area, rects)), ...piled(rects), ...boxes.filter((box) => isBackground(box.z) || isLocked(box.id)).map((box) => box.id)]);
     const places = tidied(boxes.filter((box) => !kept.has(box.id)));
     if (!places.size) return;
+    const before = cam.current;
     const by = areas.size || kept.size ? shift([...places.values()], [...areas.values(), ...[...kept].map((id) => rects.get(id)!)]) : { x: 0, y: 0 };
     for (const [id, at] of places) places.set(id, { ...at, x: at.x + by.x, y: at.y + by.y });
-    act.arrange([...conversations, ...items].filter(({ id }) => places.has(id)).map(({ id }) => ({ ...layouts.get(id), id, x: places.get(id)!.x, y: places.get(id)!.y, z: undefined })));
+    act.arrange([...conversations, ...items].filter(({ id }) => places.has(id)).map(({ id }) => ({ ...layouts.get(id), id, x: places.get(id)!.x, y: places.get(id)!.y, z: undefined })), {
+      said: "Organized the boxes",
+      // It zooms out to show all of them, so the way back is also to where the user was. Not when another canvas is open by then.
+      back: () => { if (world.current?.isConnected) move(before); },
+    });
     setBlanks(blanks.map((blank) => ({ ...blank, at: places.get(blank.id) ?? blank.at })));
     setTimeout(() => fit(), 60);
   };

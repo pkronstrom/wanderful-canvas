@@ -10,13 +10,13 @@ const NEWEST = 6;
 type Row = { key: string; icon?: Command["icon"]; title: string; near?: string; about?: string; run: () => void };
 
 /** Type a few words, and Enter goes to the box or runs the command. Finds conversations, notes and files on every canvas of the project, and what the menus offer. */
-export function Jump({ state, tab, commands, go, close }: { state: MapState; tab: string; commands: () => Command[]; go: (id: string) => void; close: () => void }) {
+export function Jump({ state, tab, commands, go, close }: { state: MapState; tab: string; commands: () => Command[]; go: (id: string, answer?: string) => void; close: () => void }) {
   const [words, setWords] = useState("");
   const [at, setAt] = useState(0);
   const list = useRef<HTMLDivElement>(null);
   const [all] = useState(commands);
   const found = useMemo((): Row[] => {
-    const boxes = findBoxes(state, words, tab, words.trim() ? undefined : NEWEST).map((one) => ({ near: one.near, row: { key: one.id, icon: ICON[one.kind], title: one.title, near: one.near, about: one.tab === tab ? undefined : state.tabs.find((it) => it.id === one.tab)?.name, run: () => go(one.id) } }));
+    const boxes = findBoxes(state, words, tab, words.trim() ? undefined : NEWEST).map((one) => ({ near: one.near, row: { key: one.id, icon: ICON[one.kind], title: one.title, near: one.near, about: one.tab === tab ? undefined : state.tabs.find((it) => it.id === one.tab)?.name, run: () => go(one.id, one.answer) } }));
     const rows = findCommands(all, words).map((one, i): Row => ({ key: `command-${i}`, icon: one.icon, title: one.label, about: one.about, run: () => { close(); one.run(); } }));
     // A box with the words in its name comes first, one that only has them in its text last.
     return [...boxes.filter((one) => !one.near).map((one) => one.row), ...rows, ...boxes.filter((one) => one.near).map((one) => one.row)];

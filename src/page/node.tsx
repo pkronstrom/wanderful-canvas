@@ -85,7 +85,7 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
     root.current!.addEventListener("wanderful:change", ask);
     return () => root.current?.removeEventListener("wanderful:change", ask);
   }, []);
-  const { box, onScroll, atEnd } = useFollow(exchanges);
+  const { box, onScroll, atEnd } = useFollow(exchanges, open);
   // A link to one answer opens it and brings it to the top.
   useEffect(() => {
     const show = (event: Event) => {
