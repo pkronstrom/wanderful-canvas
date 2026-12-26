@@ -63,8 +63,8 @@ See `SECURITY.md` for how to report a problem.
 
 ## Not on a Mac
 
-The limits around commands in *Auto* and moving files to the Trash use parts of macOS. On Linux, *Auto* asks before each command.
-Plugins that read links work there too, with an Intel or AMD processor, Python 3 and version 6.7 of Linux or later. Only the container
+The limits around commands in *Auto* use parts of macOS. On Linux, *Auto* asks before each command, and emptying the bin deletes files, because
+there is no Trash. Plugins that read links work there too, with an Intel or AMD processor, Python 3 and version 6.7 of Linux or later. Only the container
 below has been tried. Windows is not supported.
 
 ## On a server

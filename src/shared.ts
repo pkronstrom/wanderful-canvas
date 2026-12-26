@@ -357,8 +357,8 @@ export type ProjectListItem = ProjectInfo & { missing: boolean; status?: "workin
 
 export type MapState = {
   project: ProjectInfo;
-  /** Where the canvas's files are. `git`: the project is in a repository. `became`: it was not at first, and the user was not told yet. */
-  folder: { path: string; /** Why some boxes have no file. */ problem?: string; git: boolean; became: boolean };
+  /** Where the canvas's files are. `trash`: the computer has a Trash. Without one, what leaves the bin is deleted. `git`: the project is in a repository. `became`: it was not at first, and the user was not told yet. */
+  folder: { path: string; /** Why some boxes have no file. */ problem?: string; git: boolean; became: boolean; trash: boolean };
   /** In the order the user gave them. */
   tabs: Tab[];
   /** Oldest first, so a branch always comes after what it branched from. */

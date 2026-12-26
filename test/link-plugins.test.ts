@@ -5,7 +5,7 @@ import { UserError } from "../src/errors.ts";
 import { Plugins } from "../src/plugins.ts";
 import { fillWords, findProgram, PROGRAM, runProgram } from "../src/programs.ts";
 import { readLink } from "../src/readable.ts";
-import { canSeal, runSealed, SEAL } from "../src/sealed.ts";
+import { canSeal, closedWords, runSealed, SEAL } from "../src/sealed.ts";
 import { Project } from "../src/runs.ts";
 import { folders, openProject } from "./helpers.ts";
 
@@ -111,6 +111,14 @@ linux("a sealed script gets nowhere by calling the system itself either", async 
   const { text } = await unsealed({ address: file });
   for (const name of ["environ", "passwd", "make", "folder", "link", "web", "udp", "local", "kill", "group", "thread", "rights", "times", "watch", "owner", "limits", "slow", "shared", "clone"]) expect(text).toMatch(new RegExp(`[ ,]${name}[ ,]`));
   for (const name of ["made", "folder", "link"]) rmSync(`/tmp/sealed-${name}`, { recursive: true, force: true });
+}, 20_000);
+
+linux("a program that may write in one folder writes only there", async () => {
+  const [own, other] = [join(base, "own"), join(base, "other")];
+  for (const dir of [own, other]) { mkdirSync(dir); writeFileSync(join(dir, "a"), "a"); }
+  const copy = (from: string, to: string) => Bun.spawnSync([...closedWords("/usr/bin/cp", [], own)!, from, to], { cwd: own, env: {} }).exitCode === 0;
+  expect([copy("a", "b"), copy("a", "b"), copy(join(other, "a"), "c"), copy("a", join(other, "b")), copy("/etc/passwd", "c")]).toEqual([true, true, false, false, false]);
+  expect([readdirSync(own).sort(), readdirSync(other)]).toEqual([["a", "b"], ["a"]]);
 }, 20_000);
 
 linux("a sealed script gets nowhere from its other threads", async () => {

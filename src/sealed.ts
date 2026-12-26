@@ -38,14 +38,16 @@ type Answers = (what: string, values: Record<string, unknown>, over: AbortSignal
 const PYTHON = "/usr/bin/python3";
 const LINUX = join(import.meta.dir, "sealed-linux.py");
 /** Whether this computer can seal a script. Elsewhere none runs. */
-export const canSeal = () => (process.platform === "darwin" ? existsSync(TOOL) : process.platform === "linux" && process.arch === "x64" && existsSync(PYTHON) && existsSync(LINUX));
+export const canSeal = () => (process.platform === "darwin" ? existsSync(TOOL) : canClose());
+const canClose = () => process.platform === "linux" && process.arch === "x64" && existsSync(PYTHON) && existsSync(LINUX);
+/** On Linux, the words that start a program that reaches no web, no other program and no files but these. Python itself in its closed way: it takes nothing from the folder or the environment. */
+export const closedWords = (program: string, read: string[] = [], write?: string): string[] | undefined =>
+  canClose() ? [PYTHON, "-I", LINUX, ...(write ? ["--write", write] : []), "/usr/lib/x86_64-linux-gnu", "/etc/ld.so.cache", "/dev/urandom", ...read, "--", program] : undefined;
 
 /** The words that start `program` with everything closed. */
 function sealedWords(program: string, source?: string): string[] {
-  const words = [program, source ?? SEALED];
-  if (process.platform === "darwin") return [TOOL, "-p", profile(program, source), ...words];
-  // Python itself in its closed way: it takes nothing from the folder or the environment.
-  return [PYTHON, "-I", LINUX, "/usr/lib/x86_64-linux-gnu", "/etc/ld.so.cache", "/dev/urandom", ...(source ? [dirname(source)] : []), "--", ...words];
+  const start = closedWords(program, source ? [dirname(source)] : []) ?? [TOOL, "-p", profile(program, source), program];
+  return [...start, source ?? SEALED];
 }
 
 /** Runs the script of a plugin for one link, in a process of its own that reaches nothing. What it needs, it asks for with `answer`. */

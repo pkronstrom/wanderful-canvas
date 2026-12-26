@@ -1,8 +1,8 @@
 FROM oven/bun:1.3.8-debian
 
-# git and ps are needed. setpriv, which start.sh uses, is in the image. The rest is for the agent's commands.
+# git and ps are needed, and ffmpeg for speech to text. setpriv, which start.sh uses, is in the image. The rest is for the agent's commands.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates curl git iptables procps python3 ripgrep \
+ && apt-get install -y --no-install-recommends ca-certificates curl ffmpeg git iptables procps python3 ripgrep \
  && rm -rf /var/lib/apt/lists/*
 
 # Belongs to root, so a command cannot change the app.

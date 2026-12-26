@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { UserError } from "../errors.ts";
 import { environment, findProgram } from "../programs.ts";
+import { closedWords } from "../sealed.ts";
 
 /** `part`: seconds, at most. `short`: for a service that does not say when something is said, so that each part can have a time. `rate`: bits for a second. */
 export const CUT = { size: 1_000_000_000, hours: 6, part: 600, short: 300, rest: 30, rate: 48_000 };
@@ -32,8 +33,10 @@ export function cutsFor(length: number, silences: readonly Silence[], most: numb
 /** The longest part for a service. `most`: megabytes that it takes. */
 export const partFor = (times: boolean, most?: number) => Math.min(times ? CUT.part : CUT.short, most ? Math.floor((most * 900_000 * 8) / CUT.rate) : Infinity);
 
-/** The sound comes from strangers. So on a Mac, what reads it can only write in its folder, and reaches neither the web nor the user's files. */
+/** The sound comes from strangers. So what reads it can only write in its folder, and reaches neither the web nor the user's files. */
 function sealed(program: string, dir: string): string[] {
+  const closed = closedWords(realpathSync(program), [], realpathSync(dir));
+  if (closed) return closed;
   if (process.platform !== "darwin" || !existsSync(SEAL)) return [program];
   const [at, home, own] = [realpathSync(dir), realpathSync(homedir()), realpathSync(program)];
   const path = (one: string) => `(subpath ${JSON.stringify(one)})`;

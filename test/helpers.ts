@@ -12,6 +12,8 @@ import { UserError } from "../src/errors.ts";
 // No test asks the real web.
 Project.still = async () => { throw new UserError("Not in tests."); };
 Project.reader = async () => { throw new UserError("Not in tests."); };
+export const real = Project.trash;
+Project.hasTrash = true;
 Project.trash = async () => { throw new UserError("Not in tests."); };
 Project.web = { through: async () => undefined, search: async () => { throw new UserError("Not in tests."); } };
 

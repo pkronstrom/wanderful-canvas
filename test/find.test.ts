@@ -3,16 +3,18 @@ import { existsSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { findBoxes } from "../src/page/find.ts";
 import { Project } from "../src/runs.ts";
-import { folders, openProject } from "./helpers.ts";
+import { folders, openProject, real } from "./helpers.ts";
 
 let base: string, root: string, p: Awaited<ReturnType<typeof openProject>>;
 const never = Project.trash;
+const has = Project.hasTrash;
 beforeEach(async () => {
   ({ base, root } = folders());
   p = await openProject(base);
 });
 afterEach(async () => {
   Project.trash = never;
+  Project.hasTrash = has;
   await p.project.close();
   rmSync(base, { recursive: true, force: true });
 });
@@ -60,6 +62,19 @@ test("a note goes to the Trash with its file, stays away after a restart, and on
   expect(p.map().items[0]).toMatchObject({ removed: true, trashed: true });
   await expect(p.project.removeItem("a", false)).rejects.toThrow("in the Trash");
   expect(existsSync(file)).toBe(false);
+});
+
+test("on a computer without a Trash the file is deleted, and only that one", async () => {
+  await note("a", "# Scrap\nwords");
+  await note("b", "# Other\nwords");
+  await p.project.removeItem("a", true);
+  Project.hasTrash = false;
+  Project.trash = real;
+  await p.project.trashItem("a");
+  expect(p.map().items.find((one) => one.id === "a")).toMatchObject({ removed: true, trashed: true });
+  expect([...new Bun.Glob("**/Scrap*").scanSync({ cwd: root, dot: true })]).toEqual([]);
+  expect(readFileSync(join(root, ".wanderful/Other.md"), "utf8")).toBe("# Other\nwords");
+  await expect(p.project.removeItem("a", false)).rejects.toThrow("was deleted");
 });
 
 test("a file that was in the project before never goes to the Trash", async () => {

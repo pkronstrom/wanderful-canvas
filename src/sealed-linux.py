@@ -1,4 +1,4 @@
-"""Starts a program that reaches nothing: python3 sealed-linux.py <file or folder to read>... -- <program> <words>...
+"""Starts a program that reaches nothing: python3 sealed-linux.py [--write <folder>] <file or folder to read>... -- <program> <words>...
 
 What `sandbox-exec` does on a Mac. Landlock closes all files but those that are named, and a filter for calls to the system
 closes the web, other programs and other processes. Both stay for good, also over exec. When any of it does not work, nothing starts.
@@ -15,8 +15,8 @@ def call(name, result):
     return result
 
 
-def close_files(readable, program):
-    EXECUTE, WRITE, READ, READ_DIR = 1, 2, 4, 8
+def close_files(readable, program, writable):
+    EXECUTE, WRITE, READ, READ_DIR, REMOVE, MAKE, TRUNCATE = 1, 2, 4, 8, 1 << 5, 1 << 8, 1 << 14
     if call("Landlock", libc.syscall(444, None, 0, 1)) < 4:
         sys.exit("This Linux is too old.")
     # Every right to files that there is in version 4, and both to TCP.
@@ -27,6 +27,9 @@ def close_files(readable, program):
     always = [(program, READ | EXECUTE), (loader, READ | EXECUTE), ("/dev/null", READ | WRITE)]
     # Bun looks up where its own stack is. This is the file of this process alone.
     always.append(("/proc/self/maps", READ))
+    # Ordinary files, and nothing that could be run.
+    if writable:
+        always.append((writable, READ | READ_DIR | WRITE | REMOVE | MAKE | TRUNCATE))
     for path, rights in [*named, *always]:
         at = os.open(path, os.O_PATH | os.O_CLOEXEC)
         call(path, libc.syscall(445, rules, 1, struct.pack("=Qi", rights, at), 0))
@@ -78,7 +81,10 @@ if platform.system() != "Linux" or platform.machine() != "x86_64":
     sys.exit("Only for Linux on x86-64.")
 split = sys.argv.index("--")
 readable, words = sys.argv[1:split], sys.argv[split + 1:]
+writable = None
+if readable[:1] == ["--write"]:
+    writable, readable = readable[1], readable[2:]
 os.closerange(3, 4096)
-close_files(readable, words[0])
+close_files(readable, words[0], writable)
 close_calls()
 os.execve(words[0], words, {})

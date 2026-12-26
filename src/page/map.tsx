@@ -823,7 +823,8 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
         hide(id, item.private),
       ], [...order([id]), locks([id])], [
         !locked && { label: "Remove", icon: "trash", run: () => act.removeItem(id) },
-        !locked && !!item.own && !!item.path && { label: "Move its file to the Trash", icon: "trash", run: () => act.trashItem(id) },
+        // Without a Trash it would be gone at once. There it goes by way of the bin, which asks.
+        state.folder.trash && !locked && !!item.own && !!item.path && { label: "Move its file to the Trash", icon: "trash", run: () => act.trashItem(id) },
       ]);
     }
     const conversation = conversations.find((one) => one.id === id);

@@ -8,7 +8,7 @@ import { changedLines, merge } from "./merge.ts";
 import { stillOf, webPicture } from "./pictures.ts";
 import { NO_VIDEO, videoOf } from "./video.ts";
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileName } from "./canvas/names.ts";
@@ -1319,9 +1319,12 @@ export class Project {
     });
   }
 
-  /** Moves a file to the computer's own Trash. */
+  /** A server has none that anybody could open. */
+  static hasTrash = process.platform === "darwin";
+  /** Moves a file to the computer's own Trash, or deletes it where there is none. The page asked before. */
   static trash = async (path: string): Promise<void> => {
-    if (process.platform !== "darwin" || !existsSync("/usr/bin/trash")) throw new UserError("This needs macOS 15 or newer. Until then, the file stays in Wanderful's own bin.");
+    if (!Project.hasTrash) return rmSync(path);
+    if (!existsSync("/usr/bin/trash")) throw new UserError("This needs macOS 15 or newer. Until then, the file stays in Wanderful's own bin.");
     const child = Bun.spawn(["/usr/bin/trash", path], { stdout: "ignore", stderr: "ignore" });
     if ((await child.exited) !== 0) throw new UserError("The file could not be moved to the Trash.");
   };
@@ -1333,7 +1336,7 @@ export class Project {
       if (item.trashed || !item.removed) return;
       const path = this.boxes.binned(id);
       const { own, path: had } = this.boxes.described(item);
-      if (!path && own && had) throw new UserError("Its file is not there any more, so nothing went to the Trash. It is still in the bin.");
+      if (!path && own && had) throw new UserError(`Its file is not there any more, so nothing ${Project.hasTrash ? "went to the Trash" : "was deleted"}. It is still in the bin.`);
       if (path) await Project.trash(path);
       await this.db.setItemTrashed(id, true);
       this.setItem({ ...item, trashed: true });
@@ -1348,7 +1351,7 @@ export class Project {
       if (removed) this.mustBeFree(id, item.title);
       if (item.trashed) {
         const { own, path } = this.boxes.described(item);
-        if (own && path) throw new UserError("Its file is in the Trash of this computer. Put it back from there, and add it to the canvas.");
+        if (own && path) throw new UserError(Project.hasTrash ? "Its file is in the Trash of this computer. Put it back from there, and add it to the canvas." : "Its file was deleted.");
         await this.db.setItemTrashed(id, false);
         item.trashed = undefined;
       }
@@ -2075,7 +2078,7 @@ export class Project {
     const git = inGit(this.info.path);
     return {
       project: this.info,
-      folder: { path: this.boxes.dir, problem: this.boxes.trouble, git, became: git && !this.knowsGit && this.info.place === "expanded" },
+      folder: { path: this.boxes.dir, problem: this.boxes.trouble, git, became: git && !this.knowsGit && this.info.place === "expanded", trash: Project.hasTrash },
       tabs: this.tabs,
       conversations: [...this.conversations.values()].map((row) => this.describe(row, hash)),
       exchanges: [...this.exchanges.values()].flat().map(toExchange),

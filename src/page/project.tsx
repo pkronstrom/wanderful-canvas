@@ -627,7 +627,7 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
               <button onClick={() => { setMenu(false); act.copy(referenceTo(id, { canvas: tab }, tabs.find((one) => one.id === tab)!.name)); }}><Icon name="copy" />Copy canvas as reference</button>
               {binned > 0 && !viewing && <div className="pair">
                 <button onClick={() => { setMenu(false); setBin(true); }}><Icon name="trash" />Bin ({binned})…</button>
-                {removed.length + removedItems.length > 0 && <EmptyBin files={removedItems.some((item) => item.own && item.path)} empty={() => empty(removedItems.map((item) => item.id), removed.map((one) => one.id)).catch(fail)} />}
+                {removed.length + removedItems.length > 0 && <EmptyBin trash={state.folder.trash} files={removedItems.some((item) => item.own && item.path)} empty={() => empty(removedItems.map((item) => item.id), removed.map((one) => one.id)).catch(fail)} />}
               </div>}
               <button autoFocus onClick={openSettings} aria-haspopup="dialog" aria-keyshortcuts="Meta+, Control+,"><Icon name="cog" />Settings…<kbd aria-hidden="true">{/Mac/.test(navigator.platform) ? "⌘," : "Ctrl+,"}</kbd></button>
             </div>
@@ -661,7 +661,7 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
           </div>
         </main>
         {settings && <Settings preferences={preferences} sound={settings === "sound"} close={() => setSettings(false)} project={!viewing && <ProjectSettings id={id} place={state.project.place} folder={state.folder} />} />}
-        {bin && <Bin tabs={removedTabs} conversations={removed} items={removedItems} close={() => setBin(false)}
+        {bin && <Bin trash={state.folder.trash} tabs={removedTabs} conversations={removed} items={removedItems} close={() => setBin(false)}
           restoreTab={(one) => void tabCall(one, "restore").then((done) => done && goTab(one))} restoreItem={(one) => void post(`projects/${id}/item/${one}/restore`).catch(fail)}
           empty={empty} />}
         {jump && <Jump state={whole} tab={tab} close={() => setJump(false)} go={(to) => { setJump(false); act.select(to); }} />}
