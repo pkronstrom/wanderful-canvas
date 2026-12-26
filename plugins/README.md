@@ -387,6 +387,8 @@ Settings, Plugins shows what is in this folder. The switch puts a plugin on or o
 from `plugin.json`: what it adds, its types of links, what it reaches, and an address or a key when it needs one from the user. Only there it can
 be deleted, after a question. A plugin that is on also stands in the menu of Settings.
 
+The search field (⌘K or Ctrl+K) lists its new files, its exports and its page by themselves. There is nothing to register.
+
 **Switching it on is the yes.** A plugin that is on can use all that its manifest names in `wants`, and nothing else. There is no question and
 no list of permissions. So name only what the job needs, and what a user would expect of it. `learns` says what a service gets to know. It is
 for those who read the manifest.

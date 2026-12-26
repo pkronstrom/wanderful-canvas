@@ -10,6 +10,7 @@ import { copy, referenceTo } from "./copy.ts";
 import { dueOf, newsOf } from "../path.ts";
 import { canOpen } from "./found.tsx";
 import { DueContext, ItemsContext, NoteReader, ReaderContext } from "./item.tsx";
+import type { Command } from "./find.ts";
 import { Jump } from "./jump.tsx";
 import { ON_THIS_MAC } from "./look.ts";
 import { MapView } from "./map.tsx";
@@ -23,7 +24,7 @@ import { ProjectSettings } from "./place.tsx";
 import { Reader } from "./reader.tsx";
 import { named, placeOf, refInfo, RefsContext, usedOn, UsesContext } from "./refs.ts";
 import { ServicesContext } from "./services.tsx";
-import { QuickSettings, Settings, useSettings, useSettingsShortcut } from "./settings.tsx";
+import { QuickSettings, SECTIONS, Settings, useSettings, useSettingsShortcut } from "./settings.tsx";
 import { Tabs } from "./tabs.tsx";
 import { Connect, Gone } from "./sign-ins.tsx";
 
@@ -82,7 +83,7 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
   const now = useRef<{ state?: MapState; tab: string; active: string; past: Past; reader?: { id: string; exchange?: string } }>({ tab, active: "", past: NO_PAST });
   const [link, setLink] = useState<"ok" | "lost" | "signed-out">("ok");
   const [error, setError] = useState<string>();
-  const [settings, setSettings] = useState<false | "all" | "sound">(false);
+  const [settings, setSettings] = useState<false | "all" | "sound" | { section: string; plugin?: string }>(false);
   const [menu, setMenu] = useState(false);
   const menuBox = useRef<HTMLDivElement>(null);
   const cog = useRef<HTMLButtonElement>(null);
@@ -95,6 +96,7 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
   /** `calm`: only when it cannot be seen at all, so the view stays as it was. */
   const [goal, setGoal] = useState<{ id: string; calm?: boolean; answer?: string }>();
   const [jump, setJump] = useState(false);
+  const offers = useRef<() => Command[]>(() => []);
   const [bin, setBin] = useState(false);
   /** Undo is for the canvas that is open. */
   const [pasts, setPasts] = useState<Record<string, Past>>({});
@@ -600,6 +602,15 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
     if (talks.length) await post(`projects/${id}/trash`, { ids: talks });
   };
   const binned = removedTabs.length + removed.length + removedItems.length;
+  /** For the search field, asked when it opens: what the menus offer, also from plugins, and every page of Settings. */
+  const commands = (): Command[] => [
+    ...offers.current(),
+    ...(viewing ? [] : [{ label: "New canvas", icon: "plus" as const, run: () => void addTab() }]),
+    { label: viewing ? "Leave view mode" : "View mode", icon: "view", run: switchMode },
+    ...(viewing ? [] : [{ label: "Bin", icon: "trash" as const, run: () => setBin(true) }]),
+    ...SECTIONS.filter((section) => section !== "This project" || !viewing).map((section): Command => ({ label: `Settings: ${section}`, icon: "cog", run: () => setSettings({ section }) })),
+    ...(plugins ?? []).filter((one) => one.enabled).map((one): Command => ({ label: `Settings: ${one.name}`, about: "Plugin", icon: "cog", run: () => setSettings({ section: "Plugins", plugin: one.id }) })),
+  ];
   const setPlace = (place: Place) => post(`projects/${id}/place`, { place }).catch(fail);
   const asking = whole.conversations.filter((item) => !item.removed && item.id !== active && tabs.some((one) => one.id === item.tab) && statusOf(item, whole.exchanges.filter((one) => one.conversationId === item.id)).kind === "asking");
   return (
@@ -613,7 +624,7 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
           {asking.length > 0 && <button className="asks" onClick={() => act.select(asking[0]!.id)}>{asking.length === 1 ? "1 needs your answer" : `${asking.length} need your answer`}</button>}
           <button className={`cog mode ${viewing ? "act" : ""}`} onClick={switchMode} aria-pressed={viewing} aria-label="View mode" title={viewing ? "The canvas is locked. Click for edit mode" : "Switch to view mode to lock the canvas"}><Icon name="view" /></button>
           <button className={`cog mode ${isBare ? "act" : ""}`} onClick={switchBare} aria-pressed={isBare} aria-label="Whiteboard" title={isBare ? `Whiteboard is on. Hold ${PEEK_KEY} to see frames and lines. Click to leave` : "Whiteboard: only what is in the boxes, placed freely"}><Icon name="bare" /></button>
-          <button className="cog" onClick={() => { setMenu(false); setJump(true); }} aria-label="Go to a box" title={`Go to a box (${/Mac/.test(navigator.platform) ? "⌘" : "Ctrl+"}K)`}><Icon name="search" /></button>
+          <button className="cog" onClick={() => { setMenu(false); setJump(true); }} aria-label="Find a box or command" title={`Find a box or command (${/Mac/.test(navigator.platform) ? "⌘" : "Ctrl+"}K)`}><Icon name="search" /></button>
           <button className="cog" ref={cog} onClick={() => setMenu(!menu)} aria-expanded={menu} aria-label="Project menu" title="Project menu"><Icon name="cog" /></button>
         </header>
         {tabs.length > 1 && <Tabs state={whole} tabs={tabs} open={tab} fixed={viewing} go={goTab} add={() => void addTab()} rename={(one, name) => void tabCall(one, "name", { name })} remove={(one) => void removeTab(one)} order={(ids) => void post(`projects/${id}/tabs`, { ids }).catch(fail)} />}
@@ -653,18 +664,18 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
         {error && <div className="note" role="alert"><span className="err">{error}</span><button className="ib" onClick={() => setError(undefined)} aria-label="Dismiss"><Icon name="close" /></button></div>}
         <main className="body">
           <MapView key={tab} tab={tab} first={tab === whole.tabs[0]?.id} state={state} whole={whole} active={active} setActive={(id) => setChosen(id ?? NOTHING)} fail={fail} goal={goal} covered={!!shownReader || !!shownNote} showContext={look.context} colours={look.colours} snap={look.snap} hiddenTheme={look.theme === "hidden"} bare={isBare}
-            history={{ undo: past.done.length ? () => step("done") : undefined, redo: past.undone.length ? () => step("undone") : undefined }} />
+            offers={offers} history={{ undo: past.done.length ? () => step("done") : undefined, redo: past.undone.length ? () => step("undone") : undefined }} />
           {shownReader && <Reader key={shownReader.id} state={whole} id={shownReader.id} exchange={shownReader.exchange} close={closeReader} />}
           {shownNote && <NoteReader key={shownNote.id} item={shownNote} exchanges={state.exchanges} conversations={visible} close={closeReader} />}
           <div className="toasts" role="status">
             {toast && <div className="toast"><span>{toast.text}</span>{toast.run && !(viewing && toast.label === "Undo") && <button onClick={() => { toast.run!(); setToast(undefined); }}>{toast.label}</button>}</div>}
           </div>
         </main>
-        {settings && <Settings preferences={preferences} sound={settings === "sound"} close={() => setSettings(false)} project={!viewing && <ProjectSettings id={id} place={state.project.place} folder={state.folder} />} />}
+        {settings && <Settings preferences={preferences} sound={settings === "sound"} {...(typeof settings === "object" && settings)} close={() => setSettings(false)} project={!viewing && <ProjectSettings id={id} place={state.project.place} folder={state.folder} />} />}
         {bin && <Bin trash={state.folder.trash} tabs={removedTabs} conversations={removed} items={removedItems} close={() => setBin(false)}
           restoreTab={(one) => void tabCall(one, "restore").then((done) => done && goTab(one))} restoreItem={(one) => void post(`projects/${id}/item/${one}/restore`).catch(fail)}
           empty={empty} />}
-        {jump && <Jump state={whole} tab={tab} close={() => setJump(false)} go={(to) => { setJump(false); act.select(to); }} />}
+        {jump && <Jump state={whole} tab={tab} commands={commands} close={() => setJump(false)} go={(to) => { setJump(false); act.select(to); }} />}
         {!viewing && <PassageAsk conversations={visible} current={current?.id} conversationOf={(exchange) => state.exchanges.find((one) => one.id === exchange)?.conversationId} />}
         <GoTo select={act.select} />
       </div>

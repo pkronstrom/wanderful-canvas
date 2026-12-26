@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { findBoxes } from "../src/page/find.ts";
+import { commandsOf, findBoxes, findCommands } from "../src/page/find.ts";
 import { Project } from "../src/runs.ts";
 import { folders, openProject, real } from "./helpers.ts";
 
@@ -106,4 +106,19 @@ test("what was put back from the Trash stays where it is, and nothing is called 
   await p.project.trashItem("l");
   await p.project.removeItem("l", false);
   expect(p.map().items.find((one) => one.id === "l")!.trashed ?? false).toBe(false);
+});
+
+test("what the menus offer is found by its name, also what is behind a row, and by the box it is for", () => {
+  const run = () => {};
+  const row = (label: string, rows?: string[]) => ({ label, run, ...(rows && { rows: rows.map((label) => ({ label, run })) }) });
+  const box = commandsOf({ x: 0, y: 0, title: "Shopping", groups: [[row("Comment here"), row("Copy…", ["Copy the text", "Reference"])], [row("More…", ["Lock"]), row("Remove")]] }, "Shopping");
+  expect(box.map(({ label }) => label)).toEqual(["Comment", "Copy the text", "Copy: Reference", "Lock", "Remove"]);
+  const all = [...box, { label: "Settings: Plugins", run }];
+  const find = (words: string) => findCommands(all, words).map(({ label }) => label);
+  expect(find("")).toEqual(all.map(({ label }) => label));
+  expect(find("plug set")).toEqual(["Settings: Plugins"]);
+  expect(find("REMOVE shop")).toEqual(["Remove"]);
+  // The name of a box brings up the box, not everything that can be done with it.
+  expect(find("shopping")).toEqual([]);
+  expect(find("nothing like it")).toEqual([]);
 });

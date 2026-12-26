@@ -149,8 +149,10 @@ function keys(event: React.KeyboardEvent<HTMLDialogElement>) {
   (event.shiftKey ? fields.at(-1) : fields[0])?.focus();
 }
 
-/** `project`: what is only about the open project. `sound`: opened to choose what turns sound into text. `section`: the one to begin with. */
-export function Settings({ preferences, close, project, sound = false, section = sound ? "Jobs" : "Look" }: { preferences: Preferences; close(): void; project?: React.ReactNode; sound?: boolean; section?: string }) {
+/** `This project` is only there on a canvas. */
+export const SECTIONS = ["Look", "New canvases", "Providers", "Jobs", "Commands", "Skills", "Plugins", "This project"] as const;
+/** `project`: what is only about the open project. `sound`: opened to choose what turns sound into text. `section`: the one to begin with. `plugin`: the page of one, in the section of plugins. */
+export function Settings({ preferences, close, project, sound = false, section = sound ? "Jobs" : "Look", plugin }: { preferences: Preferences; close(): void; project?: React.ReactNode; sound?: boolean; section?: string; plugin?: string }) {
   const box = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     const dialog = box.current!;
@@ -171,7 +173,7 @@ export function Settings({ preferences, close, project, sound = false, section =
   ];
   const [current, setCurrent] = useState(section);
   /** The plugin whose page is open, in the section of plugins. */
-  const [page, setPage] = useState<string>();
+  const [page, setPage] = useState(plugin);
   const shown = current === "Plugins" ? plugins?.find(({ id }) => id === page) : undefined;
   const go = (section: string, plugin?: string) => { setCurrent(section); setPage(plugin); };
   const pages = useMemo(() => ({ names: Object.fromEntries((plugins ?? []).map(({ id, name }) => [id, name])), open: (id: string) => { setCurrent("Plugins"); setPage(id); } }), [plugins]);

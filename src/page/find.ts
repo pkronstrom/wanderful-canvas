@@ -1,10 +1,28 @@
 import type { MapState } from "../shared.ts";
+import type { AnyIcon } from "./parts.tsx";
+import type { MenuAt } from "./menu.tsx";
 import { nameOf } from "./model.ts";
 
 export type Found = { id: string; title: string; kind: "chat" | "note" | "link" | "image" | "file" | "ref"; tab: string; /** Words around what was found, when it is not in the title. */ near?: string };
 
 const flat = (text: string) => text.normalize("NFC").replace(/\s+/g, " ").trim();
 const plain = (text: string) => flat(text).toLocaleLowerCase();
+
+export type Command = { label: string; icon?: AnyIcon; run: () => void; /** What it is for, such as the chosen box. */ about?: string };
+/** All that a menu offers in one list, also what is behind a row of it, with names that say enough without the menu around them. `about`: the box it is for. */
+export const commandsOf = ({ groups }: MenuAt, about?: string): Command[] =>
+  groups.flat().flatMap((choice) => {
+    const behind = choice.label.replace(/…$/, "");
+    return (choice.rows ?? [choice]).map(({ label, icon, run }) => ({ label: (choice.rows && behind !== "More" && !label.startsWith(behind) ? `${behind}: ${label}` : label).replace(/ here$/, ""), icon: icon ?? choice.icon, run, about }));
+  });
+
+/** Those with every word in their name, or in the name of what they are for. */
+export function findCommands(commands: Command[], words: string): Command[] {
+  const wanted = plain(words).split(" ").filter(Boolean);
+  const has = (text: string, word: string) => plain(text).includes(word);
+  // The words are about what it does. The name of a box alone does not bring up all that can be done with it.
+  return commands.filter(({ label, about = "" }) => wanted.every((word) => has(`${label} ${about}`, word)) && (!wanted.length || wanted.some((word) => has(label, word))));
+}
 
 /** The boxes of all canvases that hold every word, those with it in the title first, then the open canvas. Without words, the newest. */
 export function findBoxes(state: MapState, words: string, open: string, most = 40): Found[] {

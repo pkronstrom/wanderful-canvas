@@ -7,6 +7,7 @@ import { lasts, pathOf } from "../path.ts";
 import { targetText } from "../ref-link.ts";
 import type { ConversationInfo, Exchange, MapState, Mark, NodeLayout, PluginInfo } from "../shared.ts";
 import { messageOf, SignedOut } from "./api.ts";
+import { type Command, commandsOf } from "./find.ts";
 import { type Choice, Menu, type MenuAt } from "./menu.tsx";
 import { useCommands, useViewing } from "./commands.ts";
 import { FrameArea } from "./frame.tsx";
@@ -61,7 +62,7 @@ const stored = <T,>(key: string): T | undefined => {
 };
 const escape = (id: string) => CSS.escape(id);
 
-export function MapView({ tab, first, state, whole, active, setActive, fail, goal, covered: reading, showContext, colours, snap, history, hiddenTheme, bare }: {
+export function MapView({ tab, first, state, whole, active, setActive, fail, goal, covered: reading, showContext, colours, snap, history, hiddenTheme, bare, offers }: {
   tab: string;
   /** The canvas from before there were tabs. Its view and drafts were kept for the project. */
   first: boolean;
@@ -84,6 +85,8 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
   /** Boxes that are moved, sized or added line up with the grid. */
   snap: boolean;
   history: { undo?: () => void; redo?: () => void };
+  /** Gives what can be done with the chosen box and the canvas, for the search field. */
+  offers: React.RefObject<() => Command[]>;
 }) {
   const act = useCommands();
   const { service } = useService();
@@ -749,33 +752,37 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
   const pin = (id: string, pinned: boolean): Choice => ({ label: pinned ? "Unpin" : "Pin for every conversation", icon: "pin", run: () => act.setPinned(id, !pinned) });
   const comment = (from: { clientX: number; clientY: number }): Choice => ({ label: "Comment here", icon: "mark", run: () => setNote(noteAt({ tab, marks, paint, world: world.current!, zoom: zoomNow() }, from, "pin")) });
   /** False where the browser's own menu is the better one: words, links and fields. */
-  const openMenu = (target: Element, from: { clientX: number; clientY: number }, mouse = false): boolean => {
+  const openMenu = (target: Element, from: { clientX: number; clientY: number }, mouse = false, open: (menu: MenuAt) => void = setMenu): boolean => {
     if (target.closest("input, textarea, select, a:not(.nt a), iframe, .tools, .port, .draft")) return false;
     const id = target.closest<HTMLElement>("[data-node]")?.dataset.node;
+    const shownOf = (groups: (Choice | false | undefined)[][]) => groups.map((group) => group.filter((choice) => !!choice).filter((choice) => !viewing || choice.reads)).filter((group) => group.length);
     const choose = (title: string, ...groups: (Choice | false | undefined)[][]) => {
-      const shown = groups.map((group) => group.filter((choice) => !!choice).filter((choice) => !viewing || choice.reads)).filter((group) => group.length);
+      const shown = shownOf(groups);
       if (!shown.length) return false;
-      setMenu({ x: from.clientX, y: from.clientY, title, groups: shown });
+      open({ x: from.clientX, y: from.clientY, title, groups: shown });
       return true;
     };
-    /** What is needed less often. Its rows open in the place of this menu, so that all of it fits on a phone and “Remove” is in sight. */
-    const more = (label: string, title: string, ...groups: Parameters<typeof choose>[1][]): Choice | false =>
-      groups.some((group) => group.some((choice) => choice && (!viewing || choice.reads))) && { label, icon: "more", reads: true, run: () => void choose(title, ...groups) };
+    /** Its rows open in the place of this menu, so that all of it fits on a phone and “Remove” is in sight. */
+    const more = (label: string, icon: Choice["icon"], title: string, ...groups: (Choice | false | undefined)[][]): Choice | false => {
+      const rows = shownOf(groups).flat();
+      return rows.length > 0 && { label, icon, reads: true, rows, run: () => void choose(title, ...groups) };
+    };
     const formats = plugins.filter((one) => one.enabled).flatMap((one) => one.exports.map((format) => ({ ...format, plugin: one.id, by: one.name })));
     /** The rows open in the place of this menu. `ids`: only these boxes. */
-    const exporting = (ids?: string[]): Choice | false => formats.length > 0 && { label: "Export…", icon: "out", reads: true, run: () => {
-      const list = (ids?: string[], hidden?: boolean) => void choose("Export", formats.map(({ id, name, plugin, print, by }): Choice => ({
+    const exporting = (ids?: string[]): Choice | false => {
+      const rows = (ids?: string[], hidden?: boolean) => formats.map(({ id, name, plugin, print, by }): Choice => ({
         label: formats.some((one) => one.name === name && one.plugin !== plugin) ? `${name}, ${by}` : name, icon: "file", reads: true, run: () => act.exportTo({ plugin, format: id, print }, ids, hidden),
-      })));
+      }));
+      const list = (ids?: string[], hidden?: boolean) => void choose("Export", rows(ids, hidden));
       const isHidden = (id: string) => [...items, ...conversations].some((one) => one.id === id && one.private);
       const [closed, open] = [ids?.filter(isHidden) ?? [], ids?.filter((id) => !isHidden(id))];
-      if (!closed.length) return list(ids);
+      if (!closed.length) return more("Export…", "out", "Export", rows(ids));
       const them = closed.length === 1 ? "it" : "them";
-      void choose("Hidden boxes", [
+      return formats.length > 0 && { label: "Export…", icon: "out", reads: true, run: () => void choose("Hidden boxes", [
         { label: ids!.length === 1 ? "This box is hidden. Export it anyway…" : `${closed.length} of these ${closed.length === 1 ? "is" : "are"} hidden. Export ${them} too…`, icon: "out", reads: true, run: () => list(ids, true) },
         open!.length > 0 && { label: `Leave ${them} out…`, icon: "hidden", reads: true, run: () => list(open) },
-      ]);
-    } };
+      ]) };
+    };
     const frame = frames.find((one) => one.id === target.closest<HTMLElement>("[data-frame]")?.dataset.frame);
     if (frame) {
       const inside = within(areas.get(frame.id)!, latest.current);
@@ -802,11 +809,11 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
       conversations.some((one) => own.get(one.id)?.length) && { label: "Summarise the canvas", icon: "tidy", run: () => { const id = crypto.randomUUID(); void act.branch({ id, questionId: `${id}-1`, question: SUMMARISE }, at(from)); } },
       items.length + conversations.length > 0 && exporting(),
     ]);
-    const open = layouts.get(id)?.open ?? startsOpen(items.find((one) => one.id === id));
+    const isUp = layouts.get(id)?.open ?? startsOpen(items.find((one) => one.id === id));
     const locked = isLocked(id);
-    const fold: Choice | false = !locked && { label: open ? "Collapse" : "Expand", icon: "chev", run: () => act.arrange([{ ...layouts.get(id), id, open: !open }]) };
+    const fold: Choice | false = !locked && { label: isUp ? "Collapse" : "Expand", icon: "chev", run: () => act.arrange([{ ...layouts.get(id), id, open: !isUp }]) };
     const mine = layouts.get(id);
-    const size = !locked && !!(open ? mine?.w || mine?.h : mine?.lowW || mine?.lowH) && { label: "Reset its size", icon: "undo" as const, run: () => act.arrange([{ ...mine, id, ...(open ? { w: undefined, h: undefined } : { lowW: undefined, lowH: undefined }) }]) };
+    const size = !locked && !!(isUp ? mine?.w || mine?.h : mine?.lowW || mine?.lowH) && { label: "Reset its size", icon: "undo" as const, run: () => act.arrange([{ ...mine, id, ...(isUp ? { w: undefined, h: undefined } : { lowW: undefined, lowH: undefined }) }]) };
     const asked = askable(chosen);
     // Drafts are always in front, and are not stored.
     const real = chosen.filter((one) => layouts.has(one));
@@ -820,7 +827,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     ], [
       { label: "Fit to the screen", icon: "full", run: () => fit(chosen.map((one) => latest.current.get(one)!)) },
       { label: "Tidy", icon: "tidy", run: () => tidyChosen() },
-      more("Arrange…", `Arrange ${group.size} boxes`, [
+      more("Arrange…", "tidy", `Arrange ${group.size} boxes`, [
         { label: "Align left", run: () => together(align(chosenRects(), "x")) },
         { label: "Align top", run: () => together(align(chosenRects(), "y")) },
         chosen.length > 2 && { label: "Space evenly down", run: () => together(spread(chosenRects(), "y")) },
@@ -845,14 +852,14 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
         to && !item.attached.includes(to.id) && item.text !== `box/${to.id}` && { label: `${lasts(item) ? "Connect" : "Attach"} to “${nameOf(to)}”`, icon: "link", run: () => connect([id], to.id) },
         ...conversations.filter((one) => item.attached.includes(one.id)).slice(0, 5).map((one): Choice => ({ label: `Disconnect from “${nameOf(one)}”`, icon: "close", run: () => act.attach([id], one.id, false) })),
       ], [
-        { label: "Copy…", icon: "copy", reads: true, run: () => void choose(`Copy from ${item.title}`, [
+        more("Copy…", "copy", `Copy from ${item.title}`, [
           ...[...copiesOf(item), referenceToItem(project, item)].map(copying),
           !!item.file && { label: "Save a copy", icon: "file", reads: true, run: () => act.saveFile(item) },
-        ]) },
+        ]),
         exporting([id]),
         !item.private && pin(id, item.pinned),
         locked && locks([id]),
-        more("More…", `More for ${item.title}`, [
+        more("More…", "more", `More for ${item.title}`, [
           textChoice(item) && { label: textChoice(item)!, icon: "file", run: () => act.readItem(id) },
           service && canHearAgain(item) && { label: `Transcribe again with ${service.name}`, icon: "file", run: () => void act.hear(id, service.id) },
           hide(id, item.private),
@@ -883,22 +890,41 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
         act.saveAsNote(id, { id: crypto.randomUUID(), x: Math.round(spot.x), y: Math.round(spot.y), open: true });
       } },
     ], [
-      { label: "Copy…", icon: "copy", reads: true, run: () => void choose(`Copy from ${nameOf(conversation)}`, [
+      more("Copy…", "copy", `Copy from ${nameOf(conversation)}`, [
         said && copying({ label: said === pointed ? "This answer" : "Latest answer", said: "Copied the answer", type: "text/plain", from: () => answerOf(said) }),
         answer && copying({ label: "Whole conversation", said: "Copied the conversation", type: "text/plain", from: () => wholeOf(nameOf(conversation), own.get(id)!) }),
         copying(referenceTo(project, { box: id }, nameOf(conversation), "Reference")),
         pointed?.closed && pointed.sent && copying(referenceTo(project, { box: id, answer: pointed.id }, shortly(pointed.question), "Reference to this answer")),
-      ]) },
+      ]),
       exporting([id]),
     ], [
       { label: "Model and permissions…", icon: "cog", run: () => tell("settings") },
       { label: "Rename", icon: "edit", run: () => tell("rename") },
       !conversation.private && pin(id, conversation.pinned),
       locked && locks([id]),
-      more("More…", `More for ${nameOf(conversation)}`, [hide(id, conversation.private)], [size, ...order([id]), !locked && locks([id])]),
+      more("More…", "more", `More for ${nameOf(conversation)}`, [hide(id, conversation.private)], [size, ...order([id]), !locked && locks([id])]),
     ], [
       !locked && { label: "Remove", icon: "trash", run: () => act.remove(id) },
     ]);
+  };
+  offers.current = () => {
+    if (covered) return [];
+    const { left, top, width, height } = stage.current!.getBoundingClientRect();
+    const middle = { clientX: left + width / 2 - 125, clientY: top + height / 3 };
+    const of = (target: Element | null | undefined, from: { clientX: number; clientY: number }, named: boolean) => {
+      let first: MenuAt | undefined;
+      // What a row opens later is an ordinary menu.
+      if (target) openMenu(target, from, true, (menu) => { if (first) setMenu(menu); else first = menu; });
+      return first ? commandsOf(first, named ? first.title : undefined) : [];
+    };
+    const box = nodeOf(active)?.querySelector(".hd");
+    const at = box?.getBoundingClientRect();
+    return [
+      ...of(box, at ? { clientX: at.left + 20, clientY: at.bottom } : middle, true),
+      ...of(stage.current, middle, false),
+      { label: "Show everything", icon: "full", run: () => fit() },
+      ...(bare || viewing || conversations.length + items.length < 2 ? [] : [{ label: "Organize", icon: "tidy" as const, run: tidy }]),
+    ];
   };
   const press = useRef<{ timer?: ReturnType<typeof setTimeout>; fired: boolean }>({ fired: false });
   const endPress = () => clearTimeout(press.current.timer);
