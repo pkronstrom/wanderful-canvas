@@ -224,6 +224,8 @@ export function serve({ port, secret, page, projects, access, db, services, jobs
         return heard(plugins.list());
       }
     }
+    // Before it is opened: its folder may be gone.
+    if (area === "projects" && id && what === "remove" && method === "POST") return projects.remove(id);
     if (area === "projects" && id) {
       const project = await projects.get(id);
       if (what === "open") return {};

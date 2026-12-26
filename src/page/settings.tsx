@@ -7,6 +7,7 @@ import { THEMES, keepLook, type Look, nextSize, readLook } from "./look.ts";
 import { Icon } from "./parts.tsx";
 import { StartModel } from "./picker.tsx";
 import { SkillSettings } from "./skills.tsx";
+import { NewCanvases } from "./place.tsx";
 import { PluginPage, PluginPages, PluginSettings, usePlugins } from "./plugin-settings.tsx";
 import { Providers } from "./providers.tsx";
 
@@ -148,8 +149,8 @@ function keys(event: React.KeyboardEvent<HTMLDialogElement>) {
   (event.shiftKey ? fields.at(-1) : fields[0])?.focus();
 }
 
-/** `project`: what is only about the open project. `sound`: opened to choose what turns sound into text. */
-export function Settings({ preferences, close, project, sound = false }: { preferences: Preferences; close(): void; project?: React.ReactNode; sound?: boolean }) {
+/** `project`: what is only about the open project. `sound`: opened to choose what turns sound into text. `section`: the one to begin with. */
+export function Settings({ preferences, close, project, sound = false, section = sound ? "Jobs" : "Look" }: { preferences: Preferences; close(): void; project?: React.ReactNode; sound?: boolean; section?: string }) {
   const box = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     const dialog = box.current!;
@@ -160,6 +161,7 @@ export function Settings({ preferences, close, project, sound = false }: { prefe
   const manager = usePlugins(plugins, setPlugins, pluginError);
   const sections = [
     { name: "Look", content: <LookSettings look={look} setLook={setLook} /> },
+    { name: "New canvases", content: <NewCanvases /> },
     { name: "Providers", content: <Providers {...preferences} manager={manager} /> },
     { name: "Jobs", content: <Jobs plugins={plugins} state={preferences.models} set={preferences.setModels} services={preferences.services} setServices={preferences.setServices} sound={sound} /> },
     { name: "Commands", content: <AllowedList /> },
@@ -167,7 +169,7 @@ export function Settings({ preferences, close, project, sound = false }: { prefe
     { name: "Plugins", content: <PluginSettings manager={manager} /> },
     ...(project ? [{ name: "This project", content: project }] : []),
   ];
-  const [current, setCurrent] = useState(sound ? "Jobs" : "Look");
+  const [current, setCurrent] = useState(section);
   /** The plugin whose page is open, in the section of plugins. */
   const [page, setPage] = useState<string>();
   const shown = current === "Plugins" ? plugins?.find(({ id }) => id === page) : undefined;

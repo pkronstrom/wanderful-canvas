@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { inGit } from "./canvas/folder.ts";
@@ -66,7 +66,27 @@ export class Projects {
       ...info,
       missing: !existsSync(info.path),
       status: this.ready.get(info.id)?.status(),
+      canvases: this.countCanvases(info.id),
     }));
+  }
+  /** Nothing when it cannot be read: the list still shows the project. */
+  private countCanvases(id: string): number | undefined {
+    try {
+      return this.canvasesOf(id).length;
+    } catch {
+      return undefined;
+    }
+  }
+  /** The canvases of a project in their order, from its file, so it is not opened. */
+  private canvasesOf(id: string): { id: string; name: string }[] {
+    const file = join(this.folder(id), "project.db");
+    if (!existsSync(file)) return [];
+    const db = new Database(file, { readonly: true });
+    try {
+      return db.query("SELECT id, name FROM map WHERE removed_at IS NULL ORDER BY position, rowid").all() as { id: string; name: string }[];
+    } finally {
+      db.close();
+    }
   }
 
   private folderAt(input: string): string {
@@ -132,16 +152,9 @@ export class Projects {
     // The nearest one, when a project is inside another.
     const own = known.filter((one) => isInside(one.path, folder)).sort((a, b) => b.path.length - a.path.length).slice(0, 1);
     const lists = (all ? known : own).flatMap(({ id, name, path }) => {
-      const file = join(this.folder(id), "project.db");
-      if (!existsSync(file)) return [];
       try {
-        const db = new Database(file, { readonly: true });
-        try {
-          const rows = db.query("SELECT id, name FROM map WHERE removed_at IS NULL ORDER BY position, rowid").all() as { id: string; name: string }[];
-          return rows.length ? [`${name} (${path})\n${rows.map((one) => `  ${id.slice(0, 8)}-${one.id.slice(0, 8)}  ${one.name}`).join("\n")}`] : [];
-        } finally {
-          db.close();
-        }
+        const rows = this.canvasesOf(id);
+        return rows.length ? [`${name} (${path})\n${rows.map((one) => `  ${id.slice(0, 8)}-${one.id.slice(0, 8)}  ${one.name}`).join("\n")}`] : [];
       } catch (error) {
         return [`${name} (${path})\n  Could not be read: ${error instanceof Error ? error.message : error}`];
       }
@@ -164,6 +177,27 @@ export class Projects {
     const project = await this.get(id);
     await this.db.setName(id, name);
     project.setName(name);
+  }
+
+  /** Takes a project off the list, with its canvases and chats. The folder and all that is in it stay. The page asked before. */
+  async remove(id: string): Promise<void> {
+    if (!(await this.db.project(id))) throw new UserError("This project is not in the list.");
+    const project = await this.open.get(id)?.catch(() => undefined);
+    if (project?.status()) throw new UserError("An agent is still working or waiting here. Stop it first.");
+    // Nobody can open it in the middle of this.
+    const going = Promise.reject<Project>(new UserError("This project is being deleted."));
+    going.catch(() => {});
+    this.open.set(id, going);
+    try {
+      for (const item of this.jobs?.itemsOf(id) ?? []) await this.jobs!.drop(id, item);
+      await project?.close();
+      const data = this.folder(id);
+      if (existsSync(data)) await (Project.hasTrash ? Project.trash(data) : rmSync(data, { recursive: true }));
+      await this.db.removeProject(id);
+    } finally {
+      this.ready.delete(id);
+      this.open.delete(id);
+    }
   }
 
   async setPlace(id: string, place: Place): Promise<void> {

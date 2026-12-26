@@ -10,6 +10,7 @@ import { dueOf, newsOf } from "../path.ts";
 import { canOpen } from "./found.tsx";
 import { DueContext, ItemsContext, NoteReader, ReaderContext } from "./item.tsx";
 import { Jump } from "./jump.tsx";
+import { ON_THIS_MAC } from "./look.ts";
 import { MapView } from "./map.tsx";
 import { keptBy, nameOf, statusOf, useStable } from "./model.ts";
 import { ModelPicker, ModelsContext, ModePicker } from "./picker.tsx";
@@ -675,9 +676,6 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
 }
 
 /** Marked passages are part of an answer's text, so their clicks are caught here. */
-/** Finder opens where the app runs, so this is of no use on a phone. */
-const ON_THIS_MAC = ["127.0.0.1", "localhost"].includes(location.hostname) && /Mac/.test(navigator.platform);
-
 function GoTo({ select }: { select: (id: string) => void }) {
   useEffect(() => {
     const go = (event: Event) => {

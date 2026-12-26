@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import type { Place } from "../shared.ts";
 import { get, messageOf, post } from "./api.ts";
+import { HERE } from "./look.ts";
+import { Icon } from "./parts.tsx";
 
 /** Whether a canvas's files are right in the folder or kept apart in it. */
 export const PlaceChoice = ({ place, git, pick }: { place: Place; git: boolean; pick: (place: Place) => void }) => (
@@ -35,6 +37,28 @@ export function FromFolder({ project, add, close }: { project: string; add: (pat
       </div>
       <div className="acts"><button className="chip pri" disabled={!ticked.size}>{ticked.size > 1 ? `Add ${ticked.size} files` : "Add"}</button><button type="button" className="chip" onClick={close}>Cancel</button></div>
     </form>
+  );
+}
+
+/** The part of Settings about where new canvases go. */
+export function NewCanvases() {
+  const [saved, setSaved] = useState<string>();
+  const [wanted, setWanted] = useState("");
+  const [error, setError] = useState<string>();
+  const show = ({ canvases }: { canvases: string }) => { setSaved(canvases); setWanted(canvases); setError(undefined); };
+  const fail = (error: unknown) => setError(messageOf(error));
+  useEffect(() => void get<{ canvases: string }>("settings").then(show, fail), []);
+  return (
+    <>
+      <h2>New canvases</h2>
+      <p>Each new canvas gets a folder of its own in here. Those you already have stay where they are.</p>
+      <form className="hs" onSubmit={(event) => { event.preventDefault(); post<{ canvases: string }>("settings", { canvases: wanted }).then(show, fail); }}>
+        <input name="canvases" value={wanted} disabled={saved === undefined} aria-label="Folder for new canvases" onChange={(event) => setWanted(event.target.value)} />
+        {HERE && <button type="button" className="chip" onClick={() => post<{ path?: string }>("pick-folder").then(({ path }) => { if (path) setWanted(path); }, fail)}><Icon name="folder" />Pick</button>}
+        <button className="chip pri" disabled={!wanted.trim() || wanted === saved}>Save</button>
+      </form>
+      {error && <p className="err" role="alert">{error}</p>}
+    </>
   );
 }
 
