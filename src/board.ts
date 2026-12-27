@@ -3,7 +3,7 @@ import { type Area, belongs, ITEM_WIDTH, place, type Rect, stack, USUAL, WIDTH, 
 import { lasts } from "./path.ts";
 import type { Board, BoardBox, BoardLine } from "./plugin-api.ts";
 import { targetOf } from "./ref-link.ts";
-import type { ConversationInfo, Exchange, Frame, Item, NodeLayout, Tint } from "./shared.ts";
+import type { ConversationInfo, Exchange, Frame, Item, NodeLayout, Relation, Tint } from "./shared.ts";
 
 /** Characters of one text. Notes and conversations are given whole. */
 const MAX_FOUND = 200_000;
@@ -17,6 +17,7 @@ export type OnBoard = {
   items: (Pick<Item, "id" | "title" | "text" | "file" | "attached" | "madeBy" | "colour"> & { kind: string; /** Words that were found in it. */ found?: string; path?: string })[];
   exchanges: readonly Pick<Exchange, "id" | "conversationId" | "sent" | "used">[];
   frames: readonly Pick<Frame, "id" | "title" | "colour" | "boxes">[];
+  relations?: readonly Pick<Relation, "from" | "to" | "label" | "plain">[];
   layout: ReadonlyMap<string, NodeLayout>;
 };
 
@@ -66,17 +67,17 @@ const areasOf = (frames: OnBoard["frames"], layout: ReadonlyMap<string, NodeLayo
 /** What stands in each frame, for agents. A box near an edge can be told wrong, because heights are a guess. `text`: of a conversation, only for its height. */
 export function framed(
   frames: OnBoard["frames"], conversations: readonly { id: string; text: string; parent?: string }[], items: readonly (Pick<Item, "id" | "kind" | "text" | "file"> & { parent?: string })[], layout: ReadonlyMap<string, NodeLayout>,
-): { title: string; colour?: Tint; column?: boolean; boxes: string[] }[] {
+): { id: string; title: string; colour?: Tint; column?: boolean; boxes: string[] }[] {
   const { rects, areas } = spotsOf([
     ...conversations.map((one) => ({ ...one, kind: "conversation", open: layout.get(one.id)?.open ?? true, usual: WIDTH })),
     ...items.map((one) => ({ id: one.id, kind: one.kind, text: one.kind === "note" ? one.text : undefined, parent: one.parent, open: openOf(one, layout), usual: ITEM_WIDTH })),
   ], frames, layout);
   const all = new Map(areas.map((area) => [area.id, area]));
-  return areas.map((area) => ({ title: area.title, colour: area.colour, column: !!area.boxes, boxes: belongs(area.id, all, rects) }));
+  return areas.map((area) => ({ id: area.id, title: area.title, colour: area.colour, column: !!area.boxes, boxes: belongs(area.id, all, rects) }));
 }
 
 /** One canvas in plain data, for whatever wants to show it elsewhere. No kind of box has to do anything for this. */
-export function boardOf({ project, name, part, conversations, items, exchanges, frames, layout }: OnBoard): Board {
+export function boardOf({ project, name, part, conversations, items, exchanges, frames, relations = [], layout }: OnBoard): Board {
   const owner = new Map(exchanges.map((one) => [one.id, one.conversationId]));
   const talks = new Set(conversations.map(({ id }) => id));
   const all = new Set([...talks, ...items.map(({ id }) => id)]);
@@ -114,6 +115,9 @@ export function boardOf({ project, name, part, conversations, items, exchanges, 
     }),
   ];
 
+  const ends = new Set([...all, ...areas.map(({ id }) => id)]);
+  const drawn = relations.filter(({ from, to }) => ends.has(from) && ends.has(to)).map(({ from, to, label, plain }) => ({ from, to, ...(label && { label }), ...(plain && { plain: true as const }) }));
+
   return {
     project, name, ...(part && { part }),
     boxes: boxes.map((one, at) => ({ ...one, at })).sort((a, b) => (layout.get(a.id)?.z ?? 0) - (layout.get(b.id)?.z ?? 0) || a.at - b.at).map(({ open, parent: _, usual: __, at: ___, ...box }): BoardBox => {
@@ -123,6 +127,6 @@ export function boardOf({ project, name, part, conversations, items, exchanges, 
       return { ...kept, x, y, w, h, ...(!known.has(box.id) && { guessed: true }), ...(!open && { closed: true }), ...(frame && { frame }) };
     }),
     frames: areas.map(({ boxes, ...area }) => ({ ...area, ...(boxes && { column: true as const }) })),
-    lines,
+    lines, ...(drawn.length && { relations: drawn }),
   };
 }

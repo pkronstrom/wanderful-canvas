@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Frame, LiveEvent, MapState, Mark, NodeLayout, Place, Tint } from "../shared.ts";
+import type { Frame, LiveEvent, MapState, Mark, NodeLayout, Relation, Place, Tint } from "../shared.ts";
 import type { Target } from "../ref-link.ts";
 import { lockedSays, withLock } from "../lock.ts";
 import { PEEK_KEY } from "./bare.ts";
@@ -47,6 +47,7 @@ function apply(state: MapState | undefined, event: LiveEvent): MapState | undefi
     case "exchange": return { ...state, exchanges: put(state.exchanges, [event.exchange]) };
     case "tabs": return { ...state, tabs: event.tabs };
     case "marks": return { ...state, marks: put(state.marks, event.marks) };
+    case "relations": return { ...state, relations: put(state.relations, event.relations) };
     case "frame": return { ...state, frames: put(state.frames, [event.frame]) };
     case "item": return { ...state, items: put(state.items, [event.item]) };
     case "commands": return { ...state, commands: event.commands };
@@ -59,7 +60,7 @@ function apply(state: MapState | undefined, event: LiveEvent): MapState | undefi
 function onTab(whole: MapState, tab: string): MapState {
   const conversations = whole.conversations.filter((one) => one.tab === tab);
   const here = new Set(conversations.map((one) => one.id));
-  return { ...whole, conversations, exchanges: whole.exchanges.filter((one) => here.has(one.conversationId)), items: whole.items.filter((one) => one.tab === tab), frames: whole.frames.filter((one) => one.tab === tab), marks: whole.marks.filter((one) => one.tab === tab) };
+  return { ...whole, conversations, exchanges: whole.exchanges.filter((one) => here.has(one.conversationId)), items: whole.items.filter((one) => one.tab === tab), frames: whole.frames.filter((one) => one.tab === tab), relations: whole.relations.filter((one) => one.tab === tab), marks: whole.marks.filter((one) => one.tab === tab) };
 }
 
 /** A change to the map, and how to take it back. Never a question or anything an agent did. */
@@ -313,6 +314,17 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
         };
         void set(frames, places);
         remember({ back: () => void set(before, were), forth: () => void set(frames, places) });
+      },
+      setRelations: (relations) => {
+        if (!relations.length) return;
+        const all = now.current.state?.relations ?? [];
+        const before = relations.map((one) => all.find(({ id }) => id === one.id) ?? { ...one, removed: true });
+        const set = (relations: Relation[]) => {
+          setState((old) => old && { ...old, relations: put(old.relations, relations) });
+          void send("relations", { relations });
+        };
+        set(relations);
+        remember({ back: () => set(before), forth: () => set(relations) });
       },
       setColour: (ids, colour) => {
         const before = (now.current.state?.items ?? []).filter((one) => ids.includes(one.id) && one.colour !== colour).map((one) => [one.id, one.colour] as const);

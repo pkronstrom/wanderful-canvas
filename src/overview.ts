@@ -3,7 +3,7 @@ import { targetOf, type Target } from "./ref-link.ts";
 import { ASK_TO_HEAR, nameFor, NOT_HEARD, NOT_READ, NOT_READ_THERE } from "./names.ts";
 import { type Range, readLine } from "./reading.ts";
 import { between, numbersOf, oneLine, outlineOf, PAGE, pageEnd, type Section, sectionsOf } from "./sections.ts";
-import { type Exchange, isPdf, isSound, type Item, type Part, type Tint } from "./shared.ts";
+import { type Exchange, isPdf, isSound, type Item, type Part, type Relation, type Tint } from "./shared.ts";
 
 /** What agents can see of the canvas, in plain text. Nothing here changes anything. */
 export type Canvas = {
@@ -17,7 +17,9 @@ export type Canvas = {
   /** How many are not listed, by canvas. */
   private: ReadonlyMap<string, number>;
   /** The frames on a canvas, with the ids of the boxes in each. Only of boxes that are listed here. */
-  framesOn?(tab: string): { title: string; colour?: Tint; /** Its boxes are in the order that the user gave them. */ column?: boolean; boxes: string[] }[];
+  framesOn?(tab: string): { id: string; title: string; colour?: Tint; /** Its boxes are in the order that the user gave them. */ column?: boolean; boxes: string[] }[];
+  /** The lines that say how boxes and frames on a canvas relate. Only between those that are listed here. */
+  linesOn?(tab: string): Relation[];
   /** The text of a file, when it is text. */
   textOf(item: Item): Promise<string | undefined>;
   /** The path of a box that is a file, for the tools that change files. */
@@ -156,6 +158,24 @@ function framesOf(canvas: Canvas, tab: string | undefined): string[] {
     ...(all.length > MAX_AREAS ? [`* and ${all.length - MAX_AREAS} more`] : []),
   ];
 }
+/** A line in words. `name`: what an agent knows its ends by. */
+export const relationLine = ({ from, to, label, plain }: Relation, name: (id: string) => string) => `${name(from)} ${plain ? "—" : "→"} ${name(to)}${label ? `: "${oneLine(nameFor(label), 200)}"` : ""}`;
+/** A box by its id, and a frame, which cannot be opened, by its title. */
+export const endIn = (canvas: Canvas, tab: string) => {
+  const frames = new Map((canvas.framesOn?.(tab) ?? []).map((one) => [one.id, `the ${one.column ? "column" : "frame"} "${oneLine(nameFor(one.title), 80)}"`]));
+  return (id: string) => frames.get(id) ?? shortId(id);
+};
+const MAX_LINES = 60;
+function relationsOf(canvas: Canvas, tab: string | undefined): string[] {
+  const all = (tab !== undefined && canvas.linesOn?.(tab)) || [];
+  if (!all.length) return [];
+  const end = endIn(canvas, tab!);
+  return [
+    "", "Lines that say how these relate, each with its own id first:",
+    ...all.slice(0, MAX_LINES).map((one) => `* ${shortId(one.id)} · ${relationLine(one, end)}`),
+    ...(all.length > MAX_LINES ? [`* and ${all.length - MAX_LINES} more. Opening a box gives all of its own`] : []),
+  ];
+}
 function glance(whole: Canvas, mine: string | undefined, me?: string, say: "answers" | "questions" | "names" = "answers"): string[] {
   const canvas: Canvas = { ...whole, conversations: whole.conversations.filter((one) => one.tab === mine), items: whole.items.filter((one) => one.tab === mine) };
   const hidden = whole.private.get(mine ?? "") ?? 0;
@@ -163,6 +183,7 @@ function glance(whole: Canvas, mine: string | undefined, me?: string, say: "answ
     `Canvas "${canvas.name}${whole.tabs.length > 1 ? `, ${whole.tabs.find((one) => one.id === mine)?.name}` : ""}": ${canvas.conversations.length} conversations, ${canvas.items.length} other boxes. ${me ? `You are in ${shortId(me)}. ` : ""}Read one with canvas_open.`,
     ...(hidden ? [`${hidden} more are private and not listed.`] : []),
     ...framesOf(canvas, mine),
+    ...relationsOf(canvas, mine),
     "", "Conversations:",
   ];
   const children = new Map<string | undefined, Canvas["conversations"]>();
@@ -346,6 +367,12 @@ export async function open(canvas: Canvas, id: string, how: How = {}, known: (do
   const doc = await docOf(canvas, first);
   const frames = (canvas.framesOn?.(first.tab) ?? []).filter((one) => one.boxes.includes(first.id)).map(({ title, column }) => `the ${column ? "column" : "frame"} "${oneLine(nameFor(title), 80)}"`);
   if (frames.length) doc.about.push(`(In ${frames.join(" and ")}.)`);
+  const lines = (canvas.linesOn?.(first.tab) ?? []).filter((one) => one.from === first.id || one.to === first.id);
+  if (lines.length) {
+    const end = endIn(canvas, first.tab);
+    const name = (id: string) => (id === first.id ? "this" : [end(id), oneLine(nameFor([...canvas.items, ...canvas.conversations].map((one) => (one.id !== id ? "" : "title" in one ? one.title : one.name)).find(Boolean) ?? ""), 80)].filter(Boolean).map((one, at) => (at ? `"${one}"` : one)).join(" "));
+    doc.about.push(`(Lines: ${lines.map((one) => relationLine(one, name)).join("; ")}.)`);
+  }
   if ("kind" in first && first.colour) doc.about.push(`(Coloured ${first.colour}.)`);
   const { text, sections } = doc;
   const start = Math.max(0, Math.floor(from ?? 0) || 0);

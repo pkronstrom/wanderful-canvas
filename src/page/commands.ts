@@ -2,7 +2,7 @@ import type { Target } from "../ref-link.ts";
 import type { Copy } from "./copy.ts";
 import { createContext, useContext } from "react";
 import type { Made } from "./incoming.ts";
-import type { UserAnswer, Frame, Item, Mark, Mode, ModelRef, NodeLayout, AlwaysOffer, Tint } from "../shared.ts";
+import type { UserAnswer, Frame, Item, Mark, Mode, ModelRef, NodeLayout, Relation, AlwaysOffer, Tint } from "../shared.ts";
 
 export type Branch = { id: string; from?: string; quote?: string; question: string; questionId: string; items?: string[]; /** Of these, the agent gets only the name. */ named?: string[]; /** Another one than it would get by itself. */ model?: ModelRef; /** The canvas it goes on. The open one, when it is not given. */ tab?: string; /** A branch goes on that canvas too, and not beside its parent. */ here?: boolean };
 
@@ -32,6 +32,8 @@ export type Commands = {
   setFrame(frame: Frame, place?: NodeLayout): void;
   /** Changes several of them, and where boxes are, in one step to undo. */
   setFrames(frames: Frame[], places?: NodeLayout[]): void;
+  /** Adds lines between boxes, changes them, or takes them away. One step to undo. */
+  setRelations(relations: Relation[]): void;
   /** Gives notes a colour, or takes it off. One step to undo. */
   setColour(ids: string[], colour: Tint | undefined): void;
   /** Adds marks, changes them, or takes them away. One step to undo, also together with those before it of the same `swipe`. When they are not taken, all is as before. */

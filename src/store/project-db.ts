@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { openSqlite, type SqliteDatabase, type SqliteExecutor } from "../engine/sqlite.ts";
 import type { Given } from "../items.ts";
 import type { LinkCard } from "../plugin-api.ts";
-import type { Tab, ExchangeState, FileRef, Frame, Item, ItemKind, Mark, Mode, ModelRef, NodeLayout, Part, SeenItem, Tint, Tokens, Told, UsedSkill } from "../shared.ts";
+import type { Tab, ExchangeState, FileRef, Frame, Item, ItemKind, Mark, Mode, ModelRef, NodeLayout, Part, Relation, SeenItem, Tint, Tokens, Told, UsedSkill } from "../shared.ts";
 import { privateDir } from "./paths.ts";
 import { schemaVersion, type Upgrade, upgrade } from "./upgrade.ts";
 
@@ -254,6 +254,21 @@ const UPGRADES: Upgrade[] = [
   (tx) => tx.exec("ALTER TABLE item ADD COLUMN colour TEXT; ALTER TABLE frame ADD COLUMN colour TEXT;"),
   // The ids of the boxes in a column, in their order, as JSON. A frame has none.
   (tx) => tx.exec("ALTER TABLE frame ADD COLUMN boxes TEXT"),
+  // Lines that say how boxes and frames relate.
+  (tx) =>
+    tx.exec(`
+      CREATE TABLE relation (
+        id TEXT PRIMARY KEY,
+        map_id TEXT NOT NULL REFERENCES map,
+        from_id TEXT NOT NULL,
+        to_id TEXT NOT NULL,
+        label TEXT NOT NULL,
+        plain INTEGER NOT NULL,
+        made_by TEXT,
+        created_by TEXT NOT NULL REFERENCES person,
+        removed_at INTEGER
+      ) STRICT;
+    `),
 ];
 /** Where kept files are remembered, and by what. */
 const KEPT = { conversation_file: "conversation_id", export_file: "id" } as const;
@@ -450,6 +465,20 @@ export class ProjectDb {
       "INSERT INTO frame (id, map_id, title, created_by, removed_at, colour, boxes) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET title = excluded.title, removed_at = excluded.removed_at, colour = excluded.colour, boxes = excluded.boxes",
       id, tab, title, person, removed ? Date.now() : null, colour ?? null, boxes ? JSON.stringify(boxes) : null,
     );
+  }
+
+  async relations(): Promise<Relation[]> {
+    const rows = await this.db.all<{ id: string; map_id: string; from_id: string; to_id: string; label: string; plain: number; made_by: string | null; removed_at: number | null }>("SELECT id, map_id, from_id, to_id, label, plain, made_by, removed_at FROM relation ORDER BY rowid");
+    return rows.map((row) => ({ id: row.id, tab: row.map_id, from: row.from_id, to: row.to_id, label: row.label, plain: row.plain === 1, removed: row.removed_at !== null, madeBy: row.made_by ?? undefined }));
+  }
+  setRelations(relations: readonly Relation[], person: string) {
+    return this.db.transaction(async (tx) => {
+      for (const { id, tab, from, to, label, plain, removed, madeBy } of relations)
+        await tx.run(
+          "INSERT INTO relation (id, map_id, from_id, to_id, label, plain, made_by, created_by, removed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET from_id = excluded.from_id, to_id = excluded.to_id, label = excluded.label, plain = excluded.plain, made_by = excluded.made_by, removed_at = excluded.removed_at",
+          id, tab, from, to, label, plain ? 1 : 0, madeBy ?? null, person, removed ? Date.now() : null,
+        );
+    });
   }
 
   async conversations(person: string): Promise<ConversationRow[]> {

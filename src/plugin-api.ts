@@ -150,7 +150,7 @@ export type Text = string | (string | { box: string })[];
  * One canvas, or a part of it. What the user hid or removed is not in it, and no line leads to it. `project` and `name`: of the project and the canvas.
  * `boxes`: from the lowest to the highest, where one covers another. `lines`: only between these boxes.
  */
-export type Board = { project: string; name: string; /** Only some of the boxes were chosen. */ part?: true; boxes: BoardBox[]; frames: BoardFrame[]; lines: BoardLine[] };
+export type Board = { project: string; name: string; /** Only some of the boxes were chosen. */ part?: true; boxes: BoardBox[]; frames: BoardFrame[]; lines: BoardLine[]; /** Lines that somebody drew. Missing when there are none. */ relations?: BoardRelation[] };
 /** Pixels at full size. `x` grows to the right and `y` down, and both can be less than nothing. */
 export type BoardArea = { x: number; y: number; w: number; h: number };
 /** What the user coloured a note or a frame with. There can be new names: show those without a colour. */
@@ -182,6 +182,8 @@ export type BoardBox = BoardArea & {
 };
 /** "branch": from a conversation to one that goes on from it. "made": from a conversation to a box that its agent made. "given": from a box to a conversation that has it. */
 export type BoardLine = { from: string; to: string; kind: "branch" | "made" | "given" };
+/** Says how two of the boxes or frames relate, in the words of its label. `plain`: it has no direction. */
+export type BoardRelation = { from: string; to: string; label?: string; plain?: true };
 
 // ---- file.view: messages through the port that comes with `init`
 

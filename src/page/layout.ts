@@ -375,15 +375,17 @@ function* waysOf(a: Rect, b: Rect, y: number | undefined, hub: boolean): Generat
 /**
  * All lines of the map, planned together. The lines of a box leave from the middle of its edge and part like the branches of a
  * tree, and those to one box meet the same way. Others do not lie on each other. They may pass behind the boxes in between: a short line is calmer than a long way round. `y` is
- * how far down in its first box a line has to start, when it is about a passage there.
+ * how far down in its first box a line has to start, when it is about a passage there. `areas`: frames that a line can end at. Lines to boxes in them pass freely.
+ * `drawn`: it says how two boxes relate, so it goes round others if it can, and never looks like a part of a line that is not drawn.
  */
-export function route(lines: { from: string; to: string; y?: number }[], rects: ReadonlyMap<string, Rect>): ({ path: string; x: number; y: number; mid: { x: number; y: number } } | undefined)[] {
+export function route(lines: { from: string; to: string; y?: number; drawn?: boolean }[], rects: ReadonlyMap<string, Rect>, areas: ReadonlyMap<string, Rect> = new Map()): ({ path: string; x: number; y: number; mid: { x: number; y: number } } | undefined)[] {
   const boxes = [...rects.values()];
   const count = (key: "from" | "to", id: string) => lines.filter((one) => one[key] === id).length;
-  const placed: { from: string; to: string; parts: Part[] }[] = [];
+  const placed: { from: string; to: string; drawn: boolean; parts: Part[] }[] = [];
   const all = lines.map((line) => {
-    const [a, b] = [rects.get(line.from), rects.get(line.to)];
+    const [a, b] = [rects.get(line.from) ?? areas.get(line.from), rects.get(line.to) ?? areas.get(line.to)];
     if (!a || !b) return undefined;
+    const inWay = [...boxes, ...[a, b].filter((one) => !boxes.includes(one))];
     const from = `${line.from} ${line.y ?? ""}`;
     let best: { points: Point[]; parts: Part[]; cost: number } | undefined;
     const hub = count("from", line.from) >= count("to", line.to);
@@ -394,10 +396,10 @@ export function route(lines: { from: string; to: string; y?: number }[], rects: 
       const parts = partsOf(points);
       // Never through its own two boxes, and behind others only when that saves a good deal.
       // Nor right along the edge of another, where it looks like a part of it.
-      for (const box of boxes) if (parts.some((one) => isUnder(one, box, box === a || box === b ? -2 : 5))) cost += box === a || box === b ? 5000 : 200;
+      for (const box of inWay) if (parts.some((one) => isUnder(one, box, box === a || box === b ? -2 : 5))) cost += box === a || box === b ? 5000 : line.drawn ? 1500 : 200;
       if (best && cost >= best.cost) return;
       for (const other of placed) {
-        const kin = other.from === from || other.to === line.to;
+        const kin = other.drawn === !!line.drawn && (other.from === from || other.to === line.to);
         for (const one of parts) for (const part of other.parts) {
           if (together(one, part)) {
             if (kin && same(one, part)) cost -= Math.min(20, lengthOf(one) / 10);
@@ -410,7 +412,7 @@ export function route(lines: { from: string; to: string; y?: number }[], rects: 
     };
     for (const points of waysOf(a, b, line.y, hub)) weigh(points);
     if (!best) return undefined;
-    placed.push({ from, to: line.to, parts: best.parts });
+    placed.push({ from, to: line.to, drawn: !!line.drawn, parts: best.parts });
     return best;
   });
   return all.map((one) => {

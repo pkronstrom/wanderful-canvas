@@ -68,3 +68,9 @@ test("notes and frames have their colour, and the others none", () => {
   expect(mapOf(COLOURED)).toContain('style="fill:#3d86d6');
   expect(mapOf(board([box("a")]))).not.toContain('height="4"');
 });
+
+test("a drawn line has its label, which cannot be anything but words", () => {
+  const svg = mapOf(board([box("a"), box("b", { x: 400 })], { relations: [{ from: "a", to: "b", label: "<b>backs</b>" }, { from: "a", to: "gone" }] }));
+  expect(svg).toContain("&lt;b&gt;backs&lt;/b&gt;</text>");
+  expect(svg.match(/class="edge"/g)).toHaveLength(1);
+});

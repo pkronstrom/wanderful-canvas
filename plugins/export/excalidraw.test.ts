@@ -61,3 +61,12 @@ test("a coloured note is light enough for its words, and a frame has a coloured 
   const of = (id: string) => made.elements.find((one) => one.id === id)!;
   expect([of("a").backgroundColor, of("b").backgroundColor, of("f").strokeColor]).toEqual(["#f8dad7", "#ffffff", "#3d86d6"]);
 });
+
+test("a drawn line holds its label, and a frame at its end knows of it", () => {
+  const all = read(board([box("a"), box("b", { x: 400 })], { frames: [{ id: "f", title: "Area", x: 900, y: 0, w: 90, h: 90 }], relations: [{ from: "a", to: "b", label: "backs" }, { from: "f", to: "b", plain: true }] }));
+  const one = (id: string) => all.find((element) => element.id === id) as unknown as Record<string, unknown>;
+  expect(one("related a b text")).toMatchObject({ type: "text", text: "backs", containerId: "related a b" });
+  expect(one("related a b")).toMatchObject({ endArrowhead: "arrow", boundElements: [{ id: "related a b text", type: "text" }] });
+  expect(one("related f b")).toMatchObject({ endArrowhead: null, boundElements: null });
+  expect(one("f")).toMatchObject({ boundElements: [{ id: "related f b", type: "arrow" }] });
+});

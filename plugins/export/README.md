@@ -18,6 +18,8 @@ It goes one way: what you change in an exported file does not come back to the c
 | Obsidian canvas, Excalidraw | A board to go on with there |
 
 Of a page behind a link, a PDF and other files that are not plain text, there are only the first words. Drawings and comments are in none of them.
+The lines between boxes are in every format, with their labels: in text, they stand under the box where they begin.
+
 The colours of notes and frames are in all but the two Markdown formats. Excalidraw gives a frame no ground, so there only its edge may be coloured.
 
 ## Markdown, web page and PDF
@@ -40,7 +42,7 @@ A board in the open format [JSON Canvas](https://jsoncanvas.org), made to open w
 
 - **Notes, conversations and PDFs** are the files themselves. Change a note in Obsidian, and it changes on the canvas.
 - **Pictures and videos** are embedded in a card. As cards of their own, Obsidian would change their size and save the board when you only look at it.
-- **Links** are link cards, **frames** are groups, and **connections** are lines.
+- **Links** are link cards, **frames** are groups, and **connections** are lines. Lines that were drawn between boxes keep their label.
 - **Other files**, which Obsidian does not show, are cards with their name and first words. So is a note with `#` in the name of its file:
   Obsidian cannot open that from a canvas.
 

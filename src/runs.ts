@@ -22,12 +22,12 @@ import { summarise } from "./engine/summary.ts";
 import { searchesThrough, searchWeb } from "./engine/websearch.ts";
 import type { Models } from "./engine/models.ts";
 import { type Answers, isServed } from "./services/model-servers.ts";
-import { type BoxChange, type Marking, type Passed, type Put, type PutDone, type Relocation, type Removal, type WebPicture, REFUSED, type Waiting } from "./engine/tools.ts";
+import { type BoxChange, type LineWanted, type Marking, type Passed, type Put, type PutDone, type Relocation, type Removal, type Unlining, type WebPicture, REFUSED, type Waiting } from "./engine/tools.ts";
 import { markOf, MAX_GONE, MAX_MARKS } from "./marks.ts";
 import { AGENTS, BESIDE, noteId, type NotesChange, type PdfNotes, readNotes, withNotes } from "./pdf-notes.ts";
-import { compose, Files, fit, formsOf, give, giveLines, giveName, type Given, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf, isHtml, pageWidth } from "./items.ts";
+import { compose, Files, fit, formsOf, give, giveLines, giveName, type Given, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf, isHtml, pageWidth, shortId } from "./items.ts";
 import { lockedSays, withLock } from "./lock.ts";
-import { type UserAnswer, isPdf, isTextFile, MAX_DATA, wordsRef, type ConversationInfo, type Exchange, type FileRef, type Frame, type Item, type LiveEvent, type MapState, type Mark, type Mode, type ModelRef, type NewItem, type NodeLayout, type Place, type ProjectInfo, type RunningCommand, type SeenItem, type Helpers, type Tab, type SkillsState, type Hearing, isSound, type Tint, TINTS } from "./shared.ts";
+import { type UserAnswer, isPdf, isTextFile, MAX_DATA, wordsRef, type ConversationInfo, type Exchange, type FileRef, type Frame, type Item, type LiveEvent, type MapState, type Mark, type Mode, type ModelRef, type NewItem, type NodeLayout, type Place, type ProjectInfo, type Relation, type RunningCommand, type SeenItem, type Helpers, type Tab, type SkillsState, type Hearing, isSound, type Tint, TINTS } from "./shared.ts";
 import { amountOf } from "./amount.ts";
 import { type Canvas, type Doc, followed, type How, open as openBox, originalOf, overview, search, type Seen, titleNow } from "./overview.ts";
 import { targetOf, targetText } from "./ref-link.ts";
@@ -125,6 +125,11 @@ const MAX_MOVED = 500;
 type Moving = { items: readonly string[]; frames?: readonly string[]; to: string; nodes?: NodeLayout[]; by?: string; attach?: readonly Tie[] };
 /** Each with the id of its copy. Without `to` they stay on their canvas. */
 type Copying = { items: readonly (readonly [from: string, id: string])[]; frames?: readonly (readonly [from: string, id: string])[]; to?: string; nodes?: NodeLayout[]; by?: string };
+/** With those that were removed. */
+const MAX_RELATIONS = 5000;
+const MAX_LABEL = 200;
+/** That an agent draws in one call. */
+const MAX_LINES = 30;
 /** Answers with fewer characters than this in all are not summarised. */
 const SHORT = 300;
 const foldersIn = (dir: string) => {
@@ -156,6 +161,7 @@ export class Project {
   private items = new Map<string, Item>();
   private tabs: Tab[] = [];
   private frames = new Map<string, Frame>();
+  private relations = new Map<string, Relation>();
   private marks = new Map<string, Mark>();
   private layout = new Map<string, NodeLayout>();
   private listeners = new Set<Listener>();
@@ -236,6 +242,8 @@ export class Project {
           remove: (id, boxes, asked) => project!.removeFor(byEngine(id)!.id, boxes, asked),
           toMove: (id, wanted, canvas, copy) => project!.toMove(byEngine(id)!.id, wanted, canvas, copy),
           move: (id, call, boxes, to, copy, asked) => project!.moveFor(byEngine(id)!.id, call, boxes, to, copy, asked),
+          toUnline: (id, wanted) => project!.toUnline(byEngine(id)!.id, wanted),
+          drawLines: (id, call, wanted, gone, asked) => project!.drawFor(byEngine(id)!.id, call, wanted, gone, asked),
           mark: (id, call, wanted) => project!.mark(byEngine(id)!.id, call, wanted),
           put: (id, call, wanted, passed) => project!.put(byEngine(id)!.id, call, wanted, passed),
           mode: (id) => byEngine(id)?.mode ?? "ask",
@@ -533,6 +541,7 @@ export class Project {
   private async recover(onProblem: (message: string) => void): Promise<void> {
     this.tabs = await this.db.tabs(this.person);
     for (const frame of await this.db.frames()) this.frames.set(frame.id, frame);
+    for (const one of await this.db.relations()) this.relations.set(one.id, one);
     for (const mark of await this.db.marks()) this.marks.set(mark.id, mark);
     for (const node of await this.db.layout(this.person)) this.layout.set(node.id, node);
     for (const item of await this.db.items()) this.items.set(item.id, { ...item, outside: this.outside.get(item.id) });
@@ -973,6 +982,26 @@ export class Project {
         this.frames.set(one.id, one);
         this.tell({ type: "frame", frame: one });
       }
+    });
+  }
+
+  /** The canvas of a box or a frame that a line can end at. */
+  private endOn = (id: string) => (this.conversations.get(id) ?? this.items.get(id) ?? this.frames.get(id))?.tab;
+  /** Adds lines between boxes or frames of one canvas, or changes them: all or none. One that the user changed is no longer the agent's. */
+  async setRelations(wanted: readonly Omit<Relation, "madeBy">[], madeBy?: string): Promise<void> {
+    await this.inLine(async () => {
+      if (new Set([...this.relations.keys(), ...wanted.map((one) => one.id)]).size > MAX_RELATIONS) throw new UserError(`A project can have ${MAX_RELATIONS} lines, with those that were removed.`);
+      const relations = wanted.map(({ id, tab, from, to, label, plain, removed }): Relation => {
+        const known = this.relations.get(id);
+        const one = { id, tab: known?.tab ?? this.tab(tab), from, to, label: label.replace(/\s+/g, " ").trim().slice(0, MAX_LABEL), plain, removed };
+        // One that is taken away can have lost its ends.
+        if (!removed && (from === to || this.endOn(from) !== one.tab || this.endOn(to) !== one.tab)) throw new UserError("A line goes from one box to another on the same canvas.");
+        const same = known && known.from === from && known.to === to && known.label === one.label && known.plain === plain;
+        return { ...one, madeBy: known ? (same ? known.madeBy : undefined) : madeBy };
+      });
+      await this.db.setRelations(relations, this.person);
+      for (const one of relations) this.relations.set(one.id, one);
+      this.tell({ type: "relations", relations });
     });
   }
 
@@ -1493,6 +1522,7 @@ export class Project {
       }))),
       exchanges: talks.flatMap(({ id }) => this.exchanges.get(id)!.map(toExchange)),
       frames: [...this.frames.values()].filter((one) => one.tab === tab && !one.removed),
+      relations: this.relationsOn(tab, () => true),
       layout: this.layout,
     });
     if (JSON.stringify(board).length > MAX_BOARD) throw new UserError("This is too much to export at once. Choose fewer boxes.");
@@ -1874,6 +1904,7 @@ export class Project {
           open.filter((item) => item.tab === tab).map((item) => ({ ...item, parent: maker(item.madeBy) || undefined })), this.layout,
         );
       },
+      linesOn: (tab) => this.relationsOn(tab, (id) => seen.some((one) => one.id === id) || open.some((one) => one.id === id)),
       textOf: async (item) => {
         if (item.kind === "note") return item.text;
         return this.givenOf(item);
@@ -2000,6 +2031,46 @@ export class Project {
       if (put.length || drop.length) await this.boxes.setNotes(item.id, { put, drop, pdf: before.notes.length ? undefined : item.file!.hash });
       return { box: { id: item.id, title: item.title }, made: put.length, removed: drop.length, missing: places.flatMap((place, at) => (place ? [] : [marks[at]!.quote.slice(0, 80)])) };
     });
+  }
+
+  /** The lines on a canvas between what is there. `listed`: whether whoever looks may know of a box. Titles of frames are never hidden. */
+  private relationsOn = (tab: string, listed: (id: string) => boolean) =>
+    [...this.relations.values()].filter((one) => one.tab === tab && !one.removed && [one.from, one.to].every((id) => { const frame = this.frames.get(id); return frame ? !frame.removed : listed(id); }));
+  /** Which lines an agent wants to take away, and whether the user has to be asked. */
+  private async toUnline(me: string, ids: readonly string[]): Promise<Unlining> {
+    const canvas = this.canvas(me);
+    const all = canvas.tabs.flatMap((tab) => canvas.linesOn!(tab.id));
+    const lines: Relation[] = [];
+    for (const wanted of new Set(ids.map((one) => one.trim().toLowerCase()))) {
+      const found = wanted.length < 4 ? [] : all.filter(({ id }) => id.toLowerCase().startsWith(wanted));
+      if (found.length !== 1) return { refuse: `There is no single line ${wanted} on the canvas. Look at the canvas for the ids of lines. Nothing was changed.` };
+      lines.push(this.relations.get(found[0]!.id)!);
+    }
+    const nameOf = (id: string) => this.frames.get(id)?.title ?? canvas.conversations.find((one) => one.id === id)?.name ?? canvas.items.find((one) => one.id === id)?.title ?? "";
+    return { lines: lines.map(({ id, from, to, label, plain }) => ({ id, says: `${nameOf(from)} ${plain ? "—" : "→"} ${nameOf(to)}${label && `: ${label}`}` })), ask: lines.some((one) => !one.madeBy || this.find(one.madeBy)?.conversationId !== me) };
+  }
+  /** Draws lines for an agent, and takes others away, all or none. */
+  private async drawFor(me: string, call: string, wanted: readonly LineWanted[], gone: readonly string[], asked: boolean): Promise<string[]> {
+    if (wanted.length > MAX_LINES) throw new UserError(`Draw at most ${MAX_LINES} lines at once. Nothing was changed.`);
+    if (!asked && gone.some((id) => { const one = this.relations.get(id)!; return !one.removed && (!one.madeBy || this.find(one.madeBy)?.conversationId !== me); })) throw new UserError("The user changed one of these lines just now, so nothing was done. Try again, and the user is asked.");
+    const canvas = this.canvas(me);
+    const boxes = [...canvas.conversations, ...canvas.items];
+    const boxOf = (id: string) => {
+      const start = id.trim().toLowerCase();
+      const found = start.length < 4 ? [] : boxes.filter((one) => one.id.toLowerCase().startsWith(start));
+      if (found.length !== 1) throw new UserError(`There is no single box ${id} on the canvas. Look at the canvas for the ids. Nothing was changed.`);
+      return found[0]!;
+    };
+    const lines = wanted.map(({ from, to, label = "", plain = false }, at): Omit<Relation, "madeBy"> => {
+      const [a, b, id] = [boxOf(from), boxOf(to), idFrom(`${me} ${call} line ${at}`)];
+      const there = [...this.relations.values()].find((one) => one.from === a.id && one.to === b.id && !one.removed && one.id !== id && !gone.includes(one.id));
+      if (there) throw new UserError(`There is a line from ${from} to ${to} already: ${shortId(there.id)}. To change it, remove it in the same call. Nothing was changed.`);
+      return { id, tab: a.tab, from: a.id, to: b.id, label, plain, removed: false };
+    });
+    // Run again after a restart, those that were drawn are there, and the user may have changed them since.
+    const fresh = lines.filter((one) => !this.relations.has(one.id));
+    await this.setRelations([...gone.map((id) => ({ ...this.relations.get(id)!, removed: true })), ...fresh], this.exchanges.get(me)!.at(-1)!.id);
+    return lines.map((one) => one.id);
   }
 
   private async removeFor(me: string, boxes: readonly { id: string }[], asked: boolean): Promise<void> {
@@ -2617,6 +2688,7 @@ export class Project {
       exchanges: [...this.exchanges.values()].flat().map(toExchange),
       items: [...this.items.values()],
       frames: [...this.frames.values()],
+      relations: [...this.relations.values()],
       marks: [...this.marks.values()].filter((mark) => !mark.removed),
       layout: [...this.layout.values()],
       commands: this.commands(),

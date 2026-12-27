@@ -231,3 +231,16 @@ test("a column that grows pushes what is no part of it, and stays itself", () =>
   const settled = settle(boxes, undefined, new Set(["in"]), [{ x: 0, y: 0, w: 288, h: 324 }]);
   expect([settled.get("in")!.y, settled.get("under")!.y, settled.get("beside")!.y]).toEqual([12, 336, 0]);
 });
+
+test("a drawn line goes round what stands between, and does not lie on one that gives a box to a conversation", () => {
+  const rects = new Map([["a", { x: 0, y: 600, w: 200, h: 100 }], ["talk", { x: 400, y: 300, w: 300, h: 150 }], ["b", { x: 450, y: 0, w: 200, h: 100 }]]);
+  const [given, drawn] = route([{ from: "a", to: "talk" }, { from: "a", to: "b", drawn: true }], rects);
+  const points = (path: string) => [...path.matchAll(/-?[\d.]+ -?[\d.]+/g)].map(([one]) => one.split(" ").map(Number) as [number, number]);
+  expect(points(drawn!.path)[0]).not.toEqual(points(given!.path)[0]);
+  const all = points(drawn!.path);
+  // No straight part of it crosses the box in between.
+  for (let at = 1; at < all.length; at++) {
+    const [[x, y], [X, Y]] = [all[at - 1]!, all[at]!];
+    expect(Math.min(x, X) < 700 && Math.max(x, X) > 400 && Math.min(y, Y) < 450 && Math.max(y, Y) > 300).toBe(false);
+  }
+});

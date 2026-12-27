@@ -74,6 +74,10 @@ const pairs = (value: unknown): [string, string][] => (Array.isArray(value) ? va
   if (!Array.isArray(one) || one.length !== 2 || one.some((id) => typeof id !== "string" || !id || id.length > 100)) throw new UserError("These are not pairs of boxes.");
   return one as [string, string];
 });
+const relationsOf = (body: Body) => {
+  if (!Array.isArray(body.relations) || body.relations.length > 1000) throw new UserError("No lines to draw.");
+  return body.relations.map((one: Body) => ({ id: text(one, "id"), tab: text(one, "tab"), from: text(one, "from"), to: text(one, "to"), label: optional(one, "label") ?? "", plain: one.plain === true, removed: one.removed === true }));
+};
 const nodes = (body: Body): NodeLayout[] => {
   if (!Array.isArray(body.nodes) || body.nodes.length > 5000) throw new UserError("Nothing to place.");
   const number = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : undefined);
@@ -263,6 +267,7 @@ export function serve({ port, secret, page, projects, access, db, services, jobs
         if (path[4] === "remove" || path[4] === "restore") return project.removeTab(item, path[4] === "remove");
       }
       if (what === "frame" && item && method === "POST") return project.setFrame({ id: item, tab: text(body, "tab"), title: text(body, "title"), removed: body.removed === true, colour: colourOf(body), boxes: body.boxes === undefined ? undefined : list(body.boxes) });
+      if (what === "relations" && method === "POST") return project.setRelations(relationsOf(body));
       if (what === "marks" && method === "POST") return project.setMarks(Array.isArray(body.marks) ? body.marks : []);
       if (what === "layout" && method === "POST") return project.setLayout(nodes(body), text(body, "by"));
       if (what === "move" && method === "POST") return project.moveBoxes({ items: all(body.items), frames: all(body.frames), to: text(body, "to"), nodes: nodes(body), by: text(body, "by"), attach: pairs(body.attach) });

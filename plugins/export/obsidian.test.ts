@@ -80,3 +80,11 @@ test("a colour stands where Obsidian writes it, or it would save the board again
   expect(made).toContain('"height":100,"color":"1"}');
   expect(canvasOf(board([box("a")]))).not.toContain("color");
 });
+
+test("a drawn line keeps its label, also from a frame", () => {
+  const { edges } = read(canvasOf(board([box("a"), box("b", { x: 400 })], { frames: [{ id: "f", title: "Area", x: 900, y: 0, w: 90, h: 90 }], relations: [{ from: "a", to: "b", label: "backs" }, { from: "f", to: "b", plain: true }] })));
+  expect(edges).toEqual([
+    { id: "related a b", fromNode: "a", fromSide: "right", toNode: "b", toSide: "left", label: "backs" },
+    { id: "related f b", fromNode: "f", fromSide: "left", toNode: "b", toSide: "right", toEnd: "none" },
+  ] as never);
+});

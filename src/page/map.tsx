@@ -6,7 +6,7 @@ import { type PointerEvent as ReactPointer, useCallback, useContext, useEffect, 
 import { lasts, pathOf } from "../path.ts";
 import { targetText } from "../ref-link.ts";
 import { type Frame, TINTS, type Tint } from "../shared.ts";
-import type { ConversationInfo, Exchange, MapState, Mark, NodeLayout, PluginInfo } from "../shared.ts";
+import type { ConversationInfo, Exchange, MapState, Mark, NodeLayout, PluginInfo, Relation } from "../shared.ts";
 import { messageOf, SignedOut } from "./api.ts";
 import { type Command, commandsOf } from "./find.ts";
 import { newName } from "./tabs.tsx";
@@ -147,6 +147,8 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
   const hues = useMemo(() => (colours ? huesOf(state) : new Map<string, string>()), [colours, structure]);
 
   const [naming, setNaming] = useState<string>();
+  /** The line whose label is being written. */
+  const [labelling, setLabelling] = useState<string>();
   const marks = useMemo(() => state.marks.filter((mark) => !mark.removed), [state.marks]);
   const [painting, setPainting] = useState(false);
   const [paint, setPaint] = useState<Paint>({ ...PEN, tool: "pin", colour: COLOURS[1]! });
@@ -637,6 +639,23 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     const id = nodeAt(event);
     return conversations.some((item) => item.id === id) || live.some((blank) => blank.id === id) ? id : undefined;
   };
+  /** The box or frame that a drawn line would end at. A frame takes it at its title, because a new conversation can be put down inside. */
+  const endAt = (event: { clientX: number; clientY: number }) => {
+    const id = nodeAt(event);
+    if (id) return items.some((one) => one.id === id) || conversations.some((one) => one.id === id) ? id : undefined;
+    return document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>("button[data-frame]")?.dataset.frame;
+  };
+  /** What a line from here would be drawn to, to say how the two relate. Nothing where it gives something to a conversation. */
+  const relates = (from: string, about: readonly string[], event: { clientX: number; clientY: number }) => {
+    const to = endAt(event);
+    if (!to || to === from || (targetAt(event) && (about.length > 1 || !conversations.some((one) => one.id === from)))) return undefined;
+    // A frame says already how it relates to what is in it.
+    return [[from, to], [to, from]].some(([area, box]) => areas.has(area!) && belongs(area!, areas, latest.current).includes(box!)) ? undefined : to;
+  };
+  const relate = (from: string[], to: string) => {
+    const there = (id: string) => state.relations.some((one) => !one.removed && one.from === id && one.to === to);
+    act.setRelations(from.filter((id) => id !== to && !there(id)).map((id) => ({ id: crypto.randomUUID(), tab, from: id, to, label: "", plain: false, removed: false })));
+  };
   /** `dropped`: they were moved there, which could have been meant as only a move. */
   const connect = async (boxes: string[], to: string, dropped = false) => {
     const rect = latest.current.get(to);
@@ -943,6 +962,12 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
         { label: `Remove the ${frame.boxes ? "column" : "frame"}, keep its boxes`, icon: "trash", run: () => removeFrame(frame) },
       ]);
     }
+    const line = state.relations.find((one) => one.id === target.closest<SVGElement | HTMLElement>("[data-line]")?.dataset.line);
+    if (line) return choose(line.label || "Line", [
+      { label: line.label ? "Change the label" : "Add a label", icon: "edit", run: () => setLabelling(line.id) },
+      { label: "Turn around", icon: "arrow", run: () => act.setRelations([{ ...line, from: line.to, to: line.from }]) },
+      { label: line.plain ? "With an arrowhead" : "Without an arrowhead", icon: "line", run: () => act.setRelations([{ ...line, plain: !line.plain }]) },
+    ], [{ label: "Remove the line", icon: "trash", run: () => act.setRelations([{ ...line, removed: true }]) }]);
     if (!id) return choose("Canvas", [
       { label: "New conversation here", icon: "chat", run: () => addBlank(undefined, at(from)) },
       { label: "New note here", icon: "note", run: () => void newNote(from, true) },
@@ -1236,7 +1261,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     }
     else {
       setPointer(at(event));
-      if (!now.exchange) setOver(targetAt(event));
+      setOver(relates(now.id, linked(now.id), event) ?? (now.exchange ? undefined : targetAt(event)));
     }
   };
   /** The conversation or draft that notes, files, links or pictures are held over, when one of them is not connected to it yet. */
@@ -1310,6 +1335,8 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     }
     if (now.type === "link") {
       const about = linked(now.id);
+      const end = relates(now.id, about, event);
+      if (end) return relate(areas.has(now.id) ? [now.id] : about, end);
       if (!about.length) return;
       if (now.exchange && about.length < 2) return addBlank(now.exchange, at(event));
       const to = targetAt(event);
@@ -1365,7 +1392,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     if (byFinger.current) pointAt(target);
     if (group.size && !target.closest(".tools")) setGroup(new Set());
     const id = target.closest<HTMLElement>("[data-node]")?.dataset.node;
-    if (!target.closest("[data-node], .frame, .tools, .port, .cut, .hit") && active) return setActive(undefined);
+    if (!target.closest("[data-node], .frame, .tools, .port, .cut, .hit, .said") && active) return setActive(undefined);
     // Without a press of the mouse it comes from the keyboard, where the focus says already what is meant.
     const shut = event.detail > 0 && isShut(target);
     if (shut) { event.preventDefault(); event.stopPropagation(); }
@@ -1577,6 +1604,8 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
   };
   // It goes when something is dragged, not at a press: a tap on a phone is dropped when it comes back at the end.
   const portRect = port && shown.get(port.id);
+  const overRect = overNode ? shown.get(overNode) ?? shownAreas.get(overNode) : undefined;
+  const relations = state.relations.filter((one) => !one.removed);
   const wide = live.find((blank) => blank.id === large);
   const partsOf = (blank: Blank) => ({
     blank: { ...blank, items: blank.items?.filter((id) => items.some((item) => item.id === id)) },
@@ -1619,14 +1648,16 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
             give={viewing || painting ? undefined : () => askFrame(frame.id)} gives={(shownAreas.get(frame.id) && inFrame(frame.id).length) || 0}
             done={(title) => { setNaming(undefined); if (title) act.setFrame({ ...frame, title }); }} />
         ))}
-        <Edges rects={ends} world={world} tick={scrolled} zoom={() => cam.current.z}
+        <Edges rects={ends} areas={shownAreas} world={world} tick={scrolled} zoom={() => cam.current.z}
           lines={fromPins((bare && !peek ? (all: Line[]) => ownLines(all, active, wayNodes) : (all: Line[]) => all)(pinLines([
             // One from another canvas says where it is from in its head.
             ...branchList.filter((item) => parentOf(item, state.exchanges)).map((item) => ({ from: parentOf(item, state.exchanges)!, exchange: item.from!.exchange, to: item.id, hue: hues.get(item.id), lit: litNodes.has(item.id) && known.has(item.from!.exchange) })),
             ...live.filter((blank) => blank.from && ownerOf(blank.from)).map((blank) => ({ from: ownerOf(blank.from!)!, exchange: blank.from!, to: blank.id, hue: undefined, lit: true })),
             ...madeLines,
             ...itemLines,
-          ])))}
+          ]))).concat(relations.map((one) => ({ from: one.from, to: one.to, lit: one.from === active || one.to === active, drawn: one })))}
+          open={viewing ? undefined : (event) => openMenu(event.currentTarget, "clientX" in event && event.detail ? event : middleOnScreen(event.currentTarget))}
+          labelling={viewing ? undefined : labelling} label={(one, label) => { setLabelling(undefined); if (label !== undefined && label !== one.label) act.setRelations([{ ...one, label }]); }}
           near={[pointed, active]} dim={litNodes.size > 0} loose={drag?.type === "link" && pointer ? { from: drag.from, to: pointer } : undefined} />
         {conversations.map((item) => {
           const rect = shown.get(item.id)!;
@@ -1650,7 +1681,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
         {chosen.map((id) => { const { x, y, w, h } = shown.get(id)!; return <div key={id} className={`picked ${isLocked(id) ? "" : "held"}`} {...(!isLocked(id) && { "data-node": id, "data-drag": id })} style={{ left: x, top: y, width: w, height: h }} />; })}
         {drag?.type === "band" && <div className="band" style={{ left: Math.min(drag.from.x, drag.to.x), top: Math.min(drag.from.y, drag.to.y), width: Math.abs(drag.to.x - drag.from.x), height: Math.abs(drag.to.y - drag.from.y), borderWidth: 1 / cam.current.z }} />}
         {land && columns.has(land.column) && <div className="landing" style={{ left: columns.get(land.column)!.area.x + 12, top: land.y, width: widthIn(columns.get(land.column)!.area.w) }} />}
-        {overNode && shown.get(overNode) && <div className="target" style={{ left: shown.get(overNode)!.x, top: shown.get(overNode)!.y, width: shown.get(overNode)!.w, height: shown.get(overNode)!.h }} />}
+        {overRect && <div className="target" style={{ left: overRect.x, top: overRect.y, width: overRect.w, height: overRect.h }} />}
         {drafts.map((blank) => {
           const rect = shown.get(blank.id) ?? { x: 0, y: 0 };
           // After full screen it starts again, with the words that were written there.
@@ -1659,7 +1690,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
         <Marks marks={marks} rects={shown} layers={layers} tick={scrolled} zoom={zoomNow} open={setNote} active={active} found={foundPins} />
         {!painting && port && portRect && (
           <EdgeDot key={port.id} id={port.id} rect={portRect} at={at} zoom={() => cam.current.z} pick={(side) => addBeside(port, portRect, side)}
-            title={port.exchange ? "Branch from the latest answer. Drag to choose the place" : "Ask about this. Drag to a conversation to attach it"} aria-label={!port.exchange ? "Ask about this" : `Branch from “${state.exchanges.find((item) => item.id === port.exchange)?.question.slice(0, 60)}”`} />
+            title={port.exchange ? "Branch from the latest answer. Drag to choose the place, or to another box to draw a line" : "Ask about this. Drag to a conversation to attach it, or to another box to draw a line"} aria-label={!port.exchange ? "Ask about this" : `Branch from “${state.exchanges.find((item) => item.id === port.exchange)?.question.slice(0, 60)}”`} />
         )}
       </div>
       {painting && !viewing && <Painter tab={tab} marks={marks} paint={paint} set={setPaint} world={world} zoom={zoomNow} open={setNote} undo={history.undo} redo={history.redo} done={stopPainting} />}
@@ -1719,15 +1750,23 @@ function underline(node: HTMLElement, mark: HTMLElement, z: number): Start | und
 }
 
 /** `next`: it goes with the next question and was not sent yet. Without an exchange it starts at an item. */
-type Line = { from: string; exchange?: string; to: string; hue?: string; lit: boolean; next?: boolean; /** The answer at its start made this box. */ made?: boolean; /** Ends the connection it shows. */ cut?: () => void };
-const keyOf = (line: Line) => (line.exchange ? line.to : `${line.from} ${line.to} ${line.next ?? ""}`);
+type Line = { from: string; exchange?: string; to: string; hue?: string; lit: boolean; next?: boolean; /** The answer at its start made this box. */ made?: boolean; /** Ends the connection it shows. */ cut?: () => void; /** Somebody drew it to say how the two relate. */ drawn?: Relation };
+const keyOf = (line: Line) => (line.drawn ? line.drawn.id : line.exchange ? line.to : `${line.from} ${line.to} ${line.next ?? ""}`);
 
 /** About as large as a short answer gets. It has its place before it is written, and should not grow over what is below. */
 const ANSWER = { w: WIDTH, h: 280 };
 
-/** Lines from the question or passage a branch is about to the branch. */
-function Edges({ rects, lines, world, tick, zoom, near, dim, loose }: {
+const middleOnScreen = (element: Element) => { const { x, y, width, height } = element.getBoundingClientRect(); return { clientX: x + width / 2, clientY: y + height / 2 }; };
+/** Lines from the question or passage a branch is about to the branch, and those that somebody drew. */
+function Edges({ rects, areas, lines, world, tick, zoom, near, dim, loose, open, labelling, label }: {
   rects: Map<string, Rect>;
+  /** Frames, where drawn lines can end. */
+  areas: ReadonlyMap<string, Rect>;
+  /** What can be done with a drawn line. */
+  open?: (event: React.MouseEvent<Element>) => void;
+  /** The drawn line whose label is being written, and what to do with the words. */
+  labelling?: string;
+  label: (line: Relation, words?: string) => void;
   lines: Line[];
   world: React.RefObject<HTMLDivElement | null>;
   tick: number;
@@ -1761,18 +1800,20 @@ function Edges({ rects, lines, world, tick, zoom, near, dim, loose }: {
   const leave = () => { clearTimeout(cooling.current); cooling.current = setTimeout(() => setHot(undefined), 500); };
   const hotAt = lines.findIndex((line) => line.cut && keyOf(line) === hot);
   void tick;
-  const wanted = lines.map((line) => ({ from: line.from, to: line.to, y: starts[line.to]?.left !== undefined && line.exchange && !line.made ? starts[line.to]!.y : undefined }));
+  const wanted = lines.map((line) => ({ from: line.from, to: line.to, y: starts[line.to]?.left !== undefined && line.exchange && !line.made ? starts[line.to]!.y : undefined, drawn: !!line.drawn }));
   // Planned again only when a box or an end has moved, not with every word of an answer.
-  const ways = useMemo(() => route(wanted, rects), [JSON.stringify([wanted, ...rects])]);
+  const ways = useMemo(() => route(wanted, rects, areas), [JSON.stringify([wanted, ...rects, ...areas])]);
   return (
     <>
     <svg className={`edges ${dim ? "dim" : ""}`} aria-hidden="true">
+      <defs><marker id="line-tip" viewBox="0 0 8 8" refX="7.5" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path className="tip" d="M0 0.5L8 4L0 7.5z" /></marker></defs>
       {lines.map((line, index) => {
         const way = ways[index];
         if (!way) return null;
         return (
-          <g key={keyOf(line)} className={`${line.lit ? "lit" : ""} ${line.next ? "next" : ""} ${line.made ? "made" : ""}`} style={{ ["--bc" as string]: line.hue }}>
-            <path d={way.path} />
+          <g key={keyOf(line)} className={`${line.lit ? "lit" : ""} ${line.next ? "next" : ""} ${line.made ? "made" : ""}`} style={{ ["--bc" as string]: line.drawn ? "var(--mut)" : line.hue }}>
+            <path d={way.path} markerEnd={line.drawn && !line.drawn.plain ? "url(#line-tip)" : undefined} />
+            {line.drawn && open && <path className="hit" data-line={line.drawn.id} d={way.path} onClick={open} />}
             {line.cut && <path className="hit" d={way.path} onPointerEnter={() => point(keyOf(line))} onPointerLeave={leave} onClick={() => point(keyOf(line))} />}
             {line.lit && line.exchange && !line.made && <circle className="turn" cx={way.x} cy={way.y} r="4" />}
           </g>
@@ -1780,6 +1821,18 @@ function Edges({ rects, lines, world, tick, zoom, near, dim, loose }: {
       })}
       {loose && <path className="loose" d={wire(loose.from.x, loose.from.y, loose.to.x, loose.to.y)} />}
     </svg>
+    {lines.map((line, index) => {
+      const [one, way] = [line.drawn, ways[index]];
+      if (!one || !way) return null;
+      const at = { left: way.mid.x, top: way.mid.y };
+      if (labelling === one.id) return (
+        <input key={one.id} className="said" name="label" autoFocus defaultValue={one.label} placeholder="What does it say?" aria-label="Label of this line" maxLength={200} style={at} onFocus={(event) => event.target.select()} onPointerDown={(event) => event.stopPropagation()}
+          onBlur={(event) => label(one, event.target.value.trim())}
+          onKeyDown={(event) => { event.stopPropagation(); if (event.key === "Escape") event.currentTarget.value = one.label; if (event.key === "Enter" || event.key === "Escape") event.currentTarget.blur(); }} />
+      );
+      // Without a label it is only for the keyboard: the line itself takes the pointer.
+      return <button key={one.id} className={`said ${one.label ? "" : "none"} ${dim && !line.lit ? "dim" : ""}`} data-line={one.id} disabled={!open} onClick={open} style={at} aria-label={one.label ? `Line: ${one.label}` : "Line without a label"} title={one.label || undefined}>{one.label}</button>;
+    })}
     {hotAt >= 0 && ways[hotAt] && (
       <button className="cut" style={{ left: ways[hotAt]!.mid.x, top: ways[hotAt]!.mid.y }} onPointerEnter={() => point(hot!)} onPointerLeave={leave} onPointerDown={(event) => event.stopPropagation()}
         onClick={() => { setHot(undefined); lines[hotAt]!.cut!(); }} aria-label="Disconnect" title="Disconnect"><Icon name="close" /></button>

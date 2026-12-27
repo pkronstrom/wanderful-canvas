@@ -1,6 +1,6 @@
 import { shortId } from "./items.ts";
 import { nameFor } from "./names.ts";
-import { type Canvas, leadsTo } from "./overview.ts";
+import { type Canvas, endIn, leadsTo, relationLine } from "./overview.ts";
 import type { Exchange, Item } from "./shared.ts";
 
 /** The note a scratch canvas starts with. Its id follows from the canvas, so it is known later what was there at the start. */
@@ -69,11 +69,13 @@ export function treeOf(canvas: Canvas, tab: string, all: boolean): string {
   const shown = new Set([...here, ...items.map((one) => one.id)]);
   // Without the boxes of the start, one that holds only those says nothing.
   const frames = (canvas.framesOn?.(tab) ?? []).map((one) => ({ ...one, boxes: one.boxes.filter((id) => shown.has(id)) })).filter((one) => all || one.boxes.length);
+  const relations = (canvas.linesOn?.(tab) ?? []).filter((one) => all || shown.has(one.from) || shown.has(one.to));
   return [
     `${line(canvas.tabs.find((one) => one.id === tab)?.name ?? "", 60)} — ${all ? "everything on it" : "changes since launch"}`,
     ...(!all && canvas.items.some((one) => one.id === briefOf(tab) && one.version === 1) ? [`The brief is as it was at launch: ${shortId(briefOf(tab))}`] : []),
     ...(top.length ? draw(top) : ["(Nothing yet.)"]),
     ...(frames.length ? ["Frames that the user drew around boxes, to say that they belong together:", ...frames.map(({ title, colour, column, boxes }) => `* "${line(nameFor(title), 80)}"${column ? " [column, in this order]" : ""}${colour ? ` [coloured ${colour}]` : ""}: ${boxes.map(shortId).join(", ") || "no listed boxes"}`)] : []),
+    ...(relations.length ? ["Lines that say how these relate:", ...relations.map((one) => `* ${relationLine(one, endIn(canvas, tab))}`)] : []),
     ...(hidden ? [`${hidden} more ${hidden === 1 ? "is" : "are"} hidden from agents by the user.`] : []),
   ].join("\n");
 }

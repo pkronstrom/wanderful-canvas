@@ -37,6 +37,7 @@ import { MAX_QUERY, type Through } from "./websearch.ts";
 import { ABOUT, FETCHED, type Fetched, fetchText, type Started, type TextHost, wantsText } from "./fetch-text.ts";
 
 type Relocating = { boxes: { id: string; title: string; on?: string }[]; to: { id: string; name: string }; asked: boolean };
+type Unlined = { gone: string[]; asked: boolean };
 type Removing = { boxes: { id: string; title: string; on?: string }[]; asked: boolean };
 /** Tools whose effects cannot be repeated safely. Commands count, because nobody can tell in advance. */
 const CHANGES = new Set(["write", "edit", "bash"]);
@@ -110,6 +111,10 @@ export type Removal = { refuse: string } | { boxes: { id: string; title: string;
 
 export type Relocation = { refuse: string } | { boxes: { id: string; title: string; on?: string }[]; to: { id: string; name: string }; ask: boolean };
 
+export type LineWanted = { from: string; to: string; label?: string; plain?: boolean };
+/** `says`: the line in words, for the user. */
+export type Unlining = { refuse: string } | { lines: { id: string; says: string }[]; ask: boolean };
+
 /** Without fields that a model filled with nothing, as some do with all that they do not use. */
 const filled = <T extends object>(args: T): T => Object.fromEntries(Object.entries(args).filter(([, value]) => !isEmpty(value))) as T;
 const isEmpty = (value: unknown): boolean => value === null || value === "" || (typeof value === "object" && Object.values(value).every(isEmpty));
@@ -147,6 +152,10 @@ export type ToolHost = {
   move(conversationId: number, call: string, boxes: readonly { id: string }[], to: string, copy: boolean, asked: boolean): Promise<{ made: { id: string; title: string }[]; cut: number; stayed: string[] }>;
   /** Puts these boxes in the bin. `asked`: the user said yes. */
   remove(conversationId: number, boxes: readonly { id: string }[], asked: boolean): Promise<void>;
+  /** Which lines an agent wants to take away, and whether the user has to be asked. */
+  toUnline(conversationId: number, ids: readonly string[]): Promise<Unlining>;
+  /** Draws lines between boxes and takes the lines `gone` away. `asked`: the user said yes. Gives the ids of the drawn ones. `call` is the same when a call is run again. */
+  drawLines(conversationId: number, call: string, wanted: readonly LineWanted[], gone: readonly string[], asked: boolean): Promise<string[]>;
   /** Marks passages in a PDF, or takes marks of agents away. `call` is the same when a call is run again. */
   mark(conversationId: number, call: string, wanted: Marking): Promise<{ box: { id: string; title: string }; made: number; removed: number; missing: string[] }>;
   /** Commands that Auto mode let through and that run now, with the reason. */
@@ -417,6 +426,21 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
       },
     }),
     defineTool({
+      name: "canvas_line",
+      description: "Draw lines between boxes on the user's canvas, to show how they relate, with a few words on each: what supports, contradicts, causes or follows from what. Or take lines away. Give all in one call. Draw those that say something the user would not see otherwise, not one for every pair. A line gives nothing to a conversation. Both boxes are on the same canvas. For lines that you did not draw here, the user is asked before they go.",
+      parameters: obj({
+        lines: opt(arr(obj({ from: str({ description: "Id of a box, as canvas gives it" }), to: str({ description: "Id of the box that it points to" }), label: opt(str({ description: "One to five words" })), plain: opt(bool({ description: "Without an arrowhead, when it has no direction" })) }), { description: "At most 30" })),
+        remove: opt(arr(str(), { description: "Ids of lines, as canvas gives them. To change a line, remove it and draw it again in the same call" })),
+      }),
+      replay: "safe",
+      execute: async (args, api, context) => {
+        const { gone, asked } = (await api.memo<Unlined>("wanderful.lines", context)) ?? { gone: [], asked: false };
+        const drawn = await host.drawLines(api.conversationId, String(api.taskId), args.lines ?? [], gone, asked);
+        const count = (number: number) => `${number} line${number === 1 ? "" : "s"}`;
+        return { output: [{ type: "text", text: [drawn.length && `Drew ${count(drawn.length)}: ${drawn.map(shortId).join(", ")}.`, gone.length && `Removed ${count(gone.length)}.`].filter(Boolean).join(" ") || "Nothing was changed." }] };
+      },
+    }),
+    defineTool({
       name: "canvas_mark",
       description: "Mark passages in a PDF on the canvas, for the user to see on its pages: a highlight on exact words, with a comment if it helps. Use it when the user wants something found, checked or explained in the PDF itself. Mark few places, those that matter. The user sees whose they are and can remove them all at once, and the PDF is not changed. canvas_open shows what the user and agents marked on each page, with ids.",
       parameters: obj({
@@ -477,7 +501,7 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
     }
     if (["find", "grep", "canvas", "canvas_open", "canvas_new", "skill"].includes(name)) return { kind: "allow" as const };
     if (name === "bash") return { kind: "ask" as const, reason: "Run a command", canAllowAll: false };
-    if ((name === "canvas_put" && path === undefined) || name === "canvas_remove" || name === "canvas_move" || name === "canvas_mark") return { kind: "allow" as const };
+    if ((name === "canvas_put" && path === undefined) || name === "canvas_remove" || name === "canvas_move" || name === "canvas_line" || name === "canvas_mark") return { kind: "allow" as const };
     if (path === undefined) return { kind: "refuse" as const, why: "This tool needs a path." };
     if (host.hidden(conversationId).has(path)) return { kind: "refuse" as const, why: "The user hid this from agents." };
     const verdict = reading(root, path);
@@ -636,6 +660,17 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
         if (asked) {
           shows.change = [{ after: boxes.map(({ title, on }) => (on === undefined ? title : `${title} · on the canvas “${on}”`)).join("\n") }];
           verdict = { kind: "ask", reason: `Move ${count} to the canvas “${to.name}”`, canAllowAll: false };
+        }
+      }
+      if (call.name === "canvas_line" && Array.isArray(args.remove) && args.remove.length) {
+        const known = await api.memo<Unlined>("wanderful.lines", context);
+        const looked = await host.toUnline(conversationId, args.remove as string[]);
+        // Known from before a restart: they may be gone already, and the call does the rest.
+        if ("refuse" in looked && !known) return { block: looked.refuse };
+        const { gone, asked } = known ?? (await api.memo<Unlined>("wanderful.lines", { gone: "refuse" in looked ? [] : looked.lines.map(({ id }) => id), asked: "refuse" in looked || looked.ask }, context));
+        if (asked) {
+          if (!("refuse" in looked)) shows.change = [{ after: looked.lines.map(({ says }) => says).join("\n") }];
+          verdict = { kind: "ask", reason: `Remove ${gone.length === 1 ? "a line" : `${gone.length} lines`} from the canvas`, canAllowAll: false };
         }
       }
       if (call.name === "canvas_put" && Array.isArray(args.pictures) && verdict.kind === "allow") {

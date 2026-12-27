@@ -23,7 +23,7 @@ function page(board: Board, shown: (box: BoardBox, level: number) => string): st
   const parts = outlineOf(board).flatMap(({ title, boxes }) => {
     const level = title === undefined ? 2 : 3;
     return [...(title === undefined ? [] : [`## ${plain(title)}`]), ...boxes.flatMap((box) => {
-      const lines = leadsTo(board, box.id).map(({ says, box }) => `- ${says}: ${plain(box.title)}`);
+      const lines = leadsTo(board, box.id).map(({ says, title }) => `- ${plain(says)}: ${plain(title)}`);
       return [`${"#".repeat(level)} ${plain(box.title)}`, shown(box, level), lines.join("\n")];
     })];
   });

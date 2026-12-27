@@ -1,4 +1,4 @@
-import type { Board, BoardBox } from "../../../src/plugin-api.ts";
+import type { Board, BoardArea, BoardBox } from "../../../src/plugin-api.ts";
 import { LIGHT, STRONG } from "./colours.ts";
 import { roomy } from "./roomy.ts";
 import { linesOf, readable } from "./text.ts";
@@ -26,9 +26,10 @@ const round = (value: number) => Math.round(value);
 
 export function sceneOf(given: Board): string {
   const words = new Map(given.boxes.map((box) => [box.id, wordsOf(box)]));
-  const { boxes, frames, lines } = roomy(given, (box) => wrapped(words.get(box.id)!, box.w).length * SIZE * STEP + 2 * PAD);
-  const byId = new Map(boxes.map((box) => [box.id, box]));
-  const arrows = lines.map((line) => ({ ...line, id: `${line.kind} ${line.from} ${line.to}`, a: byId.get(line.from)!, b: byId.get(line.to)! }));
+  const { boxes, frames, lines, relations = [] } = roomy(given, (box) => wrapped(words.get(box.id)!, box.w).length * SIZE * STEP + 2 * PAD);
+  const byId = new Map<string, BoardArea & { id: string }>([...frames, ...boxes].map((one) => [one.id, one]));
+  const all: { from: string; to: string; kind: string; label?: string; plain?: true }[] = [...lines, ...relations.map((one) => ({ ...one, kind: "related" }))];
+  const arrows = all.flatMap((line) => { const [a, b] = [byId.get(line.from), byId.get(line.to)]; return a && b ? [{ ...line, id: `${line.kind} ${line.from} ${line.to}`, a, b }] : []; });
 
   const shapes = boxes.flatMap((box) => {
     const { id, x, y, w, h, kind, address, colour } = box;
@@ -40,7 +41,7 @@ export function sceneOf(given: Board): string {
       {
         ...base(id, "rectangle", { x: round(x), y: round(y), width: round(w), height: round(h) }), frameId: frame, roundness: { type: 3 }, backgroundColor: colour ? LIGHT[colour] : "#ffffff",
         ...(kind === "conversation" && { strokeColor: "#2f9e44", strokeWidth: 2 }), link: address && /^https?:\/\//i.test(address) ? address : null,
-        boundElements: [{ id: text, type: "text" }, ...arrows.filter(({ a, b }) => a === box || b === box).map((one) => ({ id: one.id, type: "arrow" }))],
+        boundElements: [{ id: text, type: "text" }, ...arrows.filter(({ a, b }) => a.id === id || b.id === id).map((one) => ({ id: one.id, type: "arrow" }))],
       },
       {
         ...base(text, "text", { x: round(x + PAD), y: round(y + PAD), width: round(w - 2 * PAD), height: round(rows.length * SIZE * STEP) }), frameId: frame,
@@ -48,19 +49,29 @@ export function sceneOf(given: Board): string {
       },
     ];
   });
-  const joined = arrows.map(({ id, kind, a, b }) => {
+  const joined = arrows.flatMap(({ id, kind, a, b, label, plain }) => {
     const beside = a.x + a.w <= b.x || b.x + b.w <= a.x;
     const [sx, sy] = [b.x + b.w / 2 >= a.x + a.w / 2 ? 1 : -1, b.y + b.h / 2 >= a.y + a.h / 2 ? 1 : -1];
     // The middle of the sides that look at each other, as parts of the box.
     const [from, to] = beside ? [[(1 + sx) / 2, 0.5], [(1 - sx) / 2, 0.5]] : [[0.5, (1 + sy) / 2], [0.5, (1 - sy) / 2]];
     const [x1, y1, x2, y2] = [a.x + a.w * from![0]!, a.y + a.h * from![1]!, b.x + b.w * to![0]!, b.y + b.h * to![1]!].map(round) as [number, number, number, number];
     const bound = (elementId: string, fixedPoint: number[]) => ({ elementId, fixedPoint, focus: 0, gap: 1, mode: "orbit" });
-    return {
+    // Words on an arrow are a text of their own, which the arrow holds in its middle.
+    const [text, width] = [`${id} text`, label ? Math.ceil(label.length * SIZE * 0.55) : 0];
+    const arrow = {
       ...base(id, "arrow", { x: x1, y: y1, width: Math.abs(x2 - x1), height: Math.abs(y2 - y1) }), strokeColor: "#868e96", strokeStyle: kind === "given" ? "dashed" : "solid", roundness: { type: 2 },
-      points: [[0, 0], [x2 - x1, y2 - y1]], startBinding: bound(a.id, from!), endBinding: bound(b.id, to!), startArrowhead: null, endArrowhead: "arrow", elbowed: false,
+      points: [[0, 0], [x2 - x1, y2 - y1]], startBinding: bound(a.id, from!), endBinding: bound(b.id, to!), startArrowhead: null, endArrowhead: plain ? null : "arrow", elbowed: false, ...(label && { boundElements: [{ id: text, type: "text" }] }),
     };
+    if (!label) return [arrow];
+    return [arrow, {
+      ...base(text, "text", { x: round((x1 + x2 - width) / 2), y: round((y1 + y2 - SIZE * STEP) / 2), width, height: round(SIZE * STEP) }),
+      text: label, originalText: label, fontSize: SIZE, fontFamily: 2, textAlign: "center", verticalAlign: "middle", containerId: id, lineHeight: STEP, autoResize: true,
+    }];
   });
   // A frame comes after what is in it.
-  const areas = frames.map(({ id, title, x, y, w, h, colour }) => ({ ...base(id, "frame", { x: round(x), y: round(y), width: round(w), height: round(h) }), strokeColor: colour ? STRONG[colour] : "#bbb", name: title }));
+  const areas = frames.map(({ id, title, x, y, w, h, colour }) => ({
+    ...base(id, "frame", { x: round(x), y: round(y), width: round(w), height: round(h) }), strokeColor: colour ? STRONG[colour] : "#bbb", name: title,
+    ...(arrows.some(({ a, b }) => a.id === id || b.id === id) && { boundElements: arrows.filter(({ a, b }) => a.id === id || b.id === id).map((one) => ({ id: one.id, type: "arrow" })) }),
+  }));
   return `${JSON.stringify({ type: "excalidraw", version: 2, source: "Wanderful", elements: [...joined, ...shapes, ...areas], appState: { viewBackgroundColor: "#ffffff" }, files: {} }, null, 1)}\n`;
 }

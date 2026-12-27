@@ -376,6 +376,12 @@ export type Mark = { id: string; tab: string; on?: string; look: Drawn | Note; r
  */
 export type Frame = { id: string; tab: string; title: string; removed: boolean; colour?: Tint; boxes?: string[] };
 
+/**
+ * A line that says how two boxes relate. It gives nothing to a conversation: for that, a box is attached. `from` and `to`: a box or a frame on
+ * its canvas. When one of them was removed, the line waits for it. `plain`: without an arrowhead. `madeBy`: the question whose agent drew it.
+ */
+export type Relation = { id: string; tab: string; from: string; to: string; label: string; plain: boolean; removed: boolean; madeBy?: string };
+
 /** Where a conversation is on the map. Without a place or size, the page decides. */
 /** `lowW` and `lowH`: its size while it is collapsed. */
 /**
@@ -405,6 +411,7 @@ export type MapState = {
   exchanges: Exchange[];
   items: Item[];
   frames: Frame[];
+  relations: Relation[];
   marks: Mark[];
   layout: NodeLayout[];
   commands: RunningCommand[];
@@ -417,6 +424,7 @@ export type LiveEvent =
   | { type: "item"; item: Item }
   | { type: "tabs"; tabs: Tab[] }
   | { type: "frame"; frame: Frame }
+  | { type: "relations"; relations: Relation[] }
   | { type: "marks"; marks: Mark[] }
   | { type: "commands"; commands: RunningCommand[] }
   /** `by` is the page that moved them, so it can skip its own echo. */

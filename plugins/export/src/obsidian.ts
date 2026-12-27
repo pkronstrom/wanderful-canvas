@@ -62,7 +62,7 @@ function sidesOf(from: Place, to: Place): [Side, Side] {
 const nodeOf = ({ id, ...place }: Place, { type, ...what }: Card) => ({ id, type, ...what, ...place });
 const placeOf = ({ id, x, y, w, colour }: BoardArea & { id: string; colour?: BoardColour }, height: number): Place => ({ id, x: Math.round(x), y: Math.round(y), width: Math.round(w), height: Math.round(height), ...(colour && { color: OBSIDIAN[colour] }) });
 
-export function canvasOf({ boxes, frames, lines }: Board): string {
+export function canvasOf({ boxes, frames, lines, relations = [] }: Board): string {
   const all = new Map(boxes.map((box) => [box.id, box]));
   const places = new Map(boxes.map((box) => [box.id, placeOf(box, heightOf(box, boxes))]));
   const nodes = [
@@ -74,7 +74,14 @@ export function canvasOf({ boxes, frames, lines }: Board): string {
     const [fromSide, toSide] = sidesOf(places.get(from)!, places.get(to)!);
     return { id: `${kind} ${from} ${to}`, fromNode: from, fromSide, toNode: to, toSide };
   });
+  const ends = new Map([...frames.map((frame) => [frame.id, placeOf(frame, frame.h)] as const), ...places]);
+  const drawn = relations.flatMap(({ from, to, label, plain }) => {
+    const [a, b] = [ends.get(from), ends.get(to)];
+    if (!a || !b) return [];
+    const [fromSide, toSide] = sidesOf(a, b);
+    return [{ id: `related ${from} ${to}`, fromNode: from, fromSide, toNode: to, toSide, ...(plain && { toEnd: "none" }), ...(label && { label }) }];
+  });
   // One in each line, also as Obsidian writes it.
   const list = (name: string, all: object[]) => `\t"${name}":[${all.length ? `\n${all.map((one) => `\t\t${JSON.stringify(one)}`).join(",\n")}\n\t` : ""}]`;
-  return `{\n${list("nodes", nodes)},\n${list("edges", edges)}\n}`;
+  return `{\n${list("nodes", nodes)},\n${list("edges", [...edges, ...drawn])}\n}`;
 }
