@@ -1779,6 +1779,8 @@ function Edges({ theme, rects, areas, lines, world, tick, zoom, near, dim, loose
 }) {
   const [starts, setStarts] = useState<Record<string, Start>>({});
   useLayoutEffect(() => {
+    // Before the first view of a canvas is chosen there is no zoom to measure with.
+    if (!zoom()) return;
     const next: Record<string, Start> = {};
     for (const line of lines) {
       if (!line.exchange) continue;
