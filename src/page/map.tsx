@@ -100,7 +100,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
   const stage = useRef<HTMLDivElement>(null);
   const world = useRef<HTMLDivElement>(null);
   useKeptPlaces(world);
-  const cam = useRef<Camera>(stored<Camera>(`camera:${tab}`) ?? (first ? stored<Camera>(`camera:${project}`) : undefined) ?? { x: 0, y: 0, z: 0 });
+  const cam = useRef<Camera>([stored<Camera>(`camera:${tab}`), first ? stored<Camera>(`camera:${project}`) : undefined].find((one) => one && one.z > 0 && Number.isFinite(one.x) && Number.isFinite(one.y)) ?? { x: 0, y: 0, z: 0 });
   const [sizes, setSizes] = useState<ReadonlyMap<string, { w: number; h: number }>>(new Map());
   /** The draft that is open over the whole map. */
   const [large, setLarge] = useState<string>();
@@ -323,6 +323,8 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
   useLayoutEffect(() => {
     if (!measured) return;
     if (cam.current.z === 0) fit();
+    // With nothing to fit to, it is as the page draws it. Without a zoom, nothing could be dropped or dragged.
+    if (cam.current.z === 0) cam.current = { x: 0, y: 0, z: 1 };
     else move(cam.current);
   }, [measured, fit, move]);
   const reached = useRef<object>(undefined);
