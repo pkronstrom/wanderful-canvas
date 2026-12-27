@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Wanderful: a canvas for associative thinkers</title>
+  <title>Wanderful Canvas: a canvas for associative thinkers</title>
   <meta name="description" content="Highlight a sentence in an AI answer and start a new conversation beside it. Keep your notes, links and files beside each thread on a canvas that runs on your computer.">
   <link rel="preload" href="bricolage.woff2" as="font" type="font/woff2" crossorigin>
   <style>
@@ -175,11 +175,14 @@
     .details dl > div:nth-child(6) { --tc: #7d8786 }
     .details dd { color: #33443d }
 
+    .details dl > div, .plugins dl > div { display: flex; flex-direction: column }
+    .shot { order: -1; margin-bottom: 16px }
+    .shot img { display: block; width: 100%; height: auto; border: 1px solid var(--rule); border-radius: 8px }
     .plugins { background: var(--paper) var(--grid) center top; border-top: 1px solid var(--rule); padding-block: clamp(56px, 7vw, 104px) }
     .plugins p { margin-top: 14px; font-size: 19px }
     .plugins dl { grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 32px 36px; margin-top: 40px }
-    .plugins dt { font: 650 20px/1.2 Bricolage, system-ui, sans-serif }
-    .plugins svg { color: var(--green); margin-bottom: 10px }
+    .plugins dt { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; font: 650 20px/1.2 Bricolage, system-ui, sans-serif }
+    .plugins svg { color: var(--green) }
 
     .row {
       display: grid;
@@ -238,8 +241,6 @@
     }
     @media (max-width: 540px) {
       .plugins dl { gap: 24px }
-      .plugins dt { display: flex; align-items: center; gap: 10px }
-      .plugins svg { margin: 0 }
       .wrap { width: calc(100% - 36px) }
       nav { height: 64px; gap: 16px }
       .brand { font-size: 21px; gap: 6px }
@@ -267,7 +268,7 @@
             <circle cx="3" cy="7" r="3"/><circle cx="16.5" cy="9" r="3"/><circle cx="30" cy="7" r="3"/>
           </g>
         </svg>
-        Wanderful
+        Wanderful Canvas
       </div>
       <a href="https://github.com/pkronstrom/wanderful-canvas">
         <svg width="20" height="20" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
@@ -292,16 +293,16 @@
         <div class="demo">
           <div class="viewport" tabindex="0">
             <video src="demo.mp4" poster="demo.jpg" muted playsinline loop width="1918" height="1078"
-              aria-label="On an empty canvas, someone writes “I’d like to plan a 4-day hiking trip to Luirojärvi in September”. The agent answers with a route, the usual weather and a map. They highlight the weather and ask for a packing list, then highlight the route and ask about a bus from Rovaniemi. Each gets a conversation of its own. In the first conversation they ask for the huts, which arrive as links with pictures, and a meal plan. The agent asks what they don’t eat, and adds a plan with two recipes. With a pencil they circle a fell on the map and ask if they can climb it, then circle a lake and ask about a sauna."></video>
+              aria-label="On an empty canvas, someone writes “I’d like to plan a 4-day hiking trip to Luirojärvi in September”. The agent answers with a route, the usual weather and a map. They highlight the weather and ask for a packing list, then highlight the route and ask about a bus from Rovaniemi. Each gets a conversation of its own. In the first conversation they ask for the huts, which arrive as links with pictures, and a meal plan. The agent asks what they don’t eat, and adds a plan with two recipes. With a pencil they circle a fell on the map and ask if they can climb it, then circle a long stretch and ask if they can sleep there."></video>
             <img src="demo.jpg" width="1918" height="1078" hidden loading="lazy" alt="A finished canvas about a hike in Lapland: the first conversation, a map with two circled places and a question about each, links to three huts, a packing list, a bus connection, and a meal plan with two recipes.">
           </div>
           <p id="caption" aria-hidden="true">One trip, with every side question in its place.</p>
           <div class="controls">
             <div class="steps" role="group" aria-label="Go to a part of the video" hidden>
-              <button type="button" data-from="0" data-show="6.4">Ask</button>
-              <button type="button" data-from="6.5" data-show="13.8">Branch</button>
-              <button type="button" data-from="14.2" data-show="28.5">Keep</button>
-              <button type="button" data-from="29.2" data-show="33.6">Draw</button>
+              <button type="button" data-from="0" data-show="6.2">Ask</button>
+              <button type="button" data-from="6.3" data-show="13.8">Branch</button>
+              <button type="button" data-from="14.2" data-show="29.5">Keep</button>
+              <button type="button" data-from="30.2" data-show="34.6">Draw</button>
             </div>
             <button type="button" id="zoom">
               <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
@@ -407,26 +408,32 @@
         <div>
           <dt>Bring your own model</dt>
           <dd>Sign in with ChatGPT or OpenRouter, use an API key, or connect your own model server. The provider receives your questions and attachments.</dd>
+          <dd class="shot"><img src="small/providers.jpg" width="720" height="450" loading="lazy" alt="The list of providers in Settings, with a button to sign in with ChatGPT and a field for a Claude key."></dd>
         </div>
         <div>
           <dt>Your files stay yours</dt>
           <dd>Wanderful runs on your computer and opens a folder there. Your notes are plain Markdown files, so other editors can open them too.</dd>
+          <dd class="shot"><img src="small/folder.jpg" width="720" height="450" loading="lazy" alt="“Add from the folder” lists the files of a project: notes, a PDF, a diagram and a route."></dd>
         </div>
         <div>
           <dt>Agents that work in the folder</dt>
           <dd>They can change files and run commands. Choose Ask first, Allow edits or Auto for each conversation. Use Ask first for projects you don’t trust. Commands you always allow can run in any mode.</dd>
+          <dd class="shot"><img src="small/agents.jpg" width="720" height="450" loading="lazy" alt="An agent asks before it runs a command. The buttons say “Allow once” and “Refuse”."></dd>
         </div>
         <div>
           <dt>PDFs to mark up</dt>
           <dd>Highlight, comment and draw on the pages, and ask about a passage. The original file is never changed.</dd>
+          <dd class="shot"><img src="small/pdf.jpg" width="720" height="450" loading="lazy" alt="A PDF with one yellow highlight. More words are selected, with colours to highlight them and buttons to ask or comment."></dd>
         </div>
         <div>
           <dt>Frames</dt>
           <dd>Put boxes in a frame to move them together, or give them all to an agent at once.</dd>
+          <dd class="shot"><img src="small/frame.jpg" width="720" height="450" loading="lazy" alt="A blue frame called “Saturday” holds two notes, “Food” and “Gear”."></dd>
         </div>
         <div>
           <dt>Open to other agents</dt>
           <dd>Agents in other programs, such as Claude Code, can start a canvas, read it and add to it from the command line.</dd>
+          <dd class="shot"><img src="small/outside.jpg" width="720" height="450" loading="lazy" alt="A note called “Weather check” that was added from the command line, with a small sign beside its name."></dd>
         </div>
       </dl>
     </section>
@@ -438,34 +445,42 @@
           <div>
             <dt><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5a7 7 0 0 0-14 0C5 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg>Map</dt>
             <dd>Places and routes, also GPX files from a watch or a hiking app.</dd>
+            <dd class="shot"><img src="small/map.jpg" width="720" height="450" loading="lazy" alt="A hiking route with numbered stops on a map."></dd>
           </div>
           <div>
             <dt><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="3" width="8" height="5" rx="1"/><rect x="2.5" y="16" width="7" height="5" rx="1"/><rect x="14.5" y="16" width="7" height="5" rx="1"/><path d="M12 8v4m-6 4v-4h12v4"/></svg>Diagram</dt>
             <dd>Mermaid flowcharts and sequences, with the source beside them.</dd>
+            <dd class="shot"><img src="small/diagram.jpg" width="720" height="450" loading="lazy" alt="A flowchart: is the river below the knee? If yes, cross here. If no, go upstream."></dd>
           </div>
           <div>
             <dt><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h14v18H5zM12 7v6m-3-3h6m-6 7h6"/></svg>Changes</dt>
             <dd>A patch, file by file. Ask about any part of it.</dd>
+            <dd class="shot"><img src="small/patch.jpg" width="720" height="450" loading="lazy" alt="A patch of a packing list. Removed lines are red, added lines are green."></dd>
           </div>
           <div>
             <dt><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="5" r="2.5"/><circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M6 7.5v9M12 5h3q3 0 3 3v8.5M14.5 2 11.5 5l3 3"/></svg>GitHub</dt>
             <dd>Lets agents read repositories, issues and pull requests.</dd>
+            <dd class="shot"><img src="small/github.jpg" width="720" height="450" loading="lazy" alt="A card of the repository nasa/fprime with its stars, language, licence and last change."></dd>
           </div>
           <div>
             <dt><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="11" rx="2"/><path d="m10.5 6.5 4 2-4 2zM3 18h18M3 21.5h11"/></svg>Video transcripts</dt>
             <dd>What is said in a YouTube, TED or Vimeo video, as text.</dd>
+            <dd class="shot"><img src="small/transcript.jpg" width="720" height="450" loading="lazy" alt="What is said in a NASA video, with the time of each part."></dd>
           </div>
           <div>
             <dt><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v3.5m-4 0h8"/></svg>Podcasts</dt>
             <dd>Episodes from Apple Podcasts and Pocket Casts, with show notes.</dd>
+            <dd class="shot"><img src="small/podcast.jpg" width="720" height="450" loading="lazy" alt="An episode of NASA’s Curious Universe with its date, length and show notes."></dd>
           </div>
           <div>
             <dt><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="2"/><path d="M6 9h5v6H6zM14 10h4m-4 4h4"/></svg>Link cards</dt>
             <dd>Previews of web pages, books and scientific papers.</dd>
+            <dd class="shot"><img src="small/links.jpg" width="720" height="450" loading="lazy" alt="A card of the Wikipedia article “Earthrise” with its picture and first lines."></dd>
           </div>
           <div>
             <dt><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3m-4.5 4.5L12 3l4.5 4.5M4 14v7h16v-7"/></svg>Export</dt>
             <dd>To Markdown, PDF, a web page, Obsidian or Excalidraw.</dd>
+            <dd class="shot"><img src="small/export.jpg" width="720" height="450" loading="lazy" alt="The export menu, from Markdown and PDF to Obsidian canvas and Excalidraw."></dd>
           </div>
         </dl>
       </div>
@@ -528,18 +543,18 @@ bun run start</code></pre>
     // Keep the changing canvas legible even when the whole movie fits on a phone.
     video.addEventListener('timeupdate', () => {
       const t = video.currentTime;
-      const line = t < 3.2 ? 'It starts with one question.'
-        : t < 6.5 ? 'The answer comes with a map.'
-        : t < 9.6 ? 'Highlight the weather. Ask for a packing list.'
-        : t < 12.4 ? 'Is there a bus? That’s another branch.'
+      const line = t < 3.1 ? 'It starts with one question.'
+        : t < 6.3 ? 'The answer comes with a map.'
+        : t < 9.5 ? 'Highlight the weather. Ask for a packing list.'
+        : t < 12.3 ? 'Is there a bus? That’s another branch.'
         : t < 14.2 ? 'Both are answered beside the plan.'
-        : t < 19.8 ? 'Back in the plan: the huts on the way.'
-        : t < 22 ? 'And a meal plan.'
-        : t < 24.8 ? 'The agent asks when it needs to know.'
-        : t < 29.2 ? 'Dinners, with recipes.'
-        : t < 34 ? 'Circle a fell. Can we climb it?'
-        : t < 36.1 ? 'Yes, on the last day.'
-        : t < 41.2 ? 'Circle the lake. Is there a sauna?'
+        : t < 20.6 ? 'Back in the plan: the huts on the way.'
+        : t < 23.1 ? 'And a meal plan.'
+        : t < 25.8 ? 'The agent asks when it needs to know.'
+        : t < 30.2 ? 'Dinners, with recipes.'
+        : t < 35 ? 'Circle a fell. Can we climb it?'
+        : t < 37.1 ? 'Yes, on the last day.'
+        : t < 42.2 ? 'Circle a long stretch. Can we sleep there?'
         : 'One trip, with every side question in its place.';
       if (line !== caption.textContent) caption.textContent = line;
       const now = [...steps.children].findLast((step) => t >= step.dataset.from - .05);
@@ -555,9 +570,9 @@ bun run start</code></pre>
         viewport.scrollLeft = viewport.scrollWidth * .19;
       } else if (enlarged) {
         // Follows the story: the question, the answer, the branches, the huts, the meals, the map.
-        const x = t < 3.2 ? .42 : t < 6.5 ? .75 : t < 9.6 ? .2 : t < 14.2 ? .42 : t < 17.9 ? .57 : t < 19.8 ? .45 : t < 24.8 ? .2 : t < 29.2 ? .72 : t < 34 ? .52 : t < 36.1 ? .2 : t < 39.3 ? .78 : t < 41.2 ? .2 : .32;
+        const x = t < 3.1 ? .42 : t < 6.3 ? .75 : t < 9.5 ? .2 : t < 14.2 ? .42 : t < 17.9 ? .57 : t < 20.6 ? .45 : t < 25.8 ? .2 : t < 30.2 ? .72 : t < 35 ? .52 : t < 37.1 ? .2 : t < 40.3 ? .78 : t < 42.2 ? .2 : .32;
         viewport.scrollLeft = viewport.scrollWidth * x - viewport.clientWidth / 2;
-        viewport.scrollTop = (t >= 17.9 && t < 19.8) || (t >= 24.8 && t < 29.2) || (t >= 36.1 && t < 41.2) ? viewport.scrollHeight : 0;
+        viewport.scrollTop = (t >= 17.9 && t < 20.6) || (t >= 25.8 && t < 30.2) || (t >= 37.1 && t < 42.2) ? viewport.scrollHeight : 0;
       }
     }
 
