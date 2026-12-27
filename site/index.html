@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Wanderful Canvas: a canvas for associative thinkers</title>
-  <meta name="description" content="Highlight a sentence in an AI answer and start a new conversation beside it. Keep your notes, links and files beside each thread on a canvas that runs on your computer.">
+  <title>Wanderful Canvas: explore with AI, on a canvas</title>
+  <meta name="description" content="Follow every branch, link what belongs together, and build up the whole. Made for associative thinkers. Runs on your computer.">
   <link rel="preload" href="bricolage.woff2" as="font" type="font/woff2" crossorigin>
   <style>
     @font-face {
@@ -33,6 +33,7 @@
       -webkit-font-smoothing: antialiased;
     }
     h1, h2, h3, .brand { font-family: Bricolage, system-ui, sans-serif; text-wrap: balance }
+    dt { text-wrap: balance }
     h1 { font-size: clamp(56px, 6.7vw, 100px); line-height: 1; letter-spacing: -.04em; font-weight: 750 }
     h2 { font-size: clamp(34px, 3.9vw, 56px); line-height: 1.04; letter-spacing: -.03em; font-weight: 700 }
     h3 { font-size: clamp(21px, 1.8vw, 26px); line-height: 1.15; letter-spacing: -.02em; font-weight: 650 }
@@ -79,7 +80,7 @@
     .threads path { fill: none; stroke: var(--green); stroke-width: 2.5 }
     .intro .threads path { stroke: var(--marker); stroke-width: 3 }
     /* The words get marked as in the app, and the thread leads to what came of them. */
-    h1 span { position: relative; display: inline-block }
+    h1 span { position: relative; display: inline-block; margin-left: .08em }
     h1 span::after {
       content: attr(data-text);
       content: attr(data-text) / "";
@@ -241,6 +242,8 @@
       .zoomed ~ .controls .plus { display: none }
     }
     @media (max-width: 540px) {
+      h1 span { display: table; margin-left: 0 }
+      .intro .threads { display: none }
       .plugins dl { gap: 24px }
       .wrap { width: calc(100% - 36px) }
       nav { height: 64px; gap: 16px }
@@ -287,9 +290,9 @@
   <main>
     <section class="intro">
       <div class="wrap">
-        <svg class="threads" aria-hidden="true"><path data-from="h1 span" data-to=".demo" data-at=".86"/></svg>
-        <h1>A canvas for <span data-text="associative thinkers">associative thinkers</span></h1>
-        <p>Branch off side thoughts to an AI agent with ease. See the whole picture at a glance. Pick up right where you left off.</p>
+        <svg class="threads" aria-hidden="true"><path data-from="h1 span" data-to=".demo" data-at=".955"/></svg>
+        <h1>Explore with AI, <span data-text="on a canvas">on a canvas</span></h1>
+        <p>Follow every branch, link what belongs together, and build up the whole.<br>Made for associative thinkers.</p>
         <div class="demo">
           <div class="viewport" tabindex="0">
             <video src="demo.mp4" poster="demo.jpg" muted playsinline loop width="1918" height="1078"
@@ -329,7 +332,7 @@
         </svg>
         <div class="why">
           <h2>Keep side thoughts out of the main chat</h2>
-          <p>Bugs, ideas and links easily get lost in a linear agent chat. On a canvas, each gets a conversation or note of its own.</p>
+          <p>Questions, ideas and sources easily get lost in a long AI chat. On a canvas, each gets a conversation or note of its own.</p>
           <p class="hint">These boxes move too. Drag one by its title.</p>
         </div>
         <article class="box b-branch">
@@ -385,19 +388,19 @@
     </section>
     <section class="gains">
       <div class="wrap">
-        <h2>Side thoughts are cheap here</h2>
+        <h2>Follow a tangent without losing your place</h2>
         <dl>
           <div>
-            <dt>Earlier messages can cost less</dt>
-            <dd>A branch includes the conversation so far. Many providers charge less for messages they still have cached, so branch soon and keep the same model.</dd>
+            <dt>Your main conversation stays as it was</dt>
+            <dd>What you ask in a branch stays in the branch.</dd>
           </div>
           <div>
             <dt>Ask several things at once</dt>
-            <dd>Each branch has its own agent. Ask the next question while the first is still working.</dd>
+            <dd>Start the next question while the first is still being answered.</dd>
           </div>
           <div>
-            <dt>Keep the original conversation as it was</dt>
-            <dd>What is said in a branch stays in the branch.</dd>
+            <dt>A branch knows what came before</dt>
+            <dd>It includes the conversation so far, so you don’t have to explain again.</dd>
           </div>
         </dl>
       </div>
