@@ -614,7 +614,8 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
       const field = target.closest?.(`input, textarea:not([data-fresh="box"]), select, [contenteditable]`);
       const pieces = piecesOf(event.clipboardData, shift);
       const files = pieces.some((piece) => piece.file);
-      if (!pieces.length || (field && !files)) return;
+      // Behind a picture in full screen nobody would see what came.
+      if (!pieces.length || (field && !files) || document.querySelector(".reader .pic")) return;
       // A file in the field for a first question or a question in a conversation belongs to that question.
       const question = target.closest?.<HTMLElement>("[data-composer]")?.dataset.composer ?? target.closest?.<HTMLElement>(".node.draft")?.dataset.node;
       if (field && !question && !target.closest(".node.item")) return;

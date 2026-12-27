@@ -37,7 +37,7 @@ test("a patch of git is read file by file", () => {
   expect(all[0]!.hunks[0]).toEqual({ about: "function a() {", lines: [{ sign: " ", text: "one", before: 1, after: 1 }, { sign: "-", text: "-- two", before: 2 }, { sign: "+", text: "++ three", after: 2 }, { sign: " ", text: "", before: 3, after: 3 }] });
   expect(all[0]!.hunks[1]!.lines.at(-1)).toEqual({ sign: "+", text: "<img src=x onerror=alert(1)>", after: 11 });
   expect(all.map((one) => one.raw).join("\n")).toBe(PATCH.trimEnd());
-  expect(sumOf(all)).toBe("4 files, 3 lines in, 3 out");
+  expect(sumOf(all)).toBe("4 files, 3 added, 3 removed");
 });
 
 test("one without git, with times behind the names", () => {

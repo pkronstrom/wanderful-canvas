@@ -125,4 +125,7 @@ test("a click on a checkbox changes that one, and nothing when it is not certain
   expect(tick(text, 2, 4)).toBe(text.replace("[ ] three", "[x] three"));
   expect(tick(text, 3, 4)).toBe(text.replace("[X] four", "[ ] four"));
   expect(tick(text, 0, 5)).toBeUndefined();
+  // An example in a block of code that begins on the line of a list item.
+  const example = "- ```md\n  - [ ] example\n  ```\n- [ ] real";
+  expect(tick(example, 0, 1)).toBe(example.replace("[ ] real", "[x] real"));
 });

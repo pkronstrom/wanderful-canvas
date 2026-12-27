@@ -14,7 +14,7 @@ export function PreviewButton({ item, look }: { item: Item; look: (ids: string[]
   const wanted = useContext(PluginsContext).some(previewsBy);
   const items = useItems();
   const { reading } = item;
-  if (reading && !reading.problem) return <small className="pvw" role="status">Loading…</small>;
+  if (reading && !reading.problem) return <small className="pvw" role="status">Loading preview…</small>;
   if (viewing || !wanted) return null;
   const press = () => {
     const links = unreadWith(item, items.values());

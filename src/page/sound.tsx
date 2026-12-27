@@ -32,7 +32,7 @@ export function Sound({ item }: { item: Item }) {
   if (hearing) return <p className="what" role="alert">{hearingSays(hearing)} {!viewing && <>{link(hearing.done ? "Go on" : "Try again", () => void start())} {link("Forget it", () => act.stopHearing(item.id, true))}</>}</p>;
   if (!isUnheard(item) || viewing) return null;
   const label = !service ? "Transcribe…" : service.where === "mac" ? "Transcribe" : `Transcribe with ${service.name}`;
-  const about = !service ? "Writes down what is said. Choose with what" : service.where === "mac" ? `With ${service.name}, stays on this Mac` : service.price ? `About $${service.price.toFixed(2)} for an hour of sound` : `The sound goes to ${service.host}`;
+  const about = !service ? "Writes down what is said. Choose a service first" : service.where === "mac" ? `With ${service.name}, stays on this Mac` : service.price ? `About $${service.price.toFixed(2)} for an hour of sound` : `The sound goes to ${service.host}`;
   const more = service ? `${goesTo(service)}${item.sound?.host ? `. The sound is at ${item.sound.host}` : ""}` : "Choose first what writes down what is said";
   return <p className="what hear"><button className="chip" onClick={() => void start()} title={more}>{label}</button><small>{about}</small></p>;
 }

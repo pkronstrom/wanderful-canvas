@@ -57,14 +57,14 @@ export function WholeTable({ item, table, plain }: { item: Item; table: Table; p
         <button className="chip" onClick={plain}>As text</button>
         {!viewing && (picked.length > 0
           ? <><button className="chip go1" disabled={quote.length > MOST} title={quote.length > MOST ? "Too many to ask about at once. Attach the file instead" : undefined} onClick={ask}><Icon name="chat" />Ask about {picked.length === 1 ? "this row" : `these ${picked.length} rows`}</button><button className="lk" onClick={() => setChosen(new Set())}>Clear</button></>
-          : <span className="what">Tick rows to ask about them</span>)}
+          : <span className="what">Select rows to ask about them</span>)}
       </div>
       {chart && <Chart table={table} order={order} numeric={numeric} />}
       <div className="tb">
         <table>
           <thead><tr><th className="tick"><span className="hid">Choose</span></th>{table.head.map((name, column) => (
             <th key={column} className={numeric[column] ? "num" : undefined} aria-sort={by?.column === column ? (by.down ? "descending" : "ascending") : undefined}>
-              <button onClick={() => { last.current = undefined; setBy(by?.column !== column ? { column, down: false } : by.down ? undefined : { column, down: true }); }} title="Sort by this column">{name}<i aria-hidden>{by?.column === column ? (by.down ? "↓" : "↑") : ""}</i></button>
+              <button onClick={() => { last.current = undefined; setBy(by?.column !== column ? { column, down: false } : by.down ? undefined : { column, down: true }); }} title="Sort by this column">{name}<i aria-hidden>{by?.column === column ? (by.down ? "↓" : "↑") : "↕"}</i></button>
             </th>
           ))}</tr></thead>
           <tbody>{order.slice(0, shown).map((at, place) => (

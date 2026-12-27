@@ -12,7 +12,7 @@ import { LockMark, MoreButton, RemoveButton } from "./menu.tsx";
 import { nameOf, statusOf } from "./model.ts";
 import { lasts } from "../path.ts";
 import { useUses } from "./refs.ts";
-import { Icon, Markdown } from "./parts.tsx";
+import { BackButton, Icon, Markdown } from "./parts.tsx";
 import { keptFolds } from "./places.ts";
 import { useSlash } from "./skills.tsx";
 import { TallHandle, whole } from "./tall.tsx";
@@ -272,7 +272,7 @@ export function BlankReader({ close, ...parts }: BlankParts & { close: () => voi
     <section className="reader" aria-label={draft.title} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); close(); } }}>
       <header className="rh">
         <nav aria-label="Path"><span><button aria-current>{draft.title}</button></span></nav>
-        <button className="ib" onClick={close} aria-label="Back to the map" title="Back to the map"><Icon name="close" /></button>
+        <BackButton close={close} />
       </header>
       <div className="rs"><div className="col">{draft.about && <p className="empty">{draft.about}</p>}</div></div>
       <Attached ids={parts.blank.items ?? []} named={draft.named} choose={draft.choose} detach={parts.detach} />

@@ -91,6 +91,8 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
   const cog = useRef<HTMLButtonElement>(null);
   const [toast, setToast] = useState<Toast>();
   const [reader, setReader] = useState<{ id: string; exchange?: string }>();
+  /** Where the keys were when full screen opened. */
+  const cameFrom = useRef<HTMLElement>(undefined);
   const [chosens, setChosens] = useState<Record<string, string>>({});
   // From before there were tabs, it was kept for the project.
   const chosen = chosens[tab] ?? localStorage.getItem(`active:${tab}`) ?? (tab === whole?.tabs[0]?.id ? localStorage.getItem(`active:${id}`) : undefined) ?? "";
@@ -574,6 +576,7 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
       followLink,
       openReader: (conversation, exchange) => {
         setChosen(conversation);
+        if (!now.current.reader) cameFrom.current = document.activeElement?.closest<HTMLElement>("[data-node] *") ?? undefined;
         setReader({ id: conversation, exchange });
       },
     };
@@ -597,7 +600,7 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
   useEffect(() => {
     const keys = (event: KeyboardEvent) => {
       if ((event.target as HTMLElement).closest?.("input, textarea:not([data-fresh]), select")) return;
-      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "z") return;
+      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "z" || document.querySelector(".reader .pic")) return;
       event.preventDefault();
       step(event.shiftKey ? "undone" : "done");
     };
@@ -616,7 +619,13 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
     return () => document.removeEventListener("keydown", keys);
   }, []);
   // Escape leaves the full screen, and on the map the chosen box. What is open above them takes it first.
-  const closeReader = () => { setGoal({ id: reader!.id, calm: true }); setReader(undefined); };
+  const closeReader = () => {
+    const { id } = reader!;
+    setGoal({ id, calm: true });
+    setReader(undefined);
+    // The keys go back to where they were, or to the box when that place is gone.
+    setTimeout(() => (cameFrom.current?.isConnected ? cameFrom.current : document.querySelector<HTMLElement>(`[data-node="${CSS.escape(id)}"]`))?.focus({ preventScroll: true }));
+  };
   const leave = useRef(() => {});
   leave.current = () => {
     if (shownReader || shownNote) return closeReader();

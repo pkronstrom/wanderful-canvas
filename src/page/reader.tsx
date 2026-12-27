@@ -4,7 +4,7 @@ import { useCommands, useViewing } from "./commands.ts";
 import { Composer, ExchangeView, useFollow } from "./exchange.tsx";
 import { nameOf, statusOf } from "./model.ts";
 import { Notes } from "./node.tsx";
-import { Icon } from "./parts.tsx";
+import { BackButton, Icon } from "./parts.tsx";
 
 /** One conversation over the whole page, with what it inherited folded above it. */
 export function Reader({ state, id, exchange, close }: { state: MapState; id: string; exchange?: string; close: () => void }) {
@@ -40,9 +40,7 @@ export function Reader({ state, id, exchange, close }: { state: MapState; id: st
   }, []);
   const root = useRef<HTMLElement>(null);
   useEffect(() => {
-    const before = document.activeElement as HTMLElement | null;
-    if (!root.current?.contains(before)) root.current?.focus();
-    return () => before?.focus?.({ preventScroll: true });
+    if (!root.current?.contains(document.activeElement)) root.current?.focus();
   }, []);
   const status = statusOf(conversation, own);
   return (
@@ -54,7 +52,7 @@ export function Reader({ state, id, exchange, close }: { state: MapState; id: st
           ))}
         </nav>
         {all.length > 1 && <button className="chip" onClick={() => setFolds(Object.fromEntries(all.map((item) => [item.id, anyShut])))}>{anyShut ? "Expand all" : "Collapse all"}</button>}
-        <button className="ib" onClick={close} aria-label="Back to the map" title="Back to the map"><Icon name="close" /></button>
+        <BackButton close={close} />
       </header>
       <div className="rs" ref={box} onScroll={onScroll}>
         <div className="col">

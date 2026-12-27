@@ -16,7 +16,8 @@ function clean(text) {
 
 `).trim();
 }
-var prose = (text) => text.replace(/<a\s[^<>]{0,500}?href="(https?:[^"\s<>]{1,2000})"[^<>]{0,500}>([^<>]{0,500})<\/a>/gi, "[$2]($1)").replace(/!\[([^\]\n]{0,300})\]\([^)\n]{0,2000}\)/g, (_, about) => picture(about)).replace(/<img\b[^<>]{0,3000}>/gi, (tag) => picture(/\balt="([^"]*)"/i.exec(tag)?.[1])).replace(/<br\s*\/?>/gi, `
+var badge = (address) => /^https?:\/\/(?:[\w-]+\.)*(?:shields\.io|badgen\.net|badge\.fury\.io|codecov\.io|coveralls\.io|travis-ci\.(?:org|com)|percy\.io)\/|\/(?:badge|status)\.svg(?:[\s?#]|$)/i.test(address);
+var prose = (text) => text.replace(/\[!\[[^\]\n]{0,300}\]\(([^)\n]{0,2000})\)\]\([^)\n]{0,2000}\)/g, (all, address) => badge(address) ? "" : all).replace(/!\[[^\]\n]{0,300}\]\(([^)\n]{0,2000})\)/g, (all, address) => badge(address) ? "" : all).replace(/<a\s[^<>]{0,500}?href="(https?:[^"\s<>]{1,2000})"[^<>]{0,500}>([^<>]{0,500})<\/a>/gi, "[$2]($1)").replace(/!\[([^\]\n]{0,300})\]\([^)\n]{0,2000}\)/g, (_, about) => picture(about)).replace(/<img\b[^<>]{0,3000}>/gi, (tag) => picture(/\balt="([^"]*)"/i.exec(tag)?.[1])).replace(/<br\s*\/?>/gi, `
 `).replace(/<\/?[a-z][a-z0-9-]*(?:\s[^<>]{0,3000})?\/?>/gi, "").replace(/<(?=[a-z/!?])(?!https?:)/gi, "\\<").replace(/([?&])((?:utm_\w+=[^\s&#)\]>"']*&?)+)/g, (_, sign, gone) => gone.endsWith("&") ? sign : "");
 var picture = (about = "") => oneLine(about) ? `[picture: ${oneLine(about).replace(/[[\]]/g, "")}]` : "[picture]";
 function quote(text, most, where) {
@@ -140,7 +141,7 @@ function readRepo(raw) {
     stars: count2(raw.stargazers_count),
     forks: count2(raw.forks_count),
     language: words2(raw.language),
-    licence: licence ? words2(licence.spdx_id) === "NOASSERTION" ? "Not a standard one" : words2(licence.spdx_id) || words2(licence.name) : "",
+    licence: licence ? words2(licence.spdx_id) === "NOASSERTION" ? "Other" : words2(licence.spdx_id) || words2(licence.name) : "",
     changed: day(raw.pushed_at),
     home: home && /^https?:$/.test(home.protocol) ? home.href : "",
     topics: Array.isArray(raw.topics) ? raw.topics.map(words2).filter(Boolean).slice(0, 20) : [],

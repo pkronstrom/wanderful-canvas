@@ -19,7 +19,11 @@ export function clean(text: string): string {
   }
   return (made + prose(all.slice(from))).replace(/\n{3,}/g, "\n\n").trim();
 }
+/** Small signs in the head of a README, such as the state of a build. As words they are only noise. */
+const badge = (address: string) => /^https?:\/\/(?:[\w-]+\.)*(?:shields\.io|badgen\.net|badge\.fury\.io|codecov\.io|coveralls\.io|travis-ci\.(?:org|com)|percy\.io)\/|\/(?:badge|status)\.svg(?:[\s?#]|$)/i.test(address);
 const prose = (text: string) => text
+  .replace(/\[!\[[^\]\n]{0,300}\]\(([^)\n]{0,2000})\)\]\([^)\n]{0,2000}\)/g, (all, address: string) => (badge(address) ? "" : all))
+  .replace(/!\[[^\]\n]{0,300}\]\(([^)\n]{0,2000})\)/g, (all, address: string) => (badge(address) ? "" : all))
   .replace(/<a\s[^<>]{0,500}?href="(https?:[^"\s<>]{1,2000})"[^<>]{0,500}>([^<>]{0,500})<\/a>/gi, "[$2]($1)")
   .replace(/!\[([^\]\n]{0,300})\]\([^)\n]{0,2000}\)/g, (_, about: string) => picture(about))
   .replace(/<img\b[^<>]{0,3000}>/gi, (tag) => picture(/\balt="([^"]*)"/i.exec(tag)?.[1]))

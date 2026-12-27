@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { climbOf, type Height, mainLines, measure, pathsOf, placeAt, readGpx, smooth, sumOf, thin, timeText, wordsFor } from "./src/gpx.ts";
-import { straight } from "./src/plan.ts";
+import { climbOf, type Height, mainLines, measure, pathsOf, placeAt, readGpx, smooth, sumOf, thin, wordsFor } from "./src/gpx.ts";
+import { straight, timeText } from "./src/plan.ts";
 
 const file = (inside: string) => `<?xml version="1.0"?>\n<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1">${inside}</gpx>`;
 /** One degree of latitude is 111.195 km, so metres to the north are easy to say. */
@@ -103,7 +103,7 @@ test("time has the rests in it and moving time does not", () => {
   expect(measure(readGpx(file(track(at(0, 1) + at(10, 1)))).lines).time).toBeUndefined();
   expect(measure(readGpx(file(track(at(0, 1, 50) + at(10, 1, 50)))).lines).time).toBeUndefined();
   expect(readGpx(file('<trk><trkseg><trkpt lat="1" lon="1"><time>2025-06-01T09:00:00</time></trkpt></trkseg></trk>')).lines[0]!.parts[0]![0]!.time).toBe(Date.UTC(2025, 5, 1, 9) / 1000);
-  expect([timeText(59 * 60), timeText(3599), timeText(19_920)]).toEqual(["59 min", "1 h 0 min", "5 h 32 min"]);
+  expect([timeText(59 * 60), timeText(3599), timeText(19_920)]).toEqual(["59min", "1h 0min", "5h 32min"]);
 });
 
 test("a hundred thousand points are measured whole and drawn thin", () => {

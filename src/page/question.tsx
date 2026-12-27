@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import type { UserAnswer, Part } from "../shared.ts";
 import { useDraft } from "./exchange.tsx";
 import { Icon } from "./parts.tsx";
@@ -6,12 +6,20 @@ import { Icon } from "./parts.tsx";
 type Question = NonNullable<Extract<Part, { type: "tool" }>["question"]>;
 export type Reply = (tool: Extract<Part, { type: "tool" }>, choice: UserAnswer) => Promise<boolean>;
 
+/** Answers on their way. The box and the full screen both wait for them. */
+const sending = new Set<string>();
+const heard = (tell: () => void) => { addEventListener("answer-sending", tell); return () => removeEventListener("answer-sending", tell); };
+
 /** A question from the agent: pick an option, write something, or both. Nothing is sent before OK. */
 export function AskUser({ id, question: { text, options, several }, send }: { id: string; question: Question; send(choice: UserAnswer): Promise<boolean> }) {
-  const [chosen, setChosen] = useState<number[]>([]);
-  // What was typed survives closing the page, as in the question field.
+  // What was chosen and typed survives closing the page, as in the question field. The box and the full screen share it.
+  const [marked, setMarked] = useDraft(`chosen:${id}`);
+  const chosen = marked.split(",").filter(Boolean).map(Number).filter((at) => at < options.length);
+  const setChosen = (all: number[]) => { setMarked(all.join(",")); shared("chosen"); };
+  const shared = (what: string) => { dispatchEvent(new CustomEvent("draft-added", { detail: `${what}:${id}` })); };
   const [words, setWords] = useDraft(`answer:${id}`);
-  const [busy, setBusy] = useState(false);
+  const busy = useSyncExternalStore(heard, () => sending.has(id));
+  const setBusy = (on: boolean) => { if (on) sending.add(id); else sending.delete(id); dispatchEvent(new Event("answer-sending")); };
   const form = useRef<HTMLFormElement>(null);
   // A small box shows its end. Here the question matters, so that comes to the top.
   useEffect(() => {
@@ -21,7 +29,7 @@ export function AskUser({ id, question: { text, options, several }, send }: { id
   const ready = !busy && (chosen.length > 0 || !!words.trim());
   const reply = async (choice: UserAnswer) => {
     setBusy(true);
-    if (await send(choice)) setWords("");
+    if (await send(choice)) { setWords(""); setChosen([]); shared("answer"); }
     else setBusy(false);
   };
   const ok = () => { if (ready) void reply({ chosen, words }); };
@@ -29,6 +37,7 @@ export function AskUser({ id, question: { text, options, several }, send }: { id
   return (
     <form ref={form} className="askbox asks" aria-label="The agent asks you" onSubmit={(event) => { event.preventDefault(); ok(); }}>
       <h3>{text}</h3>
+      {several && options.length > 0 && <p>Choose any that fit.</p>}
       {options.length > 0 && (
         <div className="opts" role={several ? "group" : "radiogroup"} aria-label={text}>
           {options.map(({ name, about }, at) => (
@@ -36,11 +45,11 @@ export function AskUser({ id, question: { text, options, several }, send }: { id
           ))}
         </div>
       )}
-      <textarea rows={2} name="answer" value={words} maxLength={10_000} disabled={busy} aria-label={options.length ? "Say more, or something else" : "Your answer"} placeholder={options.length ? "Say more, or something else" : "Your answer"}
-        onChange={(event) => setWords(event.target.value)}
+      <textarea rows={1} name="answer" value={words} maxLength={10_000} disabled={busy} aria-label={options.length ? "Say more, or something else" : "Your answer"} placeholder={options.length ? "Say more, or something else" : "Your answer"}
+        onChange={(event) => { setWords(event.target.value); shared("answer"); }}
         onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); ok(); } }} />
       <div className="acts">
-        <button className="chip pri" disabled={!ready}>OK</button>
+        <button className="chip pri" disabled={!ready}>Answer</button>
         <button type="button" className="chip" disabled={busy} title="The agent goes on with what it thinks is best" onClick={() => void reply({ chosen: [], words: "", skip: true })}>You decide</button>
       </div>
     </form>

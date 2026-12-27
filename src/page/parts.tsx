@@ -5,7 +5,7 @@ import { useCommands, useViewing } from "./commands.ts";
 import { type AlwaysOffer, BY_RULE, type Part } from "../shared.ts";
 import { Answered, AskUser, type Reply } from "./question.tsx";
 import { linksOf } from "../note-links.ts";
-import { dropPictures, type Pictures, showPictures } from "./pictures.ts";
+import { DRAWN, dropPictures, type Pictures, showPictures } from "./pictures.ts";
 
 const ICONS = {
   cog: "M12.3 8a4.300 4.300 0 1 1-8.600 0 4.300 4.300 0 0 1 8.600 0M9.700 8a1.700 1.700 0 1 1-3.400 0 1.700 1.700 0 0 1 3.400 0M8 3.700V1.700M8 14.300v-2M12.300 8h2M1.700 8h2M11.040 4.960l1.420-1.420M3.540 12.460l1.420-1.420M11.040 11.040l1.420 1.420M3.540 3.540l1.420 1.420",
@@ -117,7 +117,7 @@ function withMarks(html: string, marks: Mark[]): string {
 }
 
 /** Notes also have links to other boxes, `[[Name]]`. Answers do not: there these are just brackets. */
-const notes = new Marked({ extensions: [{
+const notes = new Marked(DRAWN, { extensions: [{
   name: "wiki", level: "inline",
   start: (src) => src.search(/!?\[\[/),
   tokenizer: (src) => {
@@ -167,7 +167,7 @@ export function ToolCall({ tool, decide, reply, busy }: { tool: Tool; decide: De
   const [choosing, setChoosing] = useState(false);
   const { box } = tool;
   const label = <><b>{VERBS[tool.name] ?? tool.name}</b> {box ? <><button className="lk" title="Show it on the canvas" onClick={(event) => { event.preventDefault(); act.select(box.id); }}>{box.title}</button>{tool.name === "canvas_open" && tool.subject.includes(" · ") && <span>{tool.subject.slice(tool.subject.indexOf(" · "))}</span>}</> : <code>{tool.subject.split("\n")[0]}</code>}</>;
-  if (tool.question?.key) return <AskUser id={tool.id} question={tool.question} send={(answer) => reply(tool, answer)} />;
+  if (tool.question?.key) return <AskUser id={`${tool.question.action}:${tool.id}`} question={tool.question} send={(answer) => reply(tool, answer)} />;
   if (tool.question?.answer !== undefined) return <Answered question={tool.question} />;
   if (tool.ask)
     return (
@@ -308,3 +308,5 @@ export function Row({ name, about, state, control, question, error, first = fals
     </section>
   );
 }
+
+export const BackButton = ({ close }: { close: () => void }) => <button className="chip bk" onClick={close} aria-label="Back to canvas" title="Back to canvas (Escape)"><Icon name="close" /><span>Back to canvas</span></button>;

@@ -211,7 +211,7 @@ function AskAgent({ item, plugin, selection }: { item: Item; plugin: PluginInfo;
   };
   return (
     <form className="pa" onSubmit={send}>
-      {look && selection && <pre>{selection.text}</pre>}
+      {look && selection && <pre aria-label="What goes along">{selection.text}</pre>}
       <div><input name="ask" value={text} autoComplete="off" onChange={(event) => setText(event.target.value)} placeholder="Ask an agent about this" aria-label={`Ask an agent about ${item.title}`} />
         <button className="chip" disabled={!text.trim() || busy}><Icon name="send" />Send to agent</button></div>
       <p>Goes along: {selection ? <><button type="button" className="lk" aria-expanded={look} onClick={() => setLook(!look)}>{selection.label}</button></> : item.gives === "part" ? "the first 60,000 characters of the file" : "the whole file"}{selection && `, ${selection.text.length.toLocaleString("en")} characters`}</p>
