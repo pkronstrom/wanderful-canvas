@@ -16,7 +16,7 @@ function clean(text) {
 
 `).trim();
 }
-var badge = (address) => /shields\.io|badge|codecov|\/status\.svg|travis-ci|percy\.io/i.test(address);
+var badge = (address) => /^https?:\/\/(?:[\w-]+\.)*(?:shields\.io|badgen\.net|badge\.fury\.io|codecov\.io|coveralls\.io|travis-ci\.(?:org|com)|percy\.io)\/|\/(?:badge|status)\.svg(?:[\s?#]|$)/i.test(address);
 var prose = (text) => text.replace(/\[!\[[^\]\n]{0,300}\]\(([^)\n]{0,2000})\)\]\([^)\n]{0,2000}\)/g, (all, address) => badge(address) ? "" : all).replace(/!\[[^\]\n]{0,300}\]\(([^)\n]{0,2000})\)/g, (all, address) => badge(address) ? "" : all).replace(/<a\s[^<>]{0,500}?href="(https?:[^"\s<>]{1,2000})"[^<>]{0,500}>([^<>]{0,500})<\/a>/gi, "[$2]($1)").replace(/!\[([^\]\n]{0,300})\]\([^)\n]{0,2000}\)/g, (_, about) => picture(about)).replace(/<img\b[^<>]{0,3000}>/gi, (tag) => picture(/\balt="([^"]*)"/i.exec(tag)?.[1])).replace(/<br\s*\/?>/gi, `
 `).replace(/<\/?[a-z][a-z0-9-]*(?:\s[^<>]{0,3000})?\/?>/gi, "").replace(/<(?=[a-z/!?])(?!https?:)/gi, "\\<").replace(/([?&])((?:utm_\w+=[^\s&#)\]>"']*&?)+)/g, (_, sign, gone) => gone.endsWith("&") ? sign : "");
 var picture = (about = "") => oneLine(about) ? `[picture: ${oneLine(about).replace(/[[\]]/g, "")}]` : "[picture]";

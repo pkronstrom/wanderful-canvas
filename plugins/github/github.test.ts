@@ -135,6 +135,10 @@ test("the signs in the head of a README go away, and its pictures stay as words"
   expect(clean("# App [![license](https://img.shields.io/x.svg)](https://a.example) ![CodeQL](https://github.com/a/b/actions/workflows/c/badge.svg)\n\n[![the app](https://a.example/shot.png)](https://a.example)")).toBe("# App  \n\n[[picture: the app]](https://a.example)");
 });
 
+test("a picture is not taken for such a sign because of a word in its address", () => {
+  expect(clean("[![crash](https://a.example/badge-editor/crash.png)](https://a.example)")).toBe("[[picture: crash]](https://a.example)");
+});
+
 test("what only a browser needs goes away, and code stays as it is", () => {
   expect(clean("<!-- Fill in `this`\n-->\nHi <b>you</b><br>there <img src=\"https://t.example/p.gif\" alt=\"a frog\"> ![](https://t.example/x) ![pond](y)")).toBe("Hi you\nthere [picture: a frog] [picture] [picture: pond]");
   expect(clean('<a href="https://a.example/?utm_source=x&b=1&utm_medium=y">it</a> <https://b.example/?utm_source=x>')).toBe("[it](https://a.example/?b=1) <https://b.example/>");

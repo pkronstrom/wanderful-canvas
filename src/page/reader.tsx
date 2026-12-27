@@ -4,7 +4,7 @@ import { useCommands, useViewing } from "./commands.ts";
 import { Composer, ExchangeView, useFollow } from "./exchange.tsx";
 import { nameOf, statusOf } from "./model.ts";
 import { Notes } from "./node.tsx";
-import { BackButton, Icon, useReaderFocus } from "./parts.tsx";
+import { BackButton, Icon } from "./parts.tsx";
 
 /** One conversation over the whole page, with what it inherited folded above it. */
 export function Reader({ state, id, exchange, close }: { state: MapState; id: string; exchange?: string; close: () => void }) {
@@ -39,7 +39,9 @@ export function Reader({ state, id, exchange, close }: { state: MapState; id: st
     setTimeout(() => document.dispatchEvent(new CustomEvent("wanderful:branch", { detail: { exchange, edit } })));
   }, []);
   const root = useRef<HTMLElement>(null);
-  useReaderFocus(root, id);
+  useEffect(() => {
+    if (!root.current?.contains(document.activeElement)) root.current?.focus();
+  }, []);
   const status = statusOf(conversation, own);
   return (
     <section className="reader" ref={root} tabIndex={-1} aria-label={nameOf(conversation)}>

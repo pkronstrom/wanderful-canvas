@@ -26,7 +26,7 @@ import { canOpen, Found, LinkState, textRef, WholeText } from "./found.tsx";
 import { PdfCard, PdfPages } from "./pdf.tsx";
 import { videoOf } from "../video.ts";
 import { TOUCH } from "./look.ts";
-import { BackButton, Icon, Markdown, useReaderFocus } from "./parts.tsx";
+import { BackButton, Icon, Markdown } from "./parts.tsx";
 
 /** Everything on the map that is not a conversation, by id. */
 export const ItemsContext = createContext<ReadonlyMap<string, Item>>(new Map());
@@ -315,7 +315,7 @@ function NoteBody({ item, focus, active, large = false }: { item: Item; focus: b
   return (
     <>
       {theirs && <p className="what" role="alert">The same lines were changed somewhere else while you were writing. <button className="lk" onClick={() => choose(theirs, "one")}>Keep mine</button> <button className="lk" onClick={() => choose(theirs, "other")}>Use the other</button></p>}
-      {viewing ? <div className="nv" {...whole()}>{text.trim() ? <Markdown text={text} breaks /> : <p className="empty">An empty note.</p>}</div> : !editing && text.trim() ? (
+      {viewing ? <div key="view" className="nv" {...whole()}>{text.trim() ? <Markdown text={text} breaks /> : <p className="empty">An empty note.</p>}</div> : !editing && text.trim() ? (
         <div ref={page} className="nv" {...whole()} data-passage={item.id} tabIndex={0} aria-label="Note. Press Enter to edit" title={active ? "Click to edit" : undefined} onPointerDown={() => { pressed.current = active; }}
           onClick={(event) => {
             const box = (event.target as Element).closest("[data-check]");
@@ -376,7 +376,9 @@ const nameOf = (item: Item) => (isSketch(item) || isPage(item) ? item.title.repl
 export function NoteReader({ item, exchanges, conversations, close }: { item: Item; exchanges: readonly Exchange[]; conversations: { id: string; name: string }[]; close: () => void }) {
   const act = useCommands();
   const root = useRef<HTMLElement>(null);
-  useReaderFocus(root, item.id);
+  useEffect(() => {
+    if (!root.current?.contains(document.activeElement)) root.current?.focus();
+  }, []);
   const plugin = usePlugin(item);
   const plain = plainChoice(item, useContext(PluginsContext));
   const connected = conversations.filter((one) => item.attached.includes(one.id));
@@ -387,7 +389,7 @@ export function NoteReader({ item, exchanges, conversations, close }: { item: It
         {plain && <button className="chip" onClick={plain.run}>{plain.label}</button>}
         <BackButton close={close} />
       </header>
-      <div className="rs"><div className={`col ${plugin || isSketch(item) || isPage(item) || isPdf(item) || item.kind === "image" ? "paper" : isTable(item) ? "doc wide" : "doc"}`}>{item.problem ? <Trouble item={item} /> : plugin ? <PluginCard key={`${item.id} ${plugin.id}`} item={item} plugin={plugin} large exchanges={exchanges} /> : isSketch(item) ? <Sketch item={item} active large /> : isPage(item) ? <WebPage item={item} large /> : isPdf(item) ? <PdfPages item={item} /> : item.kind === "image" ? <WholePicture item={item} /> : item.kind !== "note" ? <>{item.card && <LinkCard item={item} large />}<WholeText item={item} /></> : <NoteBody active item={item} focus={!item.text && !TOUCH} large />}</div></div>
+      <div className="rs"><div className={`col ${plugin || isSketch(item) || isPage(item) || isPdf(item) || item.kind === "image" ? "paper" : isTable(item) ? "doc wide" : "doc"}`}>{item.problem ? <Trouble item={item} /> : plugin ? <PluginCard key={`${item.id} ${plugin.id}`} item={item} plugin={plugin} large exchanges={exchanges} /> : isSketch(item) ? <Sketch item={item} active large /> : isPage(item) ? <WebPage item={item} large /> : isPdf(item) ? <PdfPages item={item} /> : item.kind === "image" ? <WholePicture key={item.file?.hash} item={item} /> : item.kind !== "note" ? <>{item.card && <LinkCard item={item} large />}<WholeText item={item} /></> : <NoteBody active item={item} focus={!item.text && !TOUCH} large />}</div></div>
       {item.kind === "note" && connected.length > 0 && <div className="note calm"><span>Changes go with the next question in {connected.map((one, index) => <span key={one.id}>{index > 0 && ", "}<button className="lk" onClick={() => act.openReader(one.id)}>{one.name || "New conversation"}</button></span>)}</span></div>}
     </section>
   );

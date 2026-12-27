@@ -29,10 +29,11 @@ export function withoutHead(text: string): string {
 
 /** What stands under a card in full: the text, apart from the title, the facts about it and words the card has too. Facts that say more than the card, such as a licence, are kept to open. */
 export function underCard(text: string, summary: string): { facts: string; rest: string } {
-  const parts = text.split("\n\n");
+  const parts = text.replace(/\r\n/g, "\n").split("\n\n");
   if (!parts[0]!.startsWith("# ")) return { facts: "", rest: text };
   const facts = isFacts(parts);
-  const rest = parts.slice(facts ? 2 : 1);
+  const under = parts[0]!.split("\n").slice(1).join("\n");
+  const rest = [...(under ? [under] : []), ...parts.slice(facts ? 2 : 1)];
   // The card has said its first words already, when they are the same.
   if (rest[0]?.trim() === summary.trim()) rest.shift();
   return { facts: facts ? apart(parts[1]!) : "", rest: rest.join("\n\n") };
