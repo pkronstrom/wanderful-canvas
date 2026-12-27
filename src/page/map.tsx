@@ -1038,7 +1038,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
       ], [
         more("Copy…", "copy", `Copy from ${item.title}`, [
           ...[...copiesOf(item), referenceToItem(project, item)].map(copying),
-          !!item.file && { label: "Save a copy", icon: "file", reads: true, run: () => act.saveFile(item) },
+          !!item.file && { label: "Save a copy", icon: "save", reads: true, run: () => act.saveFile(item) },
         ]),
         item.kind === "note" && more("Colour…", "paint", `Colour of ${item.title}`, colours6(item.colour, (colour) => act.setColour([id], colour))),
         { label: "Duplicate", icon: "copy", run: () => void duplicate([id]) },

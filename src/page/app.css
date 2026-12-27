@@ -379,7 +379,8 @@ details.fold{margin:14px 0 0}details.fold>summary{display:flex;align-items:cente
 .rs:has(.paper){display:flex;overflow:hidden;padding:0}.rs .col.paper{flex:1;max-width:none;width:100%;display:flex;flex-direction:column;min-height:0;padding:0;margin:0}.sk.large svg:not(.i){flex:1 1 0;aspect-ratio:auto;height:0;background:var(--soft)}.sk.large .skt{justify-content:center}
 @media(pointer:coarse){.skt button{width:40px;height:40px}.skt .dot i{width:18px;height:18px}}
 /* A PDF: the first page in its box, and all of them in full */
-.pdb{display:flex;flex-direction:column;flex:1 1 auto;min-height:0}.pdb img{background:#fff}.node.item[style*="height"] .pdb img{flex:1 1 0;min-height:0;height:0}.pdb>.what{flex:none}
+/* The page is as wide as the box and as high as it is then, so nothing is empty around it. A lower box shows the top of it and scrolls. */
+.pdb{flex:none}.node.item .ibody .pdb img{height:auto;max-height:none;background:#fff}
 .pdh{display:flex;align-items:center;gap:14px;flex:none;padding:4px 14px;border-bottom:1px solid var(--hair);font-size:12px;color:var(--mut)}.pdh input{height:24px;padding:0 6px;border:1px solid var(--line);border-radius:4px;background:var(--paper);color:var(--ink);font:inherit}.pdh label input{text-align:right}.pdz{display:flex;align-items:center;gap:2px}.pdz .lk{min-width:44px;text-align:center}.pdf-find{display:flex;align-items:center;gap:6px;margin-left:auto}.pdf-find input{width:min(180px,30vw)}
 .pds{position:relative;flex:1 1 0;min-height:0;overflow:auto;overscroll-behavior:contain;padding:8px 0 40px;background:var(--soft);outline:0;touch-action:pan-x pan-y}
 .pdp{position:relative;margin:0 auto 10px;background:#fff;box-shadow:0 0 0 1px var(--hair);overflow:hidden}.pdp canvas{position:absolute;inset:0;width:100%;height:100%}.pdp>.what{color:#555}
@@ -580,7 +581,7 @@ details.fold{margin:14px 0 0}details.fold>summary{display:flex;align-items:cente
 .port.away:not(:focus-visible){opacity:0;pointer-events:none}
 #bar .pname{max-width:calc(100% + 6px);padding:0 6px;margin-left:-6px;font-weight:inherit;overflow:hidden;text-overflow:ellipsis;border-radius:3px}#bar b .ren{width:min(320px,100%);color:var(--ink)}
 /* The room of the scrollbar is kept free, so words do not wrap in another way when it comes or goes, and a box can be fitted to them. */
-.node :is(.sc,.nv),.node .ibody[data-whole]:not(:has(>.nv)){scrollbar-gutter:stable}
+.node :is(.sc,.nv),.node .ibody[data-whole]:not(:has(>.nv)){scrollbar-gutter:stable}.node .ibody[data-whole]:has(>.pdb>img){scrollbar-gutter:auto;scrollbar-width:none}
 /* Drawn and written over the boxes. */
 .drawn{position:absolute;pointer-events:none}.drawn svg{position:absolute;inset:0;width:100%;height:100%;overflow:hidden}.drawn svg.all{overflow:visible}
 .drawn text:focus-visible{outline:2px solid var(--lit);outline-offset:3px}main:has(.tools.paint) .toasts{bottom:112px}
