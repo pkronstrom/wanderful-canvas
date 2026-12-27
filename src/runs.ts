@@ -987,6 +987,8 @@ export class Project {
 
   /** The canvas of a box or a frame that a line can end at. */
   private endOn = (id: string) => (this.conversations.get(id) ?? this.items.get(id) ?? this.frames.get(id))?.tab;
+  /** Whether both ends of a line are there, on its canvas. */
+  private isDrawn = ({ tab, from, to }: Relation) => [from, to].every((id) => { const end = this.conversations.get(id) ?? this.items.get(id) ?? this.frames.get(id); return end?.tab === tab && !end.removed; });
   /** Adds lines between boxes or frames of one canvas, or changes them: all or none. One that the user changed is no longer the agent's. */
   async setRelations(wanted: readonly Omit<Relation, "madeBy">[], madeBy?: string): Promise<void> {
     await this.inLine(async () => {
@@ -1752,10 +1754,11 @@ export class Project {
   }
 
   /**
-   * Puts boxes and frames on another canvas of the project, with their files. Connections to conversations stay behind, and are given back so
-   * that this can be undone: then they are in `attach`.
+   * Puts boxes and frames on another canvas of the project, with their files and the lines between them. Connections to conversations stay behind,
+   * and are given back so that this can be undone: then they are in `attach`. A line with one end elsewhere waits for the other end to follow or
+   * come back. `parted`: how many of those there are now.
    */
-  async moveBoxes({ items, frames = [], to, nodes = [], by = "", attach = [] }: Moving): Promise<{ cut: Tie[]; stayed: string[] }> {
+  async moveBoxes({ items, frames = [], to, nodes = [], by = "", attach = [] }: Moving): Promise<{ cut: Tie[]; stayed: string[]; parted: number }> {
     if (items.length + frames.length > MAX_MOVED) throw new UserError(`At most ${MAX_MOVED} boxes can be moved at once.`);
     return this.inLine(async () => {
       const tab = this.tab(to);
@@ -1765,8 +1768,12 @@ export class Project {
       if (boxes.length) await this.boxes.check(true); // what is in the files now is saved first
       const cut = boxes.flatMap((one) => one.attached.filter((id) => this.conversations.get(id)?.tab !== tab).map((id): Tie => [one.id, id]));
       const tie = attach.filter(([item, id]) => { const talk = this.conversations.get(id); return talk && !talk.removed && talk.tab === tab && boxes.some((one) => one.id === item); });
-      await this.db.moveTo(tab, boxes.map((one) => one.id), areas.map((one) => one.id), cut, tie, this.person);
       const moved = new Set([...boxes, ...areas].map((one) => one.id));
+      const touched = [...this.relations.values()].filter((one) => moved.has(one.from) || moved.has(one.to));
+      // Also one whose other end went there before, and one that was removed, so that taking that back still works.
+      const lines = touched.filter((one) => [one.from, one.to].every((id) => moved.has(id) || this.endOn(id) === tab)).map((one): Relation => ({ ...one, tab }));
+      const parted = touched.filter((one) => !one.removed && this.isDrawn(one) && !lines.some(({ id }) => id === one.id)).length;
+      await this.db.moveTo(tab, boxes.map((one) => one.id), areas.map((one) => one.id), lines.map((one) => one.id), cut, tie, this.person);
       // Its place first, so that it does not show for a moment where it was.
       await this.setLayout(nodes.filter((node) => moved.has(node.id)), by);
       for (const frame of areas) {
@@ -1785,11 +1792,13 @@ export class Project {
       const marks = [...this.marks.values()].filter((one) => one.on !== undefined && from.has(one.on)).map((one) => ({ ...one, tab }));
       for (const mark of marks) this.marks.set(mark.id, mark);
       if (marks.length) this.tell({ type: "marks", marks });
-      return { cut, stayed };
+      for (const line of lines) this.relations.set(line.id, line);
+      if (lines.length) this.tell({ type: "relations", relations: lines });
+      return { cut, stayed, parted };
     });
   }
 
-  /** Makes copies of boxes and frames, each with an id that the caller made. A copy has a file of its own, and is connected to nothing. */
+  /** Makes copies of boxes and frames, each with an id that the caller made, and of the lines between them. A copy has a file of its own, and is connected to no conversation. */
   async duplicate({ items, frames = [], to, nodes = [], by = "" }: Copying, more: More = {}): Promise<void> {
     if (items.length + frames.length > MAX_MOVED) throw new UserError(`At most ${MAX_MOVED} boxes can be copied at once.`);
     await this.inLine(async () => {
@@ -1806,6 +1815,12 @@ export class Project {
       for (const [one] of boxes) if (one.problem || (one.file && !(await this.files.read(one.file.hash)))) throw new UserError(`The file of “${one.title}” is gone or cannot be read, so nothing was copied.`);
       const drawn = boxes.flatMap(([one, id]) => [...this.marks.values()].filter((mark) => mark.on === one.id && !mark.removed).map((mark): Mark => ({ ...mark, id: crypto.randomUUID(), on: id, tab: tab ?? one.tab })));
       if (drawn.length && [...this.marks.values()].filter((one) => !one.removed).length + drawn.length > MAX_MARKS) throw new UserError(`A project can have ${MAX_MARKS} drawings and comments.`);
+      const twin = new Map([...boxes.map(([one, id]) => [one.id, id] as const), ...frames.filter(([, id]) => areas.some((one) => one.id === id))]);
+      const lines = [...this.relations.values()].flatMap((one): Relation[] => {
+        const [start, end] = [twin.get(one.from), twin.get(one.to)];
+        return start && end && !one.removed && this.isDrawn(one) ? [{ ...one, id: crypto.randomUUID(), tab: tab ?? one.tab, from: start, to: end, madeBy: more.madeBy }] : [];
+      });
+      if (lines.length && this.relations.size + lines.length > MAX_RELATIONS) throw new UserError(`A project can have ${MAX_RELATIONS} lines, with those that were removed.`);
       const made = new Set<string>(areas.map((one) => one.id));
       for (const frame of areas) {
         await this.db.setFrame(frame, this.person);
@@ -1836,6 +1851,11 @@ export class Project {
         await this.db.setMarks(drawn, this.person);
         for (const mark of drawn) this.marks.set(mark.id, mark);
         this.tell({ type: "marks", marks: drawn });
+      }
+      if (lines.length) {
+        await this.db.setRelations(lines, this.person);
+        for (const line of lines) this.relations.set(line.id, line);
+        this.tell({ type: "relations", relations: lines });
       }
     });
   }
@@ -2096,7 +2116,7 @@ export class Project {
     if (!copy && found.boxes.some(({ id }) => this.items.get(id)!.tab === to.id)) return { refuse: `Some of these are on the canvas "${to.name}" already. Nothing was moved.` };
     return { boxes: found.boxes, to: { id: to.id, name: to.name }, ask: !copy && found.ask };
   }
-  private async moveFor(me: string, call: string, boxes: readonly { id: string }[], to: string, copy: boolean, asked: boolean): Promise<{ made: { id: string; title: string }[]; cut: number; stayed: string[] }> {
+  private async moveFor(me: string, call: string, boxes: readonly { id: string }[], to: string, copy: boolean, asked: boolean): Promise<{ made: { id: string; title: string }[]; cut: number; stayed: string[]; parted: number }> {
     const ids = boxes.map((one) => one.id);
     const named = (ids: string[]) => ids.map((id) => ({ id, title: this.items.get(id)!.title }));
     // Without a place, the page finds one among what is there.
@@ -2104,12 +2124,12 @@ export class Project {
     if (copy) {
       const pairs = ids.map((id, at): [string, string] => [id, idFrom(`${me} ${call} copy ${at}`)]);
       await this.duplicate({ items: pairs, to, nodes: pairs.map(([from, id]) => placeless(from, id)) }, { madeBy: this.running(me)?.id, private: this.get(me).private });
-      return { made: named(pairs.map(([, id]) => id)), cut: 0, stayed: [] };
+      return { made: named(pairs.map(([, id]) => id)), cut: 0, stayed: [], parted: 0 };
     }
     const left = ids.filter((id) => this.items.get(id)!.tab !== to);
     if (!asked && left.some((id) => !this.mayChange(me, this.items.get(id)!))) throw new UserError("The user pinned one of these just now, so nothing was done. Try again, and the user is asked.");
-    const { cut, stayed } = await this.moveBoxes({ items: left, to, nodes: left.map((id) => placeless(id)) });
-    return { made: named(ids), cut: cut.length, stayed };
+    const { cut, stayed, parted } = await this.moveBoxes({ items: left, to, nodes: left.map((id) => placeless(id)) });
+    return { made: named(ids), cut: cut.length, stayed, parted };
   }
 
   /** Does what the gate let through. What others changed in the meantime is kept, or nothing is done. */
