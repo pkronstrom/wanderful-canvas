@@ -68,6 +68,12 @@ const list = (value: unknown): string[] => (Array.isArray(value) ? value.slice(0
 const optional = (body: Body, key: string) => (body[key] === undefined ? undefined : text(body, key));
 /** Null takes a colour off. */
 const colourOf = (body: Body) => (body.colour === null ? null : optional(body, "colour"));
+/** Without leaving any out: the project says when these are too many. */
+const all = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : []);
+const pairs = (value: unknown): [string, string][] => (Array.isArray(value) ? value : []).map((one) => {
+  if (!Array.isArray(one) || one.length !== 2 || one.some((id) => typeof id !== "string" || !id || id.length > 100)) throw new UserError("These are not pairs of boxes.");
+  return one as [string, string];
+});
 const nodes = (body: Body): NodeLayout[] => {
   if (!Array.isArray(body.nodes) || body.nodes.length > 5000) throw new UserError("Nothing to place.");
   const number = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : undefined);
@@ -259,6 +265,8 @@ export function serve({ port, secret, page, projects, access, db, services, jobs
       if (what === "frame" && item && method === "POST") return project.setFrame({ id: item, tab: text(body, "tab"), title: text(body, "title"), removed: body.removed === true, colour: colourOf(body) });
       if (what === "marks" && method === "POST") return project.setMarks(Array.isArray(body.marks) ? body.marks : []);
       if (what === "layout" && method === "POST") return project.setLayout(nodes(body), text(body, "by"));
+      if (what === "move" && method === "POST") return project.moveBoxes({ items: all(body.items), frames: all(body.frames), to: text(body, "to"), nodes: nodes(body), by: text(body, "by"), attach: pairs(body.attach) });
+      if (what === "duplicate" && method === "POST") return project.duplicate({ items: pairs(body.items), frames: pairs(body.frames), to: optional(body, "to"), nodes: nodes(body), by: text(body, "by") });
       if (what === "restore" && method === "POST") return project.restore(list(body.ids));
       if (what === "trash" && method === "POST") return project.trash(list(body.ids));
       if (what === "item" && item && path[4] === "notes" && method === "GET") return project.pdfNotes(item);

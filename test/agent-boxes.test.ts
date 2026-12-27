@@ -213,7 +213,7 @@ test("an agent makes a canvas for each part, and fills, changes and clears them 
   expect((await put({ id: made, replace: [{ old: "heavy", new: "wet" }] })).state).toBe("done");
   expect([item(made).text, item(made).tab]).toEqual(["# Clay\n\nwet", soil!.id]);
   // Moving is not a change of the words.
-  expect((await put({ id: made, text: "# Clay", canvas: water!.id })).output).toContain("cannot be moved");
+  expect((await put({ id: made, text: "# Clay", canvas: water!.id })).output).toContain("use canvas_move");
   expect((await put({ text: "# Lost", canvas: "ffffffff" })).state).toBe("failed");
   expect(items().some((one) => one.title === "Lost")).toBe(false);
 

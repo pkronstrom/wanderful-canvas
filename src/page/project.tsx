@@ -25,7 +25,7 @@ import { Reader } from "./reader.tsx";
 import { named, placeOf, refInfo, RefsContext, usedOn, UsesContext } from "./refs.ts";
 import { ServicesContext } from "./services.tsx";
 import { QuickSettings, SECTIONS, Settings, useSettings, useSettingsShortcut } from "./settings.tsx";
-import { Tabs } from "./tabs.tsx";
+import { newName, Tabs } from "./tabs.tsx";
 import { Connect, Gone } from "./sign-ins.tsx";
 
 const PAGE = crypto.randomUUID();
@@ -203,6 +203,8 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
         return false;
       }
     };
+    /** The words of a note that are being saved. A copy waits for them. */
+    let writing: Promise<unknown> | undefined;
     /** What the eraser took since it was put down. */
     let swiped: { id: string; was: Mark[]; is: Mark[]; step: Step } | undefined;
     const to = (conversation: string, what: string, body?: unknown) => send(`conversation/${conversation}/${what}`, body);
@@ -326,7 +328,9 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
       },
       editItem: async (item, text, based) => {
         try {
-          return await post<{ stamp?: string }>(`projects/${id}/item/${item}/text`, { text, stamp: based ?? "" });
+          const sent = post<{ stamp?: string }>(`projects/${id}/item/${item}/text`, { text, stamp: based ?? "" });
+          writing = sent.catch(() => {});
+          return await sent;
         } catch (error) {
           if (error instanceof Conflict) return { theirs: error.theirs };
           fail(error);
@@ -422,6 +426,46 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
         offerBack("Removed from the map", step);
       },
       trashItem: (item) => void (stays(item) ? undefined : send(`item/${item}/trash`).then((done) => done && setToast({ text: "Moved to the Trash" }))),
+      moveTo: async (to, items, frames, nodes) => {
+        const { state, tab } = now.current;
+        const ids = new Set([...items, ...frames]);
+        const before = [...ids].map((id) => ({ ...(state?.layout.find((one) => one.id === id) ?? { id }), locked: undefined }));
+        let cut: [string, string][] = [];
+        const go = async (to: string, nodes: NodeLayout[], attach: [string, string][]) => {
+          setError(undefined);
+          try {
+            const done = await post<{ cut: [string, string][]; stayed: string[] }>(`projects/${id}/move`, { items, frames, to, nodes, attach, by: PAGE });
+            // The server tells everybody else where they are.
+            setState((old) => old && { ...old, layout: put(old.layout, nodes.map((node) => withLock(old.layout.find((one) => one.id === node.id), node))) });
+            return done;
+          } catch (error) {
+            fail(error);
+            return undefined;
+          }
+        };
+        if (to.fresh && !(await send(`tab/${to.id}/add`, { name: to.name }))) return;
+        const done = await go(to.id, nodes, []);
+        if (!done) return;
+        cut = done.cut;
+        const step = { back: () => void go(tab, before, cut), forth: () => void go(to.id, nodes, []).then((again) => { if (again) cut = again.cut; }) };
+        setPast(({ done }) => ({ done: [...done.slice(-99), step], undone: [] }), tab);
+        const what = items.length === 1 && !frames.length ? `“${state?.items.find((one) => one.id === items[0])?.title || "Empty note"}”` : items.length ? `${items.length} ${items.length === 1 ? "box" : "boxes"}` : "the frame";
+        const lost = cut.length ? `. ${cut.length === 1 ? "A connection to a conversation was" : `${cut.length} connections to conversations were`} cut` : "";
+        const left = done.stayed.length ? `. ${done.stayed.length === 1 ? "A file" : `${done.stayed.length} files`} could not be moved and stayed in the old folder` : "";
+        setToast({ text: `Moved ${what} to “${to.name}”${lost}${left}`, label: "Undo", run: () => { step.back(); setPast(({ done, undone }) => ({ done: done.filter((one) => one !== step), undone }), tab); } });
+      },
+      duplicate: async (items, frames, nodes) => {
+        const { state, tab } = now.current;
+        await writing;
+        if (!(await send("duplicate", { items, frames, nodes, by: PAGE }))) return false;
+        setState((old) => old && { ...old, layout: put(old.layout, nodes) });
+        const set = (removed: boolean) => {
+          for (const [, item] of items) void send(`item/${item}/${removed ? "remove" : "restore"}`);
+          for (const [from, frame] of frames) { const one = state?.frames.find((it) => it.id === from); if (one) void send(`frame/${frame}`, { ...one, id: frame, colour: one.colour ?? null, removed }); }
+        };
+        setPast(({ done }) => ({ done: [...done.slice(-99), { back: () => set(true), forth: () => set(false) }], undone: [] }), tab);
+        return true;
+      },
       setPrivate: (item, on) => {
         const set = (on: boolean) => send(`private/${item}`, { on });
         const { state } = now.current;
@@ -613,10 +657,7 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
   const tabCall = (one: string, what: string, body?: unknown) => post(`projects/${id}/tab/${one}/${what}`, body).then(() => true, (error) => (fail(error), false));
   const addTab = async () => {
     const made = crypto.randomUUID();
-    const names = new Set(whole.tabs.map((one) => one.name));
-    let number = tabs.length + 1;
-    while (names.has(`Canvas ${number}`)) number++;
-    if (await tabCall(made, "add", { name: `Canvas ${number}` })) goTab(made);
+    if (await tabCall(made, "add", { name: newName(whole.tabs) })) goTab(made);
   };
   const removeTab = async (gone: string) => {
     const at = tabs.findIndex((one) => one.id === gone);

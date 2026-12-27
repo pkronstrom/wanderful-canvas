@@ -59,6 +59,10 @@ export type Commands = {
   trashItem(id: string): void;
   /** Takes several boxes off the map, as one step to undo. */
   removeAll(conversations: string[], items: string[]): void;
+  /** Puts boxes and frames on another canvas, as one step to undo. `nodes`: where they go there. `fresh`: that canvas is made for them. */
+  moveTo(to: { id: string; name: string; fresh?: boolean }, items: string[], frames: string[], nodes: NodeLayout[]): void;
+  /** Makes copies on this canvas. `nodes`: where they go, by the ids of the copies. Gives whether they were made. */
+  duplicate(items: [from: string, id: string][], frames: [from: string, id: string][], nodes: NodeLayout[]): Promise<boolean>;
   /** Whether agents see it when they look over the canvas. */
   setPrivate(id: string, on: boolean): void;
   /** Tells every conversation that this is on the canvas, or stops telling. */

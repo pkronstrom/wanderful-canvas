@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 
+export const ON_A_MAC = /Mac/.test(globalThis.navigator?.platform ?? "");
+
 /**
  * The bare look, which the page calls "Whiteboard": a canvas with only what is in the boxes. Option (Alt) shows all frames and lines while it is held. It types
  * nothing by itself, so it also works while the question field has the focus, and it already means "put it exactly here" while dragging.
  */
-export const PEEK_KEY = /Mac/.test(globalThis.navigator?.platform ?? "") ? "⌥ Option" : "Alt";
+export const PEEK_KEY = ON_A_MAC ? "⌥ Option" : "Alt";
 /** Not at once: Option is also a part of typing signs such as @, and of shortcuts. */
 const HOLD = 200;
 type Key = Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "shiftKey">;

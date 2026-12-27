@@ -307,6 +307,9 @@ export type ExchangeRow = {
   seen?: SeenItem[];
 };
 
+/** An item and a conversation that it is connected to. */
+export type Tie = readonly [item: string, conversation: string];
+
 export type RunRow = { id: string; exchangeId: string; again: boolean };
 
 /** One project's own tables. The engine keeps its tables in the same file. */
@@ -573,6 +576,18 @@ export class ProjectDb {
   }
   setItemRemoved(id: string, removed: boolean) {
     return this.db.run("UPDATE item SET removed_at = ? WHERE id = ?", removed ? Date.now() : null, id);
+  }
+  /** Puts items and frames on another canvas, with what is drawn on them. `cut`, `tie`: connections of an item to a conversation. */
+  moveTo(tab: string, items: readonly string[], frames: readonly string[], cut: readonly Tie[], tie: readonly Tie[], person: string) {
+    return this.db.transaction(async (tx) => {
+      for (const id of items) {
+        await tx.run("UPDATE item SET map_id = ? WHERE id = ?", tab, id);
+        await tx.run("UPDATE mark SET map_id = ? WHERE on_id = ?", tab, id);
+      }
+      for (const id of frames) await tx.run("UPDATE frame SET map_id = ? WHERE id = ?", tab, id);
+      for (const [item, conversation] of cut) await tx.run("DELETE FROM connection WHERE item_id = ? AND conversation_id = ?", item, conversation);
+      for (const [item, conversation] of tie) await tx.run("INSERT OR IGNORE INTO connection VALUES (?, ?, ?)", item, conversation, person);
+    });
   }
   /** Hiding something also takes its pin off. */
   setShown(id: string, seen: { private: boolean; pinned: boolean }) {

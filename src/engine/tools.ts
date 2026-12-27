@@ -36,6 +36,7 @@ import type { Checked } from "./checker.ts";
 import { MAX_QUERY, type Through } from "./websearch.ts";
 import { ABOUT, FETCHED, type Fetched, fetchText, type Started, type TextHost, wantsText } from "./fetch-text.ts";
 
+type Relocating = { boxes: { id: string; title: string; on?: string }[]; to: { id: string; name: string }; asked: boolean };
 type Removing = { boxes: { id: string; title: string; on?: string }[]; asked: boolean };
 /** Tools whose effects cannot be repeated safely. Commands count, because nobody can tell in advance. */
 const CHANGES = new Set(["write", "edit", "bash"]);
@@ -107,6 +108,8 @@ export type BoxChange = { refuse: string } | { id: string; title: string; before
 /** `on`: the name of the canvas, when that is another one. */
 export type Removal = { refuse: string } | { boxes: { id: string; title: string; on?: string }[]; ask: boolean };
 
+export type Relocation = { refuse: string } | { boxes: { id: string; title: string; on?: string }[]; to: { id: string; name: string }; ask: boolean };
+
 /** Without fields that a model filled with nothing, as some do with all that they do not use. */
 const filled = <T extends object>(args: T): T => Object.fromEntries(Object.entries(args).filter(([, value]) => !isEmpty(value))) as T;
 const isEmpty = (value: unknown): boolean => value === null || value === "" || (typeof value === "object" && Object.values(value).every(isEmpty));
@@ -139,6 +142,9 @@ export type ToolHost = {
   newCanvases(conversationId: number, call: string, names: readonly string[]): Promise<{ id: string; name: string }[]>;
   /** What an agent wants to take off the canvas, and whether the user has to be asked. */
   toRemove(conversationId: number, ids: readonly string[]): Promise<Removal>;
+  /** The same for boxes that an agent wants on another canvas. A copy is never asked about. */
+  toMove(conversationId: number, ids: readonly string[], canvas: string, copy: boolean): Promise<Relocation>;
+  move(conversationId: number, call: string, boxes: readonly { id: string }[], to: string, copy: boolean, asked: boolean): Promise<{ made: { id: string; title: string }[]; cut: number; stayed: string[] }>;
   /** Puts these boxes in the bin. `asked`: the user said yes. */
   remove(conversationId: number, boxes: readonly { id: string }[], asked: boolean): Promise<void>;
   /** Marks passages in a PDF, or takes marks of agents away. `call` is the same when a call is run again. */
@@ -359,7 +365,7 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
         link: opt(str({ description: "A web address, with nothing else beside it. When a plugin knows its site it becomes a card, with a picture and facts. A link inside a note never does. Otherwise only the address is kept" })),
         path: opt(str({ description: "A file in the project. The box follows that file" })),
         id: opt(str({ description: "The note to change, as canvas gives it" })),
-        canvas: opt(str({ description: "Id of another canvas of the project to put a new box on, as canvas or canvas_new gives it. Left out, it goes on this one. A box that is there cannot be moved" })),
+        canvas: opt(str({ description: "Id of another canvas of the project to put a new box on, as canvas or canvas_new gives it. Left out, it goes on this one. canvas_move moves a box that is there" })),
         suggest_pin: opt(bool({ description: "Suggest to the user that every conversation should know of this box. Only for what the whole project depends on" })),
       }),
       replay: "safe",
@@ -388,6 +394,26 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
         const { boxes, asked } = (await api.memo<Removing>("wanderful.remove", context))!;
         await host.remove(api.conversationId, boxes, asked);
         return { output: [{ type: "text", text: `Now in the bin: ${boxes.map(({ id, title }) => `${shortId(id)} "${nameFor(title)}"`).join(", ")}.` }] };
+      },
+    }),
+    defineTool({
+      name: "canvas_move",
+      description: "Move boxes to another canvas of the project, or copy them: notes, links, files and pictures, not conversations. Only when the user asks for it, or to sort what you made yourself. A moved box keeps its id and takes its file along, a file of the project stays where it is, and its connections to conversations are cut. Those that you made here move right away. For others the user is asked once, so give all of them in one call. A copy is a box of its own with a file of its own, and changes nothing about the first one.",
+      parameters: obj({
+        ids: arr(str(), { description: "Their ids, as canvas gives them. At most 100" }),
+        canvas: str({ description: "Id of the canvas they go to, as canvas or canvas_new gives it" }),
+        copy: opt(bool({ description: "Leave them where they are, and put copies there" })),
+      }),
+      replay: "safe",
+      execute: async (args, api, context) => {
+        const { boxes, to, asked } = (await api.memo<Relocating>("wanderful.move", context))!;
+        const { made, cut, stayed } = await host.move(api.conversationId, String(api.taskId), boxes, to.id, args.copy === true, asked);
+        const said = [
+          `${args.copy ? "Copied" : "Moved"} to ${shortId(to.id)} "${nameFor(to.name)}": ${made.map(({ id, title }) => `${shortId(id)} "${nameFor(title)}"`).join(", ")}.`,
+          cut > 0 && `${cut === 1 ? "A connection to a conversation was" : `${cut} connections to conversations were`} cut.`,
+          stayed.length > 0 && `These files could not be moved and are still in the folder of the canvas before: ${stayed.map((title) => `"${nameFor(title)}"`).join(", ")}.`,
+        ];
+        return { output: [{ type: "text", text: said.filter(Boolean).join(" ") }] };
       },
     }),
     defineTool({
@@ -451,7 +477,7 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
     }
     if (["find", "grep", "canvas", "canvas_open", "canvas_new", "skill"].includes(name)) return { kind: "allow" as const };
     if (name === "bash") return { kind: "ask" as const, reason: "Run a command", canAllowAll: false };
-    if ((name === "canvas_put" && path === undefined) || name === "canvas_remove" || name === "canvas_mark") return { kind: "allow" as const };
+    if ((name === "canvas_put" && path === undefined) || name === "canvas_remove" || name === "canvas_move" || name === "canvas_mark") return { kind: "allow" as const };
     if (path === undefined) return { kind: "refuse" as const, why: "This tool needs a path." };
     if (host.hidden(conversationId).has(path)) return { kind: "refuse" as const, why: "The user hid this from agents." };
     const verdict = reading(root, path);
@@ -598,6 +624,18 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
         if (asked) {
           shows.change = [{ after: boxes.map(({ title, on }) => (on === undefined ? title : `${title} · on the canvas “${on}”`)).join("\n") }];
           verdict = { kind: "ask", reason: `Put ${count} in the bin`, canAllowAll: false };
+        }
+      }
+      if (call.name === "canvas_move") {
+        const known = await api.memo<Relocating>("wanderful.move", context);
+        const looked = known ? undefined : await host.toMove(conversationId, args.ids as string[], String(args.canvas), args.copy === true);
+        if (looked && "refuse" in looked) return { block: looked.refuse };
+        const { boxes, to, asked } = known ?? (await api.memo<Relocating>("wanderful.move", { boxes: looked!.boxes, to: looked!.to, asked: looked!.ask }, context));
+        const count = boxes.length === 1 ? `“${boxes[0]!.title}”` : `${boxes.length} boxes`;
+        shows.subject = `${count} to “${to.name}”`;
+        if (asked) {
+          shows.change = [{ after: boxes.map(({ title, on }) => (on === undefined ? title : `${title} · on the canvas “${on}”`)).join("\n") }];
+          verdict = { kind: "ask", reason: `Move ${count} to the canvas “${to.name}”`, canAllowAll: false };
         }
       }
       if (call.name === "canvas_put" && Array.isArray(args.pictures) && verdict.kind === "allow") {

@@ -9,6 +9,7 @@ import { TINTS, type Tint } from "../shared.ts";
 import type { ConversationInfo, Exchange, MapState, Mark, NodeLayout, PluginInfo } from "../shared.ts";
 import { messageOf, SignedOut } from "./api.ts";
 import { type Command, commandsOf } from "./find.ts";
+import { newName } from "./tabs.tsx";
 import { type Choice, Menu, type MenuAt } from "./menu.tsx";
 import { useCommands, useViewing } from "./commands.ts";
 import { FrameArea } from "./frame.tsx";
@@ -16,7 +17,7 @@ import { keptNote, Marks, noteAt, NoteWindow, type OpenNote, Painter, type Pins 
 import { type Paint, PEN } from "./paint-bar.tsx";
 import { COLOURS } from "./strokes.ts";
 import { align, allOnGrid, around, atCorner, beside, besidePin, type Box, clear, covers, fits, GRID, holds, inBand, isBackground, isOn, ITEM_WIDTH, nearest, organize, piled, place, putDown, type Rect, restack, route, settle, shift, snapped, spread, toGrid, WIDTH, wire, within } from "./layout.ts";
-import { ownLines, usePeek } from "./bare.ts";
+import { ON_A_MAC, ownLines, usePeek } from "./bare.ts";
 import { pastedRef, RefsContext, shortly } from "./refs.ts";
 import { huesOf, nameOf, parentOf, useByConversation, useStable } from "./model.ts";
 import { TOUCH } from "./look.ts";
@@ -784,6 +785,49 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
   const linked = (id: string) => (areas.has(id) ? inFrame(id) : withChosen(id));
   const askFrame = (id: string) => { const { x, y, w } = areas.get(id)!; void askAbout(inFrame(id), { x: x + w + 110, y }); };
   /** False where the browser's own menu is the better one: words, links and fields. */
+  const tabs = whole.tabs.filter((one) => !one.removed);
+  /** The area that is taken on another canvas. The size of what was never sized is a guess: only its own canvas shows it. */
+  const placesOn = (on: string): Rect | undefined => {
+    const all = [...whole.items, ...whole.conversations, ...whole.frames].flatMap((one) => {
+      const node = one.tab === on && !one.removed ? layouts.get(one.id) : undefined;
+      return node?.x === undefined || node.y === undefined ? [] : [{ x: node.x, y: node.y, w: node.w ?? ITEM_WIDTH, h: node.h ?? 200 }];
+    });
+    return all.length ? around(all) : undefined;
+  };
+  /** The tab of another canvas that something is held over. It is outside of the map, so it is marked there. */
+  const tabUnder = (event?: { clientX: number; clientY: number }) => {
+    const over = event && document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>("[data-tab]");
+    const to = over ? tabs.find((one) => one.id === over.dataset.tab && one.id !== tab) : undefined;
+    for (const one of document.querySelectorAll("[data-tab]")) one.toggleAttribute("data-over", !!to && one === over);
+    return to;
+  };
+  /** Those that can go to another canvas or be copied: a conversation stays, and so does what is locked. */
+  const loose = (ids: string[], copy = false) => ids.filter((one) => items.some((item) => item.id === one) && (copy || !isLocked(one)));
+  /** Where boxes and frames are now, as if put down there by hand. */
+  const whereNow = (ids: string[], areaIds: string[]) => [...ids.map((one) => [one, still.current.get(one)!] as const), ...areaIds.map((one) => [one, areas.get(one)!] as const)];
+  /** Puts them on another canvas as they lie, beside what is there. */
+  const moveTo = (to: { id: string; name: string; fresh?: boolean }, ids: string[], areaIds: string[] = []) => {
+    const mine = whereNow(ids, areaIds);
+    if (!mine.length) return;
+    const there = placesOn(to.id);
+    const [x, y] = [Math.min(...mine.map(([, one]) => one.x)), Math.min(...mine.map(([, one]) => one.y))];
+    const by = there ? { x: toGrid(there.x + there.w - x) + GRID * 4, y: toGrid(there.y - y) } : { x: 0, y: 0 };
+    act.moveTo(to, ids, areaIds, mine.map(([one, rect]) => ({ ...layouts.get(one), id: one, ...(areaIds.includes(one) && { w: rect.w, h: rect.h }), ...spotFor({ ...rect, x: rect.x + by.x, y: rect.y + by.y }), locked: undefined })));
+    setGroup(new Set());
+  };
+  /** Copies them beside the first ones, as they lie, and chooses the copies. */
+  const duplicate = async (ids: string[], areaIds: string[] = []) => {
+    const mine = whereNow(ids, areaIds);
+    if (!mine.length) return;
+    const rects = mine.map(([, rect]) => ({ ...rect, x: rect.x + GRID, y: rect.y + GRID }));
+    const by = shift(rects, inTheWay());
+    const copies = new Map(mine.map(([one]) => [one, crypto.randomUUID()]));
+    const pair = (one: string): [string, string] => [one, copies.get(one)!];
+    const made = await act.duplicate(ids.map(pair), areaIds.map(pair), mine.map(([one], at) => ({ ...layouts.get(one), id: copies.get(one)!, ...(areaIds.includes(one) && { w: rects[at]!.w, h: rects[at]!.h }), ...spotFor({ ...rects[at]!, x: rects[at]!.x + by.x, y: rects[at]!.y + by.y }), z: undefined, locked: undefined })));
+    if (!made) return;
+    if (ids.length === 1 && !areaIds.length) { setGroup(new Set()); setActive(copies.get(ids[0]!)!); }
+    else setGroup(new Set(ids.map((one) => copies.get(one)!)));
+  };
   const openMenu = (target: Element, from: { clientX: number; clientY: number }, mouse = false, open: (menu: MenuAt) => void = setMenu): boolean => {
     if (target.closest("input, textarea, select, a:not(.nt a), iframe, .tools, .port, .draft")) return false;
     const id = target.closest<HTMLElement>("[data-node]")?.dataset.node;
@@ -815,6 +859,10 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
         open!.length > 0 && { label: `Leave ${them} out…`, icon: "hidden", reads: true, run: () => list(open) },
       ]) };
     };
+    const moving = (ids: string[], areaIds: string[] = []): Choice | false => ids.length + areaIds.length > 0 && more("Move to…", "out", "Move to another canvas", [
+      ...tabs.filter((one) => one.id !== tab).map((one): Choice => ({ label: one.name, run: () => moveTo(one, ids, areaIds) })),
+      { label: "A new canvas", icon: "plus", run: () => moveTo({ id: crypto.randomUUID(), name: newName(whole.tabs), fresh: true }, ids, areaIds) },
+    ]);
     const frame = frames.find((one) => one.id === target.closest<HTMLElement>("[data-frame]")?.dataset.frame);
     if (frame) {
       const inside = within(areas.get(frame.id)!, latest.current);
@@ -829,6 +877,8 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
         inside.length > 0 && { label: "Fit to its boxes", icon: "frame", run: () => act.arrange([{ id: frame.id, ...around(inside.map((one) => latest.current.get(one)!)) }]) },
         inside.length > 1 && { label: "Choose its boxes", icon: "tidy", run: () => setGroup(new Set(inside)) },
         more("Colour…", "paint", `Colour of ${frame.title}`, colours6(frame.colour, (colour) => act.setFrame({ ...frame, colour }))),
+        { label: "Duplicate", icon: "copy", run: () => void duplicate(loose(inside, true), [frame.id]) },
+        moving(loose(inside), [frame.id]),
       ], [
         { label: "Remove the frame, keep its boxes", icon: "trash", run: () => act.setFrame({ ...frame, removed: true }) },
       ]);
@@ -875,6 +925,8 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
       ], real.length ? order(real) : []),
       { label: `Frame around ${group.size} boxes`, icon: "frame", run: () => { addFrame(around(chosen.map((one) => latest.current.get(one)!))); setGroup(new Set()); } },
       notes.length > 0 && more("Colour…", "paint", notes.length < chosen.length ? "Colour of the notes" : "Colour", colours6(sameOf(notes.map((one) => one.colour)), (colour) => act.setColour(notes.map((one) => one.id), colour))),
+      loose(chosen, true).length > 0 && { label: loose(chosen, true).length < chosen.length ? `Duplicate ${loose(chosen, true).length}, not the conversations` : "Duplicate", icon: "copy", run: () => void duplicate(loose(chosen, true)) },
+      moving(loose(chosen)),
       real.length > 0 && exporting(real),
       real.length > 0 && locks(real),
     ], [
@@ -900,6 +952,8 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
           !!item.file && { label: "Save a copy", icon: "file", reads: true, run: () => act.saveFile(item) },
         ]),
         item.kind === "note" && more("Colour…", "paint", `Colour of ${item.title}`, colours6(item.colour, (colour) => act.setColour([id], colour))),
+        { label: "Duplicate", icon: "copy", run: () => void duplicate([id]) },
+        moving(loose([id])),
         exporting([id]),
         !item.private && pin(id, item.pinned),
         locked && locks([id]),
@@ -1091,11 +1145,13 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     else if (now.type === "node") {
       const line = snap && !event.altKey ? toGrid : (at: number) => at;
       setDrag({ ...now, to: { ...now.from, x: line(now.from.x + dx / z), y: line(now.from.y + dy / z) } });
+      tabUnder(event);
       setOver(event.altKey ? undefined : underBox([now.id, ...now.along], event));
     }
     else if (now.type === "area") {
       const line = snap && !event.altKey ? toGrid : (at: number) => at;
       const { x, y, w, h } = now.from;
+      if (!now.size) tabUnder(event);
       setDrag({ ...now, to: now.size ? { x, y, w: Math.max(GRID * 6, line(x + w + dx / z) - x), h: Math.max(GRID * 4, line(y + h + dy / z) - y) } : { ...now.from, x: line(x + dx / z), y: line(y + dy / z) } });
     }
     else if (now.type === "size") {
@@ -1158,6 +1214,8 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     setDrag(undefined);
     setPointer(undefined);
     setOver(undefined);
+    const onTab = moved.current && event.type !== "pointercancel" && (now.type === "node" || (now.type === "area" && !now.size)) ? tabUnder(event) : undefined;
+    tabUnder();
     if (now.type === "band" && !moved.current && event.type !== "pointercancel") {
       const id = nodeAt(event);
       press.current.fired = true; // the click that follows does nothing more
@@ -1168,6 +1226,11 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     }
     if (!moved.current || event.type === "pointercancel") return;
     setTimeout(() => (moved.current = false)); // after the click that may follow
+    if (onTab && now.type === "area") return moveTo(onTab, loose(now.along), [now.id, ...now.inner]);
+    if (onTab && now.type === "node") {
+      const mine = loose([now.id, ...now.along]);
+      return mine.length ? moveTo(onTab, mine) : fail(new Error("Conversations stay on their canvas."));
+    }
     if (now.type === "link") {
       const about = linked(now.id);
       if (!about.length) return;
@@ -1254,6 +1317,32 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
       field?.blur();
       getSelection()?.removeAllRanges();
       chooseAll.current();
+    };
+    document.addEventListener("keydown", key);
+    return () => document.removeEventListener("keydown", key);
+  }, [covered]);
+  // ⌘D or Ctrl+D copies what is chosen, and not the page to the bookmarks.
+  const copyChosen = useRef<(target: Element) => boolean>(() => false);
+  copyChosen.current = (target) => {
+    if (viewing) return false;
+    const frame = frames.find((one) => one.id === target.closest<HTMLElement>("[data-frame]")?.dataset.frame);
+    const ids = group.size ? loose(chosen, true) : frame ? loose(within(areas.get(frame.id)!, still.current), true) : loose([active], true);
+    if (!ids.length && !frame) return false;
+    // Saves what was written just now, so that it is in the copy too.
+    (document.activeElement as HTMLElement | null)?.blur();
+    void duplicate(ids, frame && !group.size ? [frame.id] : []);
+    return true;
+  };
+  useEffect(() => {
+    if (covered) return;
+    const key = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.repeat || event.key.toLowerCase() !== "d" || document.querySelector("dialog[open]")) return;
+      const target = event.target as HTMLElement;
+      const field = target.closest?.<HTMLElement>("input, textarea, select, [contenteditable]");
+      // A click on a box puts the cursor in a field of it. There, Ctrl+D on a Mac takes a letter away.
+      if (field && (!field.matches("[data-node] textarea") || (ON_A_MAC && !event.metaKey))) return;
+      if (!copyChosen.current(target)) return;
+      event.preventDefault();
     };
     document.addEventListener("keydown", key);
     return () => document.removeEventListener("keydown", key);

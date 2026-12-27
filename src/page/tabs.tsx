@@ -11,6 +11,13 @@ export function markOf(state: MapState, tab: string): "asking" | "failed" | "new
   const kinds = new Set(state.conversations.filter((one) => one.tab === tab && !one.removed).map((one) => statusOf(one, state.exchanges.filter((item) => item.conversationId === one.id)).kind));
   return (["asking", "failed", "new", "working"] as const).find((kind) => kinds.has(kind));
 }
+/** A name for a new canvas that none has yet, also none that was removed. */
+export function newName(tabs: readonly Tab[]): string {
+  const names = new Set(tabs.map((one) => one.name));
+  let number = tabs.filter((one) => !one.removed).length + 1;
+  while (names.has(`Canvas ${number}`)) number++;
+  return `Canvas ${number}`;
+}
 /** Milliseconds between the clicks of a double click. */
 const TWICE = 450;
 const SAYS = { asking: "needs your answer", failed: "something failed", new: "new answer", working: "an agent is working" };
@@ -54,7 +61,7 @@ export function Tabs({ state, tabs, open, fixed, go, add, rename, remove, order 
             </span>
           );
         return (
-          <span className={`tab ${tab.id === open ? "on" : ""}`} key={tab.id} draggable={!fixed} onDragStart={(event) => { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("application/x-wanderful-tab", tab.id); setHeld(tab.id); }}
+          <span className={`tab ${tab.id === open ? "on" : ""}`} key={tab.id} data-tab={tab.id} draggable={!fixed} onDragStart={(event) => { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("application/x-wanderful-tab", tab.id); setHeld(tab.id); }}
             onDragEnd={() => setHeld(undefined)} onDragOver={(event) => { if (held) event.preventDefault(); }} onDrop={(event) => { if (!held) return; event.preventDefault(); drop(tab.id); setHeld(undefined); }}>
             <button onContextMenu={(event) => {
               event.preventDefault();
