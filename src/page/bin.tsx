@@ -16,7 +16,7 @@ export function EmptyBin({ files, trash, empty }: { files: boolean; trash: boole
     setNow("busy");
     void empty().finally(() => setNow(""));
   };
-  return <button className={now && "sure"} disabled={now === "busy"} onClick={press} onBlur={() => now === "sure" && setNow("")} title={`${files && trash ? "Files go to the Trash of this Mac. The rest" : files ? "Files are deleted. What is in it" : "What is in it"} cannot be restored after this`}>{now === "busy" ? "Emptying…" : now ? "Empty for good?" : "Empty"}</button>;
+  return <button className={now && "sure"} disabled={now === "busy"} onClick={press} onBlur={() => now === "sure" && setNow("")} title={`${files && trash ? "Files go to the Trash of this Mac. The rest" : files ? "Files are deleted. What is in it" : "What is in it"} cannot be restored after this`}>{now === "busy" ? "Emptying…" : now ? "Empty permanently?" : "Empty"}</button>;
 }
 
 /** What was removed from this project: to bring back, or to be rid of. Files go to the computer's own Trash. Where there is none they are deleted, and only after a second press. */
@@ -48,7 +48,7 @@ export function Bin({ trash, tabs, conversations, items, restoreTab, restoreItem
   const many = (count: number, one: string, more: string) => (count ? [`${count} ${count === 1 ? one : more}`] : []);
   const what = [...many(items.length, "box", "boxes"), ...many(conversations.length, "conversation", "conversations")].join(" and ");
   const away = (name: string, title: string, boxes: string[], talks: string[]) => (
-    <button className="ib" disabled={busy} onClick={() => void run(boxes, talks)} aria-label={`Take ${name} out of the bin for good`} title={title}><Icon name="trash" /></button>
+    <button className="ib" disabled={busy} onClick={() => void run(boxes, talks)} aria-label={`Take ${name} out of the bin permanently`} title={title}><Icon name="trash" /></button>
   );
   const restore = (run: () => void) => <button className="chip" disabled={busy} onClick={run}>Restore</button>;
   return (
@@ -60,12 +60,12 @@ export function Bin({ trash, tabs, conversations, items, restoreTab, restoreItem
             <div key={item.id}><span title={item.title}>{item.title}</span>{restore(() => restoreItem(item.id))}
               {item.own && item.path && !trash
                 ? <button className={last === item.id ? "chip sure" : "ib"} disabled={busy} onClick={(event) => { if (event.detail > 1) return; if (last !== item.id) return setLast(item.id); setLast(""); void run([item.id], []); }} onBlur={() => setLast("")}
-                    aria-label={last === item.id ? `Delete the file of ${item.title} for good` : `Delete ${item.title}`} title="Delete its file">{last === item.id ? "Delete for good?" : <Icon name="trash" />}</button>
-                : away(item.title, item.own && item.path ? "Move its file to the Trash" : "Take it out of the bin for good", [item.id], [])}</div>
+                    aria-label={last === item.id ? `Delete the file of ${item.title} permanently` : `Delete ${item.title}`} title="Delete its file">{last === item.id ? "Delete permanently?" : <Icon name="trash" />}</button>
+                : away(item.title, item.own && item.path ? "Move its file to the Trash" : "Take it out of the bin permanently", [item.id], [])}</div>
           ))}
         </section>}
         {conversations.length > 0 && <section><b>Conversations</b>{conversations.map((one) => <div key={one.id}><span title={nameOf(one)}>{nameOf(one)}</span>{restore(() => act.restore([one.id]))}
-          {away(nameOf(one), "Take it out of the bin for good, with its branches that are here", [], [one.id])}</div>)}</section>}
+          {away(nameOf(one), "Take it out of the bin permanently, with its branches that are here", [], [one.id])}</div>)}</section>}
         {tabs.length > 0 && <section><b>Canvases</b>{tabs.map((one) => <div key={one.id}><span title={one.name}>{one.name}</span>{restore(() => restoreTab(one.id))}</div>)}</section>}
         {items.length + conversations.length + tabs.length === 0 && <p>The bin is empty.</p>}
       </div>
