@@ -1,6 +1,6 @@
 import L from "leaflet";
 import type { Heard, Init } from "../../../src/plugin-api.ts";
-import { answered, ask, dress, el, mapOn, remember, resumed, say, talkThrough } from "./frame.ts";
+import { answered, ask, dress, el, keep, mapOn, say, talkThrough } from "./frame.ts";
 import { creditOf, hitsOf, isPoint, kmText, newId, type Place, placeOf, type Plan, type Proposal, readPlan, readProposal, readSpot, stepsOf, suggest, timeText, totalOf, wayOf, withOrder, without, withPlace, wordsFor, writePlan } from "./plan.ts";
 import { startTrack } from "./track.ts";
 
@@ -73,7 +73,9 @@ function start(init: Init) {
     }
     for (const one of shown.places) {
       const at = shown.order.indexOf(one.id);
-      const icon = L.divIcon({ className: `pin ${at < 0 ? "aside" : ""} ${chosen.has(one.id) ? "chosen" : ""} ${proposal ? "maybe" : ""}`, html: el("span", {}, at < 0 ? "" : String(at + 1)), iconSize: [24, 24] });
+      // A round trip begins and ends in one place, and one pin would hide the other.
+      const stops = shown.places.filter((other) => other.lat === one.lat && other.lng === one.lng).map((other) => shown.order.indexOf(other.id) + 1).filter(Boolean).sort((a, b) => a - b);
+      const icon = L.divIcon({ className: `pin ${at < 0 ? "aside" : ""} ${chosen.has(one.id) ? "chosen" : ""} ${proposal ? "maybe" : ""}`, html: el("span", {}, at < 0 ? "" : stops.slice(0, 3).join("/")), iconSize: [stops.length > 1 && at >= 0 ? 36 : 24, 24] });
       const pin = L.marker([one.lat, one.lng], { icon, interactive: large, keyboard: false }).addTo(drawn);
       if (large) pin.bindTooltip(el("span", {}, one.name), { direction: "top", offset: [0, -12] }).on("click", () => choose(one.id));
     }
@@ -278,9 +280,8 @@ function start(init: Init) {
     show();
   };
   read(text);
-  if (!large || !resumed(map, view)) fit();
-  if (large) remember(map);
-  new ResizeObserver(() => { map.invalidateSize({ animate: false }); if (!large) fit(); }).observe(paper);
+  const inSight = ({ lat, lng }: { lat: number; lng: number }) => map.getBounds().contains([lat, lng]);
+  keep(map, paper, { large, view, fit, lost: () => !!plan?.places.length && !plan.places.some(inSight) });
   if (given) propose(given);
   else show();
 

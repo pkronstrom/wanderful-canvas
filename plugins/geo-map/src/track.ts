@@ -1,6 +1,6 @@
 import L from "leaflet";
 import type { Init } from "../../../src/plugin-api.ts";
-import { el, mapOn, remember, resumed, say } from "./frame.ts";
+import { el, keep, mapOn, say } from "./frame.ts";
 import { countText, type Gpx, type Height, type Line, mainLines, measure, type Measure, metres, pathsOf, placeAt, readGpx, sumOf, thin, wordsFor } from "./gpx.ts";
 import { kmText, timeText } from "./plan.ts";
 
@@ -107,9 +107,7 @@ export function startTrack(init: Init) {
   };
 
   read(init.text);
-  if (!large || !resumed(map, init.view)) fit();
-  if (large) remember(map);
-  new ResizeObserver(() => { map.invalidateSize({ animate: false }); if (!large) fit(); }).observe(paper);
+  keep(map, paper, { large, view: init.view, fit, lost: () => false });
   show();
   return {
     // An agent can propose an order for a map, and here is nothing that could take one.

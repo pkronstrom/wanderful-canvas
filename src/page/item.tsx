@@ -41,6 +41,8 @@ export const useDue = (conversation: string) => useContext(DueContext).get(conve
 const ICON = { note: "md", link: "link", image: "image", file: "clip", ref: "ref" } as const;
 const sizeOf = (bytes: number) => (bytes < 1e6 ? `${Math.max(1, Math.round(bytes / 1000))} kB` : `${(bytes / 1e6).toFixed(1)} MB`);
 
+const kindOf = (mime: string) => (/csv|tab-separated/.test(mime) ? "Table" : mime.startsWith("text/") ? "Text" : mime);
+
 function Picture({ item }: { item: Item }) {
   const { address, failed } = useFile(item.small ?? item.file);
   if (failed) return <p className="what">This picture could not be loaded.</p>;
@@ -52,7 +54,7 @@ function FileBody({ item }: { item: Item }) {
   if (isPdf(item)) return <PdfCard item={item} />;
   return (
     <><p className="what">
-      {item.file!.mime} · {sizeOf(item.file!.size)} <button className="lk" onClick={() => act.saveFile(item)}>Save a copy</button>
+      {kindOf(item.file!.mime)} · {sizeOf(item.file!.size)} <button className="lk" onClick={() => act.saveFile(item)}>Save a copy</button>
     </p>
     <Sound item={item} />
     {textRef(item) && <Found item={item} />}</>

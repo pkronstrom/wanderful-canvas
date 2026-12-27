@@ -38,7 +38,7 @@ const base = (language?: string) => language?.split("-")[0];
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const words = (value: unknown) => (typeof value === "string" ? oneLine(value) : "");
 const seconds = (value: unknown) => (typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0);
-const chaptersIn = (all: unknown): Chapter[] => (Array.isArray(all) ? all : []).flatMap((one) => (isObject(one) && words(one.title) ? [{ title: words(one.title), at: seconds(one.start_time) }] : [])).sort((a, b) => a.at - b.at);
+const chaptersIn = (all: unknown): Chapter[] => (Array.isArray(all) ? all : []).flatMap((one) => (isObject(one) && words(one.title) ? [{ title: words(one.title).replace(/^<Untitled (Chapter \d+)>$/, "$1"), at: seconds(one.start_time) }] : [])).sort((a, b) => a.at - b.at);
 
 /** What yt-dlp prints about a video, or nothing when it is something else. */
 export function readVideo(printed: string): Video | undefined {

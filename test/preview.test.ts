@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { beginning, factsInLines, withoutHead } from "../src/page/preview.ts";
+import { beginning, factsInLines, underCard, withoutHead } from "../src/page/preview.ts";
 
 const episode = `# Frogs\n\nEpisode of Ponds\nPublished today\nhttps://a.example/1\nNo words here.\n\n## Show notes\n\n> ${"frog ".repeat(100)}`;
 
@@ -22,4 +22,10 @@ test("the beginning never ends with a heading, and is not cut when it is short",
   expect(beginning("Short")).toEqual({ text: "Short", more: false });
   expect(beginning("## Only")).toEqual({ text: "", more: false });
   expect(beginning("y".repeat(400)).text).not.toBe(" …");
+});
+
+test("under a card, its title and words are not said again, and the facts can be opened", () => {
+  expect(underCard("# A\n\n- One\n- https://a.example/1\n\nShort.\n\nLong.", "Short.")).toEqual({ facts: "- One\n- https://a.example/1", rest: "Long." });
+  expect(underCard("# A\n\nText", "Other")).toEqual({ facts: "", rest: "Text" });
+  expect(underCard("No title", "")).toEqual({ facts: "", rest: "No title" });
 });

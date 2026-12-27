@@ -6,7 +6,7 @@ import { bytesOf } from "./api.ts";
 import { useCommands, useViewing } from "./commands.ts";
 import { Markdown } from "./parts.tsx";
 import { pluginFor } from "./plugin.tsx";
-import { beginning, factsInLines, withoutHead } from "./preview.ts";
+import { beginning, factsInLines, underCard, withoutHead } from "./preview.ts";
 import { Sound } from "./sound.tsx";
 import { FewRows, useTable, WholeTable } from "./table.tsx";
 
@@ -78,5 +78,9 @@ export function WholeText({ item }: { item: Item }) {
   const [plain, setPlain] = useState(false);
   if (table && !plain) return <WholeTable key={item.file!.hash} item={item} table={table} plain={() => setPlain(true)} />;
   if (table) return <><div className="tt"><button className="chip" onClick={() => setPlain(false)}>As a table</button></div><Words item={item} text={text!} /></>;
+  if (item.card && text !== undefined) {
+    const { facts, rest } = underCard(text, item.card.summary ?? "");
+    return <div className="nv still" data-passage={item.id}>{facts && <details className="aboutit"><summary>More about this text</summary><Markdown text={facts} /></details>}<Markdown text={rest} /></div>;
+  }
   return text === undefined ? <p className="what">{failed ? "This text could not be loaded." : "Loading…"}</p> : <Words item={item} text={text} />;
 }

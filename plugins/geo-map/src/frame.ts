@@ -58,7 +58,7 @@ export function mapOn(paper: HTMLElement, { large, may }: Init): L.Map {
   return map;
 }
 /** Shows what was looked at last time, when that is known. */
-export function resumed(map: L.Map, view: string): boolean {
+function resumed(map: L.Map, view: string): boolean {
   let last: { lat: number; lng: number; zoom: number } | undefined;
   try {
     last = JSON.parse(view);
@@ -67,5 +67,24 @@ export function resumed(map: L.Map, view: string): boolean {
   map.setView([last.lat, last.lng], last.zoom);
   return true;
 }
-export const remember = (map: L.Map) =>
-  map.on("moveend", () => { const { lat, lng } = map.getCenter(); say({ type: "state", text: JSON.stringify({ lat, lng, zoom: map.getZoom() }) }); });
+/**
+ * Fits the map to what it shows until the user moves it, because the box or the window may get its size only later. Then it is left alone,
+ * and in full the place is remembered. `lost`: whether nothing of it is in sight at a place that was remembered.
+ */
+export function keep(map: L.Map, paper: HTMLElement, { large, view, fit, lost }: { large: boolean; view: string; fit: () => void; lost: () => boolean }): void {
+  let moved = large && resumed(map, view);
+  let fitting = false;
+  const all = () => { fitting = true; fit(); fitting = false; };
+  if (!moved) all();
+  map.on("movestart", () => { if (!fitting) moved = true; });
+  if (large) map.on("moveend", () => { if (!moved) return; const { lat, lng } = map.getCenter(); say({ type: "state", text: JSON.stringify({ lat, lng, zoom: map.getZoom() }) }); });
+  let first = true;
+  new ResizeObserver(() => {
+    map.invalidateSize({ animate: false });
+    if (first && paper.clientWidth && paper.clientHeight) {
+      first = false;
+      if (moved && lost()) moved = false;
+    }
+    if (!large || !moved) all();
+  }).observe(paper);
+}

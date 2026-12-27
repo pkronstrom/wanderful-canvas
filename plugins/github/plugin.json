@@ -2,7 +2,7 @@
   "api": 2,
   "id": "github",
   "name": "GitHub",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Reads repositories, issues, pull requests and discussions on GitHub, in an order that agents can find their way in.",
   "attaches": [
     {

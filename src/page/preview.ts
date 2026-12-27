@@ -27,6 +27,17 @@ export function withoutHead(text: string): string {
   return [...(facts ? [apart(facts)] : []), ...parts.slice(2)].join("\n\n");
 }
 
+/** What stands under a card in full: the text, apart from the title, the facts about it and words the card has too. Facts that say more than the card, such as a licence, are kept to open. */
+export function underCard(text: string, summary: string): { facts: string; rest: string } {
+  const parts = text.split("\n\n");
+  if (!parts[0]!.startsWith("# ")) return { facts: "", rest: text };
+  const facts = isFacts(parts);
+  const rest = parts.slice(facts ? 2 : 1);
+  // The card has said its first words already, when they are the same.
+  if (rest[0]?.trim() === summary.trim()) rest.shift();
+  return { facts: facts ? apart(parts[1]!) : "", rest: rest.join("\n\n") };
+}
+
 /** The beginning: whole paragraphs when they fit, and no heading without anything under it. */
 export function beginning(body: string): { text: string; more: boolean } {
   if (body.length <= PREVIEW) return { text: body.replace(lastHeading, ""), more: false };
