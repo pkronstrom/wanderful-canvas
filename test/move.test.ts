@@ -125,6 +125,38 @@ test("a copy of a file of the project is kept with the canvas, and none is made 
   expect(item("r3")).toBeUndefined();
 });
 
+const line = (id: string, from: string, to: string, more: object = {}) => ({ id, tab: first, from, to, label: "", plain: false, removed: false, ...more });
+const lines = () => Object.fromEntries(p.map().relations.map((one) => [one.id, one.tab]));
+test("a column takes its boxes along in their order, and lines go when both of their ends do", async () => {
+  for (const id of ["a", "b", "c", "d"]) await p.project.addItem({ id, kind: "note", text: id });
+  await p.project.setFrame({ id: "col", tab: first, title: "Later", removed: false, boxes: ["b", "a"] });
+  await p.project.setRelations([line("ab", "a", "b", { label: "before" }), line("col-a", "col", "a"), line("ac", "a", "c"), line("gone", "b", "a", { removed: true }), line("cd", "c", "d")]);
+  expect(await p.project.moveBoxes({ items: ["a", "b"], frames: ["col"], to: OTHER })).toEqual({ cut: [], stayed: [], parted: 1 });
+  const after = { ab: OTHER, "col-a": OTHER, ac: first, gone: OTHER, cd: first };
+  expect(lines()).toEqual(after);
+  await again();
+  expect(lines()).toEqual(after);
+  expect(p.map().frames[0]).toMatchObject({ tab: OTHER, boxes: ["b", "a"] });
+  expect((await p.project.board(OTHER, {})).relations).toContainEqual({ from: "a", to: "b", label: "before" });
+  // The other end follows later, and then all of it goes back.
+  expect((await p.project.moveBoxes({ items: ["c"], to: OTHER })).parted).toBe(1);
+  expect(lines()).toMatchObject({ ac: OTHER, cd: first });
+  await p.project.moveBoxes({ items: ["a", "b", "c"], frames: ["col"], to: first });
+  expect(new Set(Object.values(lines()))).toEqual(new Set([first]));
+});
+
+test("copies have the lines between them, and none to what was not copied", async () => {
+  for (const id of ["a", "b", "c"]) await p.project.addItem({ id, kind: "note", text: id });
+  await p.project.setFrame({ id: "f", tab: first, title: "Later", removed: false });
+  await p.project.setRelations([line("ab", "a", "b", { label: "before", plain: true }), line("af", "a", "f"), line("ac", "a", "c"), line("gone", "b", "a", { removed: true })]);
+  const copy = { items: [["a", "a2"], ["b", "b2"]] as [string, string][], frames: [["f", "f2"]] as [string, string][], to: OTHER };
+  await p.project.duplicate(copy);
+  await p.project.duplicate(copy); // sent twice
+  await again();
+  expect(p.map().relations.slice(4)).toEqual([line(expect.any(String) as never, "a2", "b2", { tab: OTHER, label: "before", plain: true }), line(expect.any(String) as never, "a2", "f2", { tab: OTHER })]);
+  expect(new Set(Object.values(lines()).slice(0, 4))).toEqual(new Set([first]));
+});
+
 const moves = async (args: Record<string, unknown>) => (await p.do(["canvas_move", args]), await p.ended(), p.tools()[0]!);
 test("an agent moves its own box right away, and that of the user after a question", async () => {
   await p.do(["canvas_put", { text: "# Own" }]);

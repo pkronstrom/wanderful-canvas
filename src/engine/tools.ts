@@ -149,7 +149,7 @@ export type ToolHost = {
   toRemove(conversationId: number, ids: readonly string[]): Promise<Removal>;
   /** The same for boxes that an agent wants on another canvas. A copy is never asked about. */
   toMove(conversationId: number, ids: readonly string[], canvas: string, copy: boolean): Promise<Relocation>;
-  move(conversationId: number, call: string, boxes: readonly { id: string }[], to: string, copy: boolean, asked: boolean): Promise<{ made: { id: string; title: string }[]; cut: number; stayed: string[] }>;
+  move(conversationId: number, call: string, boxes: readonly { id: string }[], to: string, copy: boolean, asked: boolean): Promise<{ made: { id: string; title: string }[]; cut: number; stayed: string[]; parted: number }>;
   /** Puts these boxes in the bin. `asked`: the user said yes. */
   remove(conversationId: number, boxes: readonly { id: string }[], asked: boolean): Promise<void>;
   /** Which lines an agent wants to take away, and whether the user has to be asked. */
@@ -407,7 +407,7 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
     }),
     defineTool({
       name: "canvas_move",
-      description: "Move boxes to another canvas of the project, or copy them: notes, links, files and pictures, not conversations. Only when the user asks for it, or to sort what you made yourself. A moved box keeps its id and takes its file along, a file of the project stays where it is, and its connections to conversations are cut. Those that you made here move right away. For others the user is asked once, so give all of them in one call. A copy is a box of its own with a file of its own, and changes nothing about the first one.",
+      description: "Move boxes to another canvas of the project, or copy them: notes, links, files and pictures, not conversations. Only when the user asks for it, or to sort what you made yourself. A moved box keeps its id and takes its file along, a file of the project stays where it is, and its connections to conversations are cut. A line goes along when both of its boxes do. Those that you made here move right away. For others the user is asked once, so give all of them in one call. A copy is a box of its own with a file of its own, and changes nothing about the first one.",
       parameters: obj({
         ids: arr(str(), { description: "Their ids, as canvas gives them. At most 100" }),
         canvas: str({ description: "Id of the canvas they go to, as canvas or canvas_new gives it" }),
@@ -416,10 +416,11 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
       replay: "safe",
       execute: async (args, api, context) => {
         const { boxes, to, asked } = (await api.memo<Relocating>("wanderful.move", context))!;
-        const { made, cut, stayed } = await host.move(api.conversationId, String(api.taskId), boxes, to.id, args.copy === true, asked);
+        const { made, cut, stayed, parted } = await host.move(api.conversationId, String(api.taskId), boxes, to.id, args.copy === true, asked);
         const said = [
           `${args.copy ? "Copied" : "Moved"} to ${shortId(to.id)} "${nameFor(to.name)}": ${made.map(({ id, title }) => `${shortId(id)} "${nameFor(title)}"`).join(", ")}.`,
           cut > 0 && `${cut === 1 ? "A connection to a conversation was" : `${cut} connections to conversations were`} cut.`,
+          parted > 0 && `${parted === 1 ? "A line" : `${parted} lines`} to what is on another canvas now cannot be seen until both ends are on one canvas.`,
           stayed.length > 0 && `These files could not be moved and are still in the folder of the canvas before: ${stayed.map((title) => `"${nameFor(title)}"`).join(", ")}.`,
         ];
         return { output: [{ type: "text", text: said.filter(Boolean).join(" ") }] };
