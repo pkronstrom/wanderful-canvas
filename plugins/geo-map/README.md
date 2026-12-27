@@ -7,6 +7,8 @@ bun install && bun build.ts
 wanderful plugin add .      # or Settings, Plugins, in the app
 ```
 
+⌘Z or Ctrl+Z in full screen takes back a change to the places or the route, and with Shift it comes back.
+
 It works without network: pins by click or coordinates, order, and estimates in straight lines. With it, places are searched with Nominatim,
 streets come from OpenStreetMap, and directions from the public service of FOSSGIS, for car, bike and foot. That one is for light use, and
 takes at most one request a second. The map asks no faster than that, and names OpenStreetMap wherever it draws these directions. These

@@ -262,30 +262,137 @@ export function settle(wanted: Map<string, Rect>, first?: string, still: Readonl
   return done;
 }
 
-/** A tidy tree: branches to the right, in order, with no lines crossing. */
-export function organize(boxes: Box[]): Map<string, Rect> {
-  const done = new Map<string, Rect>();
-  const put = (box: Box, x: number, y: number): number => {
-    done.set(box.id, { x, y, w: box.w, h: box.h });
-    let below = y;
-    for (const branch of boxes.filter((item) => item.parent === box.id)) below = put(branch, x + box.w + BESIDE, below) + GAP + 6;
-    return Math.max(y + box.h, below - GAP - 6);
-  };
-  let y = 0;
-  for (const box of boxes) if (!box.parent || !boxes.some((item) => item.id === box.parent)) y = put(box, 0, y) + 60;
-  return done;
-}
+/** How much wider than high the boxes lie together, as a screen is. */
+const WIDE = 1.6;
+/** Boxes beside another stand in one column until it is this high, or as high as that one. */
+const HIGH = 2 * USUAL;
+/** `to`: what a box was given to. */
+export type Loose = Box & { to?: readonly string[] };
+/** Boxes that keep their places among each other. All of them are on the grid, from 0, 0. */
+type Block = { w: number; h: number; rects: Map<string, Rect> };
+const onGrid = (size: number) => Math.ceil(size / GRID) * GRID;
+/** From the top down, and from the left in a row. */
+const byPlace = (a: { x: number; y: number }, b: { x: number; y: number }) => a.y - b.y || a.x - b.x;
 
-/** Puts what is attached to a box left of it, and the rest below everything. `tidied` gets their places too. */
-export function beside(items: (Box & { to?: string })[], tidied: Map<string, Rect>): void {
-  for (const { id, to, w, h } of [...items.filter((item) => item.to), ...items.filter((item) => !item.to)]) {
-    const all = [...tidied.values()];
-    const target = to === undefined ? undefined : tidied.get(to);
-    const spot = target
-      ? { x: target.x - w - BESIDE, y: target.y }
-      : { x: 0, y: all.length ? Math.max(...all.map((rect) => rect.y + rect.h)) + 60 : 0 };
-    tidied.set(id, clear({ ...spot, w, h }, all));
+/**
+ * Puts boxes in order: what was given to a box stands left of it, and what came of it to the right. Such groups fill the shape of a screen,
+ * and the boxes without any connection come after them. `ties`: lines that the user or an agent drew. They count for boxes that nothing else holds.
+ * What is above or left of something else now stays so where it can, so that doing it again changes nothing.
+ */
+export function organize(boxes: readonly Loose[], ties: readonly (readonly [from: string, to: string])[] = []): Map<string, Rect> {
+  const all = new Map(boxes.map((box) => [box.id, box]));
+  const sorted = [...boxes].sort((a, b) => (a.at && b.at ? byPlace(a.at, b.at) : Number(!a.at) - Number(!b.at)));
+  const parent = new Map(boxes.flatMap(({ id, parent }) => (parent !== undefined && parent !== id && all.has(parent) ? [[id, parent] as const] : [])));
+  /** Whose left side a box stands on. */
+  const host = new Map<string, string>();
+  const isRoot = (id: string) => !parent.has(id) && !host.has(id);
+  const holds = new Set(parent.values());
+  for (const { id, to } of sorted) {
+    const on = to?.find((one) => one !== id && all.has(one) && !host.has(one));
+    if (on !== undefined && isRoot(id) && !holds.has(id)) host.set(id, on);
   }
+  const under = (id: string, top: string) => { for (let at: string | undefined = id; at !== undefined; at = parent.get(at) ?? host.get(at)) if (at === top) return true; return false; };
+  for (const [from, to] of ties) {
+    if (!all.has(from) || !all.has(to)) continue;
+    const hosts = new Set(host.values());
+    if (isRoot(to) && !under(from, to)) {
+      // What stands left of a box has nothing on its other side, so this goes there too.
+      if (!host.has(from)) parent.set(to, from);
+      else if (!hosts.has(to) && ![...parent.values()].includes(to)) host.set(to, host.get(from)!);
+    } else if (isRoot(from) && !hosts.has(from) && ![...parent.values()].includes(from) && !under(to, from)) host.set(from, host.get(to) ?? to);
+  }
+  const listed = (of: ReadonlyMap<string, string>) => Map.groupBy(sorted.filter(({ id }) => of.has(id)), ({ id }) => of.get(id)!);
+  const [left, right] = [listed(host), listed(parent)];
+
+  /** In so many columns, each box in the one that is the shortest so far. `end`: they line up on their right sides. */
+  const inColumns = (some: readonly Box[], count: number, end: boolean): Block => {
+    const lists = Array.from({ length: count }, () => ({ w: 0, h: 0, boxes: [] as { box: Box; y: number }[] }));
+    for (const box of some) {
+      const list = lists.reduce((least, one) => (one.h < least.h ? one : least));
+      list.boxes.push({ box, y: list.h });
+      list.w = Math.max(list.w, onGrid(box.w + GAP));
+      list.h += onGrid(box.h + GAP);
+    }
+    const rects = new Map<string, Rect>();
+    let x = 0;
+    for (const { w, boxes } of lists) {
+      for (const { box, y } of boxes) rects.set(box.id, { x: end ? x + w - onGrid(box.w + GAP) : x, y, w: box.w, h: box.h });
+      x += w;
+    }
+    return { w: x, h: Math.max(...lists.map((list) => list.h)), rects };
+  };
+  /** One column while that is not high. Otherwise as many as come nearest to the shape of a screen, together with the box they stand at. */
+  const columns = (some: readonly Box[], at?: Box, end = false): Block => {
+    let best = inColumns(some, 1, end);
+    if (at && best.h <= Math.max(at.h, HIGH)) return best;
+    const sizeOf = ({ w, h }: Block) => Math.max(w + (at ? at.w + BESIDE : 0), Math.max(h, at?.h ?? 0) * WIDE);
+    for (let count = 2; count <= Math.min(some.length, 40); count++) {
+      const next = inColumns(some, count, end);
+      if (sizeOf(next) < sizeOf(best)) best = next;
+    }
+    return best;
+  };
+  const add = (to: Map<string, Rect>, { rects }: Block, x: number, y: number) => { for (const [id, rect] of rects) to.set(id, { ...rect, x: rect.x + x, y: rect.y + y }); };
+  const apart = onGrid(BESIDE);
+  const tree = (box: Box): Block => {
+    const rects = new Map<string, Rect>();
+    const given = left.has(box.id) ? columns(left.get(box.id)!, box, true) : undefined;
+    if (given) add(rects, given, 0, 0);
+    const x = given ? given.w + apart : 0;
+    rects.set(box.id, { x, y: 0, w: box.w, h: box.h });
+    const next = x + onGrid(box.w) + apart;
+    let [y, w] = [0, x + onGrid(box.w)];
+    const put = (block: Block) => { add(rects, block, next, y); y += block.h; w = Math.max(w, next + block.w); };
+    let ends: Box[] = [];
+    const flush = () => { if (ends.length) put(columns(ends, box)); ends = []; };
+    for (const one of right.get(box.id) ?? []) {
+      if (!right.has(one.id) && !left.has(one.id)) { ends.push(one); continue; }
+      flush();
+      const block = tree(one);
+      put({ ...block, h: block.h + GRID });
+    }
+    flush();
+    return { w, h: Math.max(onGrid(box.h + GAP), given?.h ?? 0, y), rects };
+  };
+
+  const alone = sorted.filter(({ id }) => isRoot(id) && !left.has(id) && !right.has(id));
+  const blocks = sorted.filter(({ id }) => isRoot(id) && (left.has(id) || right.has(id))).map(tree);
+  // By where the group is now, which is not always where its first box is.
+  const cornerOf = ({ rects }: Block) => {
+    const at = [...rects.keys()].flatMap((id) => all.get(id)!.at ?? []);
+    return at.length ? { x: Math.min(...at.map((one) => one.x)), y: Math.min(...at.map((one) => one.y)) } : { x: Infinity, y: Infinity };
+  };
+  const corners = new Map(blocks.map((block) => [block, cornerOf(block)]));
+  blocks.sort((a, b) => { const [p, q] = [corners.get(a)!, corners.get(b)!]; return p.y === q.y && p.x === q.x ? 0 : byPlace(p, q) || 0; });
+  if (alone.length) blocks.push(columns(alone));
+
+  const between = onGrid(60);
+  /** Rows from the left that are at most this wide. */
+  const rows = (most: number) => {
+    const spots: { x: number; y: number }[] = [];
+    let [x, y, high, wide] = [0, 0, 0, 0];
+    for (const block of blocks) {
+      if (x && x + block.w > most) [x, y, high] = [0, y + high + between, 0];
+      spots.push({ x, y });
+      wide = Math.max(wide, x + block.w);
+      high = Math.max(high, block.h);
+      x += block.w + between;
+    }
+    return { spots, size: Math.max(wide, (y + high) * WIDE) };
+  };
+  // The width with which all of them can be seen from the nearest.
+  let best = rows(Infinity);
+  for (let from = 0; from < blocks.length; from++) {
+    let most = -between;
+    for (const block of blocks.slice(from, from + 40)) {
+      most += block.w + between;
+      const next = rows(most);
+      if (next.size < best.size) best = next;
+    }
+  }
+  const done = new Map<string, Rect>();
+  blocks.forEach((block, i) => add(done, block, best.spots[i]!.x, best.spots[i]!.y));
+  return done;
 }
 
 const EDGE = 16;
