@@ -1,10 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import type { UserAnswer, Part } from "../shared.ts";
 import { useDraft } from "./exchange.tsx";
 import { Icon } from "./parts.tsx";
 
 type Question = NonNullable<Extract<Part, { type: "tool" }>["question"]>;
 export type Reply = (tool: Extract<Part, { type: "tool" }>, choice: UserAnswer) => Promise<boolean>;
+
+/** Answers on their way. The box and the full screen both wait for them. */
+const sending = new Set<string>();
+const heard = (tell: () => void) => { addEventListener("answer-sending", tell); return () => removeEventListener("answer-sending", tell); };
 
 /** A question from the agent: pick an option, write something, or both. Nothing is sent before OK. */
 export function AskUser({ id, question: { text, options, several }, send }: { id: string; question: Question; send(choice: UserAnswer): Promise<boolean> }) {
@@ -14,7 +18,8 @@ export function AskUser({ id, question: { text, options, several }, send }: { id
   const setChosen = (all: number[]) => { setMarked(all.join(",")); shared("chosen"); };
   const shared = (what: string) => { dispatchEvent(new CustomEvent("draft-added", { detail: `${what}:${id}` })); };
   const [words, setWords] = useDraft(`answer:${id}`);
-  const [busy, setBusy] = useState(false);
+  const busy = useSyncExternalStore(heard, () => sending.has(id));
+  const setBusy = (on: boolean) => { if (on) sending.add(id); else sending.delete(id); dispatchEvent(new Event("answer-sending")); };
   const form = useRef<HTMLFormElement>(null);
   // A small box shows its end. Here the question matters, so that comes to the top.
   useEffect(() => {
@@ -24,7 +29,7 @@ export function AskUser({ id, question: { text, options, several }, send }: { id
   const ready = !busy && (chosen.length > 0 || !!words.trim());
   const reply = async (choice: UserAnswer) => {
     setBusy(true);
-    if (await send(choice)) { setWords(""); setMarked(""); }
+    if (await send(choice)) { setWords(""); setChosen([]); shared("answer"); }
     else setBusy(false);
   };
   const ok = () => { if (ready) void reply({ chosen, words }); };

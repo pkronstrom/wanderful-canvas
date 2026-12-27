@@ -216,7 +216,7 @@ export function Sketch({ item, active, large }: { item: Item; active: boolean; l
 
   if (failed) return <p className="what">This sketch could not be loaded.</p>;
   if (foreign !== undefined) return <Foreign svg={foreign} title={item.title} />;
-  if (!strokes) return <p className="what">Loading…</p>;
+  if (!strokes) return <p className="what">Loading the sketch…</p>;
   return (
     <div className={`sk ${large ? "large" : ""}`} onKeyDown={(event) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") { event.preventDefault(); event.stopPropagation(); if (!viewing) step(!event.shiftKey); }

@@ -26,7 +26,7 @@ import { canOpen, Found, LinkState, textRef, WholeText } from "./found.tsx";
 import { PdfCard, PdfPages } from "./pdf.tsx";
 import { videoOf } from "../video.ts";
 import { TOUCH } from "./look.ts";
-import { Icon, Markdown } from "./parts.tsx";
+import { BackButton, Icon, Markdown } from "./parts.tsx";
 
 /** Everything on the map that is not a conversation, by id. */
 export const ItemsContext = createContext<ReadonlyMap<string, Item>>(new Map());
@@ -44,9 +44,55 @@ const sizeOf = (bytes: number) => (bytes < 1e6 ? `${Math.max(1, Math.round(bytes
 const kindOf = (mime: string) => (/csv|tab-separated/.test(mime) ? "Table" : mime.startsWith("text/") ? "Text" : mime);
 
 function Picture({ item }: { item: Item }) {
+  const act = useCommands();
   const { address, failed } = useFile(item.small ?? item.file);
   if (failed) return <p className="what">This picture could not be loaded.</p>;
-  return address ? <img {...whole()} src={address} alt={item.title} draggable={false} /> : <p className="what">Loading…</p>;
+  return address ? <img {...whole()} src={address} alt={item.title} draggable={false} onDoubleClick={() => act.openReader(item.id)} /> : <p className="what">Loading the picture…</p>;
+}
+
+/** A picture over the whole page: all of it, or in its own size with the pointed place under the pointer. */
+function WholePicture({ item }: { item: Item }) {
+  const act = useCommands();
+  const { address, failed } = useFile(item.file);
+  const pane = useRef<HTMLDivElement>(null);
+  const image = useRef<HTMLImageElement>(null);
+  const [own, setOwn] = useState(false);
+  /** Whether its own size is larger than what fits. */
+  const [more, setMore] = useState(false);
+  const spot = useRef<{ x: number; y: number; left: number; top: number }>(undefined);
+  const measure = () => {
+    const [box, img] = [pane.current, image.current];
+    if (box && img) setMore(img.naturalWidth > box.clientWidth || img.naturalHeight > box.clientHeight);
+  };
+  useLayoutEffect(() => {
+    const watch = new ResizeObserver(measure);
+    watch.observe(pane.current!);
+    return () => watch.disconnect();
+  }, []);
+  useLayoutEffect(() => {
+    const [box, img, at] = [pane.current!, image.current, spot.current];
+    spot.current = undefined;
+    if (!own || !img || !at) return;
+    box.scrollLeft = at.x * img.offsetWidth - at.left;
+    box.scrollTop = at.y * img.offsetHeight - at.top;
+  }, [own]);
+  const turn = (event?: { clientX: number; clientY: number }) => {
+    const [box, img] = [pane.current!.getBoundingClientRect(), image.current!.getBoundingClientRect()];
+    const [x, y] = event ? [event.clientX, event.clientY] : [box.left + box.width / 2, box.top + box.height / 2];
+    spot.current = { x: (x - img.left) / img.width, y: (y - img.top) / img.height, left: x - box.left, top: y - box.top };
+    setOwn(!own);
+  };
+  return (
+    <>
+      <div className="tt pich">
+        {(more || own) && <button className="chip" aria-pressed={own} onClick={() => turn()}>Actual size</button>}
+        <button className="chip" onClick={() => act.saveFile(item)}><Icon name="save" />Save a copy</button>
+      </div>
+      <div ref={pane} className={`pic ${own ? "own" : more ? "more-in" : ""}`} tabIndex={0} aria-label="Picture">
+        {address ? <img ref={image} src={address} alt={item.title} draggable={false} onLoad={measure} onClick={(event) => (more || own) && turn(event)} /> : <p className="what" role={failed ? "alert" : undefined}>{failed ? "This picture could not be loaded." : "Loading the picture…"}</p>}
+      </div>
+    </>
+  );
 }
 
 function FileBody({ item }: { item: Item }) {
@@ -121,6 +167,19 @@ function NoteBody({ item, focus, active, large = false }: { item: Item; focus: b
     if (focus) setEditing(true);
   }, [focus]);
   const page = useRef<HTMLDivElement>(null);
+  /** The checkbox that was pressed with a key. The words are drawn anew, and the keys stay with it. */
+  const kept = useRef<number>(undefined);
+  useLayoutEffect(() => {
+    const boxes = page.current?.querySelectorAll<HTMLElement>("[data-check]") ?? [];
+    for (const box of boxes) {
+      box.tabIndex = 0;
+      box.role = "checkbox";
+      box.ariaChecked = String(box.dataset.check === "yes");
+      box.ariaLabel = (box.closest("li")?.textContent ?? "").trim().split("\n")[0]!;
+    }
+    if (kept.current !== undefined) boxes[kept.current]?.focus({ preventScroll: true });
+    kept.current = undefined;
+  }, [text, editing, viewing]);
   /** Whether the box was chosen when the press began: the click itself chooses it before it comes here. */
   const pressed = useRef(false);
   /** The place in the words where the user is, and how high it is on the screen. It stays there when the note changes between shown and written. */
@@ -235,6 +294,18 @@ function NoteBody({ item, focus, active, large = false }: { item: Item; focus: b
     setTheirs(undefined);
     void save();
   };
+  /** Whether it could be changed. */
+  const check = (box: Element): boolean => {
+    const all = [...page.current!.querySelectorAll("[data-check]")];
+    const at = all.indexOf(box);
+    const next = !theirs && tick(latest.current, at, all.length);
+    if (!next) return false;
+    if (box === document.activeElement) kept.current = at;
+    change(next);
+    keepDraft(next);
+    void save();
+    return true;
+  };
   const last = useRef(save);
   last.current = save;
   useEffect(() => {
@@ -244,24 +315,26 @@ function NoteBody({ item, focus, active, large = false }: { item: Item; focus: b
   return (
     <>
       {theirs && <p className="what" role="alert">The same lines were changed somewhere else while you were writing. <button className="lk" onClick={() => choose(theirs, "one")}>Keep mine</button> <button className="lk" onClick={() => choose(theirs, "other")}>Use the other</button></p>}
-      {viewing ? <div className="nv" {...whole()}>{text.trim() ? <Markdown text={text} breaks /> : <p className="empty">An empty note.</p>}</div> : !editing && text.trim() ? (
+      {viewing ? <div key="view" className="nv" {...whole()}>{text.trim() ? <Markdown text={text} breaks /> : <p className="empty">An empty note.</p>}</div> : !editing && text.trim() ? (
         <div ref={page} className="nv" {...whole()} data-passage={item.id} tabIndex={0} aria-label="Note. Press Enter to edit" title={active ? "Click to edit" : undefined} onPointerDown={() => { pressed.current = active; }}
           onClick={(event) => {
             const box = (event.target as Element).closest("[data-check]");
-            const all = [...event.currentTarget.querySelectorAll("[data-check]")];
-            const next = box && !theirs && tick(latest.current, all.indexOf(box), all.length);
-            if (next) {
-              change(next);
-              keepDraft(next);
-              return void save();
-            }
+            if (box && check(box)) return;
             if (pressed.current && !(event.target as Element).closest("a, button") && getSelection()?.isCollapsed !== false) {
               const letter = letterAt(event.currentTarget, event.clientX, event.clientY);
               const at = letter === undefined ? undefined : sameSpot(event.currentTarget.textContent!, letter, latest.current);
               if (at !== undefined) spot.current = { at, y: heightOf(event.currentTarget, letter!) ?? event.clientY };
               setEditing(true);
             } }}
-          onKeyDown={(event) => { if (event.key === "Enter" && event.target === event.currentTarget) { event.preventDefault(); setEditing(true); } }}><Markdown text={text} breaks /></div>
+          onKeyDown={(event) => {
+            const box = (event.target as Element).closest("[data-check]");
+            if (box && event.key === " ") {
+              event.preventDefault();
+              event.stopPropagation();
+              if (!event.repeat) check(box);
+            }
+            if (event.key === "Enter" && event.target === event.currentTarget) { event.preventDefault(); setEditing(true); }
+          }}><Markdown text={text} breaks /></div>
       ) : <textarea ref={field} className="nb" data-passage={item.id} name="note" placeholder="Write a note" aria-label="Note" value={text} spellCheck={false} rows={Math.min(large ? 1000 : 12, Math.max(large ? 12 : 2, text.split("\n").length + Math.floor(text.length / (large ? 85 : 45))))} onFocus={() => setEditing(true)} onBlur={shut}
         onKeyDown={(event) => { if (event.key === "Escape") { if (!large) event.stopPropagation(); event.currentTarget.blur(); } }}
         onChange={(event) => { change(event.target.value); keepDraft(event.target.value); clearTimeout(timer.current); if (!theirs) timer.current = setTimeout(() => void last.current(), 800); }} />}
@@ -314,9 +387,9 @@ export function NoteReader({ item, exchanges, conversations, close }: { item: It
       <header className="rh">
         <nav aria-label="Note"><span><button aria-current>{nameOf(item)}</button></span></nav>{item.pinned && <Pin id={item.id} />}{item.private && <Private />}
         {plain && <button className="chip" onClick={plain.run}>{plain.label}</button>}
-        <button className="ib" onClick={close} aria-label="Back to the map" title="Back to the map"><Icon name="close" /></button>
+        <BackButton close={close} />
       </header>
-      <div className="rs"><div className={`col ${plugin || isSketch(item) || isPage(item) || isPdf(item) ? "paper" : isTable(item) ? "doc wide" : "doc"}`}>{item.problem ? <Trouble item={item} /> : plugin ? <PluginCard key={`${item.id} ${plugin.id}`} item={item} plugin={plugin} large exchanges={exchanges} /> : isSketch(item) ? <Sketch item={item} active large /> : isPage(item) ? <WebPage item={item} large /> : isPdf(item) ? <PdfPages item={item} /> : item.kind !== "note" ? <>{item.card && <LinkCard item={item} large />}<WholeText item={item} /></> : <NoteBody active item={item} focus={!item.text && !TOUCH} large />}</div></div>
+      <div className="rs"><div className={`col ${plugin || isSketch(item) || isPage(item) || isPdf(item) || item.kind === "image" ? "paper" : isTable(item) ? "doc wide" : "doc"}`}>{item.problem ? <Trouble item={item} /> : plugin ? <PluginCard key={`${item.id} ${plugin.id}`} item={item} plugin={plugin} large exchanges={exchanges} /> : isSketch(item) ? <Sketch item={item} active large /> : isPage(item) ? <WebPage item={item} large /> : isPdf(item) ? <PdfPages item={item} /> : item.kind === "image" ? <WholePicture key={item.file?.hash} item={item} /> : item.kind !== "note" ? <>{item.card && <LinkCard item={item} large />}<WholeText item={item} /></> : <NoteBody active item={item} focus={!item.text && !TOUCH} large />}</div></div>
       {item.kind === "note" && connected.length > 0 && <div className="note calm"><span>Changes go with the next question in {connected.map((one, index) => <span key={one.id}>{index > 0 && ", "}<button className="lk" onClick={() => act.openReader(one.id)}>{one.name || "New conversation"}</button></span>)}</span></div>}
     </section>
   );

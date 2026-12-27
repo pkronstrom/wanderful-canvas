@@ -17,7 +17,7 @@ import { useArrivals } from "./arrive.ts";
 import { keptNote, Marks, noteAt, NoteWindow, type OpenNote, Painter, type Pins } from "./marks.tsx";
 import { type Paint, PEN } from "./paint-bar.tsx";
 import { COLOURS } from "./strokes.ts";
-import { align, allOnGrid, type Area, around, atCorner, begins, belongs, beside, besidePin, type Box, clear, COLUMN, covers, fits, GRID, holds, inBand, isBackground, isOn, ITEM_WIDTH, landing, nearest, organize, piled, place, putDown, type Rect, restack, route, settle, shift, snapped, spread, stack, toGrid, WIDTH, widthIn, wire } from "./layout.ts";
+import { align, type Area, around, atCorner, begins, belongs, besidePin, type Box, clear, COLUMN, covers, fits, GRID, holds, inBand, isBackground, isOn, ITEM_WIDTH, landing, nearest, organize, piled, place, putDown, type Rect, restack, route, settle, shift, snapped, spread, stack, toGrid, WIDTH, widthIn, wire } from "./layout.ts";
 import { ON_A_MAC, ownLines, usePeek } from "./bare.ts";
 import { pastedRef, RefsContext, shortly } from "./refs.ts";
 import { huesOf, nameOf, parentOf, useByConversation, useStable } from "./model.ts";
@@ -608,7 +608,8 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
       const field = target.closest?.(`input, textarea:not([data-fresh="box"]), select, [contenteditable]`);
       const pieces = piecesOf(event.clipboardData, shift);
       const files = pieces.some((piece) => piece.file);
-      if (!pieces.length || (field && !files)) return;
+      // Behind a picture in full screen nobody would see what came.
+      if (!pieces.length || (field && !files) || document.querySelector(".reader .pic")) return;
       // A file in the field for a first question or a question in a conversation belongs to that question.
       const question = target.closest?.<HTMLElement>("[data-composer]")?.dataset.composer ?? target.closest?.<HTMLElement>(".node.draft")?.dataset.node;
       if (field && !question && !target.closest(".node.item")) return;
@@ -1538,11 +1539,12 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
   /** Conversations as trees, and beside them what belongs to them. */
   const tidied = (loose: Box[]) => {
     // What an answer made stands beside it, like a branch.
-    const isItem = new Set(items.filter((item) => !madeLines.some((line) => line.to === item.id)).map((item) => item.id));
-    const places = organize(loose.filter((box) => !isItem.has(box.id)));
-    beside(loose.filter((box) => isItem.has(box.id)).map((box) => ({ ...box, to: itemLines.find((line) => line.from === box.id)?.to })), places);
-    if (snap) for (const [id, at] of allOnGrid(new Map(loose.map(({ id, w, h }) => [id, { ...places.get(id)!, w, h }])))) places.set(id, at);
-    return places;
+    const made = new Set(madeLines.map((line) => line.to));
+    const given = new Set(items.filter((item) => !made.has(item.id)).map((item) => item.id));
+    return organize(
+      loose.map((box) => ({ ...box, at: rects.get(box.id), ...(given.has(box.id) && { parent: undefined, to: itemLines.filter((line) => line.from === box.id).map((line) => line.to) }) })),
+      state.relations.filter((one) => !one.removed).map((one) => [one.from, one.to] as const),
+    );
   };
   /** Tidies the chosen boxes where they are. */
   const tidyChosen = () => {

@@ -1,6 +1,6 @@
 import { middleOf, sideAt } from "../src/page/edge-dot.tsx";
 import { expect, test } from "bun:test";
-import { type Area, belongs, COLUMN, landing, stack, align, allOnGrid, around, atCorner, spread, holds, within, type Box, beside, inBand, nearest, organize, place, type Rect, settle, shift, route, snapped } from "../src/page/layout.ts";
+import { type Area, belongs, COLUMN, landing, stack, align, allOnGrid, around, atCorner, spread, holds, within, type Box, inBand, nearest, organize, place, type Rect, settle, shift, route, snapped } from "../src/page/layout.ts";
 
 const overlaps = (rects: Map<string, Rect>) => {
   const all = [...rects.values()];
@@ -31,13 +31,49 @@ test("organizing keeps every box apart and branches in order", () => {
   expect(tidy.get("4")!.y).toBeLessThan(tidy.get("5")!.y);
 });
 
-test("tidying puts what is attached left of its conversation, and nothing overlaps", () => {
-  const boxes: Box[] = [{ id: "a", w: 330, h: 300 }, { id: "b", parent: "a", w: 330, h: 200 }];
-  const places = organize(boxes);
-  beside([{ id: "x", w: 250, h: 200, to: "a" }, { id: "y", w: 250, h: 200, to: "a" }, { id: "z", w: 250, h: 100, to: "b" }, { id: "loose", w: 250, h: 100 }], places);
-  expect(places.get("x")!.x).toBeLessThan(places.get("a")!.x - 250);
-  expect(places.get("y")!.y).toBeGreaterThan(places.get("x")!.y);
+const span = (rects: Map<string, Rect>) => { const all = [...rects.values()]; return { w: Math.max(...all.map((one) => one.x + one.w)), h: Math.max(...all.map((one) => one.y + one.h)) }; };
+test("organizing puts what was given to a box left of it and what came of it right, also in a branch", () => {
+  const places = organize([
+    { id: "a", w: 330, h: 300 }, { id: "b", parent: "a", w: 330, h: 200 }, { id: "x", w: 250, h: 200, to: ["a"] }, { id: "y", w: 250, h: 200, to: ["a", "b"] },
+    { id: "z", w: 250, h: 100, to: ["b"] }, { id: "made", parent: "b", w: 250, h: 100 }, { id: "loose", w: 250, h: 100 }, { id: "gone", parent: "nobody", to: ["nobody"], w: 250, h: 100 },
+  ]);
+  const at = (id: string) => places.get(id)!;
+  expect(places.size).toBe(8);
+  for (const [left, right] of [["x", "a"], ["y", "a"], ["a", "z"], ["z", "b"], ["b", "made"]] as const) expect(at(left).x + at(left).w).toBeLessThan(at(right).x);
+  // Right beside it, and not below the box that is there.
+  expect([at("z").y, at("b").x - at("z").x]).toEqual([at("b").y, 384]);
   expect(overlaps(places)).toBe(false);
+});
+
+test("organizing keeps a canvas in the shape of a screen, with many boxes of one conversation and many of none", () => {
+  const made: Box[] = Array.from({ length: 17 }, (_, i) => ({ id: `m${i}`, parent: "talk", w: 250, h: 120 + ((i * 53) % 200) }));
+  const alone: Box[] = Array.from({ length: 20 }, (_, i) => ({ id: `l${i}`, w: 250, h: 100 + ((i * 71) % 240) }));
+  for (const boxes of [[{ id: "talk", w: 330, h: 400 }, ...made], alone, [{ id: "talk", w: 330, h: 400 }, ...made, ...alone]]) {
+    const { w, h } = span(organize(boxes));
+    expect(w / h).toBeGreaterThan(0.7);
+    expect(w / h).toBeLessThan(3);
+  }
+});
+
+test("organizing again changes nothing, and boxes keep the order that they lie in", () => {
+  const random = (i: number) => (i * 7919) % 1013;
+  const boxes = Array.from({ length: 60 }, (_, i) => ({
+    id: `${i}`, w: i % 4 ? 250 : 330, h: 70 + (random(i) % 400), at: { x: random(i + 100) * 3, y: random(i + 200) * 3 },
+    parent: i % 4 === 1 ? `${random(i) % i}` : undefined, to: i % 4 === 2 ? [`${(random(i) % 15) * 4}`] : undefined,
+  }));
+  const ties = [["3", "7"], ["7", "11"], ["11", "3"], ["15", "4"], ["19", "19"], ["2", "23"]] as const;
+  const once = organize(boxes, ties);
+  expect([once.size, overlaps(once)]).toEqual([60, false]);
+  expect(organize(boxes.map((box) => ({ ...box, at: once.get(box.id)! })), ties)).toEqual(once);
+  const order = organize([{ id: "low", w: 250, h: 100, at: { x: 0, y: 500 } }, { id: "high", w: 250, h: 100, at: { x: 0, y: 0 } }]);
+  expect([order.get("high"), order.get("low")]).toMatchObject([{ x: 0, y: 0 }, { x: 0, y: 120 }]);
+});
+
+test("a line that somebody drew holds boxes together that nothing else does", () => {
+  const alone = (id: string) => ({ id, w: 250, h: 100 });
+  const places = organize([alone("a"), alone("far"), alone("b"), alone("c")], [["a", "b"], ["b", "c"], ["c", "a"]]);
+  expect(["a", "b", "c"].map((id) => places.get(id)!.y)).toEqual([0, 0, 0]);
+  expect(places.get("c")!.x).toBeGreaterThan(places.get("b")!.x);
 });
 
 test("a dropped box takes the nearest free place, also upwards, and nothing else moves", () => {

@@ -143,7 +143,7 @@ export function ToolCall({ tool, decide, reply, busy }: { tool: Tool; decide: De
   const [choosing, setChoosing] = useState(false);
   const { box } = tool;
   const label = <><b>{VERBS[tool.name] ?? tool.name}</b> {box ? <><button className="lk" title="Show it on the canvas" onClick={(event) => { event.preventDefault(); act.select(box.id); }}>{box.title}</button>{tool.name === "canvas_open" && tool.subject.includes(" · ") && <span>{tool.subject.slice(tool.subject.indexOf(" · "))}</span>}</> : <code>{tool.subject.split("\n")[0]}</code>}</>;
-  if (tool.question?.key) return <AskUser id={tool.id} question={tool.question} send={(answer) => reply(tool, answer)} />;
+  if (tool.question?.key) return <AskUser id={`${tool.question.action}:${tool.id}`} question={tool.question} send={(answer) => reply(tool, answer)} />;
   if (tool.question?.answer !== undefined) return <Answered question={tool.question} />;
   if (tool.ask)
     return (
@@ -284,3 +284,5 @@ export function Row({ name, about, state, control, question, error, first = fals
     </section>
   );
 }
+
+export const BackButton = ({ close }: { close: () => void }) => <button className="chip bk" onClick={close} aria-label="Back to canvas" title="Back to canvas (Escape)"><Icon name="close" /><span>Back to canvas</span></button>;

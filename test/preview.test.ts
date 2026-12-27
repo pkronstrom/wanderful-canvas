@@ -27,5 +27,8 @@ test("the beginning never ends with a heading, and is not cut when it is short",
 test("under a card, its title and words are not said again, and the facts can be opened", () => {
   expect(underCard("# A\n\n- One\n- https://a.example/1\n\nShort.\n\nLong.", "Short.")).toEqual({ facts: "- One\n- https://a.example/1", rest: "Long." });
   expect(underCard("# A\n\nText", "Other")).toEqual({ facts: "", rest: "Text" });
+  // Other line ends, and words right under the title.
+  expect(underCard("# A\r\n\r\nText", "Other").rest).toBe("Text");
+  expect(underCard("# A\nText\n\nMore", "Other").rest).toBe("Text\n\nMore");
   expect(underCard("No title", "")).toEqual({ facts: "", rest: "No title" });
 });

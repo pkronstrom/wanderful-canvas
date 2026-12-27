@@ -66,7 +66,7 @@ export function PdfCard({ item }: { item: Item }) {
   const { got, problem } = first?.hash === hash ? first : {};
   return (
     <div className="pdb" ref={root}>
-      {got ? <img src={got} alt={`The first page of ${item.title}`} draggable={false} onDoubleClick={() => act.openReader(item.id)} /> : <p className="what">{problem ?? "Loading…"}</p>}
+      {got ? <img src={got} alt={`The first page of ${item.title}`} draggable={false} onDoubleClick={() => act.openReader(item.id)} /> : <p className="what">{problem ?? "Loading the PDF…"}</p>}
       {problem ? <Found item={item} /> : <Reading item={item} />}
     </div>
   );
@@ -278,7 +278,7 @@ export function PdfPages({ item }: { item: Item }) {
         {hasText && <WholeText item={item} />}
       </div></div>
     );
-  if (!doc || !first) return <p className="what">Loading…</p>;
+  if (!doc || !first) return <p className="what">Loading the PDF…</p>;
   return <Pages key={hash} item={item} doc={doc} first={first} text={hasText ? () => setAsText(true) : undefined} />;
 }
 

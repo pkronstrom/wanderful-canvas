@@ -12,4 +12,4 @@ td{padding:0 6px;white-space:pre;vertical-align:top;tab-size:4}td:last-child{wid
 .more{display:block;margin:8px;padding:6px 10px;border:1px solid var(--line);background:none;font:inherit;color:var(--ink);cursor:pointer}
 .in{background:light-dark(#e3f5e7,#16351f)}.out{background:light-dark(#fce8e8,#40201f)}
 @media(max-width:560px){.at:nth-child(2){display:none}.at{min-width:2em}td{padding:0 4px}.sum span{display:block;margin:4px 0 0}}
-@media(pointer:coarse){summary{padding:8px 0}section>input{width:22px;height:22px;margin-top:10px}}
+@media(pointer:coarse){summary{padding:8px 0 8px 16px}summary:before{top:calc(8px + .75em)}section>input{width:22px;height:22px;margin-top:10px}}
