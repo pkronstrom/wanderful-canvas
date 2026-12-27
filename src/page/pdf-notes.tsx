@@ -1,4 +1,4 @@
-import { type PointerEvent as ReactPointer, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type PointerEvent as ReactPointer, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { both, changed, type Drawing, type NotesChange, type PdfNote } from "../pdf-notes.ts";
 import type { Item } from "../shared.ts";
 import { messageOf, pdfNotes, savePdfNotes } from "./api.ts";
@@ -6,6 +6,7 @@ import { useCommands } from "./commands.ts";
 import { fingersDraw, isShape, type Paint, penSeen, type Tool } from "./paint-bar.tsx";
 import { Icon } from "./parts.tsx";
 import { besideBox } from "./passage.tsx";
+import { QuickBox } from "./quick-box.tsx";
 import { quoted, sourced } from "./quote.ts";
 import { hits, outline, pulled, thinned } from "./strokes.ts";
 
@@ -236,8 +237,6 @@ export function NoteWords({ writing, notes, item, change, viewing, close }: {
   writing: Writing; notes: PdfNote[]; item: Item; change: Change; viewing: boolean; close: () => void;
 }) {
   const act = useCommands();
-  const pop = useRef<HTMLFormElement>(null);
-  const field = useRef<HTMLTextAreaElement>(null);
   const [swipe] = useState(() => crypto.randomUUID());
   const [busy, setBusy] = useState(false);
   const there = notes.find((one) => one.id === writing.note.id);
@@ -249,17 +248,6 @@ export function NoteWords({ writing, notes, item, change, viewing, close }: {
     if (next.trim() || note.kind !== "comment") put({ text: next.trim() || undefined });
     else if (there) change({ drop: [note.id] }, { swipe });
   };
-  const leave = useRef(close);
-  leave.current = close;
-  useEffect(() => {
-    const away = (event: PointerEvent) => { if (!pop.current?.contains(event.target as Node)) leave.current(); };
-    document.addEventListener("pointerdown", away, true);
-    return () => document.removeEventListener("pointerdown", away, true);
-  }, []);
-  useLayoutEffect(() => {
-    field.current!.style.height = "auto";
-    field.current!.style.height = `${Math.min(220, field.current!.scrollHeight)}px`;
-  }, [text]);
   const ask = async () => {
     const question = text.trim();
     if (!question || busy) return;
@@ -272,26 +260,17 @@ export function NoteWords({ writing, notes, item, change, viewing, close }: {
     put({ text: question, asked: id });
     close();
   };
-  const [left, top] = [Math.max(8, Math.min(innerWidth - 288, writing.x)), Math.max(8, Math.min(innerHeight - 190, writing.y))];
   return (
-    <form ref={pop} className="pop notepop" style={{ left, top }} aria-label="Comment" onSubmit={(event) => { event.preventDefault(); close(); }}
-      onKeyDown={(event) => {
-        event.stopPropagation();
-        if (event.key === "Escape") { event.preventDefault(); close(); }
-        if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.target === field.current) { event.preventDefault(); if ((event.metaKey || event.ctrlKey) && !viewing) void ask(); else close(); }
-      }}>
-      <textarea ref={field} name="comment" rows={1} autoFocus={!viewing} readOnly={viewing || busy} value={text} maxLength={4000} onChange={(event) => write(event.target.value)} placeholder="Write a comment" aria-label="Comment" />
-      {note.kind === "highlight" && <p className="near" title={note.quote}>{note.quote}</p>}
-      {note.by && <p className="near">By {note.by}</p>}
-      {note.kind === "highlight" && !viewing && <div className="hl" role="group" aria-label="Colour">{HIGHLIGHTS.map(([colour, name]) => <button key={colour} type="button" aria-pressed={note.colour === colour} onClick={() => put({ colour })} aria-label={name} title={name}><i style={{ background: colour }} /></button>)}</div>}
-      <div className="acts">
+    <QuickBox x={writing.x} top={writing.y} label="Comment" hint="Write a comment" text={text} write={write} near={[note.kind === "highlight" && note.quote, note.by && `By ${note.by}`]}
+      readOnly={viewing || busy} focus={!viewing} most={4000} enter={(strong) => void (strong && !viewing && !note.asked ? ask() : close())} leave={close} actions={<>
         {!viewing && !note.asked && <button type="button" disabled={busy || !text.trim()} onClick={() => void ask()} title="Ask an agent about this, in a new conversation (Cmd or Ctrl Enter)"><Icon name="chat" />Ask</button>}
         {note.asked && <button type="button" onClick={() => { close(); act.select(note.asked!); }}><Icon name="chat" />Open the answer</button>}
         <span className="gap" />
         {!viewing && there && <button type="button" className="ib" onClick={() => { change({ drop: [note.id] }); close(); }} aria-label="Remove" title="Remove"><Icon name="trash" /></button>}
         <button type="submit" autoFocus={viewing}>{viewing ? "Close" : "Done"}</button>
-      </div>
-    </form>
+      </>}>
+      {note.kind === "highlight" && !viewing && <div className="hl" role="group" aria-label="Colour">{HIGHLIGHTS.map(([colour, name]) => <button key={colour} type="button" aria-pressed={note.colour === colour} onClick={() => put({ colour })} aria-label={name} title={name}><i style={{ background: colour }} /></button>)}</div>}
+    </QuickBox>
   );
 }
 

@@ -314,6 +314,8 @@ export function wire(x1: number, y1: number, x2: number, y2: number, radius = 14
   return through([[x1, y1], [middle, y1], [middle, y2], [x2, y2]], radius);
 }
 
+/** The height of a label on a line. */
+const LABEL = 20;
 const APART = 10;
 /** How far a line goes out before it turns along its box. */
 const OUT = 24;
@@ -444,8 +446,8 @@ function bands<T>(size: number) {
 
 const flipped = ({ x, y, w, h }: Rect): Rect => ({ x: y, y: x, w: h, h: w });
 
-/** Frames can be ends, but do not obstruct lines to their contents. Row offsets stay fixed. */
-export function route(lines: { from: string; to: string; y?: number; drawn?: boolean }[], rects: ReadonlyMap<string, Rect>, areas: ReadonlyMap<string, Rect> = new Map(), radius = 14): ({ path: string; x: number; y: number; mid: { x: number; y: number } } | undefined)[] {
+/** Frames can be ends, but do not obstruct lines to their contents. Row offsets stay fixed. `wide`: the width of its label, which is kept clear of boxes where it can be. */
+export function route(lines: { from: string; to: string; y?: number; drawn?: boolean; wide?: number }[], rects: ReadonlyMap<string, Rect>, areas: ReadonlyMap<string, Rect> = new Map(), radius = 14): ({ path: string; x: number; y: number; mid: { x: number; y: number } } | undefined)[] {
   // Bound the number of bands even for very widely scattered boxes.
   let size = 256;
   for (const { x, y, w, h } of [...rects.values(), ...areas.values()]) size = Math.max(size, Math.abs(x) / 64, Math.abs(y) / 64, w / 64, h / 64);
@@ -551,12 +553,23 @@ export function route(lines: { from: string; to: string; y?: number; drawn?: boo
     if (best) for (const part of best.parts) placed.put(part, part);
     return best;
   });
-  return all.map((one) => {
+  return all.map((one, index) => {
     if (!one) return undefined;
     // The middle of its longest part that is its own and in sight, where something can be put on it.
     const open = one.parts.flatMap((part) => seen(part, boxes.near(part).filter((box) => isUnder(part, box))));
     const own = open.filter((part) => !placed.near(part).some((other) => part !== other && nearPart(part, other) && together(part, other)));
     const { x, y, X, Y } = (own.some((part) => lengthOf(part) > 20) ? own : open.length ? open : one.parts).reduce((long, part) => (lengthOf(part) > lengthOf(long) ? part : long));
-    return { path: through(one.points, radius), x: one.points[0]![0], y: one.points[0]![1], mid: { x: (x + X) / 2, y: (y + Y) / 2 } };
+    let mid = { x: (x + X) / 2, y: (y + Y) / 2 };
+    const wide = lines[index]!.wide ?? 0;
+    const clear = (at: typeof mid) => {
+      const label = { x: at.x - wide / 2, X: at.x + wide / 2, y: at.y - LABEL / 2, Y: at.y + LABEL / 2 };
+      return !boxes.near(label).some((box) => isUnder(label, box, 2));
+    };
+    if (wide && !clear(mid)) {
+      const far = (at: typeof mid) => Math.abs(at.x - mid.x) + Math.abs(at.y - mid.y);
+      const spots = (own.length ? own : open).flatMap((part) => Array.from({ length: Math.floor(lengthOf(part) / LABEL) + 1 }, (_, i) => (isFlat(part) ? { x: part.x + i * LABEL, y: part.y } : { x: part.x, y: part.y + i * LABEL })));
+      mid = spots.sort((a, b) => far(a) - far(b)).find(clear) ?? mid;
+    }
+    return { path: through(one.points, radius), x: one.points[0]![0], y: one.points[0]![1], mid };
   });
 }

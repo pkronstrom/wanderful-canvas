@@ -1038,7 +1038,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
       ], [
         more("Copy…", "copy", `Copy from ${item.title}`, [
           ...[...copiesOf(item), referenceToItem(project, item)].map(copying),
-          !!item.file && { label: "Save a copy", icon: "file", reads: true, run: () => act.saveFile(item) },
+          !!item.file && { label: "Save a copy", icon: "save", reads: true, run: () => act.saveFile(item) },
         ]),
         item.kind === "note" && more("Colour…", "paint", `Colour of ${item.title}`, colours6(item.colour, (colour) => act.setColour([id], colour))),
         { label: "Duplicate", icon: "copy", run: () => void duplicate([id]) },
@@ -1388,7 +1388,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     }
     const target = event.target as HTMLElement;
     // What is chosen stays so for what the menu, or the list of skills, does with it.
-    if (target.closest(".cm, .slash, .easel, .drawn, .notepop")) return;
+    if (target.closest(".cm, .slash, .easel, .drawn, .pop")) return;
     if (byFinger.current) pointAt(target);
     if (group.size && !target.closest(".tools")) setGroup(new Set());
     const id = target.closest<HTMLElement>("[data-node]")?.dataset.node;
@@ -1801,7 +1801,7 @@ function Edges({ theme, rects, areas, lines, world, tick, zoom, near, dim, loose
   const leave = () => { clearTimeout(cooling.current); cooling.current = setTimeout(() => setHot(undefined), 500); };
   const hotAt = lines.findIndex((line) => line.cut && keyOf(line) === hot);
   void tick;
-  const wanted = lines.map((line) => ({ from: line.from, to: line.to, y: starts[line.to]?.left !== undefined && line.exchange && !line.made ? starts[line.to]!.y : undefined, drawn: !!line.drawn }));
+  const wanted = lines.map((line) => ({ from: line.from, to: line.to, y: starts[line.to]?.left !== undefined && line.exchange && !line.made ? starts[line.to]!.y : undefined, drawn: !!line.drawn, wide: line.drawn?.label ? Math.min(180, line.drawn.label.length * 6.6 + 12) : undefined }));
   const radius = theme === "sprout" ? 18 : 14;
   const dot = theme === "hidden" ? "url(#line-dot)" : undefined;
   // Reuse the paths while an answer is streaming and the boxes stay put.

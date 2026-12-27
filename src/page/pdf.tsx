@@ -16,11 +16,10 @@ import { Drawings, type Layer, NoteList, NoteWords, Over, TOOLS, topOf, usePdfNo
 
 // ---- the first page, in the box
 
-type First = { address: string; pages: number };
-const firsts = new Map<string, Promise<First>>();
+const firsts = new Map<string, Promise<string>>();
 /** One after the other: a canvas can have many. */
 let line: Promise<unknown> = Promise.resolve();
-async function drawFirst(hash: string): Promise<First> {
+async function drawFirst(hash: string): Promise<string> {
   const { doc, close } = await openPdf(await bytesOf(hash));
   try {
     const page = await doc.getPage(1);
@@ -31,12 +30,12 @@ async function drawFirst(hash: string): Promise<First> {
     await page.render({ canvas, viewport }).promise;
     const picture = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/png"));
     if (!picture) throw new Error("This PDF could not be shown.");
-    return { address: URL.createObjectURL(picture), pages: doc.numPages };
+    return URL.createObjectURL(picture);
   } finally {
     close();
   }
 }
-function firstOf(hash: string): Promise<First> {
+function firstOf(hash: string): Promise<string> {
   const known = firsts.get(hash);
   if (known) return known;
   const made = line.then(() => drawFirst(hash));
@@ -52,7 +51,7 @@ export function PdfCard({ item }: { item: Item }) {
   const hash = item.file!.hash;
   const root = useRef<HTMLDivElement>(null);
   const [seen, setSeen] = useState(false);
-  const [first, setFirst] = useState<{ hash: string; got?: First; problem?: string }>();
+  const [first, setFirst] = useState<{ hash: string; got?: string; problem?: string }>();
   useEffect(() => {
     const watch = new IntersectionObserver((all) => all.some((one) => one.isIntersecting) && setSeen(true));
     watch.observe(root.current!);
@@ -67,8 +66,7 @@ export function PdfCard({ item }: { item: Item }) {
   const { got, problem } = first?.hash === hash ? first : {};
   return (
     <div className="pdb" ref={root}>
-      {got ? <img src={got.address} alt={`The first page of ${item.title}`} draggable={false} onDoubleClick={() => act.openReader(item.id)} /> : <p className="what">{problem ?? "Loading…"}</p>}
-      <p className="what">{got && `${got.pages} ${got.pages === 1 ? "page" : "pages"} · `}{sizeOf(item.file!.size)} <button className="lk" onClick={() => act.saveFile(item)}>Save a copy</button></p>
+      {got ? <img src={got} alt={`The first page of ${item.title}`} draggable={false} onDoubleClick={() => act.openReader(item.id)} /> : <p className="what">{problem ?? "Loading…"}</p>}
       {problem ? <Found item={item} /> : <Reading item={item} />}
     </div>
   );
@@ -285,6 +283,7 @@ export function PdfPages({ item }: { item: Item }) {
 }
 
 function Pages({ item, doc, first, text }: { item: Item; doc: PDFDocumentProxy; first: Size; text?: () => void }) {
+  const act = useCommands();
   const root = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const [wide, setWide] = useState(0);
@@ -415,13 +414,14 @@ function Pages({ item, doc, first, text }: { item: Item; doc: PDFDocumentProxy; 
   useEffect(() => {
     if (!ready) return;
     const mark = async (event: Event) => {
-      const { range, colour, words } = (event as CustomEvent<MarkPassage>).detail;
+      const { range, colour, text, words } = (event as CustomEvent<MarkPassage>).detail;
       const box = range.getBoundingClientRect();
       const made = await Promise.all(placesOf(range, root.current!).map((one) => highlightOf(doc, one.page, one.from, one.to)));
       const put = made.flatMap((one): Highlight[] => (one ? [{ ...one, id: crypto.randomUUID(), kind: "highlight", colour, at: new Date().toISOString() }] : []));
       if (!put.length) return;
+      if (text) put[0]!.text = text;
       change({ put });
-      if (words) open(put[0]!, box.left, box.bottom + 8);
+      if (words && !text) open(put[0]!, box.left, box.bottom + 8);
     };
     const marked = (event: Event) => void mark(event).catch(() => {});
     addEventListener("mark-passage", marked);
@@ -508,6 +508,7 @@ function Pages({ item, doc, first, text }: { item: Item; doc: PDFDocumentProxy; 
         {ready && <button className="chip" aria-label="Draw" aria-pressed={!!paint} onClick={() => setPaint(paint ? undefined : PEN)}><Icon name="sketch" /><span className="word">Draw</span></button>}
         {!!notes?.length && <button className="chip" aria-pressed={listed} onClick={() => setListed(!listed)}>{notes.length} {notes.length === 1 ? "note" : "notes"}</button>}
         {text && <button className="chip" onClick={text}>As text</button>}
+        <button className="ib" onClick={() => act.saveFile(item)} aria-label="Save a copy" title={`Save a copy, ${sizeOf(item.file!.size)}`}><Icon name="save" /></button>
       </div>
       {(file.problem ?? copying?.problem) && <p className="what pdq" role="alert">{file.problem ?? copying?.problem}</p>}
       {ready && paint && <PaintBar className="pdt" tools={TOOLS} paint={paint} set={setPaint} fingers undo={file.canUndo ? () => undo(true) : undefined} redo={file.canRedo ? () => undo(false) : undefined} done={() => setPaint(undefined)} />}

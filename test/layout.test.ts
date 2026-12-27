@@ -339,6 +339,17 @@ test("a frame takes the boxes it touches, whichever way it is drawn", () => {
   expect([inBand({ x: -10, y: -10 }, { x: 210, y: 20 }, boxes), inBand({ x: 50, y: 350 }, { x: 40, y: 50 }, boxes), inBand({ x: 110, y: 110 }, { x: 150, y: 150 }, boxes)]).toEqual([["a", "b"], ["a", "c"], []]);
 });
 
+test("a label moves along its line to where no box covers it, and stays in the middle when that is free", () => {
+  const rects = new Map([["a", { x: 0, y: 0, w: 300, h: 150 }], ["b", { x: 900, y: 700, w: 300, h: 150 }], ["wall", { x: 350, y: 300, w: 200, h: 300 }]]);
+  const way = (wide?: number) => route([{ from: "a", to: "b", drawn: true, wide }], rects)[0]!;
+  const covered = ({ mid }: ReturnType<typeof way>, wide: number) => [...rects.values()].some((box) => mid.x + wide / 2 > box.x && mid.x - wide / 2 < box.x + box.w && mid.y + 10 > box.y && mid.y - 10 < box.y + box.h);
+  expect(covered(way(), 90)).toBe(true);
+  expect(covered(way(90), 90)).toBe(false);
+  expect(way(90).path).toBe(way().path);
+  rects.delete("wall");
+  expect(way(90).mid).toEqual(way().mid);
+});
+
 test("a frame holds the boxes with their middle in it, and fits around them on the grid", () => {
   const boxes = new Map<string, Rect>([["in", { x: 50, y: 50, w: 100, h: 100 }], ["mostly", { x: 330, y: 50, w: 120, h: 100 }], ["barely", { x: 380, y: 50, w: 200, h: 100 }]]);
   const frame = { x: 0, y: 0, w: 400, h: 200 };

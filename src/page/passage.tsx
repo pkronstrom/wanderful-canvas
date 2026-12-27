@@ -6,6 +6,7 @@ import { useItems } from "./item.tsx";
 import { TOUCH } from "./look.ts";
 import { HIGHLIGHTS } from "./pdf-notes.tsx";
 import { Icon } from "./parts.tsx";
+import { QuickBox } from "./quick-box.tsx";
 import type { AskAbout } from "./table.tsx";
 
 /** A row or paragraph the pointer is on, with the place for its button. */
@@ -48,23 +49,21 @@ function pagesOf(range: Range): string | undefined {
   return first && (last && last !== first ? `pages ${first} to ${last}` : `page ${first}`);
 }
 
-/** Marks these words in the PDF that is open. `words`: to write something on them. */
-export type MarkPassage = { range: Range; colour: string; words: boolean };
+/** Marks these words in the PDF that is open. `text`: what is written on them. `words`: to write something on them now. */
+export type MarkPassage = { range: Range; colour: string; text?: string; words: boolean };
 /** Where a new conversation about a box goes. */
 export function besideBox(id: string | undefined): { x: number; y: number } | undefined {
   const node = id && document.querySelector<HTMLElement>(`[data-node="${CSS.escape(id)}"]`);
   return node ? { x: parseFloat(node.style.left) + node.offsetWidth + 110, y: parseFloat(node.style.top) } : undefined;
 }
 
-/** So many conversations are offered at once. */
-const FEW = 3;
-/** Room for the window with all of them. */
-const TALL = 290;
+/** Room for the window with all conversations. */
+const TALL = 300;
 
 /** Where a passage is from: an answer, or a note, file or link. */
 type Source = { exchange?: string; item?: string; /** Rows of a table: they go without the rest of the file. */ rows?: true; /** Of a PDF, such as "page 3". */ page?: string };
 /** `writing`: it was selected in a note that is being changed, so the cursor stays there. */
-type Pick = Source & { range?: Range; quote: string; place: { left: number; top?: number; bottom?: number }; id: string; writing?: boolean };
+type Pick = Source & { range?: Range; quote: string; place: { x: number; top?: number; bottom?: number }; id: string; writing?: boolean };
 
 /**
  * Highlight a passage, and ask about it in a new conversation, or add it to what is being written in one that is there.
@@ -75,7 +74,9 @@ export function PassageAsk({ conversations, current, conversationOf }: { convers
   const act = useCommands();
   const [pick, setPick] = useState<Pick>();
   const [busy, setBusy] = useState(false);
-  const [all, setAll] = useState(false);
+  const [text, setText] = useState("");
+  /** The conversations to add it to are shown. */
+  const [adding, setAdding] = useState(false);
   const [row, setRow] = useState<Row>();
   const pop = useRef<HTMLFormElement>(null);
   const open = (range: Range | undefined, quote: string, source: Source, box = range!.getBoundingClientRect()) => {
@@ -84,12 +85,13 @@ export function PassageAsk({ conversations, current, conversationOf }: { convers
     setPick({
       id: crypto.randomUUID(), ...source, range: source.page ? range!.cloneRange() : undefined, quote, writing: !range,
       place: {
-        left: Math.max(8, Math.min(innerWidth - 338, box.left + box.width / 2 - 165)),
+        x: box.left + box.width / 2 - 140,
         // Below the words, or above them and then growing upwards.
         ...(box.bottom + TALL < innerHeight ? { top: box.bottom + 8 } : box.top > TALL ? { bottom: innerHeight - box.top + 8 } : { top: Math.max(44, innerHeight - TALL) }),
       },
     });
-    setAll(false);
+    setText("");
+    setAdding(false);
   };
   useEffect(() => {
     const asked = (event: Event) => {
@@ -123,8 +125,6 @@ export function PassageAsk({ conversations, current, conversationOf }: { convers
       });
     };
     const leave = (event: PointerEvent) => {
-      if (pop.current?.contains(event.target as Node)) return;
-      setPick(undefined);
       if (!(event.target as Element).closest?.(".rowb")) setRow(undefined);
     };
     // Typing goes on in the note, so this is out of the way.
@@ -217,46 +217,42 @@ export function PassageAsk({ conversations, current, conversationOf }: { convers
   const file = pick.item && items.get(pick.item)?.title;
   const title = file && (pick.page ? `${file}, ${pick.page}` : file);
   const add = (to: string) => {
-    addToDraft(to, `${quoted(pick.quote)}${title ? `\n${sourced(title)}` : ""}`);
+    addToDraft(to, `${quoted(pick.quote)}${title ? `\n${sourced(title)}` : ""}${text.trim() && `\n\n${text.trim()}`}`);
     act.select(to);
     setPick(undefined);
   };
   const mark = (colour: string, words = false) => {
-    dispatchEvent(new CustomEvent<MarkPassage>("mark-passage", { detail: { range: pick.range!, colour, words } }));
+    dispatchEvent(new CustomEvent<MarkPassage>("mark-passage", { detail: { range: pick.range!, colour, text: text.trim() || undefined, words } }));
     getSelection()?.removeAllRanges();
     setPick(undefined);
   };
+  const ask = async () => {
+    const question = text.trim();
+    if (!question || busy) return;
+    setBusy(true);
+    const done = await act.branch(
+      pick.item ? { id: pick.id, question: `${quoted(pick.quote)}${pick.page && title ? `\n${sourced(title)}` : ""}\n\n${question}`, questionId: `${pick.id}-1`, items: [pick.item], named: pick.rows && [pick.item] } : { id: pick.id, from: pick.exchange, quote: pick.quote, question, questionId: `${pick.id}-1` },
+      besideBox(pick.item),
+      !!pick.page,
+    );
+    setBusy(false);
+    if (done) setPick(undefined);
+  };
   return (
-    <form className="pop" ref={pop} key={pick.id} style={pick.place} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); setPick(undefined); } }}
-      onSubmit={async (event) => {
-        event.preventDefault();
-        const question = String(new FormData(event.currentTarget).get("question")).trim();
-        if (!question || busy) return;
-        setBusy(true);
-        const done = await act.branch(
-          pick.item ? { id: pick.id, question: `${quoted(pick.quote)}${pick.page && title ? `\n${sourced(title)}` : ""}\n\n${question}`, questionId: `${pick.id}-1`, items: [pick.item], named: pick.rows && [pick.item] } : { id: pick.id, from: pick.exchange, quote: pick.quote, question, questionId: `${pick.id}-1` },
-          besideBox(pick.item),
-          !!pick.page,
-        );
-        setBusy(false);
-        if (done) setPick(undefined);
-      }}>
-      <input name="question" autoFocus={!TOUCH && !pick.writing} aria-label="Question about the passage, in a new conversation" placeholder={pick.item ? "Ask in a new conversation" : "Ask about this in a new branch"} autoComplete="off" />
-      <button disabled={busy}><Icon name={pick.item ? "chat" : "branch"} />{pick.item ? "Ask" : "Branch"}</button>
-      {pick.range && (
-        <div className="hl" role="group" aria-label="Highlight">
-          {HIGHLIGHTS.map(([colour, name]) => <button key={colour} type="button" onClick={() => mark(colour)} aria-label={`Highlight in ${name}`} title={`Highlight in ${name}`}><i style={{ background: colour }} /></button>)}
-          <button type="button" onClick={() => mark(HIGHLIGHTS[0]![0], true)}><Icon name="text" />Comment</button>
-        </div>
-      )}
-      {targets.length > 0 && (
-        <div className="to" role="group" aria-label="Add the passage to a conversation"><span>or add to</span>
-          {(all ? targets : targets.slice(0, FEW)).map((one) => (
+    <QuickBox key={pick.id} box={pop} {...pick.place} label="Selected words" hint={pick.range ? "Ask or comment" : "Ask about this"} about={pick.range ? "Question or comment about the words" : "Question about the words"}
+      text={text} write={setText} near={[pick.quote]} readOnly={busy} focus={!TOUCH && !pick.writing} most={pick.range && 4000} enter={() => void ask()} leave={() => setPick(undefined)} actions={<>
+        <button disabled={busy || !text.trim()} title={pick.item ? "Ask an agent about this, in a new conversation (Enter)" : "Ask about this in a new branch (Enter)"}><Icon name={pick.item ? "chat" : "branch"} />{pick.item ? "Ask" : "Branch"}</button>
+        {pick.range && <button type="button" onClick={() => mark(HIGHLIGHTS[0]![0], true)} title="Highlight this with a comment"><Icon name="text" />Comment</button>}
+        <span className="gap" />
+        {targets.length > 0 && <button type="button" aria-expanded={adding} onClick={() => setAdding(!adding)} title="Add this to a conversation that is there">Add to…</button>}
+      </>} after={adding && (
+        <div className="to" role="group" aria-label="Add this to a conversation">
+          {targets.map((one) => (
             <button key={one.id} type="button" title={one.name} onClick={() => add(one.id)}><Icon name="chat" /><span>{one.id === own ? "This conversation" : one.name || "New conversation"}</span></button>
           ))}
-          {!all && targets.length > FEW && <button type="button" className="rest" onClick={() => setAll(true)}>{targets.length - FEW} more…</button>}
         </div>
-      )}
-    </form>
+      )}>
+      {pick.range && <div className="hl" role="group" aria-label="Highlight">{HIGHLIGHTS.map(([colour, name]) => <button key={colour} type="button" onClick={() => mark(colour)} aria-label={`Highlight in ${name}`} title={`Highlight in ${name}`}><i style={{ background: colour }} /></button>)}</div>}
+    </QuickBox>
   );
 }
