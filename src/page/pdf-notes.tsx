@@ -146,6 +146,26 @@ export function Drawings({ notes, size }: { notes?: PdfNote[]; size: { w: number
   );
 }
 
+/** The notes on the first page, in the box. Words that were asked about lead to the answer, and its line starts there. */
+export function OnFirst({ notes, size, open }: { notes: PdfNote[]; size: { w: number; h: number }; open: () => void }) {
+  const act = useCommands();
+  const part = (value: number, of: number) => `${(value / of) * 100}%`;
+  return (
+    <div className="pd1" style={{ aspectRatio: `${size.w} / ${size.h}` }}>
+      <Drawings notes={notes} size={size} />
+      {notes.map((one) => {
+        if (one.kind === "drawing") return null;
+        const { asked } = one;
+        if (one.kind === "highlight" && asked)
+          return one.rects.map(([x, y, w, h], i) => <button key={`${one.id} ${i}`} type="button" className="as" data-asked={asked} tabIndex={i ? -1 : 0} style={{ left: part(x, size.w), top: part(y, size.h), width: part(w, size.w), height: part(h, size.h) }} title={one.text} aria-label={`Open the answer: ${one.text ?? one.quote}`} onClick={() => act.select(asked)} />);
+        if (one.kind === "highlight" && !one.text) return null;
+        const [x, y] = one.kind === "comment" ? [one.x, one.y] : [one.rects.at(-1)![0] + one.rects.at(-1)![2], one.rects.at(-1)![1] + 4];
+        return <button key={one.id} type="button" className="cm1" data-asked={asked} style={{ left: `min(${part(x, size.w)}, 100% - 16px)`, top: `max(16px, ${part(y, size.h)})` }} title={one.text} aria-label={`Comment: ${one.text ?? ""}`} onClick={() => (asked ? act.select(asked) : open())}><Icon name="chat" /></button>;
+      })}
+    </div>
+  );
+}
+
 /** Over the words of a page: its comments, and the paper while something is drawn. */
 export function Over({ page, notes = [], size, scale, layer: { paint, change, open } }: { page: number; notes?: PdfNote[]; size: { w: number; h: number }; scale: number; layer: Layer }) {
   const root = useRef<HTMLDivElement>(null);

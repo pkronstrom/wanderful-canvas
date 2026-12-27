@@ -1783,7 +1783,7 @@ type Start = { y: number; left?: number; right?: number };
 /** The last underline of a passage, measured in its node. Nothing when it is scrolled out of view. */
 function underline(node: HTMLElement, mark: HTMLElement, z: number): Start | undefined {
   const line = [...mark.getClientRects()].at(-1);
-  const view = mark.closest(".sc")?.getBoundingClientRect();
+  const view = mark.closest(".sc, .ibody")?.getBoundingClientRect();
   if (!line || !view || line.bottom > view.bottom || line.bottom < view.top + 4) return undefined;
   const box = node.getBoundingClientRect();
   const round = (value: number) => Math.round(value * 2) / 2;
@@ -1793,6 +1793,9 @@ function underline(node: HTMLElement, mark: HTMLElement, z: number): Start | und
 /** `next`: it goes with the next question and was not sent yet. Without an exchange it starts at an item. */
 type Line = { from: string; exchange?: string; to: string; hue?: string; lit: boolean; next?: boolean; /** The answer at its start made this box. */ made?: boolean; /** Ends the connection it shows. */ cut?: () => void; /** Somebody drew it to say how the two relate. */ drawn?: Relation };
 const keyOf = (line: Line) => (line.drawn ? line.drawn.id : line.exchange ? line.to : `${line.from} ${line.to} ${line.next ?? ""}`);
+
+/** Under which its start is kept. A conversation can have lines from many boxes. */
+const startOf = (line: Line) => (line.exchange ? line.to : `${line.from} ${line.to}`);
 
 /** About as large as a short answer gets. It has its place before it is written, and should not grow over what is below. */
 const ANSWER = { w: WIDTH, h: 280 };
@@ -1824,8 +1827,14 @@ function Edges({ theme, rects, areas, lines, world, tick, zoom, near, dim, loose
     if (!zoom()) return;
     const next: Record<string, Start> = {};
     for (const line of lines) {
-      if (!line.exchange) continue;
+      if (line.drawn) continue;
       const node = world.current?.querySelector<HTMLElement>(`[data-node="${escape(line.from)}"]`);
+      if (!line.exchange) {
+        const words = node && [...node.querySelectorAll<HTMLElement>(`[data-asked="${escape(line.to)}"]`)].at(-1);
+        const start = words && underline(node, words, zoom());
+        if (start) next[startOf(line)] = start;
+        continue;
+      }
       const row = node?.querySelector(`[data-ex="${escape(line.exchange)}"]`);
       if (!node || !row) continue;
       const marks = [...row.querySelectorAll<HTMLElement>(`mark[data-goto="${escape(line.to)}"]`)];
@@ -1833,7 +1842,7 @@ function Edges({ theme, rects, areas, lines, world, tick, zoom, near, dim, loose
         mark.style.setProperty("--bc", line.hue ?? "");
         mark.classList.toggle("lit", near.includes(line.to));
       }
-      next[line.to] = (marks.length > 0 && underline(node, marks.at(-1)!, zoom())) || { y: Math.round(offsetIn(node, marks[0] ?? endOf(row), zoom())) };
+      next[startOf(line)] = (marks.length > 0 && underline(node, marks.at(-1)!, zoom())) || { y: Math.round(offsetIn(node, marks[0] ?? endOf(row), zoom())) };
     }
     setStarts((before) => (JSON.stringify(before) === JSON.stringify(next) ? before : next));
   });
@@ -1844,7 +1853,7 @@ function Edges({ theme, rects, areas, lines, world, tick, zoom, near, dim, loose
   const leave = () => { clearTimeout(cooling.current); cooling.current = setTimeout(() => setHot(undefined), 500); };
   const hotAt = lines.findIndex((line) => line.cut && keyOf(line) === hot);
   void tick;
-  const wanted = lines.map((line) => ({ from: line.from, to: line.to, y: starts[line.to]?.left !== undefined && line.exchange && !line.made ? starts[line.to]!.y : undefined, drawn: !!line.drawn, wide: line.drawn?.label ? Math.min(180, line.drawn.label.length * 6.6 + 12) : undefined }));
+  const wanted = lines.map((line) => ({ from: line.from, to: line.to, y: starts[startOf(line)]?.left !== undefined && !line.drawn && !line.made ? starts[startOf(line)]!.y : undefined, drawn: !!line.drawn, wide: line.drawn?.label ? Math.min(180, line.drawn.label.length * 6.6 + 12) : undefined }));
   const radius = theme === "sprout" ? 18 : 14;
   const dot = theme === "hidden" ? "url(#line-dot)" : undefined;
   // Reuse the paths while an answer is streaming and the boxes stay put.
@@ -1889,11 +1898,11 @@ function Edges({ theme, rects, areas, lines, world, tick, zoom, near, dim, loose
     )}
     <svg className="edges inner" aria-hidden="true">
       {lines.map((line, index) => {
-        const [a, b, start] = [rects.get(line.from), rects.get(line.to), line.exchange ? starts[line.to] : undefined];
+        const [a, b, start] = [rects.get(line.from), rects.get(line.to), line.drawn ? undefined : starts[startOf(line)]];
         if (!a || !b || start?.left === undefined || start.right === undefined || !(near.includes(line.from) || near.includes(line.to))) return null;
         const right = (ways[index]?.x ?? b.x) > a.x + a.w / 2;
         return (
-          <g key={line.to} className={line.lit ? "lit" : ""} style={{ ["--bc" as string]: line.hue }}>
+          <g key={keyOf(line)} className={line.lit ? "lit" : ""} style={{ ["--bc" as string]: line.hue }}>
             <path d={`M${right ? a.x + a.w : a.x} ${ways[index]?.y ?? a.y + start.y}H${a.x + (right ? start.right : start.left)}`} />
           </g>
         );
