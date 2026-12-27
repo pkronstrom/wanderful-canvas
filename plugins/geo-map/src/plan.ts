@@ -58,6 +58,7 @@ export const placeOf = (plan: Plan, id: string) => plan.places.find((one) => one
 /** Great-circle distance. Nobody can walk it, so it is always called an estimate. */
 export const straight = (a: Pick<Place, "lat" | "lng">, b: Pick<Place, "lat" | "lng">) => distance([a.lng, a.lat], [b.lng, b.lat], { units: "kilometers" });
 export const kmText = (km: number) => (km < 1 ? `${Math.round(km * 1000)} m` : `${km.toFixed(km < 10 ? 2 : 1)} km`);
+export const timeText = (seconds: number) => { const min = Math.round(seconds / 60); return min < 60 ? `${min}min` : `${Math.floor(min / 60)}h ${min % 60}min`; };
 
 export type Step = { from: Place; to: Place; straight: number; leg?: Leg };
 export const stepsOf = (plan: Plan): Step[] =>
@@ -75,7 +76,7 @@ export function totalOf(plan: Plan): string {
   const km = kmText(known.reduce((sum, { leg }) => sum + leg!.km!, 0));
   const all = (what: "mode" | "by") => [...new Set(known.map(({ leg }) => leg![what]))].join(" and ");
   const missing = steps.length - known.length;
-  return `${km}, ${Math.round(known.reduce((sum, { leg }) => sum + leg!.min!, 0))} min by ${all("mode")}, from ${all("by")}${missing ? `. ${missing} of ${steps.length} legs have no directions and are left out` : ""}`;
+  return `${km}, ${timeText(60 * known.reduce((sum, { leg }) => sum + leg!.min!, 0))} by ${all("mode")}, from ${all("by")}${missing ? `. ${missing} of ${steps.length} legs have no directions and are left out` : ""}`;
 }
 
 /** Directions of these services are made from OpenStreetMap, which asks to be named wherever they are shown. */

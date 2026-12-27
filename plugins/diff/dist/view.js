@@ -104,7 +104,7 @@
   }
   var linesIn = (hunks) => hunks.reduce((sum, one) => sum + one.lines.length, 0);
   var files = (count) => count === 1 ? "1 file" : `${count.toLocaleString("en")} files`;
-  var sumOf = (changes) => `${files(changes.length)}, ${changes.reduce((sum, one) => sum + one.added, 0).toLocaleString("en")} lines in, ${changes.reduce((sum, one) => sum + one.removed, 0).toLocaleString("en")} out`;
+  var sumOf = (changes) => `${files(changes.length)}, ${changes.reduce((sum, one) => sum + one.added, 0).toLocaleString("en")} added, ${changes.reduce((sum, one) => sum + one.removed, 0).toLocaleString("en")} removed`;
   function wordsFor(chosen, most = 19000) {
     if (!chosen.length)
       return { label: "", text: "" };

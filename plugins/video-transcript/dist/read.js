@@ -29,7 +29,7 @@ var base = (language) => language?.split("-")[0];
 var isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 var words = (value) => typeof value === "string" ? oneLine(value) : "";
 var seconds = (value) => typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0;
-var chaptersIn = (all) => (Array.isArray(all) ? all : []).flatMap((one) => isObject(one) && words(one.title) ? [{ title: words(one.title), at: seconds(one.start_time) }] : []).sort((a, b) => a.at - b.at);
+var chaptersIn = (all) => (Array.isArray(all) ? all : []).flatMap((one) => isObject(one) && words(one.title) ? [{ title: words(one.title).replace(/^<Untitled (Chapter \d+)>$/, "$1"), at: seconds(one.start_time) }] : []).sort((a, b) => a.at - b.at);
 function readVideo(printed) {
   let said;
   try {

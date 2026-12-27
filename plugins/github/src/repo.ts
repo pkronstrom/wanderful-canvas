@@ -25,7 +25,7 @@ export function readRepo(raw: unknown): Repo | undefined {
   return {
     name: words(raw.full_name), about: words(raw.description), stars: count(raw.stargazers_count), forks: count(raw.forks_count), language: words(raw.language),
     // GitHub's own word for a licence that it does not know.
-    licence: licence ? (words(licence.spdx_id) === "NOASSERTION" ? "Not a standard one" : words(licence.spdx_id) || words(licence.name)) : "",
+    licence: licence ? (words(licence.spdx_id) === "NOASSERTION" ? "Other" : words(licence.spdx_id) || words(licence.name)) : "",
     changed: day(raw.pushed_at), home: home && /^https?:$/.test(home.protocol) ? home.href : "",
     topics: Array.isArray(raw.topics) ? raw.topics.map(words).filter(Boolean).slice(0, 20) : [],
     state: [raw.archived === true && "archived, so nothing changes any more", raw.fork === true && "a copy of another repository"].filter(Boolean).join(", "),

@@ -5,8 +5,8 @@ p{margin:0 0 8px}.sum{color:var(--mut)}.sum span{margin-left:12px}
 .file{display:flex;align-items:baseline;gap:8px;min-width:0;padding:2px 0}.file b{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.large .file b{white-space:normal;overflow-wrap:anywhere}
 .kind{color:var(--mut)}ins,del{flex:none;text-decoration:none;font-variant-numeric:tabular-nums}ins{margin-left:auto;color:light-dark(#176b34,#7fd699)}del{color:light-dark(#a3262a,#f2a0a0)}
 section{display:flex;align-items:flex-start;gap:10px;padding:8px 0;border-top:1px solid var(--hair)}section>input{flex:none;width:16px;height:16px;margin:5px 0 0;accent-color:var(--deep)}
-details{flex:1;min-width:0}summary{cursor:pointer;list-style:none}summary::-webkit-details-marker{display:none}:focus-visible{outline:2px solid var(--deep);outline-offset:2px}
-.code{margin-top:6px;overflow-x:auto;border:1px solid var(--hair)}pre,table{font:12px/1.5 ui-monospace,Menlo,monospace}pre{margin:0;white-space:pre-wrap}
+details{flex:1;min-width:0}summary{position:relative;padding-left:16px;cursor:pointer;list-style:none}summary:before{content:"";position:absolute;left:2px;top:.75em;width:5px;height:5px;border:solid var(--mut);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg)}details[open]>summary:before{transform:rotate(45deg)}.large>*{max-width:1040px;margin-inline:auto}summary::-webkit-details-marker{display:none}:focus-visible{outline:2px solid var(--deep);outline-offset:2px}
+.code{margin-top:6px;overflow-x:auto;border:1px solid var(--hair);border-radius:6px}pre,table{font:13px/1.55 ui-monospace,Menlo,monospace}pre{margin:0;white-space:pre-wrap}
 table{width:100%;border-collapse:collapse}caption{padding:3px 8px;text-align:left;color:var(--mut);background:var(--soft2,var(--soft))}
 td{padding:0 6px;white-space:pre;vertical-align:top;tab-size:4}td:last-child{width:100%}.at{min-width:3em;text-align:right;color:var(--mut);user-select:none}.sign{user-select:none}
 .more{display:block;margin:8px;padding:6px 10px;border:1px solid var(--line);background:none;font:inherit;color:var(--ink);cursor:pointer}

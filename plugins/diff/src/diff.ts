@@ -83,7 +83,7 @@ export function firstLines(hunks: readonly Hunk[], most: number): { first: Hunk[
 export const linesIn = (hunks: readonly Hunk[]) => hunks.reduce((sum, one) => sum + one.lines.length, 0);
 
 const files = (count: number) => (count === 1 ? "1 file" : `${count.toLocaleString("en")} files`);
-export const sumOf = (changes: readonly Change[]) => `${files(changes.length)}, ${changes.reduce((sum, one) => sum + one.added, 0).toLocaleString("en")} lines in, ${changes.reduce((sum, one) => sum + one.removed, 0).toLocaleString("en")} out`;
+export const sumOf = (changes: readonly Change[]) => `${files(changes.length)}, ${changes.reduce((sum, one) => sum + one.added, 0).toLocaleString("en")} added, ${changes.reduce((sum, one) => sum + one.removed, 0).toLocaleString("en")} removed`;
 
 /** What goes along with a question. Wanderful takes 20,000 characters, so more is cut here at the end of a line, and said. */
 export function wordsFor(chosen: readonly Change[], most = 19_000): { label: string; text: string } {
