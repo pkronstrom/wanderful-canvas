@@ -451,7 +451,7 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
         const go = async (to: string, nodes: NodeLayout[], attach: [string, string][]) => {
           setError(undefined);
           try {
-            const done = await post<{ cut: [string, string][]; stayed: string[] }>(`projects/${id}/move`, { items, frames, to, nodes, attach, by: PAGE });
+            const done = await post<{ cut: [string, string][]; stayed: string[]; parted: number }>(`projects/${id}/move`, { items, frames, to, nodes, attach, by: PAGE });
             // The server tells everybody else where they are.
             setState((old) => old && { ...old, layout: put(old.layout, nodes.map((node) => withLock(old.layout.find((one) => one.id === node.id), node))) });
             return done;
@@ -468,8 +468,9 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
         setPast(({ done }) => ({ done: [...done.slice(-99), step], undone: [] }), tab);
         const what = items.length === 1 && !frames.length ? `“${state?.items.find((one) => one.id === items[0])?.title || "Empty note"}”` : items.length ? `${items.length} ${items.length === 1 ? "box" : "boxes"}` : "the frame";
         const lost = cut.length ? `. ${cut.length === 1 ? "A connection to a conversation was" : `${cut.length} connections to conversations were`} cut` : "";
+        const parted = done.parted ? `. ${done.parted === 1 ? "A line" : `${done.parted} lines`} to what stayed cannot be seen now` : "";
         const left = done.stayed.length ? `. ${done.stayed.length === 1 ? "A file" : `${done.stayed.length} files`} could not be moved and stayed in the old folder` : "";
-        setToast({ text: `Moved ${what} to “${to.name}”${lost}${left}`, label: "Undo", run: () => { step.back(); setPast(({ done, undone }) => ({ done: done.filter((one) => one !== step), undone }), tab); } });
+        setToast({ text: `Moved ${what} to “${to.name}”${lost}${parted}${left}`, label: "Undo", run: () => { step.back(); setPast(({ done, undone }) => ({ done: done.filter((one) => one !== step), undone }), tab); } });
       },
       duplicate: async (items, frames, nodes) => {
         const { state, tab } = now.current;

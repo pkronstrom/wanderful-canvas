@@ -885,6 +885,8 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
   };
   /** Those that can go to another canvas or be copied: a conversation stays, and so does what is locked. */
   const loose = (ids: string[], copy = false) => ids.filter((one) => items.some((item) => item.id === one) && (copy || !isLocked(one)));
+  /** The frames and columns that stand in a frame, and go where it goes. */
+  const innerOf = (id: string) => { const area = areas.get(id); return !area || area.boxes ? [] : [...areas].flatMap(([one, rect]) => (one !== id && (rect.boxes ? begins(area, rect) : holds(area, rect)) ? [one] : [])); };
   /** Where boxes and frames are now, as if put down there by hand. */
   const whereNow = (ids: string[], areaIds: string[]) => [...ids.map((one) => [one, still.current.get(one)!] as const), ...areaIds.map((one) => [one, areas.get(one)!] as const)];
   /** Puts them on another canvas as they lie, beside what is there. */
@@ -959,8 +961,8 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
         !frame.boxes && inside.length > 0 && { label: "Fit to its boxes", icon: "frame", run: () => act.arrange([{ id: frame.id, ...around(inside.map((one) => latest.current.get(one)!)) }]) },
         inside.length > 1 && { label: "Choose its boxes", icon: "tidy", run: () => setGroup(new Set(inside)) },
         more("Colour…", "paint", `Colour of ${frame.title}`, colours6(frame.colour, (colour) => act.setFrame({ ...frame, colour }))),
-        { label: "Duplicate", icon: "copy", run: () => void duplicate(loose(inside, true), [frame.id]) },
-        moving(loose(inside), [frame.id]),
+        { label: "Duplicate", icon: "copy", run: () => void duplicate(loose(inside, true), [frame.id, ...innerOf(frame.id)]) },
+        moving(loose(inside), [frame.id, ...innerOf(frame.id)]),
       ], [
         { label: `Remove the ${frame.boxes ? "column" : "frame"}, keep its boxes`, icon: "trash", run: () => removeFrame(frame) },
       ]);
@@ -1146,7 +1148,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
   const inside = (id: string) => {
     const area = areas.get(id)!;
     // A column takes all of its boxes, also locked ones.
-    return { along: belongs(id, areas, still.current).filter((one) => inColumn.has(one) || !isLocked(one)), inner: area.boxes ? [] : [...areas].flatMap(([one, rect]) => (one !== id && (rect.boxes ? begins(area, rect) : holds(area, rect)) ? [one] : [])) };
+    return { along: belongs(id, areas, still.current).filter((one) => inColumn.has(one) || !isLocked(one)), inner: innerOf(id) };
   };
   /**
    * In the bare look there is no title to take hold of. So a box that is not the chosen one is moved by any part of it, and the
@@ -1442,7 +1444,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     if (!ids.length && !frame) return false;
     // Saves what was written just now, so that it is in the copy too.
     (document.activeElement as HTMLElement | null)?.blur();
-    void duplicate(ids, frame && !group.size ? [frame.id] : []);
+    void duplicate(ids, frame && !group.size ? [frame.id, ...innerOf(frame.id)] : []);
     return true;
   };
   useEffect(() => {
@@ -1783,6 +1785,8 @@ function Edges({ theme, rects, areas, lines, world, tick, zoom, near, dim, loose
 }) {
   const [starts, setStarts] = useState<Record<string, Start>>({});
   useLayoutEffect(() => {
+    // Before the first view of a canvas is chosen there is no zoom to measure with.
+    if (!zoom()) return;
     const next: Record<string, Start> = {};
     for (const line of lines) {
       if (!line.exchange) continue;

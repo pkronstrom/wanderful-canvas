@@ -339,6 +339,22 @@ test("a frame takes the boxes it touches, whichever way it is drawn", () => {
   expect([inBand({ x: -10, y: -10 }, { x: 210, y: 20 }, boxes), inBand({ x: 50, y: 350 }, { x: 40, y: 50 }, boxes), inBand({ x: 110, y: 110 }, { x: 150, y: 150 }, boxes)]).toEqual([["a", "b"], ["a", "c"], []]);
 });
 
+test("branches that go up from one conversation do not cross, in whichever order they were made", () => {
+  const rects = new Map([["talk", { x: 440, y: 130, w: 370, h: 326 }], ["high", { x: 920, y: 0, w: 330, h: 163 }], ["low", { x: 920, y: 195, w: 330, h: 184 }]]);
+  const lines = [{ from: "talk", to: "low", y: 239 }, { from: "talk", to: "high", y: 171 }];
+  // The line that starts higher and ends higher turns first.
+  const turn = (path: string) => Number(path.match(/Q(\d+)/)![1]);
+  for (const flip of [false, true]) {
+    const at = (rect: { x: number; y: number; w: number; h: number }) => (flip ? { ...rect, y: 1000 - rect.y - rect.h } : rect);
+    const boxes = new Map([...rects].map(([id, rect]) => [id, at(rect)]));
+    const some = lines.map((line) => ({ ...line, y: flip ? 326 - line.y : line.y }));
+    const [low, high] = route(some, boxes);
+    expect(turn(high!.path)).toBeLessThan(turn(low!.path));
+    const [first, second] = route([...some].reverse(), boxes);
+    expect([second!.path, first!.path]).toEqual([low!.path, high!.path]);
+  }
+});
+
 test("a label moves along its line to where no box covers it, and stays in the middle when that is free", () => {
   const rects = new Map([["a", { x: 0, y: 0, w: 300, h: 150 }], ["b", { x: 900, y: 700, w: 300, h: 150 }], ["wall", { x: 350, y: 300, w: 200, h: 300 }]]);
   const way = (wide?: number) => route([{ from: "a", to: "b", drawn: true, wide }], rects)[0]!;

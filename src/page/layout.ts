@@ -498,7 +498,20 @@ export function route(lines: { from: string; to: string; y?: number; drawn?: boo
     ends.forEach((end, i) => end.rank = i);
   }
   const placed = bands<Part>(size);
-  const all = pairs.map((pair, i) => {
+  // Lines from the rows of one box take their lanes in such an order that they need not cross:
+  // the ones that go up from the top, then the ones that go down from the bottom.
+  const rows = new Map<string, number[]>();
+  lines.forEach(({ from, y }, i) => { if (y !== undefined && pairs[i]) rows.set(from, [...(rows.get(from) ?? []), i]); });
+  const turns = lines.map((_, i) => i);
+  for (const slots of rows.values()) {
+    const up = (i: number) => pairs[i]!.end.box.y + pairs[i]!.end.box.h / 2 < pairs[i]!.start.box.y + lines[i]!.y!;
+    const sorted = [...slots].sort((a, b) => Number(up(b)) - Number(up(a)) || (up(a) ? lines[a]!.y! - lines[b]!.y! : lines[b]!.y! - lines[a]!.y!));
+    slots.forEach((slot, n) => turns[slot] = sorted[n]!);
+  }
+  const all: ({ points: Point[]; parts: Part[] } | undefined)[] = [];
+  for (const i of turns) all[i] = lay(i);
+  function lay(i: number) {
+    const pair = pairs[i];
     if (!pair) return;
     const { box: a, offset: start, rank } = pair.start;
     const { box: b, offset: end } = pair.end;
@@ -552,7 +565,7 @@ export function route(lines: { from: string; to: string; y?: number; drawn?: boo
     if (best && pair.reverse) best.points.reverse();
     if (best) for (const part of best.parts) placed.put(part, part);
     return best;
-  });
+  }
   return all.map((one, index) => {
     if (!one) return undefined;
     // The middle of its longest part that is its own and in sight, where something can be put on it.
