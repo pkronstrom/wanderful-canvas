@@ -137,8 +137,6 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
         ) : (
           <button className="nt" data-node-title={id} title={title} onClick={() => act.select(id)}>{title}</button>
         )}
-        {open && conversation.pinned && <Pin id={id} />}
-        {conversation.private && <Private />}
         {open && statusLine}
         {open && conversation.mode !== "ask" && <button className="md" disabled={viewing} onClick={() => setSetting(true)} title={`${MODE_SAYS[conversation.mode]} Click to change`} aria-label={`${MODE_SAYS[conversation.mode]} Change`}>{conversation.mode}</button>}
         <span className="hb">
@@ -149,6 +147,8 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
           {!layout?.locked && <button className={`ib fold ${open ? "op" : ""}`} onClick={() => act.arrange([{ ...layout, id, open: !open }])} aria-expanded={open} aria-label={open ? "Collapse" : "Expand"} title={open ? "Collapse" : "Expand"}><Icon name="chev" /></button>}
           {(open || viewing) && <button className="ib" onClick={() => act.openReader(id)} aria-label={`Open ${title} full screen`} title="Open full screen"><Icon name="full" /></button>}
         </span>
+        {open && conversation.pinned && <Pin id={id} />}
+        {conversation.private && <Private />}
       </header>
       {setting && !viewing && <NodeSettings name={title} conversation={conversation} close={closeSettings} />}
       {open ? (

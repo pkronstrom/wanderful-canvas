@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Frame } from "../shared.ts";
 import type { Rect } from "./layout.ts";
 
-/** A titled area behind the boxes. The map is moved through it, so only its title and its corner take the pointer. */
+/** A titled area behind the boxes. The map is moved through it, so only its title, its edges and its corner take the pointer. */
 export function FrameArea({ frame, at, empty, naming, name, done, give, gives }: { frame: Frame; at: Rect; /** A column with nothing in it. */ empty: boolean; /** Asks an agent about what is in it. */ give?: () => void; /** How many boxes that would be. */ gives: number; naming: boolean; /** Begins to change the title. */ name: () => void; /** Without a title, it stays as it was. */ done: (title?: string) => void }) {
   return (
     <section className={`frame ${frame.boxes ? "column" : ""}`} data-tint={frame.colour} aria-label={`${frame.boxes ? "Column" : "Frame"} ${frame.title}`} style={{ left: at.x, top: at.y, width: at.w, height: at.h }}>
@@ -11,10 +11,11 @@ export function FrameArea({ frame, at, empty, naming, name, done, give, gives }:
           onBlur={(event) => { const title = event.target.value.trim(); done(title && title !== frame.title ? title : undefined); }}
           onKeyDown={(event) => { event.stopPropagation(); if (event.key === "Escape") event.currentTarget.value = frame.title; if (event.key === "Enter" || event.key === "Escape") event.currentTarget.blur(); }} />
       ) : (
-        <button className="fl" data-frame={frame.id} onClick={name} title="Drag to move it with what is in it. Click to rename">{frame.title}</button>
+        <button className="fl" data-frame={frame.id} onClick={name} title="Drag this or an edge to move it with what is in it. Click to rename">{frame.title}</button>
       )}
       {give && gives > 0 && <GiveDot frame={frame} give={give} gives={gives} />}
       {empty && <p>Drop boxes here</p>}
+      {["top", "right", "bottom", "left"].map((side) => <div key={side} className={`fe ${side}`} data-frame={frame.id} />)}
       <div className="rz" data-frame={frame.id} data-corner="" />
     </section>
   );
