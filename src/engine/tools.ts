@@ -318,7 +318,7 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
     defineTool({
       name: "canvas",
       description:
-        "Look over the user's canvas, for work and decisions that are already there: every conversation with where it branched off, its last question and answer, and every note, file, link and picture, with the frames that the user drew around them and the colours of notes. With search, finds where some words are instead, also in the other canvases and in what this conversation said before.",
+        "Look over the user's canvas, for work and decisions that are already there: every conversation with where it branched off, its last question and answer, and every note, file, link and picture, with the frames and columns that the user put them in and the colours of notes. With search, finds where some words are instead, also in the other canvases and in what this conversation said before.",
       parameters: obj({ search: opt(str({ description: "Words to find in conversations and boxes. Leave out for the overview." })) }),
       replay: "safe",
       execute: async (args, api) => ({ output: [{ type: "text", text: (await host.look(api.conversationId, { search: args.search })).text }] }),

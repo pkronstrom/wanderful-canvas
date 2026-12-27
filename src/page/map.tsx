@@ -5,7 +5,7 @@ import { wordsHeight } from "./tall.tsx";
 import { type PointerEvent as ReactPointer, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { lasts, pathOf } from "../path.ts";
 import { targetText } from "../ref-link.ts";
-import { TINTS, type Tint } from "../shared.ts";
+import { type Frame, TINTS, type Tint } from "../shared.ts";
 import type { ConversationInfo, Exchange, MapState, Mark, NodeLayout, PluginInfo } from "../shared.ts";
 import { messageOf, SignedOut } from "./api.ts";
 import { type Command, commandsOf } from "./find.ts";
@@ -16,7 +16,7 @@ import { FrameArea } from "./frame.tsx";
 import { keptNote, Marks, noteAt, NoteWindow, type OpenNote, Painter, type Pins } from "./marks.tsx";
 import { type Paint, PEN } from "./paint-bar.tsx";
 import { COLOURS } from "./strokes.ts";
-import { align, allOnGrid, around, atCorner, beside, besidePin, type Box, clear, covers, fits, GRID, holds, inBand, isBackground, isOn, ITEM_WIDTH, nearest, organize, piled, place, putDown, type Rect, restack, route, settle, shift, snapped, spread, toGrid, WIDTH, wire, within } from "./layout.ts";
+import { align, allOnGrid, type Area, around, atCorner, begins, belongs, beside, besidePin, type Box, clear, COLUMN, covers, fits, GRID, holds, inBand, isBackground, isOn, ITEM_WIDTH, landing, nearest, organize, piled, place, putDown, type Rect, restack, route, settle, shift, snapped, spread, stack, toGrid, WIDTH, widthIn, wire } from "./layout.ts";
 import { ON_A_MAC, ownLines, usePeek } from "./bare.ts";
 import { pastedRef, RefsContext, shortly } from "./refs.ts";
 import { huesOf, nameOf, parentOf, useByConversation, useStable } from "./model.ts";
@@ -162,10 +162,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
   const stopPainting = useCallback(() => setPainting(false), []);
   const zoomNow = useCallback(() => cam.current.z, []);
   const frames = state.frames.filter((frame) => !frame.removed);
-  const areas = new Map(frames.flatMap(({ id }): [string, Rect][] => {
-    const { x, y, w, h } = layouts.get(id) ?? {};
-    return x === undefined || y === undefined || w === undefined || h === undefined ? [] : [[id, { x, y, w, h }]];
-  }));
+
 
   // ---- where it is
   const viewing = useViewing();
@@ -178,6 +175,23 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
   }
   const sizeOf = (id: string) => sizes.get(id) ?? { w: state.items.some((item) => item.id === id) ? ITEM_WIDTH : WIDTH, h: 120 };
   const isLocked = (id: string) => layouts.get(id)?.locked === true;
+  const columns = new Map(frames.flatMap(({ id, boxes }) => {
+    const { x, y, w } = layouts.get(id) ?? {};
+    if (!boxes || x === undefined || y === undefined || w === undefined) return [];
+    // While its corner is pulled, its boxes follow.
+    return [[id, stack({ x, y, w: drag?.type === "area" && drag.size && drag.id === id ? drag.to.w : w }, boxes.filter((one) => items.some((item) => item.id === one)), (one) => sizeOf(one).h)] as const];
+  }));
+  const areas = new Map(frames.flatMap(({ id }): [string, Area][] => {
+    const { x, y, w, h } = layouts.get(id) ?? {};
+    return x === undefined || y === undefined || w === undefined || h === undefined ? [] : [[id, columns.get(id)?.area ?? { x, y, w, h }]];
+  }));
+  const columnAreas = [...columns.values()].map(({ area }) => area);
+  /** The boxes that a column holds. Their place and width are its business. */
+  const inColumn = new Map([...columns.values()].flatMap(({ rects }) => [...rects]));
+  const fitted = (id: string, node = layouts.get(id)): NodeLayout | undefined => { const w = inColumn.get(id)?.w; return w === undefined ? node : { ...node, id, w, lowW: w }; };
+  const widthsKey = [...inColumn].map(([id, { w }]) => `${id} ${w}`).join();
+  /** As the boxes are drawn. The same objects while nothing changed, so that they are not drawn again. */
+  const fittedLayouts = useMemo(() => new Map([...inColumn.keys()].map((id) => [id, fitted(id)])), [layouts, widthsKey]);
   const boxes: Box[] = [
     ...conversations.map((item) => {
       const node = layouts.get(item.id);
@@ -185,6 +199,8 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     }),
     ...items.map((item) => {
       const node = layouts.get(item.id);
+      const held = inColumn.get(item.id);
+      if (held) return { id: item.id, ...sizeOf(item.id), at: { x: held.x, y: held.y } };
       return { id: item.id, parent: item.madeBy && ownerOf(item.madeBy), ...sizeOf(item.id), z: node?.z, at: node?.x !== undefined && node.y !== undefined ? { x: node.x, y: node.y } : undefined };
     }),
     ...live.map((blank) => ({ id: blank.id, parent: blank.from && ownerOf(blank.from), ...sizeOf(blank.id), at: blank.at, z: blank.z })),
@@ -193,8 +209,8 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
   const still = useRef(new Map<string, Rect>());
   const wanted = place(boxes);
   /** What the user put over or under others, or locked. No other box moves these. */
-  const placed = new Set(boxes.flatMap(({ id, z }) => (z !== undefined || isLocked(id) ? [id] : [])));
-  const settled = settle(wanted, undefined, placed);
+  const placed = new Set(boxes.flatMap(({ id, z }) => (z !== undefined || isLocked(id) || inColumn.has(id) ? [id] : [])));
+  const settled = settle(wanted, undefined, placed, columnAreas);
   const rects = useStable(settled, JSON.stringify([...settled]));
   if (!drag) still.current = rects;
   /** Nothing gives way to what is dragged, but what arrives meanwhile has its place too. */
@@ -206,7 +222,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     for (const id of ids) next.set(id, { ...next.get(id)!, x: next.get(id)!.x + to.x - from.x, y: next.get(id)!.y + to.y - from.y });
     return next;
   }
-  const shownAreas = drag?.type !== "area" ? areas : drag.size ? new Map(areas).set(drag.id, drag.to) : carried([drag.id, ...drag.inner], drag, areas);
+  const shownAreas: ReadonlyMap<string, Rect> = drag?.type !== "area" ? areas : drag.size ? new Map(areas).set(drag.id, { ...drag.to, h: columns.get(drag.id)?.area.h ?? drag.to.h }) : carried([drag.id, ...drag.inner], drag, areas);
   /** While boxes are dragged, they lie where they will when they are let go. */
   const layers = new Map<string, number | undefined>([...boxes.map(({ id, z }) => [id, z] as const), ...(drag?.type === "node" ? layersAt([drag.id, ...drag.along]) : [])]);
   function layersAt(ids: string[]) {
@@ -214,7 +230,9 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
   }
   const background = boxes.flatMap(({ id, z }) => (isBackground(z) ? [id] : [])).join();
   /** What new boxes keep clear of. */
-  const inTheWay = useCallback(() => [...latest.current].flatMap(([id, rect]) => (background.split(",").includes(id) ? [] : [rect])), [background]);
+  const inTheWay = useCallback(() => [...[...latest.current].flatMap(([id, rect]) => (background.split(",").includes(id) ? [] : [rect])), ...latestColumns.current], [background]);
+  const latestColumns = useRef(columnAreas);
+  latestColumns.current = columnAreas;
   const latestAreas = useRef(shownAreas);
   latestAreas.current = shownAreas;
   const latest = useRef(shown);
@@ -487,6 +505,33 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
 
   // ---- things that are pasted, dropped or picked
   const [overNode, setOver] = useState<string>();
+  /** Where in a column what is dragged would come to stand. */
+  const [land, setLand] = useState<{ column: string; index: number; y: number }>();
+  /** Under the pointer, for these boxes. Conversations stay out of columns: they grow while an agent writes, and all below would keep moving. */
+  const landAt = (ids: string[], event: { clientX: number; clientY: number }) => {
+    const { x, y } = at(event);
+    // A little below it still means its end.
+    const column = [...columns].findLast(([, { area }]) => x >= area.x && x <= area.x + area.w && y >= area.y && y <= area.y + area.h + GRID);
+    if (!column) return undefined;
+    const [id, { area, rects }] = column;
+    return { column: id, ...landing(area, area.boxes!.filter((one) => !ids.includes(one)), rects, y) };
+  };
+  /** Frames without these boxes. */
+  const letGo = (ids: string[], but?: string) => frames.flatMap((frame) => (frame.id !== but && frame.boxes?.some((one) => ids.includes(one)) ? [{ ...frame, boxes: frame.boxes.filter((one) => !ids.includes(one)) }] : []));
+  /** Puts boxes in a column, before the one that is at `index` there without them. */
+  const putIn = (column: string, ids: string[], index: number) => {
+    const frame = frames.find((one) => one.id === column)!;
+    const rest = frame.boxes!.filter((one) => !ids.includes(one));
+    // What is in the bin keeps its place in the list too.
+    const next = columns.get(column)!.area.boxes!.filter((one) => !ids.includes(one))[index];
+    const to = next === undefined ? rest.length : rest.indexOf(next);
+    const boxes = [...rest.slice(0, to), ...ids, ...rest.slice(to)];
+    if (boxes.join() !== frame.boxes!.join()) act.setFrames([...letGo(ids, column), { ...frame, boxes }]);
+  };
+  const latestPut = useRef((ids: string[], from: { clientX: number; clientY: number }) => {});
+  latestPut.current = (ids, from) => { const spot = landAt(ids, from); if (spot) putIn(spot.column, ids, spot.index); };
+  /** What was just made at a place that is in a column goes in there. */
+  const putAt = (ids: string[], from: { clientX: number; clientY: number }) => { if (ids.length) latestPut.current(ids, from); };
   const [focusItem, setFocusItem] = useState<string>();
   const mouse = useRef<{ clientX: number; clientY: number }>(undefined);
   /** From one box to the next, in whole squares of the grid, so all gaps are the same. */
@@ -537,6 +582,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
         errors.push(error);
       }
     }
+    if (from && !to) putAt(made, from);
     if (errors.length) fail(errors.find((error) => error instanceof SignedOut) ?? new Error(errors.map(messageOf).join(" ")));
     if (!made.length) return;
     if (blank) setBlanks((all) => all.map((one) => (one.id === blank.id ? { ...one, items: [...(one.items ?? []), ...made] } : one)));
@@ -739,13 +785,15 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
       fail(error);
     }
   };
-  const newNote = async (from: { clientX: number; clientY: number }) => {
+  /** `here`: the user pointed there, so in a column it becomes a part of it. */
+  const newNote = async (from: { clientX: number; clientY: number }, here = false) => {
     const id = crypto.randomUUID();
     const wanted = { ...at(from), w: ITEM_WIDTH, h: 120 };
     const by = shift([wanted], inTheWay());
     const rect = { ...wanted, x: wanted.x + by.x, y: wanted.y + by.y };
     try {
       await act.addItem({ kind: "note", text: "", pin: true }, { id, x: Math.round(rect.x), y: Math.round(rect.y), open: true }, undefined, tab);
+      if (here) putAt([id], from);
       setActive(id);
       setFocusItem(id);
       setTimeout(() => show(id), 80); // the nearest free place may be out of sight
@@ -760,6 +808,18 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     act.setFrame({ id, tab, title: `Frame ${number}`, removed: false }, { id, ...at });
     setNaming(id);
   };
+  /** A column, with these boxes in it. Those of another column leave it. */
+  const addColumn = (spot: { x: number; y: number }, ids: string[] = []) => {
+    const id = crypto.randomUUID();
+    const number = Math.max(0, ...state.frames.map((frame) => Number(/^Column (\d+)$/.exec(frame.title)?.[1] ?? 0))) + 1;
+    // It looks for room, so that nothing has to give way.
+    const others = past(ids, []);
+    const wanted = { ...spot, w: COLUMN.w, h: stack({ ...spot, w: COLUMN.w }, ids, (one) => sizeOf(one).h).area.h };
+    act.setFrames([...letGo(ids), { id, tab, title: `Column ${number}`, removed: false, boxes: ids }], [{ id, ...spotFor(snapped(nearest(wanted, others), others)), ...COLUMN }]);
+    setNaming(id);
+  };
+  /** Without a column, its boxes stay as they were in it. */
+  const removeFrame = (frame: Frame) => act.setFrames([{ ...frame, removed: true }], [...(columns.get(frame.id)?.rects ?? [])].map(([id, rect]) => ({ ...layouts.get(id), id, ...spotFor(rect), [isOpen(id) ? "w" : "lowW"]: rect.w })));
   const allOf = (one: ConversationInfo): Copy => ({ label: "Whole conversation", said: "Copied the conversation", type: "text/plain", from: () => wholeOf(nameOf(one), own.get(one.id)!) });
   const copying = (what: Copy): Choice => ({ label: what.label, icon: "copy", reads: true, run: () => act.copy(what) });
   const hide = (id: string, isPrivate: boolean): Choice => ({ label: isPrivate ? "Let agents see this" : "Hide from other agents", icon: "hidden", run: () => act.setPrivate(id, !isPrivate) });
@@ -780,7 +840,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
   ];
   const sameOf = <T,>(all: readonly T[]) => (all.every((one) => one === all[0]) ? all[0] : "mixed" as const);
   /** What stands in a frame and can go along with a question. What is hidden stays out: nobody picked it by hand. */
-  const inFrame = (id: string) => askable(within(areas.get(id)!, latest.current)).filter((one) => ![...items, ...conversations].some((box) => box.id === one && box.private));
+  const inFrame = (id: string) => askable(belongs(id, areas, latest.current)).filter((one) => ![...items, ...conversations].some((box) => box.id === one && box.private));
   /** What a dragged line is about. */
   const linked = (id: string) => (areas.has(id) ? inFrame(id) : withChosen(id));
   const askFrame = (id: string) => { const { x, y, w } = areas.get(id)!; void askAbout(inFrame(id), { x: x + w + 110, y }); };
@@ -865,7 +925,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     ]);
     const frame = frames.find((one) => one.id === target.closest<HTMLElement>("[data-frame]")?.dataset.frame);
     if (frame) {
-      const inside = within(areas.get(frame.id)!, latest.current);
+      const inside = belongs(frame.id, areas, latest.current);
       const given = inFrame(frame.id);
       const boxes = given.length === 1 ? "its box" : `its ${given.length} boxes`;
       const to = conversations.find((one) => one.id === lastConversation.current);
@@ -874,21 +934,22 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
         to && given.some((one) => one !== to.id && !items.find((item) => item.id === one)?.attached.includes(to.id)) && { label: `Attach ${boxes} to “${nameOf(to)}”`, icon: "link", run: () => void connect(given, to.id, true) },
       ], [
         { label: "Rename", icon: "edit", run: () => setNaming(frame.id) },
-        inside.length > 0 && { label: "Fit to its boxes", icon: "frame", run: () => act.arrange([{ id: frame.id, ...around(inside.map((one) => latest.current.get(one)!)) }]) },
+        !frame.boxes && inside.length > 0 && { label: "Fit to its boxes", icon: "frame", run: () => act.arrange([{ id: frame.id, ...around(inside.map((one) => latest.current.get(one)!)) }]) },
         inside.length > 1 && { label: "Choose its boxes", icon: "tidy", run: () => setGroup(new Set(inside)) },
         more("Colour…", "paint", `Colour of ${frame.title}`, colours6(frame.colour, (colour) => act.setFrame({ ...frame, colour }))),
         { label: "Duplicate", icon: "copy", run: () => void duplicate(loose(inside, true), [frame.id]) },
         moving(loose(inside), [frame.id]),
       ], [
-        { label: "Remove the frame, keep its boxes", icon: "trash", run: () => act.setFrame({ ...frame, removed: true }) },
+        { label: `Remove the ${frame.boxes ? "column" : "frame"}, keep its boxes`, icon: "trash", run: () => removeFrame(frame) },
       ]);
     }
     if (!id) return choose("Canvas", [
       { label: "New conversation here", icon: "chat", run: () => addBlank(undefined, at(from)) },
-      { label: "New note here", icon: "note", run: () => void newNote(from) },
+      { label: "New note here", icon: "note", run: () => void newNote(from, true) },
       { label: "New sketch here", icon: "sketch", run: () => void addSketch(from) },
       ...makers.map((one) => ({ label: `${one.create!.label} here`, icon: one.create!.icon ? { path: one.create!.icon } : "page" as const, run: () => void addOwn(one, from) })),
       { label: "New frame here", icon: "frame", run: () => { const { x, y } = at(from); addFrame({ x: toGrid(x), y: toGrid(y), w: GRID * 30, h: GRID * 20 }); } },
+      { label: "New column here", icon: "column", run: () => addColumn(at(from)) },
       comment(from),
     ], [
       { label: "Paste", icon: "file", run: () => void pasteAt(from) },
@@ -908,6 +969,8 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     const real = chosen.filter((one) => layouts.has(one));
     const free = chosen.filter((one) => !isLocked(one));
     const notes = items.filter((one) => one.kind === "note" && group.has(one.id));
+    const stackable = inOrder(free);
+    const apart = [...chosenRects().keys()];
     if (group.size > 1 && group.has(id)) return choose(`${group.size} boxes`, [
       asked.length > 0 && { label: `Attach ${asked.length === 1 ? "1 box" : `${asked.length} boxes`} to a new agent`, icon: "chat", run: () => {
         const all = asked.map((one) => latest.current.get(one)!);
@@ -916,14 +979,15 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
       } },
     ], [
       { label: "Fit to the screen", icon: "full", run: () => fit(chosen.map((one) => latest.current.get(one)!)) },
-      { label: "Tidy", icon: "tidy", run: () => tidyChosen() },
+      apart.length > 0 && { label: "Tidy", icon: "tidy", run: () => tidyChosen() },
       more("Arrange…", "tidy", `Arrange ${group.size} boxes`, [
-        { label: "Align left", run: () => together(align(chosenRects(), "x")) },
-        { label: "Align top", run: () => together(align(chosenRects(), "y")) },
-        chosen.length > 2 && { label: "Space evenly down", run: () => together(spread(chosenRects(), "y")) },
-        chosen.length > 2 && { label: "Space evenly across", run: () => together(spread(chosenRects(), "x")) },
+        apart.length > 1 && { label: "Align left", run: () => together(align(chosenRects(), "x")) },
+        apart.length > 1 && { label: "Align top", run: () => together(align(chosenRects(), "y")) },
+        apart.length > 2 && { label: "Space evenly down", run: () => together(spread(chosenRects(), "y")) },
+        apart.length > 2 && { label: "Space evenly across", run: () => together(spread(chosenRects(), "x")) },
       ], real.length ? order(real) : []),
       { label: `Frame around ${group.size} boxes`, icon: "frame", run: () => { addFrame(around(chosen.map((one) => latest.current.get(one)!))); setGroup(new Set()); } },
+      stackable.length > 0 && { label: `Column with ${stackable.length === 1 ? "1 box" : `${stackable.length} boxes`}`, icon: "column", run: () => { const all = stackable.map((one) => latest.current.get(one)!); addColumn({ x: Math.min(...all.map((one) => one.x)), y: Math.min(...all.map((one) => one.y)) }, stackable); setGroup(new Set()); } },
       notes.length > 0 && more("Colour…", "paint", notes.length < chosen.length ? "Colour of the notes" : "Colour", colours6(sameOf(notes.map((one) => one.colour)), (colour) => act.setColour(notes.map((one) => one.id), colour))),
       loose(chosen, true).length > 0 && { label: loose(chosen, true).length < chosen.length ? `Duplicate ${loose(chosen, true).length}, not the conversations` : "Duplicate", icon: "copy", run: () => void duplicate(loose(chosen, true)) },
       moving(loose(chosen)),
@@ -1035,6 +1099,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     moved.current = true;
     setPointer(undefined);
     setOver(undefined);
+    setLand(undefined);
     setPort(undefined);
     setDrag({ type: "pinch" });
   };
@@ -1044,10 +1109,16 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     if (dragging.current?.type === "pinch") setDrag(undefined);
   };
 
+  /** Those of these boxes that can stand in a column, from the top down. */
+  const inOrder = (ids: string[]) => {
+    const rectOf = (id: string) => still.current.get(id)!;
+    return ids.filter((id) => items.some((item) => item.id === id)).sort((a, b) => rectOf(a).y - rectOf(b).y || rectOf(a).x - rectOf(b).x);
+  };
   /** What moves along with a frame. */
   const inside = (id: string) => {
     const area = areas.get(id)!;
-    return { along: within(area, still.current).filter((one) => !isLocked(one)), inner: [...areas].flatMap(([one, rect]) => (one !== id && holds(area, rect) ? [one] : [])) };
+    // A column takes all of its boxes, also locked ones.
+    return { along: belongs(id, areas, still.current).filter((one) => inColumn.has(one) || !isLocked(one)), inner: area.boxes ? [] : [...areas].flatMap(([one, rect]) => (one !== id && (rect.boxes ? begins(area, rect) : holds(area, rect)) ? [one] : [])) };
   };
   /**
    * In the bare look there is no title to take hold of. So a box that is not the chosen one is moved by any part of it, and the
@@ -1146,19 +1217,22 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
       const line = snap && !event.altKey ? toGrid : (at: number) => at;
       setDrag({ ...now, to: { ...now.from, x: line(now.from.x + dx / z), y: line(now.from.y + dy / z) } });
       tabUnder(event);
-      setOver(event.altKey ? undefined : underBox([now.id, ...now.along], event));
+      const all = [now.id, ...now.along];
+      const onto = event.altKey ? undefined : underBox(all, event);
+      setOver(onto);
+      setLand(onto || !inOrder(all).length ? undefined : landAt(all, event));
     }
     else if (now.type === "area") {
       const line = snap && !event.altKey ? toGrid : (at: number) => at;
       const { x, y, w, h } = now.from;
       if (!now.size) tabUnder(event);
-      setDrag({ ...now, to: now.size ? { x, y, w: Math.max(GRID * 6, line(x + w + dx / z) - x), h: Math.max(GRID * 4, line(y + h + dy / z) - y) } : { ...now.from, x: line(x + dx / z), y: line(y + dy / z) } });
+      setDrag({ ...now, to: now.size ? { x, y, w: Math.max(GRID * (columns.has(now.id) ? 8 : 6), line(x + w + dx / z) - x), h: Math.max(GRID * 4, line(y + h + dy / z) - y) } : { ...now.from, x: line(x + dx / z), y: line(y + dy / z) } });
     }
     else if (now.type === "size") {
       // Its far edges go to the grid.
       const line = (from: number, size: number) => (snap && !event.altKey ? toGrid(from + size) - from : size);
       const { x, y, w, h } = now.from;
-      setDrag({ ...now, to: { ...now.from, w: Math.max(200, line(x, w + dx / z)), h: tall(now.id) ? Math.max(isOpen(now.id) ? Math.min(140, wordsHeight(nodeOf(now.id))) : 100, line(y, h + dy / z)) : h } });
+      setDrag({ ...now, to: { ...now.from, w: inColumn.has(now.id) ? w : Math.max(200, line(x, w + dx / z)), h: tall(now.id) ? Math.max(isOpen(now.id) ? Math.min(140, wordsHeight(nodeOf(now.id))) : 100, line(y, h + dy / z)) : h } });
     }
     else {
       setPointer(at(event));
@@ -1178,34 +1252,36 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
   const isOpen = (id: string) => layouts.get(id)?.open ?? startsOpen(items.find((one) => one.id === id));
   /** Collapsed notes, files and pictures are only their title, and some links are never more, so just their width can change. */
   const tall = (id: string) => (isOpen(id) && !items.some((one) => one.id === id && isBareLink(one))) || conversations.some((one) => one.id === id);
-  const sized = (id: string, { w, h }: Rect): NodeLayout => ({ ...layouts.get(id), id, ...(isOpen(id) ? { w, ...(tall(id) && { h, roomy: h > wordsHeight(nodeOf(id)) + 4 || undefined }) } : { lowW: w, lowH: tall(id) ? h : undefined }) });
+  const sized = (id: string, { w, h }: Rect): NodeLayout => ({ ...layouts.get(id), id, ...(isOpen(id) ? { ...(!inColumn.has(id) && { w }), ...(tall(id) && { h, roomy: h > wordsHeight(nodeOf(id)) + 4 || undefined }) } : { lowW: w, lowH: tall(id) ? h : undefined }) });
   /** What boxes have to go past when they are put down at `rects`: all others but the background and what they lie right on. */
-  const past = (ids: string[], rects: Rect[], on: typeof isOn = bare ? isOn : () => false) => [...held].flatMap(([one, other]) => (ids.includes(one) || isBackground(layers.get(one)) || rects.some((rect) => on(rect, other)) ? [] : [other]));
+  const past = (ids: string[], rects: Rect[], on: typeof isOn = bare ? isOn : () => false, moving: string[] = []) => [...[...held].flatMap(([one, other]) => (ids.includes(one) || isBackground(layers.get(one)) || rects.some((rect) => on(rect, other)) ? [] : [other])), ...[...columns].flatMap(([id, { area }]) => (moving.includes(id) ? [] : [area]))];
   const spotFor = ({ x, y }: Rect) => ({ x: Math.round(x), y: Math.round(y) });
-  /** Stores one box, and the others where they are shown now, so nothing else moves when it is gone from its old place. */
-  const keep = (rects: Map<string, Rect>, ...moved: NodeLayout[]) => {
+  /** `leaving`: what is taken out of a column. Stores one box, and the others where they are shown now, so nothing else moves when it is gone from its old place. */
+  const keep = (rects: Map<string, Rect>, moved: NodeLayout[], leaving: string[] = []) => {
     const others = [...conversations, ...items].flatMap(({ id }) => {
       const [rect, node] = [rects.get(id), layouts.get(id)];
-      if (moved.some((box) => box.id === id) || !rect || (node?.x === rect.x && node.y === rect.y)) return [];
+      if (moved.some((box) => box.id === id) || inColumn.has(id) || !rect || (node?.x === rect.x && node.y === rect.y)) return [];
       return [{ ...node, id, x: rect.x, y: rect.y }];
     });
-    act.arrange([...moved, ...others]);
+    const less = letGo(leaving);
+    if (less.length) act.setFrames(less, [...moved, ...others]);
+    else act.arrange([...moved, ...others]);
   };
   /** Moves boxes as one, and frames with them, on to where none is in the way of another. */
   const carry = (mine: string[], way: { from: Rect; to: Rect }, areaIds: string[] = [], exact = false) => {
     const [all, areasTo] = [carried(mine, way), carried(areaIds, way, areas)];
     const rects = mine.map((id) => all.get(id)!);
-    together(new Map(mine.map((id, i) => [id, rects[i]!])), new Map(areaIds.map((id) => [id, areasTo.get(id)!])), exact ? [] : past(mine, rects));
+    together(new Map(mine.map((id, i) => [id, rects[i]!])), new Map(areaIds.map((id) => [id, areasTo.get(id)!])), exact ? [] : past(mine, rects, undefined, areaIds), areaIds.length ? [] : mine);
   };
   /** Puts boxes where they are wanted, as one, or as near to it as there is room beside `others`. Nothing else moves. */
-  const together = (mine: ReadonlyMap<string, Rect>, areasTo: ReadonlyMap<string, Rect> = new Map(), others = past([...mine.keys()], [...mine.keys()].map((id) => held.get(id)!), covers)) => {
+  const together = (mine: ReadonlyMap<string, Rect>, areasTo: ReadonlyMap<string, Rect> = new Map(), others = past([...mine.keys()], [...mine.keys()].map((id) => held.get(id)!), covers), leaving: string[] = []) => {
     const by = mine.size ? shift([...mine.values()], others) : { x: 0, y: 0 };
     const further = ([id, rect]: [string, Rect]) => ({ id, ...spotFor({ ...rect, x: rect.x + by.x, y: rect.y + by.y }) });
     const z = putDown(new Map([...mine].map(([id, rect]) => [id, { ...rect, x: rect.x + by.x, y: rect.y + by.y }])), held, boxes);
     const places = new Map([...mine].map(further).map((node) => [node.id, { ...node, z: z.get(node.id) }]));
     setBlanks((all) => all.map((blank) => { const to = places.get(blank.id); return to ? { ...blank, at: { x: to.x, y: to.y }, z: to.z } : blank; }));
     const nodes = [...[...areasTo].map(further), ...[...places.values()].filter(({ id }) => !live.some((blank) => blank.id === id))];
-    keep(still.current, ...nodes.map((node) => ({ ...layouts.get(node.id), ...node })));
+    keep(still.current, nodes.map((node) => ({ ...layouts.get(node.id), ...node })), leaving);
   };
   const up = (event: ReactPointer) => {
     endPress();
@@ -1214,6 +1290,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     setDrag(undefined);
     setPointer(undefined);
     setOver(undefined);
+    setLand(undefined);
     const onTab = moved.current && event.type !== "pointercancel" && (now.type === "node" || (now.type === "area" && !now.size)) ? tabUnder(event) : undefined;
     tabUnder();
     if (now.type === "band" && !moved.current && event.type !== "pointercancel") {
@@ -1244,30 +1321,34 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     if (now.type === "node" && now.along.length) {
       const all = [now.id, ...now.along];
       const to = event.altKey ? undefined : underBox(all, event);
+      const [spot, held] = [to ? undefined : landAt(all, event), inOrder(all)];
+      if (spot && held.length) return putIn(spot.column, held, spot.index);
       if (!to) return carry(all, now, [], event.altKey);
       // Dropped on a conversation, they are connected and go back to where they were.
       const unplaced = askable(all).filter((id) => layouts.get(id)?.x === undefined);
-      if (unplaced.length) keep(still.current, ...unplaced.map((id) => ({ ...layouts.get(id), id, ...spotFor(still.current.get(id)!) })));
+      if (unplaced.length) keep(still.current, unplaced.map((id) => ({ ...layouts.get(id), id, ...spotFor(still.current.get(id)!) })));
       return void connect(askable(all), to, true);
     }
     const { x, y, w, h } = now.to;
     const layerAt = (rect: Rect) => putDown(new Map([[now.id, rect]]), held, boxes).get(now.id);
     if (blanks.some((blank) => blank.id === now.id)) return setBlanks(blanks.map((blank) => (blank.id === now.id ? { ...blank, at: { x, y }, z: layerAt(now.to) } : blank)));
     // Only a box that got larger makes others move, and only what is in its way.
-    if (now.type === "size") keep(settle(new Map(still.current).set(now.id, now.to), now.id, placed), { ...sized(now.id, now.to), x, y });
+    if (now.type === "size") keep(settle(new Map(still.current).set(now.id, now.to), now.id, placed, columnAreas), [{ ...sized(now.id, now.to), x, y }]);
     else {
       // Dropped on a conversation, it is connected and goes back to where it was.
       const to = event.altKey ? undefined : underBox([now.id], event);
       if (to) {
         // One that was never moved has no place of its own yet, and could go elsewhere once connected.
-        if (layouts.get(now.id)?.x === undefined) keep(still.current, { ...layouts.get(now.id), id: now.id, ...spotFor(now.from) });
+        if (layouts.get(now.id)?.x === undefined) keep(still.current, [{ ...layouts.get(now.id), id: now.id, ...spotFor(now.from) }]);
         return connect([now.id], to, true);
       }
+      const spot = inOrder([now.id]).length ? landAt([now.id], event) : undefined;
+      if (spot) return putIn(spot.column, [now.id], spot.index);
       // Where it was dropped, also right on another box. Only one that lies a little over an edge goes beside it, and with Alt not even that.
       const others = event.altKey ? [] : past([now.id], [now.to]);
       const free = nearest(now.to, others);
       const rect = snap && !event.altKey ? snapped(free, others) : free;
-      keep(still.current, { ...layouts.get(now.id), id: now.id, ...spotFor(rect), z: layerAt(rect) });
+      keep(still.current, [{ ...layouts.get(now.id), id: now.id, ...spotFor(rect), z: layerAt(rect) }], [now.id]);
     }
   };
   /** A click that ends a drag is not a click. */
@@ -1294,7 +1375,8 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     }
   };
   const chosen = [...group].filter((id) => shown.has(id));
-  const chosenRects = () => new Map(chosen.filter((id) => !isLocked(id)).map((id) => [id, still.current.get(id)!]));
+  /** Without what is locked or in a column. */
+  const chosenRects = () => new Map(chosen.filter((id) => !isLocked(id) && !inColumn.has(id)).map((id) => [id, still.current.get(id)!]));
   const removeChosen = () => {
     const [talks, others] = [conversations, items].map((all) => all.filter((one) => group.has(one.id) && !isLocked(one.id)).map((one) => one.id)) as [string[], string[]];
     // A draft with words in it stays: taking it away could not be undone.
@@ -1326,7 +1408,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
   copyChosen.current = (target) => {
     if (viewing) return false;
     const frame = frames.find((one) => one.id === target.closest<HTMLElement>("[data-frame]")?.dataset.frame);
-    const ids = group.size ? loose(chosen, true) : frame ? loose(within(areas.get(frame.id)!, still.current), true) : loose([active], true);
+    const ids = group.size ? loose(chosen, true) : frame ? loose(belongs(frame.id, areas, still.current), true) : loose([active], true);
     if (!ids.length && !frame) return false;
     // Saves what was written just now, so that it is in the copy too.
     (document.activeElement as HTMLElement | null)?.blur();
@@ -1389,11 +1471,11 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
       if (step) {
         const { along, inner } = inside(frame.id);
         const mine = along.map((one) => held.get(one)!);
-        const others = past(along, mine, covers);
+        const others = past(along, mine, covers, [frame.id, ...inner]);
         let far = 1;
         while (!event.altKey && far < 500 && !fits(mine, others, step[0]! * far, step[1]! * far)) far++;
         carry(along, { from: rect, to: { ...rect, x: rect.x + step[0]! * far, y: rect.y + step[1]! * far } }, [frame.id, ...inner], true);
-      } else if (event.key === "Delete" || event.key === "Backspace") act.setFrame({ ...frame, removed: true });
+      } else if (event.key === "Delete" || event.key === "Backspace") removeFrame(frame);
       else return;
       event.preventDefault();
     } else if (!id) {
@@ -1401,11 +1483,19 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     } else if (step) {
       event.preventDefault();
       if (isLocked(id)) return;
+      const column = [...columns].find(([, one]) => one.rects.has(id));
+      if (column) {
+        const [to, { area }] = column;
+        // Up and down in its order, and to the sides out of the column.
+        if (step[1]) return putIn(to, [id], Math.max(0, area.boxes!.indexOf(id) + Math.sign(step[1]!)));
+        const beside = nearest({ ...rect, x: step[0]! > 0 ? area.x + area.w + GRID : area.x - GRID - rect.w }, past([id], [rect], covers));
+        return keep(still.current, [{ ...layouts.get(id), id, ...spotFor(beside), z: undefined }], [id]);
+      }
       // Past a box that is in the way, in the same direction. With Alt right onto it.
       const to = { ...rect, x: rect.x + step[0]!, y: rect.y + step[1]! };
       const others = event.altKey ? [] : past([id], [rect], covers);
       for (let tries = 0; tries < 500 && nearest(to, others) !== to; tries++) [to.x, to.y] = [to.x + step[0]!, to.y + step[1]!];
-      keep(still.current, { ...layouts.get(id), id, ...spotFor(to), z: putDown(new Map([[id, to]]), held, boxes).get(id) });
+      keep(still.current, [{ ...layouts.get(id), id, ...spotFor(to), z: putDown(new Map([[id, to]]), held, boxes).get(id) }]);
     } else if (event.key === "Delete" || event.key === "Backspace") {
       event.preventDefault();
       if (items.some((item) => item.id === id)) act.removeItem(id);
@@ -1425,7 +1515,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
   /** Tidies the chosen boxes where they are. */
   const tidyChosen = () => {
     // The background stays under them.
-    const mine = boxes.filter((box) => group.has(box.id) && !isLocked(box.id) && !isBackground(box.z));
+    const mine = boxes.filter((box) => group.has(box.id) && !isLocked(box.id) && !inColumn.has(box.id) && !isBackground(box.z));
     if (!mine.length) return;
     const [before, places] = [mine.map((box) => still.current.get(box.id)!), tidied(mine)];
     const corner = (side: "x" | "y", all: Iterable<Rect>) => Math.min(...[...all].map((rect) => rect[side]));
@@ -1434,7 +1524,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
   };
   const tidy = () => {
     // What is in a frame, on or under another box, in the background or locked was put there by the user, and stays.
-    const kept = new Set([...[...areas.values()].flatMap((area) => within(area, rects)), ...piled(rects), ...boxes.filter((box) => isBackground(box.z) || isLocked(box.id)).map((box) => box.id)]);
+    const kept = new Set([...[...areas.keys()].flatMap((id) => belongs(id, areas, rects)), ...piled(rects), ...boxes.filter((box) => isBackground(box.z) || isLocked(box.id)).map((box) => box.id)]);
     const places = tidied(boxes.filter((box) => !kept.has(box.id)));
     if (!places.size) return;
     const before = cam.current;
@@ -1501,10 +1591,11 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
   return (
     <>
     <div className={`stage ${calm ? "calm" : ""} ${bare ? "bare" : plain ? "plain" : ""} ${bare && !viewing ? "lift" : ""} ${peek ? "peek" : ""}`} ref={stage} inert={covered} onPointerDown={down} onMouseDown={(event) => { const { type } = dragging.current ?? {}; if (type === "band" || type === "size" || (type === "pan" && (event.target as Element).closest(".locked"))) event.preventDefault(); }} onPointerMove={over} onPointerUp={up} onPointerCancel={up} onPointerOver={hover}
-      onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = viewing ? "none" : "copy"; if (viewing) return; const to = targetAt(event); if (to !== overNode) setOver(to); }}
-      onDragLeave={(event) => { if (!stage.current!.contains(event.relatedTarget as Element)) setOver(undefined); }}
+      onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = viewing ? "none" : "copy"; if (viewing) return; const to = targetAt(event); if (to !== overNode) setOver(to); setLand(to ? undefined : landAt([], event)); }}
+      onDragLeave={(event) => { if (!stage.current!.contains(event.relatedTarget as Element)) { setOver(undefined); setLand(undefined); } }}
       onDrop={(event) => {
         setOver(undefined);
+        setLand(undefined);
         const pieces = piecesOf(event.dataTransfer, event.shiftKey);
         // Text dropped in a field goes into the field.
         if (!pieces.some((piece) => piece.file) && (event.target as Element).closest("input, textarea")) return;
@@ -1524,7 +1615,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
       }}>
       <div className="world" ref={world} onScrollCapture={() => setScrolled((n) => n + 1)}>
         {frames.map((frame) => shownAreas.has(frame.id) && (
-          <FrameArea key={frame.id} frame={frame} at={shownAreas.get(frame.id)!} naming={naming === frame.id && !viewing} name={() => !viewing && setNaming(frame.id)}
+          <FrameArea key={frame.id} frame={frame} at={shownAreas.get(frame.id)!} empty={!viewing && columns.get(frame.id)?.rects.size === 0} naming={naming === frame.id && !viewing} name={() => !viewing && setNaming(frame.id)}
             give={viewing || painting ? undefined : () => askFrame(frame.id)} gives={(shownAreas.get(frame.id) && inFrame(frame.id).length) || 0}
             done={(title) => { setNaming(undefined); if (title) act.setFrame({ ...frame, title }); }} />
         ))}
@@ -1551,13 +1642,14 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
           const rect = shown.get(item.id)!;
           const sizing = drag?.type === "size" && drag.id === item.id;
           return (
-            <ItemNode key={item.id} item={item} x={rect.x} y={rect.y} layout={sizing ? sized(item.id, rect) : layouts.get(item.id)}
+            <ItemNode key={item.id} item={item} x={rect.x} y={rect.y} layout={sizing ? fitted(item.id, sized(item.id, rect)) : fittedLayouts.get(item.id) ?? layouts.get(item.id)}
               hidden={!sizes.has(item.id)} active={item.id === active} lit={litItems.has(item.id)} z={layers.get(item.id)} focus={item.id === focusItem && !covered} />
           );
         })}
         {/* Boxes chosen together are taken hold of anywhere, also over a page or a map. A click chooses only that box again. */}
         {chosen.map((id) => { const { x, y, w, h } = shown.get(id)!; return <div key={id} className={`picked ${isLocked(id) ? "" : "held"}`} {...(!isLocked(id) && { "data-node": id, "data-drag": id })} style={{ left: x, top: y, width: w, height: h }} />; })}
         {drag?.type === "band" && <div className="band" style={{ left: Math.min(drag.from.x, drag.to.x), top: Math.min(drag.from.y, drag.to.y), width: Math.abs(drag.to.x - drag.from.x), height: Math.abs(drag.to.y - drag.from.y), borderWidth: 1 / cam.current.z }} />}
+        {land && columns.has(land.column) && <div className="landing" style={{ left: columns.get(land.column)!.area.x + 12, top: land.y, width: widthIn(columns.get(land.column)!.area.w) }} />}
         {overNode && shown.get(overNode) && <div className="target" style={{ left: shown.get(overNode)!.x, top: shown.get(overNode)!.y, width: shown.get(overNode)!.w, height: shown.get(overNode)!.h }} />}
         {drafts.map((blank) => {
           const rect = shown.get(blank.id) ?? { x: 0, y: 0 };

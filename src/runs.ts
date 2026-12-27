@@ -957,17 +957,22 @@ export class Project {
     }
   }
 
-  /** Adds a frame, or changes its title, its colour or whether it is there. It never goes to another canvas. `colour`: null takes it off, and left out, as from a page of before there were colours, it stays. */
-  async setFrame({ id, tab, title, removed, colour }: Omit<Frame, "colour"> & { colour?: string | null }): Promise<void> {
+  /** Adds a frame, or changes its title, its colour or whether it is there. It never goes to another canvas. `colour`: null takes it off, and left out, as from a page of before there were colours, it stays. `boxes`: makes it a column when it is new. A frame never becomes one. */
+  async setFrame({ id, tab, title, removed, colour, boxes }: Omit<Frame, "colour"> & { colour?: string | null }): Promise<void> {
     const wanted = tintOf(colour);
     await this.inLine(async () => {
       const known = this.frames.get(id);
       if (!known && (this.conversations.has(id) || this.items.has(id))) throw new UserError("This is not a frame.");
       if (!known && this.frames.size >= MAX_FRAMES) throw new UserError(`A project can have ${MAX_FRAMES} frames.`);
       const frame = { id, tab: known?.tab ?? this.tab(tab), title: title.replace(/\s+/g, " ").trim().slice(0, 80) || "Frame", removed, colour: colour === undefined ? known?.colour : wanted };
-      await this.db.setFrame(frame, this.person);
-      this.frames.set(id, frame);
-      this.tell({ type: "frame", frame });
+      const held = known && !known.boxes ? undefined : boxes ? [...new Set(boxes)].filter((one) => this.items.get(one)?.tab === frame.tab) : known?.boxes;
+      // A box is in one column at most: the last one that it was put in. One that is taken away, as by an undo, claims nothing.
+      const others = boxes && held?.length && !removed ? [...this.frames.values()].filter((one) => one.id !== id && one.boxes?.some((box) => held.includes(box))) : [];
+      for (const one of [...others.map((other): Frame => ({ ...other, boxes: other.boxes!.filter((box) => !held!.includes(box)) })), { ...frame, ...(held && { boxes: held }) }]) {
+        await this.db.setFrame(one, this.person);
+        this.frames.set(one.id, one);
+        this.tell({ type: "frame", frame: one });
+      }
     });
   }
 

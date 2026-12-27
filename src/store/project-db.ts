@@ -252,6 +252,8 @@ const UPGRADES: Upgrade[] = [
   (tx) => tx.exec("ALTER TABLE layout ADD COLUMN roomy INTEGER NOT NULL DEFAULT 0"),
   // The colour that the user gave a note or a frame.
   (tx) => tx.exec("ALTER TABLE item ADD COLUMN colour TEXT; ALTER TABLE frame ADD COLUMN colour TEXT;"),
+  // The ids of the boxes in a column, in their order, as JSON. A frame has none.
+  (tx) => tx.exec("ALTER TABLE frame ADD COLUMN boxes TEXT"),
 ];
 /** Where kept files are remembered, and by what. */
 const KEPT = { conversation_file: "conversation_id", export_file: "id" } as const;
@@ -440,13 +442,13 @@ export class ProjectDb {
   }
 
   async frames(): Promise<Frame[]> {
-    const rows = await this.db.all<{ id: string; map_id: string; title: string; colour: Tint | null; removed_at: number | null }>("SELECT id, map_id, title, colour, removed_at FROM frame ORDER BY rowid");
-    return rows.map((row) => ({ id: row.id, tab: row.map_id, title: row.title, removed: row.removed_at !== null, colour: row.colour ?? undefined }));
+    const rows = await this.db.all<{ id: string; map_id: string; title: string; colour: Tint | null; removed_at: number | null; boxes: string | null }>("SELECT id, map_id, title, colour, removed_at, boxes FROM frame ORDER BY rowid");
+    return rows.map((row) => ({ id: row.id, tab: row.map_id, title: row.title, removed: row.removed_at !== null, colour: row.colour ?? undefined, ...(row.boxes !== null && { boxes: JSON.parse(row.boxes) as string[] }) }));
   }
-  setFrame({ id, tab, title, removed, colour }: Frame, person: string) {
+  setFrame({ id, tab, title, removed, colour, boxes }: Frame, person: string) {
     return this.db.run(
-      "INSERT INTO frame (id, map_id, title, created_by, removed_at, colour) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET title = excluded.title, removed_at = excluded.removed_at, colour = excluded.colour",
-      id, tab, title, person, removed ? Date.now() : null, colour ?? null,
+      "INSERT INTO frame (id, map_id, title, created_by, removed_at, colour, boxes) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET title = excluded.title, removed_at = excluded.removed_at, colour = excluded.colour, boxes = excluded.boxes",
+      id, tab, title, person, removed ? Date.now() : null, colour ?? null, boxes ? JSON.stringify(boxes) : null,
     );
   }
 

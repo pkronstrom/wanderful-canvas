@@ -124,8 +124,8 @@ test("a card and its picture are kept with the box, agents get the text, and rea
     await p.project.close();
     const db = new Database(join(base, "home/projects/p/project.db"));
     const { value } = db.query("SELECT value FROM meta WHERE key = 'schema'").get() as { value: string };
-    db.exec("ALTER TABLE item DROP COLUMN colour; ALTER TABLE frame DROP COLUMN colour; ALTER TABLE layout DROP COLUMN roomy; DROP TABLE export_file; DROP TABLE conversation_file; ALTER TABLE exchange DROP COLUMN model; ALTER TABLE map DROP COLUMN folder; ALTER TABLE map DROP COLUMN folder_ino; ALTER TABLE conversation DROP COLUMN trashed; ALTER TABLE item_version DROP COLUMN sound; ALTER TABLE item_version DROP COLUMN card");
-    db.query("UPDATE meta SET value = ? WHERE key = 'schema'").run(String(Number(value) - 8));
+    db.exec("ALTER TABLE item DROP COLUMN colour; ALTER TABLE frame DROP COLUMN boxes; ALTER TABLE frame DROP COLUMN colour; ALTER TABLE layout DROP COLUMN roomy; DROP TABLE export_file; DROP TABLE conversation_file; ALTER TABLE exchange DROP COLUMN model; ALTER TABLE map DROP COLUMN folder; ALTER TABLE map DROP COLUMN folder_ino; ALTER TABLE conversation DROP COLUMN trashed; ALTER TABLE item_version DROP COLUMN sound; ALTER TABLE item_version DROP COLUMN card");
+    db.query("UPDATE meta SET value = ? WHERE key = 'schema'").run(String(Number(value) - 9));
     db.close();
     p = await openProject(base);
     expect(item()).toMatchObject({ title: "Ponds", text: at });

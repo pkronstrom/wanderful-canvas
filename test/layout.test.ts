@@ -1,6 +1,6 @@
 import { middleOf, sideAt } from "../src/page/edge-dot.tsx";
 import { expect, test } from "bun:test";
-import { align, allOnGrid, around, atCorner, spread, holds, within, type Box, beside, inBand, nearest, organize, place, type Rect, settle, shift, route, snapped } from "../src/page/layout.ts";
+import { type Area, belongs, COLUMN, landing, stack, align, allOnGrid, around, atCorner, spread, holds, within, type Box, beside, inBand, nearest, organize, place, type Rect, settle, shift, route, snapped } from "../src/page/layout.ts";
 
 const overlaps = (rects: Map<string, Rect>) => {
   const all = [...rects.values()];
@@ -207,4 +207,27 @@ test("a finger takes the corner of a box as well when the map is small", () => {
   expect(atCorner(box, { x: 400, y: 150 }, 1, true)).toBe(false);
   expect(atCorner(box, { x: 150, y: 300 }, 1, true)).toBe(false);
   expect(atCorner(box, { x: 240, y: 190 }, 0.05, true)).toBe(false);
+});
+
+test("the boxes of a column stand below each other, and it is as high as they need", () => {
+  const high: Record<string, number> = { a: 100, b: 50 };
+  const { area, rects } = stack({ x: 24, y: 48, w: 288 }, ["a", "b"], (id) => high[id]!);
+  expect([...rects]).toEqual([["a", { x: 36, y: 60, w: 264, h: 100 }], ["b", { x: 36, y: 172, w: 264, h: 50 }]]);
+  expect(area).toMatchObject({ x: 24, y: 48, w: 288, h: 186 });
+  expect(stack({ x: 0, y: 0, w: 288 }, [], () => 0).area.h).toBe(COLUMN.h);
+  // Over the middle of a box is before it.
+  expect([60, 109, 111, 230].map((y) => landing(area, ["a", "b"], rects, y))).toEqual([{ index: 0, y: 54 }, { index: 0, y: 54 }, { index: 1, y: 166 }, { index: 2, y: 228 }]);
+});
+
+test("a column holds its boxes however far it goes down, and belongs to the frame that it begins in", () => {
+  const areas = new Map<string, Area>([["frame", { x: 0, y: 0, w: 400, h: 200 }], ["column", { x: 24, y: 24, w: 288, h: 900, boxes: ["low", "high"] }]]);
+  const rects = new Map([["high", { x: 36, y: 36, w: 264, h: 100 }], ["low", { x: 36, y: 700, w: 264, h: 100 }], ["loose", { x: 320, y: 20, w: 60, h: 60 }], ["behind", { x: 36, y: 40, w: 264, h: 50 }]]);
+  expect(belongs("column", areas, rects)).toEqual(["low", "high"]);
+  expect(belongs("frame", areas, rects)).toEqual(["loose", "behind", "low", "high"]);
+});
+
+test("a column that grows pushes what is no part of it, and stays itself", () => {
+  const boxes = new Map([["in", { x: 12, y: 12, w: 264, h: 300 }], ["under", { x: 0, y: 200, w: 200, h: 50 }], ["beside", { x: 400, y: 0, w: 200, h: 50 }]]);
+  const settled = settle(boxes, undefined, new Set(["in"]), [{ x: 0, y: 0, w: 288, h: 324 }]);
+  expect([settled.get("in")!.y, settled.get("under")!.y, settled.get("beside")!.y]).toEqual([12, 336, 0]);
 });

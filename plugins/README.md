@@ -333,6 +333,7 @@ and `path`, `address` or `text` where there is one.
 - What the user hid or removed is not there, and no line leads to it. Of chosen boxes there are only those, and the lines between them. A hidden box
   is there only when the user chose it and said yes.
 - `colour`, on notes and frames that have one, is `yellow`, `red`, `green`, `blue`, `violet` or `grey`. How it looks is up to you.
+- `column`, on a frame, says that its boxes stand right below each other, in an order that the user chose.
 - `guessed` says that Wanderful does not know the size, because only the page does. It is close, but words may need more room.
 - `path` starts from the folder of the canvas, or from `root`. It can begin with `../`. Pictures and other files come as a path and not with
   their content, but you can say where it goes: see below.

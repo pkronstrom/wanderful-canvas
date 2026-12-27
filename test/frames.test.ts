@@ -75,3 +75,33 @@ test("a colour is no change that an agent is told of", async () => {
   expect(p.map().items[0]!.version).toBe(1);
   expect(p.view().exchanges.at(-1)!.used ?? []).toEqual([]);
 });
+
+test("a column keeps which boxes it holds and their order, and a box is in one column at most", async () => {
+  const tab = p.map().tabs[0]!.id;
+  await p.project.addTab("other-canvas", "Other");
+  for (const id of ["a", "b", "c"]) await p.project.addItem({ id, kind: "note", text: id });
+  const column = (id: string, boxes?: string[], more: object = {}) => p.project.setFrame({ id, tab, title: id, removed: false, ...(boxes && { boxes }), ...more });
+  const held = () => Object.fromEntries(p.map().frames.map((one) => [one.id, one.boxes]));
+  await column("one", ["b", "a", "b", "nobody", p.id]);
+  await column("two", ["c"]);
+  expect(held()).toEqual({ one: ["b", "a"], two: ["c"] });
+  await column("two", ["a", "c"]);
+  expect(held()).toEqual({ one: ["b"], two: ["a", "c"] });
+  // An undo gives the first column its box back, and then takes the second one away with its list.
+  await column("one", ["b", "a"]);
+  await column("three", ["a"]);
+  await column("one", ["b", "a"]);
+  await column("three", ["a"], { removed: true });
+  expect(held()).toEqual({ one: ["b", "a"], two: ["c"], three: ["a"] });
+  await column("three", [], { removed: true });
+  await column("two", ["a", "c"]);
+  // Whoever says nothing about the boxes, such as a page of before there were columns, takes none out.
+  await column("two", undefined, { title: "Second", colour: "red" });
+  // What is in the bin keeps its place.
+  await p.project.removeItem("a", true);
+  await column("frame");
+  await column("frame", ["b"]);
+  await p.project.close();
+  p = await openProject(base);
+  expect(held()).toEqual({ one: ["b"], two: ["a", "c"], three: [], frame: undefined });
+});

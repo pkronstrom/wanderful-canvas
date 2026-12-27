@@ -155,7 +155,8 @@ export type Board = { project: string; name: string; /** Only some of the boxes 
 export type BoardArea = { x: number; y: number; w: number; h: number };
 /** What the user coloured a note or a frame with. There can be new names: show those without a colour. */
 export type BoardColour = "yellow" | "red" | "green" | "blue" | "violet" | "grey";
-export type BoardFrame = BoardArea & { id: string; title: string; colour?: BoardColour };
+/** `column`: its boxes stand right below each other, in an order that the user chose. */
+export type BoardFrame = BoardArea & { id: string; title: string; colour?: BoardColour; column?: true };
 export type BoardBox = BoardArea & {
   id: string;
   /** "conversation", "note", "link", "image", "file" or "ref", which points to something else. There can be new ones: show their title. */

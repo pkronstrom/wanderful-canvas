@@ -17,7 +17,7 @@ export type Canvas = {
   /** How many are not listed, by canvas. */
   private: ReadonlyMap<string, number>;
   /** The frames on a canvas, with the ids of the boxes in each. Only of boxes that are listed here. */
-  framesOn?(tab: string): { title: string; colour?: Tint; boxes: string[] }[];
+  framesOn?(tab: string): { title: string; colour?: Tint; /** Its boxes are in the order that the user gave them. */ column?: boolean; boxes: string[] }[];
   /** The text of a file, when it is text. */
   textOf(item: Item): Promise<string | undefined>;
   /** The path of a box that is a file, for the tools that change files. */
@@ -152,7 +152,7 @@ function framesOf(canvas: Canvas, tab: string | undefined): string[] {
   if (!all.length) return [];
   return [
     "", "Frames that the user drew around boxes, to say that they belong together:",
-    ...all.slice(0, MAX_AREAS).map(({ title, colour, boxes }) => `* "${oneLine(nameFor(title), 80)}"${colour ? ` · coloured ${colour}` : ""} · ${boxes.length ? boxes.map(shortId).join(", ") : "no listed boxes"}`),
+    ...all.slice(0, MAX_AREAS).map(({ title, colour, column, boxes }) => `* "${oneLine(nameFor(title), 80)}"${column ? " · column, in this order" : ""}${colour ? ` · coloured ${colour}` : ""} · ${boxes.length ? boxes.map(shortId).join(", ") : "no listed boxes"}`),
     ...(all.length > MAX_AREAS ? [`* and ${all.length - MAX_AREAS} more`] : []),
   ];
 }
@@ -344,8 +344,8 @@ export async function open(canvas: Canvas, id: string, how: How = {}, known: (do
   }
   const { from, section, find } = how;
   const doc = await docOf(canvas, first);
-  const frames = (canvas.framesOn?.(first.tab) ?? []).filter((one) => one.boxes.includes(first.id)).map(({ title }) => `"${oneLine(nameFor(title), 80)}"`);
-  if (frames.length) doc.about.push(`(In the ${frames.length > 1 ? "frames" : "frame"} ${frames.join(" and ")}.)`);
+  const frames = (canvas.framesOn?.(first.tab) ?? []).filter((one) => one.boxes.includes(first.id)).map(({ title, column }) => `the ${column ? "column" : "frame"} "${oneLine(nameFor(title), 80)}"`);
+  if (frames.length) doc.about.push(`(In ${frames.join(" and ")}.)`);
   if ("kind" in first && first.colour) doc.about.push(`(Coloured ${first.colour}.)`);
   const { text, sections } = doc;
   const start = Math.max(0, Math.floor(from ?? 0) || 0);

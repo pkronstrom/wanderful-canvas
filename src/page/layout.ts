@@ -144,6 +144,42 @@ export function within(area: Rect, boxes: ReadonlyMap<string, Rect>): string[] {
   const inside = (x: number, y: number) => x >= area.x && x <= area.x + area.w && y >= area.y && y <= area.y + area.h;
   return [...boxes].flatMap(([id, box]) => (inside(box.x + box.w / 2, box.y + box.h / 2) ? [id] : []));
 }
+/** A titled area. With `boxes` it is a column, see `Frame`. */
+export type Area = Rect & { boxes?: readonly string[] };
+/** Around the boxes of a column. */
+const PAD = 12;
+/** How wide a new column is, and how high one is without boxes. */
+export const COLUMN = { w: GRID * 12, h: GRID * 4 };
+/** How wide each box in a column is. */
+export const widthIn = (column: number) => column - 2 * PAD;
+/** Puts the boxes of a column below each other, and gives it the height that they need. */
+export function stack({ x, y, w }: Pick<Rect, "x" | "y" | "w">, boxes: readonly string[], heightOf: (id: string) => number): { area: Area; rects: Map<string, Rect> } {
+  const rects = new Map<string, Rect>();
+  let next = y + PAD;
+  for (const id of boxes) {
+    const h = heightOf(id);
+    rects.set(id, { x: x + PAD, y: next, w: widthIn(w), h });
+    next += h + GAP;
+  }
+  return { area: { x, y, w, h: boxes.length ? next - GAP + PAD - y : COLUMN.h, boxes }, rects };
+}
+/** Where a box that is let go at `y` comes to stand in a column: before which of `boxes`, and the height of the line that shows it. */
+export function landing(area: Area, boxes: readonly string[], rects: ReadonlyMap<string, Rect>, y: number): { index: number; y: number } {
+  const all = boxes.map((id) => rects.get(id)!);
+  const index = all.filter((box) => box.y + box.h / 2 < y).length;
+  const [above, below] = [all[index - 1], all[index]];
+  return { index, y: below ? below.y - GAP / 2 : above ? above.y + above.h + GAP / 2 : area.y + PAD };
+}
+/** What belongs to an area. To a column its boxes, and to a frame what stands in it, with all of each column that begins in it. */
+export function belongs(id: string, areas: ReadonlyMap<string, Area>, rects: ReadonlyMap<string, Rect>): string[] {
+  const area = areas.get(id)!;
+  if (area.boxes) return [...area.boxes];
+  const columns = [...areas].filter(([, one]) => one.boxes);
+  const held = new Set(columns.flatMap(([, one]) => one.boxes!));
+  return [...within(area, new Map([...rects].filter(([one]) => !held.has(one)))), ...columns.flatMap(([, one]) => (begins(area, one) ? one.boxes! : []))];
+}
+/** Whether the top of a column is in a frame. How far down it goes changes with its boxes. */
+export const begins = (area: Rect, column: Rect) => within(area, new Map([["", { ...column, h: PAD }]])).length > 0;
 /** Whether all of `box` is in `area`. */
 export const holds = (area: Rect, box: Rect) => box.x >= area.x && box.y >= area.y && box.x + box.w <= area.x + area.w && box.y + box.h <= area.y + area.h;
 /** The area around boxes, on the grid and with some room at the edges. */
@@ -211,12 +247,13 @@ export function place(boxes: Box[]): Map<string, Rect> {
 
 /**
  * Pushes boxes down so none overlap. The higher ones keep their place, and before them `first`. `still`: what the user put
- * over or under others, or locked. These are not pushed and push nothing.
+ * over or under others, or locked. These are not pushed and push nothing. `areas`: columns, which stay
+ * and push what is no part of them.
  */
-export function settle(wanted: Map<string, Rect>, first?: string, still: ReadonlySet<string> = new Set()): Map<string, Rect> {
+export function settle(wanted: Map<string, Rect>, first?: string, still: ReadonlySet<string> = new Set(), areas: readonly Rect[] = []): Map<string, Rect> {
   const order = [...wanted].sort(([a, p], [b, q]) => (a === first ? -1 : b === first ? 1 : p.y - q.y || p.x - q.x));
   const done = new Map<string, Rect>();
-  const inTheWay: Rect[] = [];
+  const inTheWay: Rect[] = [...areas];
   for (const [id, rect] of order) {
     const at = still.has(id) ? rect : clear(rect, inTheWay);
     if (!still.has(id)) inTheWay.push(at);

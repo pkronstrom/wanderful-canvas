@@ -1,5 +1,5 @@
 import { startsOpen } from "./page/links.ts";
-import { ITEM_WIDTH, place, type Rect, USUAL, WIDTH, within } from "./page/layout.ts";
+import { type Area, belongs, ITEM_WIDTH, place, type Rect, stack, USUAL, WIDTH, widthIn } from "./page/layout.ts";
 import { lasts } from "./path.ts";
 import type { Board, BoardBox, BoardLine } from "./plugin-api.ts";
 import { targetOf } from "./ref-link.ts";
@@ -16,7 +16,7 @@ export type OnBoard = {
   conversations: (Pick<ConversationInfo, "id" | "name" | "from"> & { text: string; path?: string })[];
   items: (Pick<Item, "id" | "title" | "text" | "file" | "attached" | "madeBy" | "colour"> & { kind: string; /** Words that were found in it. */ found?: string; path?: string })[];
   exchanges: readonly Pick<Exchange, "id" | "conversationId" | "sent" | "used">[];
-  frames: readonly Pick<Frame, "id" | "title" | "colour">[];
+  frames: readonly Pick<Frame, "id" | "title" | "colour" | "boxes">[];
   layout: ReadonlyMap<string, NodeLayout>;
 };
 
@@ -34,34 +34,45 @@ function guess(kind: string, text = "", open: boolean, w: number): number {
 
 /** A box as far as its place depends on it. `parent`: the conversation that it stands beside while it has no place. */
 type Placed = { id: string; kind: string; text?: string; open: boolean; parent?: string; usual: number };
-/** Where boxes are, more or less: the page draws a box to find its height, and that is not stored. `known`: it is. */
-function spotsOf(boxes: readonly Placed[], layout: ReadonlyMap<string, NodeLayout>): { rects: Map<string, Rect>; known: Set<string> } {
+type Titled = Area & Pick<Frame, "id" | "title" | "colour">;
+/** Where boxes and frames are, more or less: the page draws a box to find its height, and that is not stored. `known`: it is. Columns are as high as their boxes. */
+function spotsOf(boxes: readonly Placed[], frames: OnBoard["frames"], layout: ReadonlyMap<string, NodeLayout>): { rects: Map<string, Rect>; known: Set<string>; areas: Titled[] } {
+  const areas = areasOf(frames, layout);
+  const widths = new Map(areas.flatMap((area) => (area.boxes ?? []).map((id) => [id, widthIn(area.w)] as const)));
   const known = new Set<string>();
   const places = boxes.map(({ id, kind, text, open, parent, usual }) => {
     const { x, y, z, ...node }: Partial<NodeLayout> = layout.get(id) ?? {};
     const [mineW, mineH] = open ? [node.w, node.h] : [node.lowW, node.lowH];
-    const w = mineW ?? usual;
+    const w = widths.get(id) ?? mineW ?? usual;
     const at = x !== undefined && y !== undefined ? { x, y } : undefined;
-    if (at && mineW !== undefined && mineH !== undefined) known.add(id);
+    if (at && mineW !== undefined && mineH !== undefined && !widths.has(id)) known.add(id);
     return { id, parent, w, h: mineH ?? guess(kind, text, open, w), at, z };
   });
-  return { rects: place(places), known };
+  const rects = place(places);
+  const stacked = areas.map((area) => {
+    if (!area.boxes) return area;
+    const column = stack(area, area.boxes.filter((id) => rects.has(id)), (id) => rects.get(id)!.h);
+    for (const [id, rect] of column.rects) rects.set(id, rect);
+    return { ...area, ...column.area };
+  });
+  return { rects, known, areas: stacked };
 }
 const openOf = (item: Pick<Item, "id" | "file">, layout: ReadonlyMap<string, NodeLayout>) => layout.get(item.id)?.open ?? startsOpen({ file: item.file } as Item);
-const areasOf = (frames: OnBoard["frames"], layout: ReadonlyMap<string, NodeLayout>) => frames.flatMap(({ id, title, colour }) => {
+const areasOf = (frames: OnBoard["frames"], layout: ReadonlyMap<string, NodeLayout>) => frames.flatMap(({ id, title, colour, boxes }): Titled[] => {
   const { x, y, w, h } = layout.get(id) ?? {};
-  return x === undefined || y === undefined || w === undefined || h === undefined ? [] : [{ id, title, ...(colour && { colour }), x, y, w, h }];
+  return x === undefined || y === undefined || w === undefined || h === undefined ? [] : [{ id, title, ...(colour && { colour }), ...(boxes && { boxes }), x, y, w, h }];
 });
 
 /** What stands in each frame, for agents. A box near an edge can be told wrong, because heights are a guess. `text`: of a conversation, only for its height. */
 export function framed(
   frames: OnBoard["frames"], conversations: readonly { id: string; text: string; parent?: string }[], items: readonly (Pick<Item, "id" | "kind" | "text" | "file"> & { parent?: string })[], layout: ReadonlyMap<string, NodeLayout>,
-): { title: string; colour?: Tint; boxes: string[] }[] {
-  const { rects } = spotsOf([
+): { title: string; colour?: Tint; column?: boolean; boxes: string[] }[] {
+  const { rects, areas } = spotsOf([
     ...conversations.map((one) => ({ ...one, kind: "conversation", open: layout.get(one.id)?.open ?? true, usual: WIDTH })),
     ...items.map((one) => ({ id: one.id, kind: one.kind, text: one.kind === "note" ? one.text : undefined, parent: one.parent, open: openOf(one, layout), usual: ITEM_WIDTH })),
-  ], layout);
-  return areasOf(frames, layout).map((area) => ({ title: area.title, colour: area.colour, boxes: within(area, rects) }));
+  ], frames, layout);
+  const all = new Map(areas.map((area) => [area.id, area]));
+  return areas.map((area) => ({ title: area.title, colour: area.colour, column: !!area.boxes, boxes: belongs(area.id, all, rects) }));
 }
 
 /** One canvas in plain data, for whatever wants to show it elsewhere. No kind of box has to do anything for this. */
@@ -84,13 +95,13 @@ export function boardOf({ project, name, part, conversations, items, exchanges, 
       };
     }),
   ];
-  const { rects, known } = spotsOf(boxes, layout);
-
-  const areas = areasOf(frames, layout).filter((area) => !part || within(area, rects).length > 0);
+  const { rects, known, areas: every } = spotsOf(boxes, frames, layout);
+  const byId = new Map(every.map((area) => [area.id, area]));
+  const areas = every.filter((area) => !part || belongs(area.id, byId, rects).length > 0);
   const size = ({ w, h }: Rect) => w * h;
   const frameOf = new Map<string, string>();
-  // The smallest comes last and stays.
-  for (const area of areas.toSorted((a, b) => size(b) - size(a))) for (const id of within(area, rects)) frameOf.set(id, area.id);
+  // The smallest comes last and stays, but a column holds its boxes, however high it is.
+  for (const area of areas.toSorted((a, b) => Number(!!a.boxes) - Number(!!b.boxes) || size(b) - size(a))) for (const id of belongs(area.id, byId, rects)) frameOf.set(id, area.id);
 
   const lines: BoardLine[] = [
     ...boxes.flatMap(({ id, kind, parent }): BoardLine[] => (parent && kind === "conversation" ? [{ from: parent, to: id, kind: "branch" }] : [])),
@@ -111,7 +122,7 @@ export function boardOf({ project, name, part, conversations, items, exchanges, 
       const frame = frameOf.get(box.id);
       return { ...kept, x, y, w, h, ...(!known.has(box.id) && { guessed: true }), ...(!open && { closed: true }), ...(frame && { frame }) };
     }),
-    frames: areas,
+    frames: areas.map(({ boxes, ...area }) => ({ ...area, ...(boxes && { column: true as const }) })),
     lines,
   };
 }

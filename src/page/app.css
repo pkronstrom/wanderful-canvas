@@ -622,3 +622,6 @@ details.fold{margin:14px 0 0}details.fold>summary{display:flex;align-items:cente
 .cm [aria-checked=true]>.i{margin-left:auto}
 .plain .frame{border-radius:6px}
 .bare:not(.peek) .give{display:none}.give.away:not(:focus-visible){opacity:0;pointer-events:none}
+/* A column: its boxes stand right below each other. */
+.frame.column{background:color-mix(in srgb,var(--tc,var(--mut)) 12%,var(--sea))}.frame.column>p{margin:0;height:100%;display:grid;place-items:center;color:var(--mut);font-size:calc(12px*var(--text))}.frame.column .rz{cursor:ew-resize}
+.landing{position:absolute;z-index:1000002;height:3px;margin-top:-1.5px;border-radius:2px;background:var(--deep);pointer-events:none;transform:scaleY(var(--far,1))}

@@ -30,6 +30,8 @@ export type Commands = {
   arrange(nodes: NodeLayout[], options?: { silent?: boolean; said?: string; back?: () => void }): void;
   /** Adds a frame at a place, or changes its title, its colour or whether it is there. Can be undone. */
   setFrame(frame: Frame, place?: NodeLayout): void;
+  /** Changes several of them, and where boxes are, in one step to undo. */
+  setFrames(frames: Frame[], places?: NodeLayout[]): void;
   /** Gives notes a colour, or takes it off. One step to undo. */
   setColour(ids: string[], colour: Tint | undefined): void;
   /** Adds marks, changes them, or takes them away. One step to undo, also together with those before it of the same `swipe`. When they are not taken, all is as before. */

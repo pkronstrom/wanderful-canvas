@@ -370,7 +370,11 @@ export type Note = {
 export type Mark = { id: string; tab: string; on?: string; look: Drawn | Note; removed: boolean };
 
 /** A titled area on a canvas. What stands in it moves along. Its place is in the layout. */
-export type Frame = { id: string; tab: string; title: string; removed: boolean; colour?: Tint };
+/**
+ * `boxes`: only a column has them. It holds its boxes itself, from top to bottom, so where they stand follows from this list and
+ * not from their own places in the layout. Boxes that were removed stay in it, for when they are restored. A frame has what lies in it.
+ */
+export type Frame = { id: string; tab: string; title: string; removed: boolean; colour?: Tint; boxes?: string[] };
 
 /** Where a conversation is on the map. Without a place or size, the page decides. */
 /** `lowW` and `lowH`: its size while it is collapsed. */

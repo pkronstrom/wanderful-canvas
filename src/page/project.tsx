@@ -300,14 +300,19 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
         if (!swipe) setPast(({ done, undone }) => ({ done: done.filter((one) => one !== step), undone }));
         return false;
       },
-      setFrame: (frame, place) => {
-        const before = now.current.state?.frames.find((one) => one.id === frame.id) ?? { ...frame, removed: true };
-        const set = async (frame: Frame, place?: NodeLayout) => {
-          setState((old) => old && { ...old, frames: put(old.frames, [frame]), layout: place ? put(old.layout, [place]) : old.layout });
-          if (await send(`frame/${frame.id}`, { ...frame, colour: frame.colour ?? null }) && place) await send("layout", { by: PAGE, nodes: [place] });
+      setFrame: (frame, place) => act.setFrames([frame], place ? [place] : []),
+      setFrames: (frames, places = []) => {
+        const { frames: all, layout } = now.current.state ?? { frames: [], layout: [] };
+        const before = frames.map((frame) => all.find((one) => one.id === frame.id) ?? { ...frame, removed: true });
+        const were = places.map((node) => ({ ...(layout.find((one) => one.id === node.id) ?? { id: node.id }), locked: undefined }));
+        const set = async (frames: Frame[], places: NodeLayout[]) => {
+          setState((old) => old && { ...old, frames: put(old.frames, frames), layout: put(old.layout, places.map((node) => withLock(old.layout.find((one) => one.id === node.id), node))) });
+          // A new one has to be there before its place.
+          for (const frame of frames) if (!(await send(`frame/${frame.id}`, { ...frame, colour: frame.colour ?? null }))) return;
+          if (places.length) await send("layout", { by: PAGE, nodes: places });
         };
-        void set(frame, place);
-        remember({ back: () => void set(before), forth: () => void set(frame) });
+        void set(frames, places);
+        remember({ back: () => void set(before, were), forth: () => void set(frames, places) });
       },
       setColour: (ids, colour) => {
         const before = (now.current.state?.items ?? []).filter((one) => ids.includes(one.id) && one.colour !== colour).map((one) => [one.id, one.colour] as const);
