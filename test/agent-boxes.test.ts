@@ -197,3 +197,50 @@ test("a link to a site that a plugin knows is read by that plugin alone, and all
     [Project.reader, Project.known] = [reader, known];
   }
 });
+
+test("an agent makes a canvas for each part, and fills, changes and clears them from where it is", async () => {
+  const here = p.map().tabs[0]!.id;
+  const doc = await mine("# Doc\n\n## Soil\nclay\n\n## Water\npond");
+  await p.do(["canvas_new", { names: ["Soil", "  Water\nand rain "] }]);
+  await p.ended();
+  expect(tools()[0]!.state).toBe("done");
+  const [, soil, water] = p.map().tabs;
+  expect([soil!.name, water!.name, p.map().tabs.length]).toEqual(["Soil", "Water and rain", 3]);
+  expect(tools()[0]!.output).toBe(`Made 2 canvases: ${soil!.id.slice(0, 8)} "Soil", ${water!.id.slice(0, 8)} "Water and rain".`);
+
+  const made = (await put({ text: "# Clay\n\nheavy", canvas: soil!.id.slice(0, 8) })).box!.id;
+  expect([item(made).tab, item(made).madeBy, item(doc).tab]).toEqual([soil!.id, p.last().id, here]);
+  expect((await put({ id: made, replace: [{ old: "heavy", new: "wet" }] })).state).toBe("done");
+  expect([item(made).text, item(made).tab]).toEqual(["# Clay\n\nwet", soil!.id]);
+  // Moving is not a change of the words.
+  expect((await put({ id: made, text: "# Clay", canvas: water!.id })).output).toContain("cannot be moved");
+  expect((await put({ text: "# Lost", canvas: "ffffffff" })).state).toBe("failed");
+  expect(items().some((one) => one.title === "Lost")).toBe(false);
+
+  await remove(made);
+  await p.ended();
+  expect([tools()[0]!.state, item(made).removed]).toEqual(["done", true]);
+  // What the user put there is only removed with their yes, and they are told where it is.
+  const theirs = crypto.randomUUID();
+  await p.project.addItem({ id: theirs, tab: water!.id, kind: "note", text: "# Theirs" });
+  await remove(theirs);
+  await p.until("the question", () => tools()[0]?.ask);
+  expect(tools()[0]!.change).toEqual([{ after: "Theirs · on the canvas “Water and rain”" }]);
+  await p.project.decide(p.id, tools()[0]!.ask!.action, tools()[0]!.ask!.key, false, false);
+  await p.ended();
+  expect(item(theirs).removed).toBe(false);
+});
+
+test("canvases without a name, or on one that was removed, are not made", async () => {
+  for (const names of [[], ["Good", " "], Array(31).fill("x")]) {
+    await p.do(["canvas_new", { names }]);
+    await p.ended();
+    expect([tools()[0]!.state, p.map().tabs.length]).toEqual(["failed", 1]);
+  }
+  await p.do(["canvas_new", { names: ["Gone"] }]);
+  await p.ended();
+  const gone = p.map().tabs[1]!.id;
+  await p.project.removeTab(gone, true);
+  const late = await put({ text: "# Late", canvas: gone });
+  expect([late.state, late.output.includes("was removed")]).toEqual(["failed", true]);
+});

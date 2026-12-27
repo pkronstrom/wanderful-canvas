@@ -36,7 +36,7 @@ import type { Checked } from "./checker.ts";
 import { MAX_QUERY, type Through } from "./websearch.ts";
 import { ABOUT, FETCHED, type Fetched, fetchText, type Started, type TextHost, wantsText } from "./fetch-text.ts";
 
-type Removing = { boxes: { id: string; title: string }[]; asked: boolean };
+type Removing = { boxes: { id: string; title: string; on?: string }[]; asked: boolean };
 /** Tools whose effects cannot be repeated safely. Commands count, because nobody can tell in advance. */
 const CHANGES = new Set(["write", "edit", "bash"]);
 
@@ -95,7 +95,7 @@ export type Waiting = { /** Which signal makes it look at the permissions again.
 /** A picture from the web for a gallery. `from`: the page it is on. */
 export type WebPicture = { address: string; name: string; from?: string };
 /** What an agent wants on the canvas: words, a web address or a file of the project. With `id` the words of a box that is there. */
-export type Put = { id?: string; text?: string; pictures?: WebPicture[]; page?: { name: string; html: string }; file?: { name: string; text: string }; replace?: { old: string; new: string }[]; link?: string; path?: string; pin?: boolean };
+export type Put = { id?: string; text?: string; /** The canvas it goes on, when that is another one of the project. */ canvas?: string; pictures?: WebPicture[]; page?: { name: string; html: string }; file?: { name: string; text: string }; replace?: { old: string; new: string }[]; link?: string; path?: string; pin?: boolean };
 export type Marking = { id: string; marks?: { quote: string; page?: number; comment?: string }[]; remove?: string[] };
 /** What the gate let an agent change. `whole`: it knew all of the text before. */
 export type Passed = { before: string; after: string; asked: boolean; whole: boolean };
@@ -104,7 +104,8 @@ export type Passed = { before: string; after: string; asked: boolean; whole: boo
 export type PutDone = { path?: string; id: string; title: string; unfetched?: boolean; reading?: boolean; merged?: boolean; unread?: boolean; there?: string; missing?: string[] };
 export type BoxChange = { refuse: string } | { id: string; title: string; before: string; after: string; ask: boolean; whole: boolean };
 /** Boxes that an agent wants to take off the canvas. `ask`: some of them are not its own. */
-export type Removal = { refuse: string } | { boxes: { id: string; title: string }[]; ask: boolean };
+/** `on`: the name of the canvas, when that is another one. */
+export type Removal = { refuse: string } | { boxes: { id: string; title: string; on?: string }[]; ask: boolean };
 
 /** Without fields that a model filled with nothing, as some do with all that they do not use. */
 const filled = <T extends object>(args: T): T => Object.fromEntries(Object.entries(args).filter(([, value]) => !isEmpty(value))) as T;
@@ -134,6 +135,8 @@ export type ToolHost = {
   boxChange(conversationId: number, wanted: Put): Promise<BoxChange>;
   /** Makes a box, or changes the words of a note. `call` is the same when a call is run again. */
   put(conversationId: number, call: string, wanted: Put, passed?: Passed): Promise<PutDone>;
+  /** Makes empty canvases in the project. `call` is the same when a call is run again. */
+  newCanvases(conversationId: number, call: string, names: readonly string[]): Promise<{ id: string; name: string }[]>;
   /** What an agent wants to take off the canvas, and whether the user has to be asked. */
   toRemove(conversationId: number, ids: readonly string[]): Promise<Removal>;
   /** Puts these boxes in the bin. `asked`: the user said yes. */
@@ -333,6 +336,17 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
       },
     }),
     defineTool({
+      name: "canvas_new",
+      description:
+        "Make new, empty canvases in this project: the tabs at the top, each for a topic of its own. Only when the user asks for a canvas or tab, or for something to be split over several. Give all names in one call, in their order. Then fill them with canvas_put and the id of each as canvas. The user stays where they are, and only they can rename or remove a canvas.",
+      parameters: obj({ names: arr(str({ description: "A short name that tells it apart, at most 60 characters" }), { description: "At most 30" }) }),
+      replay: "safe",
+      execute: async (args, api) => {
+        const made = await host.newCanvases(api.conversationId, String(api.taskId), args.names);
+        return { output: [{ type: "text", text: `Made ${made.length === 1 ? "a canvas" : `${made.length} canvases`}: ${made.map(({ id, name }) => `${shortId(id)} "${nameFor(name)}"`).join(", ")}.` }] };
+      },
+    }),
+    defineTool({
       name: "canvas_put",
       description:
         "Put a box on the user's canvas, linked to this answer: a Markdown document, a page written in HTML that is drawn live (a layout, a mockup, or a diagram that no plugin draws), a text file of a kind that is drawn here, a web link, a gallery of pictures from the web, or a picture or other file that is in the project. With id, changes a note that is there: give replace for some passages, or text for all of it. Change your own note instead of making a second one. The user may be writing in the same note; changes in other places are kept. The user is asked first when it is pinned or not made in this conversation. Then say in a sentence what you made, and do not repeat its content.",
@@ -345,6 +359,7 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
         link: opt(str({ description: "A web address, with nothing else beside it. When a plugin knows its site it becomes a card, with a picture and facts. A link inside a note never does. Otherwise only the address is kept" })),
         path: opt(str({ description: "A file in the project. The box follows that file" })),
         id: opt(str({ description: "The note to change, as canvas gives it" })),
+        canvas: opt(str({ description: "Id of another canvas of the project to put a new box on, as canvas or canvas_new gives it. Left out, it goes on this one. A box that is there cannot be moved" })),
         suggest_pin: opt(bool({ description: "Suggest to the user that every conversation should know of this box. Only for what the whole project depends on" })),
       }),
       replay: "safe",
@@ -366,7 +381,7 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
     }),
     defineTool({
       name: "canvas_remove",
-      description: "Take boxes off the user's canvas: notes, links, files and pictures, not conversations. They go to the bin, and the user can restore them. Only when the user asks for it, or when you replaced a box of your own by a better one. Those that you made here go right away. For others the user is asked once, so give all of them in one call. A box that shows a file of the project only stops showing it.",
+      description: "Take boxes off the user's canvas: notes, links, files and pictures, not conversations. They go to the bin, and the user can restore them. Also from another canvas of the project. Only when the user asks for it, or when you replaced a box of your own by a better one. Those that you made here go right away. For others the user is asked once, so give all of them in one call. A box that shows a file of the project only stops showing it.",
       parameters: obj({ ids: arr(str(), { description: "Their ids, as canvas gives them" }) }),
       replay: "safe",
       execute: async (_args, api, context) => {
@@ -434,7 +449,7 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
       if (isOpen(conversationId, path)) return { kind: "allow" as const, far: true };
       return { kind: "ask" as const, reason: "Search and read here, outside the project, in this conversation", canAllowAll: false };
     }
-    if (["find", "grep", "canvas", "canvas_open", "skill"].includes(name)) return { kind: "allow" as const };
+    if (["find", "grep", "canvas", "canvas_open", "canvas_new", "skill"].includes(name)) return { kind: "allow" as const };
     if (name === "bash") return { kind: "ask" as const, reason: "Run a command", canAllowAll: false };
     if ((name === "canvas_put" && path === undefined) || name === "canvas_remove" || name === "canvas_mark") return { kind: "allow" as const };
     if (path === undefined) return { kind: "refuse" as const, why: "This tool needs a path." };
@@ -581,7 +596,7 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
         const count = boxes.length === 1 ? `“${boxes[0]!.title}”` : `${boxes.length} boxes`;
         shows.subject = count;
         if (asked) {
-          shows.change = [{ after: boxes.map(({ title }) => title).join("\n") }];
+          shows.change = [{ after: boxes.map(({ title, on }) => (on === undefined ? title : `${title} · on the canvas “${on}”`)).join("\n") }];
           verdict = { kind: "ask", reason: `Put ${count} in the bin`, canAllowAll: false };
         }
       }

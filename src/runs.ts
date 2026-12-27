@@ -128,6 +128,11 @@ const foldersIn = (dir: string) => {
     return [];
   }
 };
+/** The same id for the same words. */
+const idFrom = (words: string) => {
+  const hash = createHash("sha256").update(words).digest("hex");
+  return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-${hash.slice(12, 16)}-${hash.slice(16, 20)}-${hash.slice(20, 32)}`;
+};
 const tabName = (wanted: string) => wanted.replace(/\s+/g, " ").trim().slice(0, 60) || "Canvas";
 /** One part of an address in Markdown, where brackets would end it. */
 const addressed = (part: string) => encodeURIComponent(part).replace(/[()]/g, (one) => (one === "(" ? "%28" : "%29"));
@@ -214,6 +219,7 @@ export class Project {
             return item && (item.kind === "note" || !project!.mayChange(byEngine(id)!.id, item)) ? { id: item.id, title: item.title, note: item.kind === "note" } : undefined;
           },
           boxChange: (id, wanted) => project!.boxChange(byEngine(id)!.id, wanted),
+          newCanvases: (id, call, names) => project!.newCanvases(byEngine(id)!.id, call, names),
           toRemove: (id, wanted) => project!.toRemove(byEngine(id)!.id, wanted),
           remove: (id, boxes, asked) => project!.removeFor(byEngine(id)!.id, boxes, asked),
           mark: (id, call, wanted) => project!.mark(byEngine(id)!.id, call, wanted),
@@ -570,6 +576,15 @@ export class Project {
       this.tabs = [...this.tabs, tab];
       this.tell({ type: "tabs", tabs: this.tabs });
     });
+  }
+  /** Empty canvases that an agent makes. The ids follow from the call, so running it again after a crash makes none twice. */
+  private async newCanvases(me: string, call: string, names: readonly string[]): Promise<{ id: string; name: string }[]> {
+    if (!names.length || names.length > 30 || names.some((name) => !name.trim())) throw new UserError("Give 1 to 30 names. Nothing was made.");
+    const ids = names.map((_, at) => idFrom(`${me} ${call} canvas ${at}`));
+    // All or none, so nobody is left with half of them.
+    if (this.tabs.length + ids.filter((id) => !this.tabs.some((one) => one.id === id)).length > MAX_TABS) throw new UserError(`A project can have ${MAX_TABS} canvases, with those that were removed. Nothing was made.`);
+    for (const [at, id] of ids.entries()) await this.addTab(id, names[at]!);
+    return ids.map((id) => this.tabs.find((one) => one.id === id)!);
   }
   /** A canvas for exploring something on the side, for an agent in another program. Its brief goes with the first question, and nothing is sent. */
   async scratch(name: string, brief: string, defaultModel: ModelRef | undefined): Promise<{ tab: string; conversation: string }> {
@@ -1794,6 +1809,7 @@ export class Project {
       const path = this.pathFor(item);
       return { refuse: path ? `This is a file, not a note. Change it with edit: ${path}` : "Only the text of notes can be changed. Make a new box instead, and take this one away with canvas_remove." };
     }
+    if (wanted.canvas !== undefined && !item.tab.startsWith(wanted.canvas.trim().toLowerCase())) return { refuse: "A box cannot be moved to another canvas. Leave canvas out to change this note where it is." };
     if (item.problem) return { refuse: "The file of this note is gone or cannot be read. Tell the user." };
     if (this.boxes.isProjects(item.id)) return { refuse: `This box shows ${item.path}, a file of the project. Change that file with edit or write.` };
     if (wanted.link !== undefined || wanted.path !== undefined || wanted.pictures || wanted.page || wanted.file || (wanted.text === undefined) === (wanted.replace === undefined)) return { refuse: "To change a note, give either text or replace." };
@@ -1826,12 +1842,11 @@ export class Project {
       const found = wanted.length < 4 ? [] : items.filter(({ id }) => id.toLowerCase().startsWith(wanted));
       const item = found[0];
       if (!item || found.length > 1) return { refuse: `There is no single box ${wanted} on the canvas. Look at the canvas for the ids. Nothing was removed.` };
-      if (item.tab !== this.get(me).tab) return { refuse: `${wanted} is on another canvas. Only boxes on this one can be removed. Nothing was removed.` };
       if (this.layout.get(item.id)?.locked) return { refuse: `The user locked ${wanted}, so it stays. Nothing was removed.` };
       if (!boxes.includes(item)) boxes.push(item);
     }
     if (!boxes.length) return { refuse: "Give the ids of the boxes." };
-    return { boxes: boxes.map(({ id, title }) => ({ id, title })), ask: !boxes.every((item) => this.mayChange(me, item)) };
+    return { boxes: boxes.map(({ id, title, tab }) => ({ id, title, ...(tab !== this.get(me).tab && { on: this.tabs.find((one) => one.id === tab)!.name }) })), ask: !boxes.every((item) => this.mayChange(me, item)) };
   }
   /** Marks passages in a PDF for an agent, or takes marks of agents away. */
   private async mark(me: string, call: string, { id, marks = [], remove = [] }: Marking) {
@@ -1899,10 +1914,9 @@ export class Project {
     let id: string;
     let missing: string[] | undefined;
     {
-      const hash = createHash("sha256").update(`${me} ${call}`).digest("hex");
-      id = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-${hash.slice(12, 16)}-${hash.slice(16, 20)}-${hash.slice(20, 32)}`;
+      id = idFrom(`${me} ${call}`);
       const madeBy = this.running(me)?.id;
-      const more = { tab: this.get(me).tab, madeBy, private: this.get(me).private, suggested: wanted.pin === true && !this.get(me).private };
+      const more = { tab: wanted.canvas === undefined ? this.get(me).tab : this.tabLike(wanted.canvas.trim().toLowerCase()), madeBy, private: this.get(me).private, suggested: wanted.pin === true && !this.get(me).private };
       if (pictures) {
         if (!this.items.has(id)) {
           const made = await this.gallery(id, more.tab, text ?? "", pictures);
