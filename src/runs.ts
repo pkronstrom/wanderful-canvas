@@ -1798,7 +1798,9 @@ export class Project {
       const tab = to === undefined ? undefined : this.tab(to);
       if (wanted.length) await this.boxes.check(true);
       const boxes = wanted.map(([from, id]) => [this.item(from), id] as const);
-      const areas = frames.flatMap(([from, id]) => { const frame = this.frames.get(from); return frame && !known(id) ? [{ ...frame, id, tab: tab ?? frame.tab, removed: false }] : []; });
+      // A copied column holds the copies.
+      const copies = new Map(items);
+      const areas = frames.flatMap(([from, id]) => { const frame = this.frames.get(from); return frame && !known(id) ? [{ ...frame, id, tab: tab ?? frame.tab, removed: false, ...(frame.boxes && { boxes: frame.boxes.flatMap((box) => copies.get(box) ?? []) }) }] : []; });
       if (this.frames.size + areas.length > MAX_FRAMES) throw new UserError(`A project can have ${MAX_FRAMES} frames.`);
       // Before anything is made, so that nobody is left with half of them.
       for (const [one] of boxes) if (one.problem || (one.file && !(await this.files.read(one.file.hash)))) throw new UserError(`The file of “${one.title}” is gone or cannot be read, so nothing was copied.`);
@@ -1904,7 +1906,7 @@ export class Project {
           open.filter((item) => item.tab === tab).map((item) => ({ ...item, parent: maker(item.madeBy) || undefined })), this.layout,
         );
       },
-      linesOn: (tab) => this.relationsOn(tab, (id) => seen.some((one) => one.id === id) || open.some((one) => one.id === id)),
+      linesOn: (tab) => this.relationsOn(tab, (id) => [...seen, ...open].some((one) => one.id === id && one.tab === tab)),
       textOf: async (item) => {
         if (item.kind === "note") return item.text;
         return this.givenOf(item);

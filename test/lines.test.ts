@@ -84,3 +84,12 @@ test("an agent hears nothing of a line to a hidden box, and cannot draw or remov
   expect(await p.project.pickup(tab, { all: true })).not.toContain("surprise");
   expect(lines()).toMatchObject([{ id: "abcd1234", removed: false }]);
 });
+
+test("a line whose box went to another canvas is not told of", async () => {
+  await p.project.addTab("other", "Other");
+  const [a, b] = [await note("Fern"), await note("Moss")];
+  await p.project.setRelations([line("abcd1234", a, b, { label: "surprise" })]);
+  await p.project.moveBoxes({ items: [b], to: "other" });
+  expect((await call("canvas", {})).output).not.toContain("surprise");
+  expect((await p.project.board(tab, {})).relations).toBeUndefined();
+});

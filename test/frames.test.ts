@@ -105,3 +105,12 @@ test("a column keeps which boxes it holds and their order, and a box is in one c
   p = await openProject(base);
   expect(held()).toEqual({ one: ["b"], two: ["a", "c"], three: [], frame: undefined });
 });
+
+test("a copied column holds the copies of its boxes, and the first one keeps its own", async () => {
+  const tab = p.map().tabs[0]!.id;
+  for (const id of ["a", "b", "c"]) await p.project.addItem({ id, kind: "note", text: id });
+  await p.project.setFrame({ id: "one", tab, title: "One", removed: false, boxes: ["b", "c", "a"] });
+  // One of its boxes is not copied along.
+  await p.project.duplicate({ items: [["a", "a-copy"], ["b", "b-copy"]], frames: [["one", "one-copy"]] });
+  expect(p.map().frames.map((one) => [one.id, one.boxes])).toEqual([["one", ["b", "c", "a"]], ["one-copy", ["b-copy", "a-copy"]]]);
+});
