@@ -6,6 +6,7 @@ import { useItems } from "./item.tsx";
 import { type Rect, zIndexOf } from "./layout.ts";
 import { fingersDraw, isShape, type Paint, PaintBar, penSeen, type Tool } from "./paint-bar.tsx";
 import { Icon } from "./parts.tsx";
+import { QuickBox } from "./quick-box.tsx";
 import { quoted, sourced } from "./quote.ts";
 import { hits, outline, pulled, thinned } from "./strokes.ts";
 
@@ -257,7 +258,7 @@ export function Painter({ tab, marks, paint, set, world, zoom, open, undo, redo,
   const { tool, colour, thick } = paint;
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || document.querySelector(".notepop, .reader, dialog[open], [role=dialog], [role=menu], .cm")) return;
+      if (event.key !== "Escape" || document.querySelector(".pop, .reader, dialog[open], [role=dialog], [role=menu], .cm")) return;
       event.preventDefault();
       event.stopPropagation();
       done();
@@ -366,8 +367,6 @@ export function NoteWindow({ note, live, from, close, again, beside }: { note: O
   const [before, setBefore] = useState(note.before ?? look.text);
   const [problem, setProblem] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const pop = useRef<HTMLFormElement>(null);
-  const field = useRef<HTMLTextAreaElement>(null);
   const pin = look.kind === "pin";
   const write = (next: string) => {
     setText(next);
@@ -396,22 +395,12 @@ export function NoteWindow({ note, live, from, close, again, beside }: { note: O
     const next: Mark = words ? { ...mark, look: { ...((live ?? mark).look as Note), text: words, ...more } } : { ...(live ?? mark), removed: true };
     void act.setMarks([next]).then((taken) => (taken ? drop() : again({ ...note, text, before })));
   };
-  const leave = useRef(() => {});
-  leave.current = () => {
+  const leave = () => {
     if (busy || !mine()) return;
     if (text.trim().length > 4000) return setProblem("This is too long. The most is 4000 letters.");
     save();
     close();
   };
-  useEffect(() => {
-    const away = (event: PointerEvent) => { if (!pop.current?.contains(event.target as Node)) leave.current(); };
-    document.addEventListener("pointerdown", away, true);
-    return () => document.removeEventListener("pointerdown", away, true);
-  }, []);
-  useLayoutEffect(() => {
-    field.current!.style.height = "auto";
-    field.current!.style.height = `${Math.min(220, field.current!.scrollHeight)}px`;
-  }, [text]);
   const talk = mark.on && !items.has(mark.on);
   /** An answer that is still being written cannot be asked about yet. */
   const waits = talk && !from;
@@ -429,24 +418,14 @@ export function NoteWindow({ note, live, from, close, again, beside }: { note: O
     save({ asked: id });
     close();
   };
-  const [left, top] = [Math.max(8, Math.min(innerWidth - 288, note.x + 6)), Math.max(8, Math.min(innerHeight - 170, note.y))];
   return (
-    <form ref={pop} className="pop notepop" style={{ left, top }} aria-label={pin ? "Comment" : "Text"} onSubmit={(event) => { event.preventDefault(); leave.current(); }}
-      onKeyDown={(event) => {
-        event.stopPropagation();
-        if (event.key === "Escape") { event.preventDefault(); leave.current(); }
-        if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.target === field.current) { event.preventDefault(); if (pin && (event.metaKey || event.ctrlKey)) void ask(); else leave.current(); }
-      }}>
-      <textarea ref={field} name="comment" rows={1} autoFocus={!viewing} readOnly={viewing || busy} value={text} maxLength={4000} onChange={(event) => write(event.target.value)} placeholder={pin ? "Comment on this spot" : "Write here"} aria-label={pin ? "Comment on this spot" : "Text on the canvas"} />
-      {pin && look.near && <p className="near" title={look.near}>{look.near}</p>}
-      {problem && <p className="near" role="alert">{problem}</p>}
-      <div className="acts">
+    <QuickBox x={note.x + 6} top={note.y} label={pin ? "Comment" : "Text"} hint={pin ? "Comment on this spot" : "Write here"} about={pin ? "Comment on this spot" : "Text on the canvas"}
+      text={text} write={write} near={[pin && look.near]} problem={problem} readOnly={viewing || busy} focus={!viewing} most={4000} enter={(strong) => void (pin && strong && !viewing && !look.asked ? ask() : leave())} leave={leave} actions={<>
         {pin && !viewing && !look.asked && <button type="button" disabled={busy || waits || !text.trim()} onClick={() => void ask()} title={waits ? "Wait until this answer has ended" : "Ask an agent about this spot, in a new conversation (Cmd or Ctrl Enter)"}><Icon name="chat" />Ask</button>}
-        {look.asked && <button type="button" onClick={() => { act.select(look.asked!); leave.current(); }}><Icon name="chat" />Open the answer</button>}
+        {look.asked && <button type="button" onClick={() => { act.select(look.asked!); leave(); }}><Icon name="chat" />Open the answer</button>}
         <span className="gap" />
         {!viewing && !fresh && <button type="button" className="ib" onClick={() => { localStorage.removeItem(keptAt(mark)); void act.setMarks([{ ...(live ?? mark), removed: true }]); close(); }} aria-label="Remove" title="Remove"><Icon name="trash" /></button>}
         <button type="submit" autoFocus={viewing}>{viewing ? "Close" : "Done"}</button>
-      </div>
-    </form>
+      </>} />
   );
 }

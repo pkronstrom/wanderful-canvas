@@ -1388,7 +1388,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     }
     const target = event.target as HTMLElement;
     // What is chosen stays so for what the menu, or the list of skills, does with it.
-    if (target.closest(".cm, .slash, .easel, .drawn, .notepop")) return;
+    if (target.closest(".cm, .slash, .easel, .drawn, .pop")) return;
     if (byFinger.current) pointAt(target);
     if (group.size && !target.closest(".tools")) setGroup(new Set());
     const id = target.closest<HTMLElement>("[data-node]")?.dataset.node;

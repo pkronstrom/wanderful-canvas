@@ -414,13 +414,14 @@ function Pages({ item, doc, first, text }: { item: Item; doc: PDFDocumentProxy; 
   useEffect(() => {
     if (!ready) return;
     const mark = async (event: Event) => {
-      const { range, colour, words } = (event as CustomEvent<MarkPassage>).detail;
+      const { range, colour, text, words } = (event as CustomEvent<MarkPassage>).detail;
       const box = range.getBoundingClientRect();
       const made = await Promise.all(placesOf(range, root.current!).map((one) => highlightOf(doc, one.page, one.from, one.to)));
       const put = made.flatMap((one): Highlight[] => (one ? [{ ...one, id: crypto.randomUUID(), kind: "highlight", colour, at: new Date().toISOString() }] : []));
       if (!put.length) return;
+      if (text) put[0]!.text = text;
       change({ put });
-      if (words) open(put[0]!, box.left, box.bottom + 8);
+      if (words && !text) open(put[0]!, box.left, box.bottom + 8);
     };
     const marked = (event: Event) => void mark(event).catch(() => {});
     addEventListener("mark-passage", marked);
