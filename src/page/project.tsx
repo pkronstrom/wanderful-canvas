@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Frame, LiveEvent, MapState, Mark, NodeLayout, Relation, Place, Tint } from "../shared.ts";
-import type { Target } from "../ref-link.ts";
+import { type Target, targetText } from "../ref-link.ts";
 import { lockedSays, withLock } from "../lock.ts";
 import { PEEK_KEY } from "./bare.ts";
 import { download, pngOf, printPage } from "./export.ts";
@@ -12,7 +12,7 @@ import { canOpen } from "./found.tsx";
 import { DueContext, ItemsContext, NoteReader, ReaderContext } from "./item.tsx";
 import type { Command } from "./find.ts";
 import { Jump } from "./jump.tsx";
-import { ON_THIS_MAC } from "./look.ts";
+import { GRIDS, ON_THIS_MAC } from "./look.ts";
 import { MapView } from "./map.tsx";
 import { keptBy, nameOf, statusOf, useStable } from "./model.ts";
 import { ModelPicker, ModelsContext, ModePicker } from "./picker.tsx";
@@ -298,6 +298,19 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
         fail(error);
       }
     };
+    /** Puts a box of a canvas on another one. */
+    const boxOf = async (canvas: string, box: NodeLayout, on: string) => {
+      setState((old) => old && { ...old, layout: put(old.layout, [box]) });
+      if (!(await send("item", { id: box.id, tab: on, kind: "ref", text: targetText({ canvas }) }))) return false;
+      return send("layout", { by: PAGE, nodes: [box] });
+    };
+    const unbox = (box: string) => send(`item/${box}/remove`);
+    /** Takes a canvas away again that was made here, unless something came to it since. `but`: what has just left it. */
+    const dropCanvas = async (canvas: string, but: ReadonlySet<string> = new Set()) => {
+      const { state } = now.current;
+      const has = [...(state?.items ?? []), ...(state?.conversations ?? []), ...(state?.frames ?? []), ...(state?.marks ?? [])].some((one) => one.tab === canvas && !one.removed && !but.has(one.id) && !("on" in one && one.on && but.has(one.on)));
+      if (!has) await send(`tab/${canvas}/remove`);
+    };
     return {
       ask: (conversation, question, questionId, items, named) => to(conversation, "ask", { id: questionId, question, items, named }),
       setMarks: async (marks, swipe) => {
@@ -462,7 +475,13 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
         offerBack("Removed from the map", step);
       },
       trashItem: (item) => void (stays(item) ? undefined : send(`item/${item}/trash`).then((done) => done && setToast({ text: "Moved to the Trash" }))),
-      moveTo: async (to, items, frames, nodes) => {
+      addCanvas: async (to, box) => {
+        const { tab } = now.current;
+        if (!(await send(`tab/${to.id}/add`, { name: to.name })) || !(await boxOf(to.id, box, tab))) return false;
+        remember({ back: async () => { if (await unbox(box.id)) await dropCanvas(to.id); }, forth: async () => { if (await send(`tab/${to.id}/restore`)) await send(`item/${box.id}/restore`); } });
+        return true;
+      },
+      moveTo: async (to, items, frames, nodes, box) => {
         const { state, tab } = now.current;
         const ids = new Set([...items, ...frames]);
         const before = [...ids].map((id) => ({ ...(state?.layout.find((one) => one.id === id) ?? { id }), locked: undefined }));
@@ -479,17 +498,30 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
             return undefined;
           }
         };
-        if (to.fresh && !(await send(`tab/${to.id}/add`, { name: to.name }))) return;
+        if (to.fresh && !(await send(`tab/${to.id}/add`, { name: to.name }))) return false;
         const done = await go(to.id, nodes, []);
-        if (!done) return;
+        if (!done) return false;
+        const boxed = !!box && (await boxOf(to.id, box, tab));
         cut = done.cut;
-        const step = { back: () => void go(tab, before, cut), forth: () => void go(to.id, nodes, []).then((again) => { if (again) cut = again.cut; }) };
+        const step = {
+          back: async () => {
+            if (boxed && !(await unbox(box.id))) return;
+            if ((await go(tab, before, cut)) && boxed) await dropCanvas(to.id, ids);
+          },
+          forth: async () => {
+            if (boxed && !(await send(`tab/${to.id}/restore`))) return;
+            const again = await go(to.id, nodes, []);
+            if (again) cut = again.cut;
+            if (again && boxed) await send(`item/${box.id}/restore`);
+          },
+        };
         setPast(({ done }) => ({ done: [...done.slice(-99), step], undone: [] }), tab);
         const what = items.length === 1 && !frames.length ? `“${state?.items.find((one) => one.id === items[0])?.title || "Empty note"}”` : items.length ? `${items.length} ${items.length === 1 ? "box" : "boxes"}` : "the frame";
         const lost = cut.length ? `. ${cut.length === 1 ? "A connection to a conversation was" : `${cut.length} connections to conversations were`} cut` : "";
         const parted = done.parted ? `. ${done.parted === 1 ? "A line" : `${done.parted} lines`} to what stayed cannot be seen now` : "";
         const left = done.stayed.length ? `. ${done.stayed.length === 1 ? "A file" : `${done.stayed.length} files`} could not be moved and stayed in the old folder` : "";
-        setToast({ text: `Moved ${what} to “${to.name}”${lost}${parted}${left}`, label: "Undo", run: () => { step.back(); setPast(({ done, undone }) => ({ done: done.filter((one) => one !== step), undone }), tab); } });
+        setToast({ text: `${boxed ? "Turned" : "Moved"} ${what} ${boxed ? "into the canvas" : "to"} “${to.name}”${lost}${parted}${left}`, label: "Undo", run: () => { void step.back(); setPast(({ done, undone }) => ({ done: done.filter((one) => one !== step), undone }), tab); } });
+        return true;
       },
       duplicate: async (items, frames, nodes) => {
         const { state, tab } = now.current;
@@ -779,7 +811,7 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
         ))}
         {error && <div className="note" role="alert"><span className="err">{error}</span><button className="ib" onClick={() => setError(undefined)} aria-label="Dismiss"><Icon name="close" /></button></div>}
         <main className="body">
-          <MapView key={tab} tab={tab} first={tab === whole.tabs[0]?.id} state={state} whole={whole} active={active} setActive={(id) => setChosen(id ?? NOTHING)} fail={fail} goal={goal} covered={!!shownReader || !!shownNote} showContext={look.context} colours={look.colours} snap={look.snap} theme={look.theme} plain={look.boxes !== "header"} bare={isBare}
+          <MapView key={tab} tab={tab} first={tab === whole.tabs[0]?.id} state={state} whole={whole} active={active} setActive={(id) => setChosen(id ?? NOTHING)} fail={fail} goal={goal} covered={!!shownReader || !!shownNote} showContext={look.context} colours={look.colours} snap={look.snap} grid={GRIDS[look.grid]} theme={look.theme} plain={look.boxes !== "header"} bare={isBare}
             offers={offers} history={{ undo: past.done.length ? () => step("done") : undefined, redo: past.undone.length ? () => step("undone") : undefined }} />
           {shownReader && <Reader key={shownReader.id} state={whole} id={shownReader.id} exchange={shownReader.exchange} close={closeReader} />}
           {shownNote && <NoteReader key={shownNote.id} item={shownNote} exchanges={state.exchanges} conversations={visible} close={closeReader} />}

@@ -63,8 +63,10 @@ export type Commands = {
   trashItem(id: string): void;
   /** Takes several boxes off the map, as one step to undo. */
   removeAll(conversations: string[], items: string[]): void;
-  /** Puts boxes and frames on another canvas, as one step to undo. `nodes`: where they go there. `fresh`: that canvas is made for them. */
-  moveTo(to: { id: string; name: string; fresh?: boolean }, items: string[], frames: string[], nodes: NodeLayout[]): void;
+  /** Puts boxes and frames on another canvas, as one step to undo. `nodes`: where they go there. `fresh`: that canvas is made for them. `box`: where a box of that new canvas stays in their place. Gives whether they went. */
+  moveTo(to: { id: string; name: string; fresh?: boolean }, items: string[], frames: string[], nodes: NodeLayout[], box?: NodeLayout): Promise<boolean>;
+  /** Makes an empty canvas and a box of it on this one, as one step to undo. Gives whether it was made. */
+  addCanvas(to: { id: string; name: string }, box: NodeLayout): Promise<boolean>;
   /** Makes copies on this canvas. `nodes`: where they go, by the ids of the copies. Gives whether they were made. */
   duplicate(items: [from: string, id: string][], frames: [from: string, id: string][], nodes: NodeLayout[]): Promise<boolean>;
   /** Whether agents see it when they look over the canvas. */

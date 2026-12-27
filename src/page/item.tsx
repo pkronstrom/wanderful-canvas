@@ -18,7 +18,8 @@ import { useFile } from "./item-file.ts";
 import { Address, LinkCard, PreviewButton, PreviewLook } from "./link-card.tsx";
 import { isBareLink, isOnlyAddress, startsOpen } from "./links.ts";
 import { useCommands, useViewing } from "./commands.ts";
-import { ITEM_WIDTH, zIndexOf } from "./layout.ts";
+import { around, ITEM_WIDTH, zIndexOf } from "./layout.ts";
+import type { Shape } from "./small.ts";
 import { LockMark, MoreButton, RemoveButton } from "./menu.tsx";
 import { useSlash } from "./skills.tsx";
 import { TallHandle, whole } from "./tall.tsx";
@@ -131,6 +132,17 @@ function LinkBody({ item }: { item: Item }) {
 
 const WHAT = { conversation: "Conversation", answer: "Answer", canvas: "Canvas", note: "Note", link: "Link", image: "Picture", file: "File", ref: "Reference" } as const;
 /** What a reference points to, and where that is. */
+/** A canvas as it is now, without the words. */
+function SmallCanvas({ shapes, open }: { shapes: Shape[]; open(): void }) {
+  if (!shapes.length) return <p className="what small" onDoubleClick={open}>Nothing on it yet.</p>;
+  const { x, y, w, h } = around(shapes);
+  return (
+    <svg className="small" viewBox={`${x} ${y} ${w} ${h}`} style={{ aspectRatio: `${w}/${h}` }} role="img" aria-label="A small picture of this canvas" onDoubleClick={open}>
+      {shapes.map(({ id, what, tint, ...rect }) => <rect key={id} className={`is-${what}`} data-tint={tint} x={rect.x} y={rect.y} width={rect.w} height={rect.h} rx={8} />)}
+    </svg>
+  );
+}
+
 function RefBody({ item }: { item: Item }) {
   const act = useCommands();
   const info = useRefInfo(item.id);
@@ -142,6 +154,7 @@ function RefBody({ item }: { item: Item }) {
     <>
       <p className="what">{WHAT[info.what]}{info.canvas && <>, on “{info.canvas}”</>} <button className="lk" onClick={() => act.goTo(to)}>Go there</button>
         {info.from && !viewing && <> <button className="lk" title="A conversation on this canvas that knows all that was said there" onClick={() => document.dispatchEvent(new CustomEvent("wanderful:go-on", { detail: item.id }))}>Continue here</button></>}</p>
+      {info.shapes && <SmallCanvas shapes={info.shapes} open={() => act.goTo(to)} />}
       {info.private && <p className="what">Hidden from other agents, so they only hear that something private is here.</p>}
       {info.summary && <div className="nv still"><Markdown text={info.summary} /></div>}
     </>
@@ -490,7 +503,7 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, z, hidden, 
   return (
     <section className={`node item is-${isSketch(item) ? "sketch" : isPage(item) ? "page" : item.kind} ${open && !slim ? "" : "low"} ${active ? "on" : ""} ${lit ? "lit" : ""} ${layout?.locked ? "locked" : ""}`} data-node={id} data-tint={item.colour} data-words={words ? "" : undefined} tabIndex={-1} aria-label={title} aria-current={active || undefined}
       style={{ left: x, top: y, zIndex: zIndexOf(z), width: (open ? layout?.w : layout?.lowW) ?? (open && isPage(item) ? pageWidth(item) : ITEM_WIDTH), [words && !layout?.roomy ? "maxHeight" : "height"]: open && !slim ? layout?.h : undefined, visibility: hidden ? "hidden" : undefined }}>
-      <header className="hd" data-drag={id} onDoubleClick={() => opens && act.openReader(id)}>
+      <header className="hd" data-drag={id} onDoubleClick={() => (points && "canvas" in points ? act.goTo(points) : opens && act.openReader(id))}>
         <Icon name={videoOf(item.text) && item.kind === "link" ? "play" : isSketch(item) ? "sketch" : isPage(item) ? "page" : ICON[item.kind]} />
         {isOnlyAddress(item) ? <span className="nt"><a data-node-title={id} href={item.text} target="_blank" rel="noopener noreferrer" title={item.text} draggable={false}>{title}</a></span> : <button className="nt" data-node-title={id} title={points ? `Go to “${title}”` : (item.path ?? title)} onClick={() => (points ? act.goTo(points) : act.select(id))}>{!open && (item.card || item.file?.plain) ? <><span>{title}</span><small>{hostOf(item.text)}</small></> : title}</button>}
         {item.outside && <Outside how={item.outside} />}

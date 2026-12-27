@@ -24,7 +24,7 @@ import { type Look, TOUCH } from "./look.ts";
 import { type Blank, BlankNode, BlankReader, Node } from "./node.tsx";
 import { Icon } from "./parts.tsx";
 import { type Pulled, pulledFrom, pulledIn } from "./pulled.ts";
-import { useLinked } from "./refs.ts";
+import { useLinked, useUses } from "./refs.ts";
 import { linksIn, makeOf, type Piece, piecesOf } from "./incoming.ts";
 import { videoOf } from "../video.ts";
 import { isSketch, newSketch } from "./sketch.tsx";
@@ -68,7 +68,7 @@ const stored = <T,>(key: string): T | undefined => {
 };
 const escape = (id: string) => CSS.escape(id);
 
-export function MapView({ tab, first, state, whole, active, setActive, fail, goal, covered: reading, showContext, colours, snap, history, theme, plain, bare, offers }: {
+export function MapView({ tab, first, state, whole, active, setActive, fail, goal, covered: reading, showContext, colours, snap, grid, history, theme, plain, bare, offers }: {
   tab: string;
   /** The canvas from before there were tabs. Its view and drafts were kept for the project. */
   first: boolean;
@@ -92,12 +92,16 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
   bare: boolean;
   /** Boxes that are moved, sized or added line up with the grid. */
   snap: boolean;
+  /** How large the squares of the grid are. */
+  grid: number;
   history: { undo?: () => void; redo?: () => void };
   /** Gives what can be done with the chosen box and the canvas, for the search field. */
   offers: React.RefObject<() => Command[]>;
 }) {
   const act = useCommands();
   const named = useLinked();
+  /** The boxes of this canvas on others. */
+  const above = useUses(tab);
   const { service } = useService();
   const due = useContext(DueContext);
   const project = state.project.id;
@@ -286,13 +290,13 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     if (world.current!.style.getPropertyValue("--far") !== far) world.current!.style.setProperty("--far", far);
     world.current!.style.transform = `translate(${next.x}px,${next.y}px) scale(${next.z})`;
     // The squares that boxes line up with. Zoomed out, only every second or fourth line, and so on.
-    let size = GRID * next.z;
-    while (size > 0 && size < 14) size *= 2;
+    let size = grid * next.z;
+    while (size > 0 && size < (grid < GRID ? 9 : 14)) size *= 2;
     stage.current!.style.backgroundSize = `${size}px ${size}px`;
     stage.current!.style.backgroundPosition = `${next.x}px ${next.y}px`;
     clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(() => localStorage.setItem(`camera:${tab}`, JSON.stringify(next)), 300);
-  }, [tab]);
+  }, [tab, grid]);
   const zoom = useCallback((by: number, cx = stage.current!.clientWidth / 2, cy = stage.current!.clientHeight / 2) => {
     const { x, y, z } = cam.current;
     const next = Math.max(0.04, Math.min(2, z * by));
@@ -441,10 +445,10 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     if (viewing) return;
     const exchange = from && whole.exchanges.find((item) => item.id === from);
     const id = crypto.randomUUID();
-    setBlanks((all) => [...all, { id, from, at: at && snap ? { x: toGrid(at.x), y: toGrid(at.y) } : at, items, label: exchange ? exchange.question.slice(0, 80) : "", ...more }]);
+    setBlanks((all) => [...all, { id, from, at: at && snap ? { x: toGrid(at.x, grid), y: toGrid(at.y, grid) } : at, items, label: exchange ? exchange.question.slice(0, 80) : "", ...more }]);
     setPort(undefined);
     setTimeout(() => show(id), 60);
-  }, [whole.exchanges, show, snap, viewing]);
+  }, [whole.exchanges, show, snap, grid, viewing]);
   const latestAdd = useRef(addBlank);
   latestAdd.current = addBlank;
   /** A new conversation on the side where the dot was clicked, with room for the line between them. */
@@ -898,14 +902,28 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
   /** Where boxes and frames are now, as if put down there by hand. */
   const whereNow = (ids: string[], areaIds: string[]) => [...ids.map((one) => [one, still.current.get(one)!] as const), ...areaIds.map((one) => [one, areas.get(one)!] as const)];
   /** Puts them on another canvas as they lie, beside what is there. */
-  const moveTo = (to: { id: string; name: string; fresh?: boolean }, ids: string[], areaIds: string[] = []) => {
+  const moveTo = async (to: { id: string; name: string; fresh?: boolean }, ids: string[], areaIds: string[] = [], boxed = false) => {
     const mine = whereNow(ids, areaIds);
     if (!mine.length) return;
     const there = placesOn(to.id);
     const [x, y] = [Math.min(...mine.map(([, one]) => one.x)), Math.min(...mine.map(([, one]) => one.y))];
     const by = there ? { x: toGrid(there.x + there.w - x) + GRID * 4, y: toGrid(there.y - y) } : { x: 0, y: 0 };
-    act.moveTo(to, ids, areaIds, mine.map(([one, rect]) => ({ ...layouts.get(one), id: one, ...(areaIds.includes(one) && { w: rect.w, h: rect.h }), ...spotFor({ ...rect, x: rect.x + by.x, y: rect.y + by.y }), locked: undefined })));
+    // Its box stands where they were, beside what stays there.
+    const gone = new Set(ids);
+    const others = [...[...latest.current].flatMap(([one, rect]) => (gone.has(one) || isBackground(layers.get(one)) ? [] : [rect])), ...[...columns].flatMap(([one, { area }]) => (areaIds.includes(one) ? [] : [area]))];
+    const box = boxed ? { id: crypto.randomUUID(), ...spotFor(clear({ x, y, w: ITEM_WIDTH, h: 220 }, others)), open: true } : undefined;
+    const going = act.moveTo(to, ids, areaIds, mine.map(([one, rect]) => ({ ...layouts.get(one), id: one, ...(areaIds.includes(one) && { w: rect.w, h: rect.h }), ...spotFor({ ...rect, x: rect.x + by.x, y: rect.y + by.y }), locked: undefined })), box);
     setGroup(new Set());
+    if ((await going) && box) setActive(box.id);
+  };
+  /** An empty canvas, with its box here. */
+  const addCanvas = async (from: { clientX: number; clientY: number }) => {
+    const id = crypto.randomUUID();
+    const rect = clear({ ...at(from), w: ITEM_WIDTH, h: 110 }, inTheWay());
+    if (!(await act.addCanvas({ id: crypto.randomUUID(), name: newName(whole.tabs) }, { id, ...spotFor(snap ? snapped(rect, inTheWay()) : rect), open: true }))) return;
+    putAt([id], from);
+    setActive(id);
+    setTimeout(() => show(id), 80);
   };
   /** Copies them beside the first ones, as they lie, and chooses the copies. */
   const duplicate = async (ids: string[], areaIds: string[] = []) => {
@@ -965,9 +983,13 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
       ]) };
     };
     const moving = (ids: string[], areaIds: string[] = []): Choice | false => ids.length + areaIds.length > 0 && more("Move to…", "out", "Move to another canvas", [
-      ...tabs.filter((one) => one.id !== tab).map((one): Choice => ({ label: one.name, run: () => moveTo(one, ids, areaIds) })),
-      { label: "A new canvas", icon: "plus", run: () => moveTo({ id: crypto.randomUUID(), name: newName(whole.tabs), fresh: true }, ids, areaIds) },
+      ...tabs.filter((one) => one.id !== tab).map((one): Choice => ({ label: one.name, run: () => void moveTo(one, ids, areaIds) })),
+      { label: "A new canvas", icon: "plus", run: () => void moveTo({ id: crypto.randomUUID(), name: newName(whole.tabs), fresh: true }, ids, areaIds) },
     ]);
+    /** `all`: how many were chosen, when some of them stay. */
+    const turning = (ids: string[], name: string, areaIds: string[] = [], all = ids.length): Choice | false => ids.length + areaIds.length > 0 && {
+      label: ids.length < all ? `Turn ${ids.length} into a canvas, not the ${chosen.some(isLocked) ? "others" : "conversations"}` : "Turn into a canvas", icon: "frame", run: () => void moveTo({ id: crypto.randomUUID(), name, fresh: true }, ids, areaIds, true),
+    };
     const frame = frames.find((one) => one.id === target.closest<HTMLElement>("[data-frame]")?.dataset.frame);
     if (frame) {
       const inside = belongs(frame.id, areas, latest.current);
@@ -984,6 +1006,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
         more("Colour…", "paint", `Colour of ${frame.title}`, colours6(frame.colour, (colour) => act.setFrame({ ...frame, colour }))),
         { label: "Duplicate", icon: "copy", run: () => void duplicate(loose(inside, true), [frame.id, ...innerOf(frame.id)]) },
         moving(loose(inside), [frame.id, ...innerOf(frame.id)]),
+        turning(loose(inside), frame.title, [frame.id, ...innerOf(frame.id)]),
       ], [
         { label: `Remove the ${frame.boxes ? "column" : "frame"}, keep its boxes`, icon: "trash", run: () => removeFrame(frame) },
       ]);
@@ -1001,6 +1024,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
       ...makers.map((one) => ({ label: `${one.create!.label} here`, icon: one.create!.icon ? { path: one.create!.icon } : "page" as const, run: () => void addOwn(one, from) })),
       { label: "New frame here", icon: "frame", run: () => { const { x, y } = at(from); addFrame({ x: toGrid(x), y: toGrid(y), w: GRID * 30, h: GRID * 20 }); } },
       { label: "New column here", icon: "column", run: () => addColumn(at(from)) },
+      { label: "New canvas here", icon: "plus", run: () => void addCanvas(from) },
       comment(from),
     ], [
       { label: "Paste", icon: "file", run: () => void pasteAt(from) },
@@ -1042,6 +1066,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
       notes.length > 0 && more("Colour…", "paint", notes.length < chosen.length ? "Colour of the notes" : "Colour", colours6(sameOf(notes.map((one) => one.colour)), (colour) => act.setColour(notes.map((one) => one.id), colour))),
       loose(chosen, true).length > 0 && { label: loose(chosen, true).length < chosen.length ? `Duplicate ${loose(chosen, true).length}, not the conversations` : "Duplicate", icon: "copy", run: () => void duplicate(loose(chosen, true)) },
       moving(loose(chosen)),
+      turning(loose(chosen), newName(whole.tabs), [], chosen.length),
       real.length > 0 && exporting(real),
       real.length > 0 && locks(real),
     ], [
@@ -1265,7 +1290,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     }
     else if (now.type === "pan") move({ ...now.from, x: now.from.x + dx, y: now.from.y + dy });
     else if (now.type === "node") {
-      const line = snap && !event.altKey ? toGrid : (at: number) => at;
+      const line = snap && !event.altKey ? (at: number) => toGrid(at, grid) : (at: number) => at;
       setDrag({ ...now, to: { ...now.from, x: line(now.from.x + dx / z), y: line(now.from.y + dy / z) } });
       tabUnder(event);
       const all = [now.id, ...now.along];
@@ -1274,14 +1299,14 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
       setLand(onto || !inOrder(all).length ? undefined : landAt(all, event));
     }
     else if (now.type === "area") {
-      const line = snap && !event.altKey ? toGrid : (at: number) => at;
+      const line = snap && !event.altKey ? (at: number) => toGrid(at, grid) : (at: number) => at;
       const { x, y, w, h } = now.from;
       if (!now.size) tabUnder(event);
       setDrag({ ...now, to: now.size ? { x, y, w: Math.max(GRID * (columns.has(now.id) ? 8 : 6), line(x + w + dx / z) - x), h: Math.max(GRID * 4, line(y + h + dy / z) - y) } : { ...now.from, x: line(x + dx / z), y: line(y + dy / z) } });
     }
     else if (now.type === "size") {
       // Its far edges go to the grid.
-      const line = (from: number, size: number) => (snap && !event.altKey ? toGrid(from + size) - from : size);
+      const line = (from: number, size: number) => (snap && !event.altKey ? toGrid(from + size, grid) - from : size);
       const { x, y, w, h } = now.from;
       setDrag({ ...now, to: { ...now.from, w: inColumn.has(now.id) ? w : Math.max(200, line(x, w + dx / z)), h: tall(now.id) ? Math.max(isOpen(now.id) ? Math.min(140, wordsHeight(nodeOf(now.id))) : 100, line(y, h + dy / z)) : h } });
     }
@@ -1354,10 +1379,10 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     }
     if (!moved.current || event.type === "pointercancel") return;
     setTimeout(() => (moved.current = false)); // after the click that may follow
-    if (onTab && now.type === "area") return moveTo(onTab, loose(now.along), [now.id, ...now.inner]);
+    if (onTab && now.type === "area") return void moveTo(onTab, loose(now.along), [now.id, ...now.inner]);
     if (onTab && now.type === "node") {
       const mine = loose([now.id, ...now.along]);
-      return mine.length ? moveTo(onTab, mine) : fail(new Error("Conversations stay on their canvas."));
+      return mine.length ? void moveTo(onTab, mine) : fail(new Error("Conversations stay on their canvas."));
     }
     if (now.type === "link") {
       const about = linked(now.id);
@@ -1400,7 +1425,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
       // Where it was dropped, also right on another box. Only one that lies a little over an edge goes beside it, and with Alt not even that.
       const others = event.altKey ? [] : past([now.id], [now.to]);
       const free = nearest(now.to, others);
-      const rect = snap && !event.altKey ? snapped(free, others) : free;
+      const rect = snap && !event.altKey ? snapped(free, others, grid) : free;
       keep(still.current, [{ ...layouts.get(now.id), id: now.id, ...spotFor(rect), z: layerAt(rect) }], [now.id]);
     }
   };
@@ -1513,7 +1538,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     // The question field of a chosen box, before anything was written in it.
     const id = (event.target as HTMLElement).dataset.nodeTitle ?? boxOfFresh(event.target as Element);
     const frame = frames.find((one) => one.id === (event.target as HTMLElement).dataset.frame);
-    const step = { ArrowLeft: [-24, 0], ArrowRight: [24, 0], ArrowUp: [0, -24], ArrowDown: [0, 24] }[event.key];
+    const step = { ArrowLeft: [-grid, 0], ArrowRight: [grid, 0], ArrowUp: [0, -grid], ArrowDown: [0, grid] }[event.key];
     const rect = frame ? areas.get(frame.id) : id && latest.current.get(id);
     if (!rect) return;
     if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) {
@@ -1573,7 +1598,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     if (!mine.length) return;
     const [before, places] = [mine.map((box) => still.current.get(box.id)!), tidied(mine)];
     const corner = (side: "x" | "y", all: Iterable<Rect>) => Math.min(...[...all].map((rect) => rect[side]));
-    const [dx, dy] = (["x", "y"] as const).map((side) => (snap ? toGrid : Math.round)(corner(side, before) - corner(side, places.values()))) as [number, number];
+    const [dx, dy] = (["x", "y"] as const).map((side) => (snap ? (at: number) => toGrid(at, grid) : Math.round)(corner(side, before) - corner(side, places.values()))) as [number, number];
     together(new Map([...places].map(([id, at]) => [id, { ...at, x: at.x + dx, y: at.y + dy }])));
   };
   const tidy = () => {
@@ -1739,6 +1764,9 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
       {folder && <FromFolder project={project} close={() => setFolder(undefined)} add={(paths) => void take(paths.map((path) => ({ path })), undefined, folder.from)} />}
       <input ref={picker} type="file" name="files" multiple hidden onChange={(event) => { const { to, from } = pickFor.current; void take([...event.target.files!].map((file) => ({ file })), to, from); event.target.value = ""; }} />
       {!viewing && !painting && !shown.size && !areas.size && !marks.length && <p className="start">Nothing here yet. Press + to ask an agent, or paste, drop or write something.</p>}
+      {above.length > 0 && <nav className="tools above" aria-label="Canvases that this one is on">
+        {above.map(({ id, canvas }) => <button key={id} onClick={() => act.select(id)} title={`This canvas is on “${canvas}”. Click to go there`}><Icon name="out" /><b>{canvas}</b></button>)}
+      </nav>}
       {!viewing && <div className="tools left">
         <button onClick={() => addBlank(undefined)} title="New conversation"><Icon name="plus" /><span>New conversation</span></button>
         <button onClick={() => { const box = stage.current!.getBoundingClientRect(); void newNote({ clientX: box.left + box.width / 2 - 125, clientY: box.top + box.height / 3 }); }} title="New note"><Icon name="note" /><span>New note</span></button>

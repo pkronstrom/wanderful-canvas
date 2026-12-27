@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { readLook, THEMES } from "../src/page/look.ts";
+import { GRIDS, readLook, THEMES } from "../src/page/look.ts";
 
 const kept = (look?: object) => { (globalThis as { localStorage?: unknown }).localStorage = { getItem: () => (look ? JSON.stringify(look) : null) }; return readLook(); };
 afterEach(() => { delete (globalThis as { localStorage?: unknown }).localStorage; });
@@ -21,6 +21,12 @@ test("boxes have a title bar until another style is chosen, also for a look that
   expect(kept().boxes).toBe("header");
   expect(kept({ theme: "folio" }).boxes).toBe("header");
   expect(kept({ theme: "hidden", boxes: "card" })).toMatchObject({ theme: "hidden", boxes: "card" });
+});
+
+test("the grid is as it was until a finer one is chosen", () => {
+  expect(kept({ theme: "folio", snap: true }).grid).toBe("normal");
+  expect(GRIDS[kept({ grid: "fine" }).grid]).toBe(12);
+  expect(GRIDS.normal % GRIDS.fine).toBe(0);
 });
 
 test("normal text on light and dark surfaces meets 4.5:1, including coloured notes and frames", async () => {

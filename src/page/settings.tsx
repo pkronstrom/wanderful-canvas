@@ -3,7 +3,7 @@ import type { ModelsState, PluginInfo, ServicesState } from "../shared.ts";
 import { AllowedList } from "./allowed.tsx";
 import { get, messageOf } from "./api.ts";
 import { Jobs } from "./jobs.tsx";
-import { BOXES, THEMES, keepLook, type Look, nextSize, readLook } from "./look.ts";
+import { BOXES, GRIDS, THEMES, keepLook, type Look, nextSize, readLook } from "./look.ts";
 import { Icon } from "./parts.tsx";
 import { StartModel } from "./picker.tsx";
 import { SkillSettings } from "./skills.tsx";
@@ -132,6 +132,7 @@ function LookSettings({ look, setLook }: Appearance) {
       <CanvasSample theme={look.theme} boxes={look.boxes} />
       <label>Boxes <select name="boxes" value={look.boxes} onChange={(event) => setLook({ ...look, boxes: event.target.value as Look["boxes"] })}>{Object.entries(BOXES).map(([boxes, name]) => <option key={boxes} value={boxes}>{name}</option>)}</select></label>
       <label>Light or dark <select name="shade" value={look.shade ?? ""} onChange={(event) => setLook({ ...look, shade: (event.target.value || undefined) as Look["shade"] })}><option value="">Same as the device</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+      <label title="Boxes line up with it when you move or resize them">Grid <select name="grid" value={look.grid} onChange={(event) => setLook({ ...look, grid: event.target.value as Look["grid"] })}>{(Object.keys(GRIDS) as Look["grid"][]).map((grid) => <option key={grid} value={grid}>{grid === "fine" ? "Fine" : "Normal"}</option>)}</select></label>
       <div>Text size<TextSize look={look} setLook={setLook} /></div>
       <Ticks look={look} setLook={setLook} />
       <label><input type="checkbox" name="debug" checked={look.debug} onChange={() => setLook({ ...look, debug: !look.debug })} />Debug info, such as tokens</label>
