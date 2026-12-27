@@ -1,6 +1,6 @@
 /** How things look, kept in this browser. */
 // Keep the stored key for Quiet, formerly Hidden.
-export const THEMES = { minimal: "Minimal", hidden: "Quiet", technical: "Technical", transit: "Transit", folio: "Folio" };
+export const THEMES = { minimal: "Minimal", sprout: "Sprout", hidden: "Quiet", technical: "Technical", transit: "Transit", folio: "Folio" };
 /** How boxes look, in every theme. It also says where the colour of a note goes. */
 export const BOXES = { header: "With a title bar", strip: "Plain, colour along the top", card: "Plain, coloured all over" };
 export type Look = { theme: keyof typeof THEMES; boxes: keyof typeof BOXES; /** Light or dark. Without a choice, like the device. */ shade?: "light" | "dark"; context: boolean; colours: boolean; /** Boxes line up when they are moved. */ snap: boolean; debug: boolean; text: number };

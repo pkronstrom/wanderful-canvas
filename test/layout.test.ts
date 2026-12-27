@@ -63,19 +63,20 @@ const partsOf = (path: string) => {
 };
 const touches = (a: string, b: string) => partsOf(a).some((p) => partsOf(b).some((q) => p.x <= q.X && q.x <= p.X && p.y <= q.Y && q.y <= p.Y));
 
-test("lines of one box leave from the middle of its edge and share their way, lines of others do not", () => {
+test("lines fan out at the edge, while a branch stays level with its passage", () => {
   const rects = new Map(Object.entries({ a: { x: 0, y: 0, w: 300, h: 800 }, one: { x: 600, y: 0, w: 300, h: 200 }, two: { x: 600, y: 300, w: 300, h: 300 }, three: { x: 600, y: 700, w: 300, h: 300 } }));
   const ways = route(["one", "two", "three"].map((to) => ({ from: "a", to })), rects);
-  expect(ways.map((way) => [way!.x, way!.y])).toEqual([[300, 400], [300, 400], [300, 400]]);
-  // The one beside it is straight, the others part from it at the same place and go in at the middle.
+  const starts = ways.map((way) => way!.y);
+  expect(ways.every((way) => way!.x === 300)).toBe(true);
+  expect(starts[0]! + 8).toBeLessThanOrEqual(starts[1]!);
+  expect(starts[1]! + 8).toBeLessThanOrEqual(starts[2]!);
   expect(ways[1]!.path).toBe("M300 400L600 400");
-  const turns = [ways[0]!, ways[2]!].map((way) => partsOf(way.path).find((part) => part.x === part.X)!.x);
-  expect(turns[0]).toBe(turns[1]!);
-  expect([ways[0]!.path.endsWith("L600 100"), ways[2]!.path.endsWith("L600 850")]).toEqual([true, true]);
   // What cuts a line stands on a part that is only its own.
   expect(new Set(ways.map((way) => `${way!.mid.x} ${way!.mid.y}`)).size).toBe(3);
   // About two passages: each has its own way.
   const [p, q] = route([{ from: "a", to: "three", y: 290 }, { from: "a", to: "two", y: 160 }], rects).map((way) => way!.path);
+  expect(p).toStartWith("M300 290");
+  expect(q).toStartWith("M300 160");
   expect(touches(p!, q!)).toBe(false);
 });
 
@@ -85,26 +86,206 @@ test("a box behind a big one is reached the short way, and no line runs through 
   const ways = route(["page", "high", "low", "far"].map((to) => ({ from: "talk", to })), rects);
   const ends = ["page", "high", "low", "far"].map((to) => [rects.get("talk")!, rects.get(to)!]);
   for (const [i, way] of ways.entries()) for (const box of ends[i]!) expect(partsOf(way!.path).some((p) => p.X > box.x + 1 && p.x < box.x + box.w - 1 && p.Y > box.y + 1 && p.y < box.y + box.h - 1)).toBe(false);
-  expect(ways[0]!.path).toBe("M400 595L475 595");
-  expect(ways.every((way) => way!.x === 400 && way!.y === 595)).toBe(true);
-  // Behind the page, not round it.
+  // Even with a tall wall the route stays local.
+  expect(ways[0]!.path).toMatch(/^M400 (\d+)L475 \1$/);
+  expect(partsOf(ways[1]!.path).some((part) => part.x < 1445 && part.X > 475 && part.y < 1080 && part.Y > 0)).toBe(false);
   const long = (path: string) => partsOf(path).reduce((sum, one) => sum + one.X - one.x + one.Y - one.y, 0);
-  expect(long(ways[1]!.path)).toBeLessThan(1400);
-  expect(partsOf(ways[1]!.path).some((one) => one.y < 0 || one.Y > 1190)).toBe(false);
+  expect(long(ways[1]!.path)).toBeLessThan(2000);
+  expect(partsOf(ways[1]!.path).some((one) => one.y < -60 || one.Y > 1250)).toBe(false);
 });
 
-test("a line passes straight behind the box in between, and what is put on it stays in sight", () => {
+test("a line goes around a blocker in either direction and its label stays in sight", () => {
   const [a, wall, b] = [{ x: 0, y: 0, w: 300, h: 300 }, { x: 400, y: -50, w: 300, h: 400 }, { x: 800, y: 0, w: 300, h: 300 }];
   const under = (path: string) => partsOf(path).some((p) => p.X > wall.x && p.x < wall.x + wall.w && p.Y > wall.y && p.y < wall.y + wall.h);
   const line = [{ from: "a", to: "b", y: 100 }];
   expect(route(line, new Map([["a", a], ["b", b]]))[0]!.path).toBe("M300 100L800 100");
   const behind = route(line, new Map([["a", a], ["wall", wall], ["b", b]]))[0]!;
-  expect(behind.path).toBe("M300 100L800 100");
-  expect(behind.mid.x < wall.x || behind.mid.x > wall.x + wall.w).toBe(true);
+  expect(behind.path).toStartWith("M300 100");
+  expect(under(behind.path)).toBe(false);
+  expect(behind.mid.x < wall.x || behind.mid.x > wall.x + wall.w || behind.mid.y < wall.y || behind.mid.y > wall.y + wall.h).toBe(true);
   // One above the other, with a box between them.
   const [top, mid, low] = [{ x: 400, y: -500, w: 300, h: 100 }, wall, { x: 400, y: 500, w: 300, h: 100 }];
-  expect(under(route([{ from: "top", to: "low" }], new Map([["top", top], ["mid", mid], ["low", low]]))[0]!.path)).toBe(true);
+  expect(under(route([{ from: "top", to: "low" }], new Map([["top", top], ["mid", mid], ["low", low]]))[0]!.path)).toBe(false);
   expect(route([{ from: "a", to: "gone" }], new Map([["a", a]]))).toEqual([undefined]);
+});
+
+test("a small blocker between tall boxes only needs a local detour", () => {
+  const rects = new Map([["a", { x: 0, y: 0, w: 360, h: 800 }], ["b", { x: 860, y: 0, w: 360, h: 800 }], ["wall", { x: 520, y: 350, w: 180, h: 100 }]]);
+  const way = route([{ from: "a", to: "b" }], rects)[0]!;
+  expect(Math.abs(way.mid.y - 400)).toBeGreaterThan(50);
+  expect(Math.abs(way.mid.y - 400)).toBeLessThan(90);
+});
+
+test("parallel lines use separate lanes, and moving a distant box does not reroute them", () => {
+  const box = (x: number, y: number) => ({ x, y, w: 240, h: 160 });
+  const rects = new Map([["a", box(0, 0)], ["b", box(800, 0)], ["wall", { ...box(400, 0), h: 500 }], ["c", box(0, 600)], ["d", box(800, 600)]]);
+  const lines = [{ from: "c", to: "d" }, { from: "a", to: "b" }, { from: "a", to: "b", drawn: true }];
+  const ways = route(lines, rects);
+  const [p, q] = ways.slice(1).map((way) => way!.path);
+  expect(touches(p!, q!)).toBe(false);
+  const lane = (path: string) => partsOf(path).find(({ x, X }) => x <= 400 && X >= 640)!.y;
+  const gap = Math.abs(lane(p!) - lane(q!));
+  expect(gap).toBeGreaterThanOrEqual(8);
+  expect(gap).toBeLessThanOrEqual(16);
+  rects.get("c")!.x += 3;
+  expect(route(lines, rects).slice(1)).toEqual(ways.slice(1));
+});
+
+test("nudging a blocker keeps the detour on the same side", () => {
+  const box = (x: number) => ({ x, y: 0, w: 200, h: 140 });
+  const rects = new Map([["a", box(0)], ["wall", box(300)], ["b", box(600)]]);
+  const lane = () => route([{ from: "a", to: "b" }], rects)[0]!.mid.y;
+  const before = lane();
+  rects.get("wall")!.y -= 3;
+  expect(Math.abs(lane() - before)).toBeLessThanOrEqual(3);
+});
+
+test("frames and columns are endpoints but do not obstruct lines to their boxes", () => {
+  const rects = new Map([["pin", { x: 0, y: 40, w: 20, h: 20 }], ["in", { x: 400, y: 0, w: 240, h: 100 }]]);
+  const areas = new Map([["frame", { x: 360, y: -40, w: 320, h: 180 }]]);
+  const way = (to: string) => route([{ from: "pin", to, drawn: true }], rects, areas)[0]!.path;
+  expect(way("in")).toBe("M20 50L400 50");
+  expect(way("frame")).toBe("M20 50L360 50");
+});
+
+test("two row connections fit side by side in a 40px gap", () => {
+  const rects = new Map(Object.entries({ talk: { x: 0, y: 0, w: 420, h: 422 }, one: { x: 460, y: 210, w: 250, h: 110 }, two: { x: 460, y: 332, w: 250, h: 110 } }));
+  const ways = route([{ from: "talk", to: "one", y: 160 }, { from: "talk", to: "two", y: 120 }], rects);
+  for (const way of ways) expect(partsOf(way!.path).every((part) => part.x >= 420 && part.X <= 460)).toBe(true);
+  expect(Math.abs(ways[0]!.mid.x - ways[1]!.mid.x)).toBeGreaterThanOrEqual(10);
+});
+
+// Approximate canvas coordinates from the tidy and scattered trip screenshots.
+type Trip = Record<string, [number, number, number, number]>;
+const tidyTrip: Trip = {
+  talk: [0, 0, 420, 422], map: [-560, 0, 520, 500], packing: [480, 0, 290, 194], bus: [480, 368, 290, 216],
+  lasagna: [530, 206, 250, 150], meal: [530, 596, 250, 330], dahl: [530, 938, 250, 144],
+  left: [-560, 560, 290, 144], middle: [-240, 560, 290, 144], right: [80, 560, 290, 114],
+};
+const scattered: Trip = {
+  talk: [0, 0, 300, 430], map: [-900, -40, 300, 262], sauna: [-480, -100, 300, 214],
+  bus: [-1420, 80, 300, 225], packing: [180, 780, 300, 205], lasagna: [-650, 380, 300, 152],
+  left: [-140, 460, 300, 148], middle: [80, -420, 300, 148], lanko: [-1200, 580, 300, 118],
+  meal: [-520, -460, 300, 292], dahl: [-1520, -300, 300, 148], directions: [500, -160, 300, 118],
+};
+
+function tripRects(boxes: Trip, width = 0, height = 0) {
+  return new Map(Object.entries(boxes).map(([id, [x, y, w, h]]) => [id, { x, y, w: w + width, h: h + height }]));
+}
+
+function trip(boxes: Trip, width = 0, height = 0) {
+  const rects = tripRects(boxes, width, height);
+  const lines = ["packing", "bus", "map", "left", "middle", rects.has("right") ? "right" : "lanko", "meal", "lasagna", "dahl"].map((to) => ({ from: "talk", to }));
+  if (rects.has("directions")) lines.push({ from: "bus", to: "directions" });
+  const ways = route(lines, rects);
+  return (to: string) => ways[lines.findIndex((line) => line.to === to)]!;
+}
+
+test("the recipe takes the short gap to its facing edge, even between closely spaced boxes", () => {
+  for (const width of [0, 6, 12]) for (let height = 0; height <= 12; height++) {
+    const way = trip(tidyTrip, width, height)("lasagna");
+    expect(way.path).toBe(`M${420 + width} ${way.y}L530 ${way.y}`);
+  }
+});
+
+test("exits below the conversation follow the order of the huts", () => {
+  const ways = ["left", "middle", "right"].map(trip(tidyTrip));
+  expect(ways.map((way) => way.y)).toEqual([422, 422, 422]);
+  for (const [i, way] of ways.entries()) for (const next of ways.slice(i + 1)) {
+    expect(way.x + 10).toBeLessThanOrEqual(next.x);
+    expect(touches(way.path, next.path)).toBe(false);
+  }
+});
+
+test("turning the arrows around keeps the same ordered exits at the conversation", () => {
+  const rects = tripRects(tidyTrip);
+  const huts = ["left", "middle", "right"];
+  const out = route(huts.map((to) => ({ from: "talk", to })), rects);
+  const back = route(huts.map((from) => ({ from, to: "talk" })), rects);
+  for (const [i, way] of out.entries()) {
+    expect(back[i]!.path).toEndWith(`L${way!.x} ${way!.y}`);
+    expect(back[i]!.mid).toEqual(way!.mid);
+  }
+});
+
+test("rounder corners keep the same turns and label, and fit short segments", () => {
+  const rects = tripRects(tidyTrip);
+  const lines = [{ from: "talk", to: "left" }];
+  const regular = route(lines, rects)[0]!;
+  const round = route(lines, rects, undefined, 18)[0]!;
+  expect(round.mid).toEqual(regular.mid);
+  expect(regular.path).toContain("L16 522Q16 536");
+  expect(round.path).toContain("L16 518Q16 536");
+  expect(round.path).toEndWith("Q-415 536 -415 548L-415 560");
+});
+
+test("diagonals leaving the same corner nest in destination order", () => {
+  const way = trip(tidyTrip);
+  expect(way("bus").y + 10).toBeLessThanOrEqual(way("meal").y);
+  expect(way("meal").y + 10).toBeLessThanOrEqual(way("dahl").y);
+  expect(touches(way("meal").path, way("dahl").path)).toBe(false);
+});
+
+test("the hut stays on the near side across small theme size changes", () => {
+  for (const width of [0, 6, 12]) for (let height = 0; height <= 12; height++) {
+    const routes = trip(scattered, width, height);
+    const way = routes("lanko");
+    expect(way.x).toBe(0);
+    expect(way.y).toBeGreaterThan(222 + height);
+    expect(way.y).toBeLessThan(380);
+    expect(way.path).toEndWith(" 580");
+    expect(routes("directions").x).toBe(-1120 + width);
+  }
+});
+
+test("the dahl and directions keep separate lanes between the meal and sauna", () => {
+  const way = trip({ ...scattered, meal: [-520, -460, 300, 303], dahl: [-1520, -300, 300, 151], directions: [500, -160, 300, 106] });
+  const lane = (to: string) => partsOf(way(to).path).find((p) => p.x < -800 && p.X > -220)!.y;
+  for (const y of [lane("directions"), lane("dahl")]) {
+    expect(y).toBeGreaterThan(-157);
+    expect(y).toBeLessThan(-100);
+  }
+  expect(Math.abs(lane("directions") - lane("dahl"))).toBeGreaterThanOrEqual(10);
+});
+
+test("dragging the meal plan across the dahl line keeps it clear without flickering between sides", () => {
+  const strip: Trip = { ...scattered, meal: [-805, -352, 300, 256], dahl: [-1520, -300, 300, 140], map: [-900, -40, 300, 228], sauna: [-480, -100, 300, 206] };
+  const phone: Trip = { ...scattered, meal: [-805, -352, 300, 290] };
+  // The captured drag ends farther along the canvas after accounting for zoom.
+  for (const [boxes, dx, dy] of [[scattered, 120, 90], [scattered, 188, 132], [strip, 120, 90], [phone, 120, 90]] as const) {
+    const [left, top, w, h] = boxes.meal!;
+    let previous: boolean | undefined, changes = 0;
+    for (let step = 0; step <= dx; step++) {
+      const x = left - step, y = top + Math.round(step * dy / dx);
+      const moved: Trip = { ...boxes, meal: [x, y, w, h] };
+      const way = trip(moved);
+      const parts = partsOf(way("dahl").path);
+      const lanes = [...parts, ...partsOf(way("directions").path)];
+      for (const [id, [x, y, w, h]] of Object.entries(moved)) {
+        const behind = lanes.some((p) => p.x < x + w && p.X > x && p.y < y + h && p.Y > y);
+        expect(behind, `${id} at step ${step}`).toBe(false);
+      }
+      const above = parts.find((p) => p.x <= x + w / 2 && p.X >= x + w / 2)!.y < y;
+      if (previous !== undefined && previous !== above) changes++;
+      previous = above;
+    }
+    expect(changes).toBeLessThanOrEqual(2);
+  }
+});
+
+test("routing 200 lines while dragging one of 150 boxes stays interactive", () => {
+  const rects = new Map(Array.from({ length: 150 }, (_, i) => [String(i), { x: (i % 15) * 400, y: Math.floor(i / 15) * 300, w: 300, h: 180 + i % 4 * 15 }]));
+  const lines = Array.from({ length: 200 }, (_, i) => ({ from: String(i % 134), to: String(i % 134 + (i < 110 ? 1 : i < 180 ? 16 : 5)) }));
+  const times = Array.from({ length: 11 }, (_, i) => {
+    rects.get("67")!.x = 2800 + i;
+    const start = performance.now();
+    const ways = route(lines, rects);
+    const elapsed = performance.now() - start;
+    expect(ways.filter(Boolean)).toHaveLength(200);
+    return elapsed;
+  });
+  // Leave headroom for the rest of the test suite running at the same time.
+  expect(times.sort((a, b) => a - b)[5]).toBeLessThan(33);
 });
 
 test("a box goes to the closest corner of the grid that is free", () => {

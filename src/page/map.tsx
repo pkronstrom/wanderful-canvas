@@ -20,7 +20,7 @@ import { align, allOnGrid, type Area, around, atCorner, begins, belongs, beside,
 import { ON_A_MAC, ownLines, usePeek } from "./bare.ts";
 import { pastedRef, RefsContext, shortly } from "./refs.ts";
 import { huesOf, nameOf, parentOf, useByConversation, useStable } from "./model.ts";
-import { TOUCH } from "./look.ts";
+import { type Look, TOUCH } from "./look.ts";
 import { type Blank, BlankNode, BlankReader, Node } from "./node.tsx";
 import { Icon } from "./parts.tsx";
 import { linksIn, makeOf, type Piece, piecesOf } from "./incoming.ts";
@@ -66,7 +66,7 @@ const stored = <T,>(key: string): T | undefined => {
 };
 const escape = (id: string) => CSS.escape(id);
 
-export function MapView({ tab, first, state, whole, active, setActive, fail, goal, covered: reading, showContext, colours, snap, history, hiddenTheme, plain, bare, offers }: {
+export function MapView({ tab, first, state, whole, active, setActive, fail, goal, covered: reading, showContext, colours, snap, history, theme, plain, bare, offers }: {
   tab: string;
   /** The canvas from before there were tabs. Its view and drafts were kept for the project. */
   first: boolean;
@@ -83,7 +83,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
   covered: boolean;
   showContext: boolean;
   colours: boolean;
-  hiddenTheme: boolean;
+  theme: Look["theme"];
   /** Boxes without a title bar, but with a ground of their own. */
   plain: boolean;
   /** Only what is in the boxes, without frames and lines. */
@@ -99,7 +99,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
   const due = useContext(DueContext);
   const project = state.project.id;
   /** Both show the controls of a box only when they are wanted, and beside it, so nothing shifts. */
-  const calm = hiddenTheme || plain || bare;
+  const calm = theme === "hidden" || plain || bare;
   const peek = usePeek(bare);
   const stage = useRef<HTMLDivElement>(null);
   const world = useRef<HTMLDivElement>(null);
@@ -1648,7 +1648,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
             give={viewing || painting ? undefined : () => askFrame(frame.id)} gives={(shownAreas.get(frame.id) && inFrame(frame.id).length) || 0}
             done={(title) => { setNaming(undefined); if (title) act.setFrame({ ...frame, title }); }} />
         ))}
-        <Edges rects={ends} areas={shownAreas} world={world} tick={scrolled} zoom={() => cam.current.z}
+        <Edges theme={theme} rects={ends} areas={shownAreas} world={world} tick={scrolled} zoom={() => cam.current.z}
           lines={fromPins((bare && !peek ? (all: Line[]) => ownLines(all, active, wayNodes) : (all: Line[]) => all)(pinLines([
             // One from another canvas says where it is from in its head.
             ...branchList.filter((item) => parentOf(item, state.exchanges)).map((item) => ({ from: parentOf(item, state.exchanges)!, exchange: item.from!.exchange, to: item.id, hue: hues.get(item.id), lit: litNodes.has(item.id) && known.has(item.from!.exchange) })),
@@ -1758,7 +1758,8 @@ const ANSWER = { w: WIDTH, h: 280 };
 
 const middleOnScreen = (element: Element) => { const { x, y, width, height } = element.getBoundingClientRect(); return { clientX: x + width / 2, clientY: y + height / 2 }; };
 /** Lines from the question or passage a branch is about to the branch, and those that somebody drew. */
-function Edges({ rects, areas, lines, world, tick, zoom, near, dim, loose, open, labelling, label }: {
+function Edges({ theme, rects, areas, lines, world, tick, zoom, near, dim, loose, open, labelling, label }: {
+  theme: Look["theme"];
   rects: Map<string, Rect>;
   /** Frames, where drawn lines can end. */
   areas: ReadonlyMap<string, Rect>;
@@ -1801,25 +1802,31 @@ function Edges({ rects, areas, lines, world, tick, zoom, near, dim, loose, open,
   const hotAt = lines.findIndex((line) => line.cut && keyOf(line) === hot);
   void tick;
   const wanted = lines.map((line) => ({ from: line.from, to: line.to, y: starts[line.to]?.left !== undefined && line.exchange && !line.made ? starts[line.to]!.y : undefined, drawn: !!line.drawn }));
-  // Planned again only when a box or an end has moved, not with every word of an answer.
-  const ways = useMemo(() => route(wanted, rects, areas), [JSON.stringify([wanted, ...rects, ...areas])]);
+  const radius = theme === "sprout" ? 18 : 14;
+  const dot = theme === "hidden" ? "url(#line-dot)" : undefined;
+  // Reuse the paths while an answer is streaming and the boxes stay put.
+  const ways = useMemo(() => route(wanted, rects, areas, radius), [radius, JSON.stringify([wanted, ...rects, ...areas])]);
   return (
     <>
     <svg className={`edges ${dim ? "dim" : ""}`} aria-hidden="true">
-      <defs><marker id="line-tip" viewBox="0 0 8 8" refX="7.5" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path className="tip" d="M0 0.5L8 4L0 7.5z" /></marker></defs>
+      <defs>
+        <marker id="line-dot" viewBox="0 0 4 4" refX="3.5" refY="2" markerWidth="4" markerHeight="4" orient="auto-start-reverse"><circle cx="2" cy="2" r="1.6" fill="var(--wire)" /></marker>
+        <marker id="line-tip" viewBox="0 0 8 8" refX="7.5" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path className="tip" d="M0 0.5L8 4L0 7.5z" /></marker>
+      </defs>
       {lines.map((line, index) => {
         const way = ways[index];
         if (!way) return null;
+        const branch = line.exchange && !line.made;
         return (
-          <g key={keyOf(line)} className={`${line.lit ? "lit" : ""} ${line.next ? "next" : ""} ${line.made ? "made" : ""}`} style={{ ["--bc" as string]: line.drawn ? "var(--mut)" : line.hue }}>
-            <path d={way.path} markerEnd={line.drawn && !line.drawn.plain ? "url(#line-tip)" : undefined} />
+          <g key={keyOf(line)} className={`${line.lit ? "lit" : ""} ${line.next ? "next" : ""} ${line.made ? "made" : line.drawn ? "relation" : branch ? "branch" : ""}`} style={{ ["--bc" as string]: line.drawn ? "var(--ink)" : line.hue }}>
+            <path d={way.path} markerStart={branch ? undefined : dot} markerEnd={line.drawn && !line.drawn.plain ? "url(#line-tip)" : dot} />
             {line.drawn && open && <path className="hit" data-line={line.drawn.id} d={way.path} onClick={open} />}
             {line.cut && <path className="hit" d={way.path} onPointerEnter={() => point(keyOf(line))} onPointerLeave={leave} onClick={() => point(keyOf(line))} />}
-            {line.lit && line.exchange && !line.made && <circle className="turn" cx={way.x} cy={way.y} r="4" />}
+            {branch && <circle className="turn" cx={way.x} cy={way.y} r="4" />}
           </g>
         );
       })}
-      {loose && <path className="loose" d={wire(loose.from.x, loose.from.y, loose.to.x, loose.to.y)} />}
+      {loose && <path className="loose" d={wire(loose.from.x, loose.from.y, loose.to.x, loose.to.y, radius)} />}
     </svg>
     {lines.map((line, index) => {
       const [one, way] = [line.drawn, ways[index]];

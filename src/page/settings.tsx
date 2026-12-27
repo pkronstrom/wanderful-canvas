@@ -84,7 +84,7 @@ const CanvasSample = ({ theme, boxes }: Pick<Look, "theme" | "boxes">) => (
     <div className={`stage ${theme === "hidden" || boxes !== "header" ? "calm" : ""} ${boxes === "header" ? "" : "plain"}`}>
       <div className="world">
         <svg className="edges">
-          {["M246 66C274 66 268 44 296 44", "M246 66C274 66 268 132 296 132"].map((path, i) => <g key={path} style={{ ["--bc" as string]: `var(--h${i + 1})` }}><path d={path} /></g>)}
+          {["M246 58H259Q272 58 272 51T285 44H296", "M246 74H258Q270 74 270 86V120Q270 132 282 132H296"].map((path, i) => <g key={path} style={{ ["--bc" as string]: `var(--h${i + 1})` }}><path d={path} /></g>)}
         </svg>
         <section className="node on" style={{ left: 16, top: 18, width: 230 }}>
           <header className="hd"><Icon name="agent" /><span className="nt">Garden pond</span></header>
@@ -117,7 +117,7 @@ function LookSettings({ look, setLook }: Appearance) {
               {theme === "transit" && <circle cx="55" cy="37" r="3" fill="var(--paper)" stroke="var(--deep)" strokeWidth="2" />}
               {[[8, 24], [76, 7], [76, 42]].map(([x, y], i) => (
                 <g key={i} transform={`translate(${x} ${y})`}>
-                  <rect width="40" height="26" rx={theme === "minimal" ? 4 : 1} fill={theme === "hidden" ? "var(--sea)" : "var(--paper)"}
+                  <rect width="40" height="26" rx={theme === "sprout" ? 6 : theme === "minimal" ? 4 : 1} fill={theme === "hidden" ? "var(--sea)" : "var(--paper)"}
                     stroke={i === 0 ? "var(--deep)" : theme === "hidden" ? "none" : "var(--line)"} strokeWidth={i === 0 ? 2 : 1} />
                   <text x="5" y="12" fill="var(--ink)">Aa</text>
                   <path d="M5 17H34M5 21H25" stroke="var(--mut)" />
