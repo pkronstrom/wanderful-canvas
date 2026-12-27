@@ -1,6 +1,6 @@
 import DOMPurify from "dompurify";
 import { marked } from "marked";
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useCommands, useViewing } from "./commands.ts";
 import { type AlwaysOffer, BY_RULE, type Part } from "../shared.ts";
 import { Answered, AskUser, type Reply } from "./question.tsx";
@@ -283,4 +283,16 @@ export function Row({ name, about, state, control, question, error, first = fals
       {open && children && <div className="rest">{children}</div>}
     </section>
   );
+}
+
+export const BackButton = ({ close }: { close: () => void }) => <button className="chip bk" onClick={close} aria-label="Back to canvas" title="Back to canvas (Escape)"><Icon name="close" /><span>Back to canvas</span></button>;
+
+/** Full screen takes the keys, and gives them back to where they were when it closes. Without that place, to the box. */
+export function useReaderFocus(root: RefObject<HTMLElement | null>, id: string): void {
+  // Before a field in it takes them.
+  const [before] = useState(() => document.activeElement as HTMLElement | null);
+  useEffect(() => {
+    if (!root.current?.contains(document.activeElement)) root.current?.focus();
+    return () => (before?.isConnected && before !== document.body ? before : document.querySelector<HTMLElement>(`[data-node="${CSS.escape(id)}"]`))?.focus({ preventScroll: true });
+  }, []);
 }

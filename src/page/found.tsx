@@ -20,7 +20,7 @@ export const textRef = (item: Item) => (isTextFile(item) && !isText(item) ? unde
 const isPlain = (item: Item) => isText(item) && !/\.(md|markdown)$/i.test(item.title) && !/markdown/i.test(item.file!.mime);
 const Words = ({ item, text }: { item: Item; text: string }) => <div className="nv still" data-passage={item.id}>{isPlain(item) ? <pre className="ft">{text}</pre> : <Markdown text={item.kind === "link" ? factsInLines(text) : text} />}</div>;
 /** Boxes that open over the whole page. A plugin may show a file that is too large as text. */
-export const canOpen = (item: Item, plugins: readonly PluginInfo[]) => item.kind === "note" || isSketch(item) || isPage(item) || isPdf(item) || !!textRef(item) || !!pluginFor(item, plugins);
+export const canOpen = (item: Item, plugins: readonly PluginInfo[]) => item.kind === "note" || (item.kind === "image" && !!item.file) || isSketch(item) || isPage(item) || isPdf(item) || !!textRef(item) || !!pluginFor(item, plugins);
 /** What the menu offers for the text of a link or a PDF: to get it, or a newer one of a link. */
 export const textChoice = (item: Item) => (item.reading ? undefined : item.kind === "link" ? (item.file ? "Get the text again" : "Get the text") : isPdf(item) && !item.small ? "Get the text" : undefined);
 
@@ -59,7 +59,7 @@ export function Found({ item }: { item: Item }) {
   if (item.reading && !item.reading.problem) return state;
   // Its text can be got from the menu. What agents get is said where it is attached.
   if (!ref) return state;
-  if (text === undefined) return <p className="what">{failed ? "This text could not be loaded." : "Loading…"}</p>;
+  if (text === undefined) return <p className="what">{failed ? "This text could not be loaded." : "Loading the text…"}</p>;
   if (table) return <FewRows table={table} more={<button className="lk" onClick={() => act.openReader(item.id)}>Open the table</button>} />;
   const start = beginning(isText(item) ? text : withoutHead(text));
   return (
@@ -82,5 +82,5 @@ export function WholeText({ item }: { item: Item }) {
     const { facts, rest } = underCard(text, item.card.summary ?? "");
     return <div className="nv still" data-passage={item.id}>{facts && <details className="aboutit"><summary>More about this text</summary><Markdown text={facts} /></details>}<Markdown text={rest} /></div>;
   }
-  return text === undefined ? <p className="what">{failed ? "This text could not be loaded." : "Loading…"}</p> : <Words item={item} text={text} />;
+  return text === undefined ? <p className="what">{failed ? "This text could not be loaded." : "Loading the text…"}</p> : <Words item={item} text={text} />;
 }

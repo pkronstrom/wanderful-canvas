@@ -70,7 +70,7 @@ export const ExchangeView = memo(function ExchangeView({ item, open, toggle, bra
           {item.closed && item.sent && (
             <div className="acts brs">
               {tags}
-              {onBranch && <button className="ib bh" onClick={() => onBranch(item.id)} aria-label="Branch from here" title="Branch from here"><Icon name="branch" /></button>}
+              {onBranch && <button className="ib bh" onClick={() => onBranch(item.id)} title="Branch from here"><Icon name="branch" />Branch</button>}
             </div>
           )}
         </div>
