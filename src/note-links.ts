@@ -60,7 +60,7 @@ export function leadsTo<T extends Linkable>(name: string, tab: string, boxes: re
 /** What to write in a note on `tab` so that it leads to this box: its name, with its canvas only when it is needed. Nothing when no name does. */
 export function nameTo(box: Linkable, tab: string, boxes: readonly Linkable[], tabs: readonly Named[]): string | undefined {
   const canvas = plain(tabs.find((one) => one.id === box.tab)?.name ?? "");
-  const names = [box.title, stemOf(box) ?? ""].map(plain).filter(Boolean);
+  const names = [stemOf(box) ?? "", box.title].map(plain).filter(Boolean);
   return [...names, ...(canvas ? names.map((one) => `${canvas}/${one}`) : [])].find((one) => leadsTo(one, tab, boxes, tabs)?.id === box.id);
 }
 

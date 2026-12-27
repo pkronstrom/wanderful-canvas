@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type RefObject, type SyntheticEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, type RefObject, type SyntheticEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "./parts.tsx";
 import { createPortal } from "react-dom";
 import type { SkillInfo, SkillsState } from "../shared.ts";
@@ -86,7 +86,7 @@ export function useSlash(text: string, set: (text: string) => void, box: RefObje
 const stop = (event: SyntheticEvent) => event.stopPropagation();
 
 /** Over the whole page and not in the box, which would cut it off and is drawn smaller when the map is far away. */
-function SlashList({ id, box, found, loading, typed, on, point, pick }: { id: string; box: RefObject<HTMLTextAreaElement | null>; found: SkillInfo[]; loading: boolean; typed: string; on: number; point: (at: number) => void; pick: (skill: SkillInfo) => void }) {
+export function Offers({ id, box, label, on, count, children, empty }: { id: string; box: RefObject<HTMLTextAreaElement | null>; label: string; on: number; count: number; children: ReactNode; empty?: string }) {
   const list = useRef<HTMLDivElement>(null);
   // The field moves with the map, and the page shrinks for a phone's keyboard, so its place is looked at while this is open.
   useLayoutEffect(() => {
@@ -107,21 +107,28 @@ function SlashList({ id, box, found, loading, typed, on, point, pick }: { id: st
     place();
     return () => cancelAnimationFrame(frame);
   }, []);
-  useEffect(() => { list.current?.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest" }); }, [on, found.length]);
+  useEffect(() => { list.current?.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest" }); }, [on, count]);
   return createPortal(
     // The field keeps the focus, and nothing here reaches the map.
     <div className="slash" ref={list} onMouseDown={(event) => { event.preventDefault(); stop(event); }} onPointerDown={stop} onPointerUp={stop} onClick={stop} onDoubleClick={stop} onContextMenu={stop}>
-      <div id={id} role="listbox" aria-label="Skills">
-        {found.map((one, index) => (
-          <button type="button" key={one.name} id={`${id}-${index}`} role="option" tabIndex={-1} aria-selected={index === on} title={one.description}
-            onPointerMove={(event) => { if (event.pointerType !== "touch") point(index); }} onClick={() => pick(one)}>
-            <span><b>/{one.name}</b><em>{one.from === "project" ? "project" : "your own"}</em></span><small>{one.description}</small>
-          </button>
-        ))}
+      <div id={id} role="listbox" aria-label={label}>
+        {children}
       </div>
-      {!found.length && <p role="status">{loading ? "Looking for skills…" : typed ? "No skill has this name. It is sent as ordinary text." : "There are no skills yet. Settings, Skills says where they are looked for."}</p>}
+      {!count && <p role="status">{empty}</p>}
     </div>,
     document.body,
+  );
+}
+function SlashList({ id, box, found, loading, typed, on, point, pick }: { id: string; box: RefObject<HTMLTextAreaElement | null>; found: SkillInfo[]; loading: boolean; typed: string; on: number; point: (at: number) => void; pick: (skill: SkillInfo) => void }) {
+  return (
+    <Offers id={id} box={box} label="Skills" on={on} count={found.length} empty={loading ? "Looking for skills…" : typed ? "No skill has this name. It is sent as ordinary text." : "There are no skills yet. Settings, Skills says where they are looked for."}>
+      {found.map((one, index) => (
+        <button type="button" key={one.name} id={`${id}-${index}`} role="option" tabIndex={-1} aria-selected={index === on} title={one.description}
+          onPointerMove={(event) => { if (event.pointerType !== "touch") point(index); }} onClick={() => pick(one)}>
+          <span><b>/{one.name}</b><em>{one.from === "project" ? "project" : "your own"}</em></span><small>{one.description}</small>
+        </button>
+      ))}
+    </Offers>
   );
 }
 

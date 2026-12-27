@@ -155,7 +155,7 @@ export const Node = memo(function Node({ conversation, exchanges, branches, layo
         <>
           <div className="sc" {...whole()} ref={box} onScroll={onScroll}>
             {origin && <div className="acts brs"><button className="chip br" title={`Go to “${nameOf(origin)}”, where this branched off`} onClick={() => act.select(origin.id)}><Icon name="back" /><span>{nameOf(origin)}{originOn && `, on ${originOn}`}</span></button></div>}
-            {uses.length > 0 && <div className="acts brs"><UsedOn uses={uses} /></div>}
+            <UsedOn id={id} uses={uses} className="acts brs" />
             {exchanges.length === 0 && <p className="empty">Ask something about this project. The agent can read its files. It asks you before it changes a file or runs a command.</p>}
             {exchanges.map((item, index) => {
               const shown = folds[item.id] ?? (index === exchanges.length - 1 || !item.closed);

@@ -1,6 +1,7 @@
 import { createContext, useContext } from "react";
 import { type Target, targetInAddress, targetOf, targetText } from "../ref-link.ts";
 import type { Item, ItemKind, MapState } from "../shared.ts";
+import { leadsTo, type Linkable, linksOf, type Named } from "../note-links.ts";
 import { nameOf } from "./model.ts";
 
 /** Where a target is now. Nothing when it was removed, or its canvas was. After an earlier question was asked again, an answer can be in another conversation. */
@@ -103,3 +104,34 @@ export function usedOn(state: MapState, tab: string): [string, Use[]][] {
 export const UsesContext = createContext<ReadonlyMap<string, Use[]>>(new Map());
 export const useUses = (id: string): readonly Use[] => useContext(UsesContext).get(id) ?? NONE;
 const NONE: readonly Use[] = [];
+
+/** What links in notes can lead to: every box and conversation of the project. */
+export type Linked = { boxes: (Linkable & { kind: ItemKind | "conversation" })[]; tabs: Named[] };
+export function linkable(state: MapState): Linked {
+  const tabs = state.tabs.filter((one) => !one.removed).map(({ id, name }) => ({ id, name }));
+  const here = new Set(tabs.map((one) => one.id));
+  return {
+    tabs,
+    boxes: [
+      ...state.items.filter((one) => !one.removed && one.kind !== "ref" && here.has(one.tab)).map(({ id, tab, title, path, kind }) => ({ id, tab, title, path, kind })),
+      ...state.conversations.filter((one) => !one.removed && one.name && here.has(one.tab)).map(({ id, tab, name }) => ({ id, tab, title: name, kind: "conversation" as const })),
+    ],
+  };
+}
+/** The notes that link to what is on one canvas, by its id. */
+export function mentions(state: MapState, tab: string, { boxes, tabs }: Linked): [string, { id: string; title: string }[]][] {
+  const all = new Map<string, { id: string; title: string }[]>();
+  const here = new Set(tabs.map((one) => one.id));
+  for (const note of state.items) {
+    if (note.kind !== "note" || note.removed || !here.has(note.tab)) continue;
+    for (const { name } of linksOf(note.text)) {
+      const to = leadsTo(name, note.tab, boxes, tabs);
+      if (!to || to.tab !== tab || to.id === note.id) continue;
+      const known = all.get(to.id) ?? [];
+      if (!known.some((one) => one.id === note.id)) all.set(to.id, [...known, { id: note.id, title: note.title }]);
+    }
+  }
+  return [...all];
+}
+export const LinkedContext = createContext<Linked & { mentions: ReadonlyMap<string, { id: string; title: string }[]> }>({ boxes: [], tabs: [], mentions: new Map() });
+export const useLinked = () => useContext(LinkedContext);

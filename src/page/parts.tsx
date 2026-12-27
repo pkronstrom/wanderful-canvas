@@ -1,9 +1,10 @@
 import DOMPurify from "dompurify";
-import { marked } from "marked";
+import { Marked, marked } from "marked";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useCommands, useViewing } from "./commands.ts";
 import { type AlwaysOffer, BY_RULE, type Part } from "../shared.ts";
 import { Answered, AskUser, type Reply } from "./question.tsx";
+import { linksOf } from "../note-links.ts";
 import { dropPictures, type Pictures, showPictures } from "./pictures.ts";
 
 const ICONS = {
@@ -115,13 +116,36 @@ function withMarks(html: string, marks: Mark[]): string {
   return page.innerHTML;
 }
 
+/** Notes also have links to other boxes, `[[Name]]`. Answers do not: there these are just brackets. */
+const notes = new Marked({ extensions: [{
+  name: "wiki", level: "inline",
+  start: (src) => src.search(/!?\[\[/),
+  tokenizer: (src) => {
+    const raw = /^!?\[\[[^[\]\n]*\]\]/.exec(src)?.[0];
+    return raw ? { type: "wiki", raw, link: linksOf(raw)[0] } : undefined;
+  },
+  renderer: ({ raw, link }) => (link ? `<span data-wiki="${escaped(link.name)}" role="link" tabindex="0">${escaped(link.says)}</span>` : escaped(raw)),
+}] });
+const escaped = (text: string) => text.replace(/[&<>"]/g, (one) => `&#${one.charCodeAt(0)};`);
+/** Marks the links that lead to nothing yet. */
+function withNew(html: string, known: (name: string) => boolean): string {
+  const page = document.createElement("template");
+  page.innerHTML = html;
+  for (const link of page.content.querySelectorAll<HTMLElement>("[data-wiki]")) {
+    link.draggable = known(link.dataset.wiki!);
+    if (!link.draggable) link.dataset.new = "", (link.title = "There is no box with this name yet");
+  }
+  return page.innerHTML;
+}
+
 const NO_MARKS: Mark[] = [];
-/** `breaks`: a new line in the text is a new line on the page, as in a note. */
-export const Markdown = memo(({ text, marks = NO_MARKS, breaks = false }: { text: string; marks?: Mark[]; breaks?: boolean }) => {
+/** `breaks`: a new line in the text is a new line on the page, as in a note. `known`: it is a note, and this says which names its links can lead to. */
+export const Markdown = memo(({ text, marks = NO_MARKS, breaks = false, known }: { text: string; marks?: Mark[]; breaks?: boolean; known?: (name: string) => boolean }) => {
   const html = useMemo(() => {
-    const clean = DOMPurify.sanitize(marked.parse(text, { async: false, gfm: true, breaks }), { FORBID_TAGS: ["style", "form", "input", "button", "svg", "math", "img", "video", "audio", "picture"], FORBID_ATTR: ["style", "id", "class"], ALLOW_DATA_ATTR: false, ADD_ATTR: ["data-picture", "data-name", "data-check"] });
-    return marks.length ? withMarks(clean, marks) : clean;
-  }, [text, marks, breaks]);
+    const clean = DOMPurify.sanitize(known ? notes.parse(text, { async: false, gfm: true, breaks }) : marked.parse(text, { async: false, gfm: true, breaks }), { FORBID_TAGS: ["style", "form", "input", "button", "svg", "math", "img", "video", "audio", "picture"], FORBID_ATTR: ["style", "id", "class"], ALLOW_DATA_ATTR: false, ADD_ATTR: ["data-picture", "data-name", "data-check", "data-wiki"] });
+    const linked = known && clean.includes("data-wiki") ? withNew(clean, known) : clean;
+    return marks.length ? withMarks(linked, marks) : linked;
+  }, [text, marks, breaks, known]);
   const root = useRef<HTMLDivElement>(null);
   const own = useRef<Pictures>(new Map());
   useLayoutEffect(() => showPictures(root.current!, own.current), [html]);

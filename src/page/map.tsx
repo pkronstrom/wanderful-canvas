@@ -4,7 +4,7 @@ import { answerOf, type Copy, copiesOf, referenceTo, referenceToItem, wholeOf } 
 import { wordsHeight } from "./tall.tsx";
 import { type PointerEvent as ReactPointer, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { lasts, pathOf } from "../path.ts";
-import { targetText } from "../ref-link.ts";
+import { addressOf, targetText } from "../ref-link.ts";
 import { type Frame, TINTS, type Tint } from "../shared.ts";
 import type { ConversationInfo, Exchange, MapState, Mark, NodeLayout, PluginInfo, Relation } from "../shared.ts";
 import { messageOf, SignedOut } from "./api.ts";
@@ -23,6 +23,8 @@ import { huesOf, nameOf, parentOf, useByConversation, useStable } from "./model.
 import { type Look, TOUCH } from "./look.ts";
 import { type Blank, BlankNode, BlankReader, Node } from "./node.tsx";
 import { Icon } from "./parts.tsx";
+import { type Pulled, pulledFrom, pulledIn } from "./pulled.ts";
+import { useLinked } from "./refs.ts";
 import { linksIn, makeOf, type Piece, piecesOf } from "./incoming.ts";
 import { videoOf } from "../video.ts";
 import { isSketch, newSketch } from "./sketch.tsx";
@@ -95,6 +97,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
   offers: React.RefObject<() => Command[]>;
 }) {
   const act = useCommands();
+  const named = useLinked();
   const { service } = useService();
   const due = useContext(DueContext);
   const project = state.project.id;
@@ -540,8 +543,8 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
   const stepOf = (size: number) => Math.ceil((size + GRID) / GRID) * GRID;
   /** Many boxes stand in rows, so they can be seen together. */
   const inRows = (i: number, n: number) => { const wide = n > 3 ? Math.min(5, Math.ceil(Math.sqrt(n))) : 1; return { column: i % wide, row: Math.floor(i / wide), wide }; };
-  /** `list`: links from one list. Each gets a box, but not every conversation has to hear about all of them. */
-  const take = async (pieces: Piece[], to: string | undefined, from?: { clientX: number; clientY: number }, list = false): Promise<void> => {
+  /** `list`: links from one list, or from a note. Each gets a box, but not every conversation has to hear about all of them. `source`: the note, which gets a line to it. */
+  const take = async (pieces: Piece[], to: string | undefined, from?: { clientX: number; clientY: number }, list = false, source?: string): Promise<void> => {
     if (viewing) return;
     const links = pieces.length === 1 && !pieces[0]!.plain && !covered ? linksIn(pieces[0]!.text ?? "") : [];
     if (links.length) {
@@ -584,6 +587,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
         errors.push(error);
       }
     }
+    if (source) act.setRelations(made.map((id) => ({ id: crypto.randomUUID(), tab, from: source, to: id, label: "", plain: false, removed: false })), true);
     if (from && !to) putAt(made, from);
     if (errors.length) fail(errors.find((error) => error instanceof SignedOut) ?? new Error(errors.map(messageOf).join(" ")));
     if (!made.length) return;
@@ -593,6 +597,11 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
       setFocusItem(made.at(-1));
     }
     if (!covered) setTimeout(() => show(made.at(-1)!), 80);
+  };
+  /** Makes a box of a link in a note, with a line from that note. One that leads to a box on this canvas only goes there. */
+  const pull = ({ from, box, piece }: Pulled, to?: string, at?: { clientX: number; clientY: number }) => {
+    if (box && latest.current.has(box)) return act.goTo({ box });
+    void take([box ? { text: addressOf(location.origin, whole.project.id, { box }) } : piece!], to, at, true, to ? undefined : from);
   };
   const latestTake = useRef({ take, active, covered });
   latestTake.current = { take, active, covered };
@@ -613,8 +622,9 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
       void take(pieces, question ?? (target.closest?.(".node.item") ? undefined : active), mouse.current);
     };
     const add = (event: Event) => {
-      const { pieces, to } = (event as CustomEvent<{ pieces: Piece[]; to: string }>).detail;
-      void latestTake.current.take(pieces, to);
+      const { pieces, to, near } = (event as CustomEvent<{ pieces: Piece[]; to?: string; /** The box that it goes beside. */ near?: string }>).detail;
+      const box = near && stage.current!.querySelector(`[data-node="${near}"]`)?.getBoundingClientRect();
+      void latestTake.current.take(pieces, to, box ? { clientX: box.right + 40, clientY: box.top } : undefined, !!near);
     };
     // Without this, a file that misses the map would replace the app in this tab.
     const stop = (event: DragEvent) => { if (event.dataTransfer?.types.includes("Files")) event.preventDefault(); };
@@ -910,8 +920,21 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     else setGroup(new Set(ids.map((one) => copies.get(one)!)));
   };
   const openMenu = (target: Element, from: { clientX: number; clientY: number }, mouse = false, open: (menu: MenuAt) => void = setMenu): boolean => {
-    if (target.closest("input, textarea, select, a:not(.nt a), iframe, .tools, .port, .draft")) return false;
     const id = target.closest<HTMLElement>("[data-node]")?.dataset.node;
+    // A computer's own menu for web links stays. A finger cannot drag a link out, so it gets this one.
+    const link = target.closest<HTMLElement>(mouse ? ".nv[data-passage] [data-wiki]" : ".nv[data-passage] :is(a[href], [data-wiki])");
+    const note = link && items.find((one) => one.id === id && one.kind === "note");
+    const pulled = note && pulledFrom(link, note, named);
+    if (pulled) {
+      const go = link.dataset.wiki ? () => act.followLink(link.dataset.wiki!, note) : pulled.piece?.text ? () => void window.open(pulled.piece!.text, "_blank", "noopener,noreferrer") : undefined;
+      const here = !!pulled.box && latest.current.has(pulled.box);
+      open({ x: from.clientX, y: from.clientY, title: link.innerText.slice(0, 80), groups: [[
+        ...(go ? [{ label: link.dataset.wiki ? "Go there" : "Open", icon: "out" as const, reads: true as const, run: go }] : []),
+        ...(!here && !viewing ? [{ label: "Put on the canvas", icon: "plus" as const, run: () => pull(pulled!) }] : []),
+      ]] });
+      return true;
+    }
+    if (target.closest("input, textarea, select, a:not(.nt a), iframe, .tools, .port, .draft")) return false;
     const shownOf = (groups: (Choice | false | undefined)[][]) => groups.map((group) => group.filter((choice) => !!choice).filter((choice) => !viewing || choice.reads)).filter((group) => group.length);
     const choose = (title: string, ...groups: (false | (Choice | false | undefined)[])[]) => {
       const shown = shownOf(groups.filter((group) => !!group));
@@ -1628,14 +1651,28 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
       onDrop={(event) => {
         setOver(undefined);
         setLand(undefined);
+        const pulled = pulledIn(event.dataTransfer);
+        // Dropped where it was picked up, it was not meant to leave.
+        if (pulled && !(event.target as Element).closest("input, textarea")) {
+          event.preventDefault();
+          if (!viewing && nodeAt(event) !== pulled.from) pull(pulled, targetAt(event), event);
+          return;
+        }
         const pieces = piecesOf(event.dataTransfer, event.shiftKey);
         // Text dropped in a field goes into the field.
         if (!pieces.some((piece) => piece.file) && (event.target as Element).closest("input, textarea")) return;
         event.preventDefault();
         void take(pieces, targetAt(event), event);
       }}
-      onClickCapture={click} onDragStart={(event) => { if (dragging.current) event.preventDefault(); }}
+      onClickCapture={click} onDragStart={(event) => { if (dragging.current || byFinger.current) event.preventDefault(); }}
       onContextMenu={(event) => {
+        // A held link would get the browser's menu, and that ends the press before ours opens.
+        const link = byFinger.current && (event.target as Element).closest(".nv[data-passage] :is(a[href], [data-wiki])");
+        if (link) {
+          event.preventDefault();
+          if (!press.current.fired && openMenu(link, event)) endPress(), (press.current.fired = true), setDrag(undefined);
+          return;
+        }
         // Marked words keep the browser's menu, with Copy in it. Some phones send this after the long press.
         if (press.current.fired || (event.button === 2 || event.ctrlKey ? getSelection()?.isCollapsed !== false && openMenu(event.target as Element, event, true) : (event.target as Element).closest(".hd, .is-image") || !(event.target as Element).closest("[data-node]"))) event.preventDefault();
       }} onKeyDown={keys} onCopy={copyBox} onScroll={() => { stage.current!.scrollLeft = 0; stage.current!.scrollTop = 0; }}

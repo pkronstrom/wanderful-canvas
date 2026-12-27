@@ -1,5 +1,6 @@
 import { GONE, shortId } from "./items.ts";
 import { targetOf, type Target } from "./ref-link.ts";
+import { leadsTo as leadsByName, linksOf } from "./note-links.ts";
 import { ASK_TO_HEAR, nameFor, NOT_HEARD, NOT_READ, NOT_READ_THERE } from "./names.ts";
 import { type Range, readLine } from "./reading.ts";
 import { between, numbersOf, oneLine, outlineOf, PAGE, pageEnd, type Section, sectionsOf } from "./sections.ts";
@@ -339,6 +340,17 @@ export async function search(canvas: Canvas, me: string, words: string): Promise
   return ["Only where the words are. To read there, give canvas_open the id, section and from of a line.", ...lines, ...(rest ? [`[${many(rest, "more box has", "more boxes have")} it. Use more exact words.]`] : [])].join("\n");
 }
 
+const MAX_LINKED = 30;
+/** Which boxes the links in a note lead to, and which notes link to this. Only among what the one that looks can see. */
+function linksAbout(canvas: Canvas, box: Item | Canvas["conversations"][number]): string[] {
+  const all = [...canvas.items.filter((one) => one.kind !== "ref"), ...canvas.conversations.filter((one) => one.name).map((one) => ({ ...one, title: one.name }))];
+  const say = (ids: readonly string[]) => `${ids.slice(0, MAX_LINKED).map((id) => { const one = all.find((it) => it.id === id)!; return `${shortId(id)} "${oneLine(nameFor(one.title), 80)}"${elsewhere(canvas, one.tab, box.tab)}`; }).join(", ")}${ids.length > MAX_LINKED ? ` and ${ids.length - MAX_LINKED} more` : ""}`;
+  const from = (note: Item) => [...new Set(linksOf(note.text).flatMap(({ name }) => leadsByName(name, note.tab, all, canvas.tabs)?.id ?? []))].filter((id) => id !== note.id);
+  const to = "kind" in box && box.kind === "note" ? from(box) : [];
+  const by = canvas.items.filter((one) => one.kind === "note" && one.id !== box.id && one.text.includes("[[") && from(one).includes(box.id)).map((one) => one.id);
+  return [...(to.length ? [`(Its [[links]] lead to ${say(to)}.)`] : []), ...(by.length ? [`(Mentioned in ${say(by)}.)`] : [])];
+}
+
 const MAX_FOUND = 20;
 const OUTLINE = 1_500;
 
@@ -373,6 +385,7 @@ export async function open(canvas: Canvas, id: string, how: How = {}, known: (do
     const name = (id: string) => (id === first.id ? "this" : [end(id), oneLine(nameFor([...canvas.items, ...canvas.conversations].map((one) => (one.id !== id ? "" : "title" in one ? one.title : one.name)).find(Boolean) ?? ""), 80)].filter(Boolean).map((one, at) => (at ? `"${one}"` : one)).join(" "));
     doc.about.push(`(Lines: ${lines.map((one) => relationLine(one, name)).join("; ")}.)`);
   }
+  doc.about.push(...linksAbout(canvas, first));
   if ("kind" in first && first.colour) doc.about.push(`(Coloured ${first.colour}.)`);
   const { text, sections } = doc;
   const start = Math.max(0, Math.floor(from ?? 0) || 0);
