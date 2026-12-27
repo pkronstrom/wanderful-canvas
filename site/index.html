@@ -299,10 +299,10 @@
           <p id="caption" aria-hidden="true">One trip, with every side question in its place.</p>
           <div class="controls">
             <div class="steps" role="group" aria-label="Go to a part of the video" hidden>
-              <button type="button" data-from="0" data-show="6.5">Ask</button>
-              <button type="button" data-from="6.5" data-show="14.1">Branch</button>
-              <button type="button" data-from="14.4" data-show="29.8">Keep</button>
-              <button type="button" data-from="30.5" data-show="34.9">Draw</button>
+              <button type="button" data-from="0" data-show="6.2">Ask</button>
+              <button type="button" data-from="6.4" data-show="14.1">Branch</button>
+              <button type="button" data-from="14.4" data-show="30.2">Keep</button>
+              <button type="button" data-from="30.9" data-show="35.3">Draw</button>
             </div>
             <button type="button" id="zoom">
               <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
@@ -543,18 +543,18 @@ bun run start</code></pre>
     // Keep the changing canvas legible even when the whole movie fits on a phone.
     video.addEventListener('timeupdate', () => {
       const t = video.currentTime;
-      const line = t < 3.3 ? 'It starts with one question.'
-        : t < 6.5 ? 'The answer comes with a map.'
+      const line = t < 3.2 ? 'It starts with one question.'
+        : t < 6.4 ? 'The answer comes with a map.'
         : t < 9.7 ? 'Highlight the weather. Ask for a packing list.'
         : t < 12.5 ? 'Is there a bus? That’s another branch.'
         : t < 14.4 ? 'Both are answered beside the plan.'
-        : t < 20.7 ? 'Back in the plan: the huts on the way.'
-        : t < 23.3 ? 'And a meal plan.'
-        : t < 26.1 ? 'The agent asks when it needs to know.'
-        : t < 30.5 ? 'Dinners, with recipes.'
-        : t < 35.3 ? 'Circle a fell. Can we climb it?'
-        : t < 37.4 ? 'Yes, on the last day.'
-        : t < 42.6 ? 'Circle a long stretch. Can we sleep there?'
+        : t < 21 ? 'Back in the plan: the huts on the way.'
+        : t < 23.6 ? 'And a meal plan.'
+        : t < 26.4 ? 'The agent asks when it needs to know.'
+        : t < 30.9 ? 'Dinners, with recipes.'
+        : t < 35.6 ? 'Circle a fell. Can we climb it?'
+        : t < 37.7 ? 'Yes, on the last day.'
+        : t < 42.9 ? 'Circle a long stretch. Can we sleep there?'
         : 'One trip, with every side question in its place.';
       if (line !== caption.textContent) caption.textContent = line;
       const now = [...steps.children].findLast((step) => t >= step.dataset.from - .05);
@@ -570,9 +570,9 @@ bun run start</code></pre>
         viewport.scrollLeft = viewport.scrollWidth * .19;
       } else if (enlarged) {
         // Follows the story: the question, the answer, the branches, the huts, the meals, the map.
-        const x = t < 3.3 ? .42 : t < 6.5 ? .75 : t < 9.7 ? .2 : t < 14.4 ? .42 : t < 18.1 ? .57 : t < 20.7 ? .45 : t < 26.1 ? .2 : t < 30.5 ? .72 : t < 35.3 ? .52 : t < 37.4 ? .2 : t < 40.7 ? .78 : t < 42.6 ? .2 : .32;
+        const x = t < 3.2 ? .42 : t < 6.4 ? .75 : t < 9.7 ? .2 : t < 14.4 ? .42 : t < 18.1 ? .57 : t < 21 ? .45 : t < 26.4 ? .2 : t < 30.9 ? .72 : t < 35.6 ? .52 : t < 37.7 ? .2 : t < 41 ? .78 : t < 42.9 ? .2 : .32;
         viewport.scrollLeft = viewport.scrollWidth * x - viewport.clientWidth / 2;
-        viewport.scrollTop = (t >= 18.1 && t < 20.7) || (t >= 26.1 && t < 30.5) || (t >= 37.4 && t < 42.6) ? viewport.scrollHeight : 0;
+        viewport.scrollTop = (t >= 18.1 && t < 21) || (t >= 26.4 && t < 30.9) || (t >= 37.7 && t < 42.9) ? viewport.scrollHeight : 0;
       }
     }
 
