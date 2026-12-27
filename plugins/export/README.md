@@ -18,6 +18,7 @@ It goes one way: what you change in an exported file does not come back to the c
 | Obsidian canvas, Excalidraw | A board to go on with there |
 
 Of a page behind a link, a PDF and other files that are not plain text, there are only the first words. Drawings and comments are in none of them.
+The colours of notes and frames are in all but the two Markdown formats. Excalidraw gives a frame no ground, so there only its edge may be coloured.
 
 ## Markdown, web page and PDF
 

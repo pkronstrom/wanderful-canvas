@@ -153,12 +153,15 @@ export type Text = string | (string | { box: string })[];
 export type Board = { project: string; name: string; /** Only some of the boxes were chosen. */ part?: true; boxes: BoardBox[]; frames: BoardFrame[]; lines: BoardLine[] };
 /** Pixels at full size. `x` grows to the right and `y` down, and both can be less than nothing. */
 export type BoardArea = { x: number; y: number; w: number; h: number };
-export type BoardFrame = BoardArea & { id: string; title: string };
+/** What the user coloured a note or a frame with. There can be new names: show those without a colour. */
+export type BoardColour = "yellow" | "red" | "green" | "blue" | "violet" | "grey";
+export type BoardFrame = BoardArea & { id: string; title: string; colour?: BoardColour };
 export type BoardBox = BoardArea & {
   id: string;
   /** "conversation", "note", "link", "image", "file" or "ref", which points to something else. There can be new ones: show their title. */
   kind: string;
   title: string;
+  colour?: BoardColour;
   /** The size, and for a box that was never shown also the place, is not known. It was worked out from the kind and the length of the text. */
   guessed?: true;
   /** Only its title is shown on the canvas. */

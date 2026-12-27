@@ -14,6 +14,7 @@ const ICONS = {
   stop: "M4.5 4.5h7v7h-7z",
   folder: "M2 4h4.5L8 6h6v7H2z",
   check: "m3.5 8.5 3 3 6-7",
+  paint: "M8 2C8 2 4 6.500 4 9.500a4 4 0 0 0 8 0C12 6.500 8 2 8 2z",
   close: "m4 4 8 8M12 4l-8 8",
   chat: "M3 3.5h10v7H7.5L4.5 13v-2.5H3z",
   /** An agent at work: a spark, not the bubble that opens the question field. */

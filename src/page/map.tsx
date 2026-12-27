@@ -5,6 +5,7 @@ import { wordsHeight } from "./tall.tsx";
 import { type PointerEvent as ReactPointer, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { lasts, pathOf } from "../path.ts";
 import { targetText } from "../ref-link.ts";
+import { TINTS, type Tint } from "../shared.ts";
 import type { ConversationInfo, Exchange, MapState, Mark, NodeLayout, PluginInfo } from "../shared.ts";
 import { messageOf, SignedOut } from "./api.ts";
 import { type Command, commandsOf } from "./find.ts";
@@ -64,7 +65,7 @@ const stored = <T,>(key: string): T | undefined => {
 };
 const escape = (id: string) => CSS.escape(id);
 
-export function MapView({ tab, first, state, whole, active, setActive, fail, goal, covered: reading, showContext, colours, snap, history, hiddenTheme, bare, offers }: {
+export function MapView({ tab, first, state, whole, active, setActive, fail, goal, covered: reading, showContext, colours, snap, history, hiddenTheme, plain, bare, offers }: {
   tab: string;
   /** The canvas from before there were tabs. Its view and drafts were kept for the project. */
   first: boolean;
@@ -82,6 +83,8 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
   showContext: boolean;
   colours: boolean;
   hiddenTheme: boolean;
+  /** Boxes without a title bar, but with a ground of their own. */
+  plain: boolean;
   /** Only what is in the boxes, without frames and lines. */
   bare: boolean;
   /** Boxes that are moved, sized or added line up with the grid. */
@@ -95,7 +98,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
   const due = useContext(DueContext);
   const project = state.project.id;
   /** Both show the controls of a box only when they are wanted, and beside it, so nothing shifts. */
-  const calm = hiddenTheme || bare;
+  const calm = hiddenTheme || plain || bare;
   const peek = usePeek(bare);
   const stage = useRef<HTMLDivElement>(null);
   const world = useRef<HTMLDivElement>(null);
@@ -769,13 +772,24 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
   };
   const pin = (id: string, pinned: boolean): Choice => ({ label: pinned ? "Unpin" : "Pin for every conversation", icon: "pin", run: () => act.setPinned(id, !pinned) });
   const comment = (from: { clientX: number; clientY: number }): Choice => ({ label: "Comment here", icon: "mark", run: () => setNote(noteAt({ tab, marks, paint, world: world.current!, zoom: zoomNow() }, from, "pin")) });
+  /** For notes and frames. The one that all of them have is ticked. */
+  const colours6 = (now: Tint | "mixed" | undefined, set: (colour?: Tint) => void): Choice[] => [
+    ...TINTS.map((tint): Choice => ({ label: tint[0]!.toUpperCase() + tint.slice(1), tint, on: now === tint, run: () => set(tint) })),
+    ...(now ? [{ label: "No colour", run: () => set() }] : []),
+  ];
+  const sameOf = <T,>(all: readonly T[]) => (all.every((one) => one === all[0]) ? all[0] : "mixed" as const);
+  /** What stands in a frame and can go along with a question. What is hidden stays out: nobody picked it by hand. */
+  const inFrame = (id: string) => askable(within(areas.get(id)!, latest.current)).filter((one) => ![...items, ...conversations].some((box) => box.id === one && box.private));
+  /** What a dragged line is about. */
+  const linked = (id: string) => (areas.has(id) ? inFrame(id) : withChosen(id));
+  const askFrame = (id: string) => { const { x, y, w } = areas.get(id)!; void askAbout(inFrame(id), { x: x + w + 110, y }); };
   /** False where the browser's own menu is the better one: words, links and fields. */
   const openMenu = (target: Element, from: { clientX: number; clientY: number }, mouse = false, open: (menu: MenuAt) => void = setMenu): boolean => {
     if (target.closest("input, textarea, select, a:not(.nt a), iframe, .tools, .port, .draft")) return false;
     const id = target.closest<HTMLElement>("[data-node]")?.dataset.node;
     const shownOf = (groups: (Choice | false | undefined)[][]) => groups.map((group) => group.filter((choice) => !!choice).filter((choice) => !viewing || choice.reads)).filter((group) => group.length);
-    const choose = (title: string, ...groups: (Choice | false | undefined)[][]) => {
-      const shown = shownOf(groups);
+    const choose = (title: string, ...groups: (false | (Choice | false | undefined)[])[]) => {
+      const shown = shownOf(groups.filter((group) => !!group));
       if (!shown.length) return false;
       open({ x: from.clientX, y: from.clientY, title, groups: shown });
       return true;
@@ -804,10 +818,17 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     const frame = frames.find((one) => one.id === target.closest<HTMLElement>("[data-frame]")?.dataset.frame);
     if (frame) {
       const inside = within(areas.get(frame.id)!, latest.current);
-      return choose(frame.title, [
+      const given = inFrame(frame.id);
+      const boxes = given.length === 1 ? "its box" : `its ${given.length} boxes`;
+      const to = conversations.find((one) => one.id === lastConversation.current);
+      return choose(frame.title, given.length > 0 && [
+        { label: `Attach ${boxes} to a new agent`, icon: "chat", run: () => askFrame(frame.id) },
+        to && given.some((one) => one !== to.id && !items.find((item) => item.id === one)?.attached.includes(to.id)) && { label: `Attach ${boxes} to “${nameOf(to)}”`, icon: "link", run: () => void connect(given, to.id, true) },
+      ], [
         { label: "Rename", icon: "edit", run: () => setNaming(frame.id) },
         inside.length > 0 && { label: "Fit to its boxes", icon: "frame", run: () => act.arrange([{ id: frame.id, ...around(inside.map((one) => latest.current.get(one)!)) }]) },
         inside.length > 1 && { label: "Choose its boxes", icon: "tidy", run: () => setGroup(new Set(inside)) },
+        more("Colour…", "paint", `Colour of ${frame.title}`, colours6(frame.colour, (colour) => act.setFrame({ ...frame, colour }))),
       ], [
         { label: "Remove the frame, keep its boxes", icon: "trash", run: () => act.setFrame({ ...frame, removed: true }) },
       ]);
@@ -836,6 +857,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     // Drafts are always in front, and are not stored.
     const real = chosen.filter((one) => layouts.has(one));
     const free = chosen.filter((one) => !isLocked(one));
+    const notes = items.filter((one) => one.kind === "note" && group.has(one.id));
     if (group.size > 1 && group.has(id)) return choose(`${group.size} boxes`, [
       asked.length > 0 && { label: `Attach ${asked.length === 1 ? "1 box" : `${asked.length} boxes`} to a new agent`, icon: "chat", run: () => {
         const all = asked.map((one) => latest.current.get(one)!);
@@ -852,6 +874,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
         chosen.length > 2 && { label: "Space evenly across", run: () => together(spread(chosenRects(), "x")) },
       ], real.length ? order(real) : []),
       { label: `Frame around ${group.size} boxes`, icon: "frame", run: () => { addFrame(around(chosen.map((one) => latest.current.get(one)!))); setGroup(new Set()); } },
+      notes.length > 0 && more("Colour…", "paint", notes.length < chosen.length ? "Colour of the notes" : "Colour", colours6(sameOf(notes.map((one) => one.colour)), (colour) => act.setColour(notes.map((one) => one.id), colour))),
       real.length > 0 && exporting(real),
       real.length > 0 && locks(real),
     ], [
@@ -876,6 +899,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
           ...[...copiesOf(item), referenceToItem(project, item)].map(copying),
           !!item.file && { label: "Save a copy", icon: "file", reads: true, run: () => act.saveFile(item) },
         ]),
+        item.kind === "note" && more("Colour…", "paint", `Colour of ${item.title}`, colours6(item.colour, (colour) => act.setColour([id], colour))),
         exporting([id]),
         !item.private && pin(id, item.pinned),
         locked && locks([id]),
@@ -1011,6 +1035,9 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
       const { left, top } = target.closest<HTMLElement>(".port")!.style;
       return setDrag({ type: "link", id: port.id, exchange: port.exchange, ...start, from: { x: parseFloat(left), y: parseFloat(top) } });
     }
+    const giver = target.closest<HTMLElement>("[data-give]")?.dataset.give;
+    const giving = giver && areas.get(giver);
+    if (giving) return setDrag({ type: "link", id: giver, ...start, from: { x: giving.x + giving.w, y: giving.y + giving.h / 2 } });
     const area = target.closest<HTMLElement>("[data-frame]");
     const from = area && areas.get(area.dataset.frame!);
     if (from) {
@@ -1142,7 +1169,8 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     if (!moved.current || event.type === "pointercancel") return;
     setTimeout(() => (moved.current = false)); // after the click that may follow
     if (now.type === "link") {
-      const about = withChosen(now.id);
+      const about = linked(now.id);
+      if (!about.length) return;
       if (now.exchange && about.length < 2) return addBlank(now.exchange, at(event));
       const to = targetAt(event);
       if (to) return about.includes(to) ? undefined : void connect(about, to);
@@ -1383,7 +1411,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
   });
   return (
     <>
-    <div className={`stage ${calm ? "calm" : ""} ${bare ? "bare" : ""} ${bare && !viewing ? "lift" : ""} ${peek ? "peek" : ""}`} ref={stage} inert={covered} onPointerDown={down} onMouseDown={(event) => { const { type } = dragging.current ?? {}; if (type === "band" || type === "size" || (type === "pan" && (event.target as Element).closest(".locked"))) event.preventDefault(); }} onPointerMove={over} onPointerUp={up} onPointerCancel={up} onPointerOver={hover}
+    <div className={`stage ${calm ? "calm" : ""} ${bare ? "bare" : plain ? "plain" : ""} ${bare && !viewing ? "lift" : ""} ${peek ? "peek" : ""}`} ref={stage} inert={covered} onPointerDown={down} onMouseDown={(event) => { const { type } = dragging.current ?? {}; if (type === "band" || type === "size" || (type === "pan" && (event.target as Element).closest(".locked"))) event.preventDefault(); }} onPointerMove={over} onPointerUp={up} onPointerCancel={up} onPointerOver={hover}
       onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = viewing ? "none" : "copy"; if (viewing) return; const to = targetAt(event); if (to !== overNode) setOver(to); }}
       onDragLeave={(event) => { if (!stage.current!.contains(event.relatedTarget as Element)) setOver(undefined); }}
       onDrop={(event) => {
@@ -1408,6 +1436,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
       <div className="world" ref={world} onScrollCapture={() => setScrolled((n) => n + 1)}>
         {frames.map((frame) => shownAreas.has(frame.id) && (
           <FrameArea key={frame.id} frame={frame} at={shownAreas.get(frame.id)!} naming={naming === frame.id && !viewing} name={() => !viewing && setNaming(frame.id)}
+            give={viewing || painting ? undefined : () => askFrame(frame.id)} gives={(shownAreas.get(frame.id) && inFrame(frame.id).length) || 0}
             done={(title) => { setNaming(undefined); if (title) act.setFrame({ ...frame, title }); }} />
         ))}
         <Edges rects={ends} world={world} tick={scrolled} zoom={() => cam.current.z}

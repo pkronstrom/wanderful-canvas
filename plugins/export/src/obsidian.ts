@@ -1,7 +1,8 @@
-import type { Board, BoardArea, BoardBox } from "../../../src/plugin-api.ts";
+import type { Board, BoardArea, BoardBox, BoardColour } from "../../../src/plugin-api.ts";
+import { OBSIDIAN } from "./colours.ts";
 
 /** A board in the form of JSON Canvas 1.0, https://jsoncanvas.org/spec/1.0/ */
-type Place = { id: string; x: number; y: number; width: number; height: number };
+type Place = { id: string; x: number; y: number; width: number; height: number; color?: string };
 type Card = { type: "file"; file: string } | { type: "link"; url: string } | { type: "text"; text: string };
 type Side = "top" | "right" | "bottom" | "left";
 
@@ -59,7 +60,7 @@ function sidesOf(from: Place, to: Place): [Side, Side] {
 
 /** In the order in which Obsidian writes it. It saves a board that is only looked at when a single sign would be different. */
 const nodeOf = ({ id, ...place }: Place, { type, ...what }: Card) => ({ id, type, ...what, ...place });
-const placeOf = ({ id, x, y, w }: BoardArea & { id: string }, height: number): Place => ({ id, x: Math.round(x), y: Math.round(y), width: Math.round(w), height: Math.round(height) });
+const placeOf = ({ id, x, y, w, colour }: BoardArea & { id: string; colour?: BoardColour }, height: number): Place => ({ id, x: Math.round(x), y: Math.round(y), width: Math.round(w), height: Math.round(height), ...(colour && { color: OBSIDIAN[colour] }) });
 
 export function canvasOf({ boxes, frames, lines }: Board): string {
   const all = new Map(boxes.map((box) => [box.id, box]));

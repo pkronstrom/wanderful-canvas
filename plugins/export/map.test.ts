@@ -61,3 +61,10 @@ test("lines go between the sides that look at each other", () => {
   const svg = mapOf(board([box("a"), box("b", { x: 400 }), box("c", { y: 300 })], { lines: [{ from: "a", to: "b", kind: "branch" }, { from: "b", to: "a", kind: "given" }, { from: "a", to: "c", kind: "made" }] }));
   expect([...svg.matchAll(/class="(edge[^"]*)".* d="([^"]+)"/g)].map(([, kind, path]) => [kind, path])).toEqual([["edge", "M250 50C325 50 325 50 400 50"], ["edge given", "M400 50C325 50 325 50 250 50"], ["edge", "M125 100C125 200 125 200 125 300"]]);
 });
+
+const COLOURED: Board = { project: "P", name: "Main", lines: [], boxes: [{ id: "a", kind: "note", title: "a", x: 0, y: 0, w: 250, h: 100, colour: "red" }], frames: [{ id: "f", title: "Area", x: -20, y: -20, w: 300, h: 200, colour: "blue" }] };
+test("notes and frames have their colour, and the others none", () => {
+  expect(mapOf(COLOURED)).toContain('height="4" rx="2" fill="#e0574a"');
+  expect(mapOf(COLOURED)).toContain('style="fill:#3d86d6');
+  expect(mapOf(board([box("a")]))).not.toContain('height="4"');
+});

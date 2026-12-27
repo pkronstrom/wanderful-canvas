@@ -606,3 +606,19 @@ details.fold{margin:14px 0 0}details.fold>summary{display:flex;align-items:cente
 .along{margin:0 0 6px;color:var(--mut);font-size:calc(12px*var(--text))}.along summary{cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.along pre{margin:4px 0 0;padding:6px 8px;max-height:16em;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;border-left:2px solid var(--line)}
 /* A page on its way to the print window. It has to have a size, or some browsers print nothing. */
 .printed{position:fixed;right:100%;top:0;width:800px;height:600px;border:0}
+
+/* The colours of notes and frames. Mixed into the paper of the theme, they suit light and dark. */
+[data-tint=yellow]{--tc:#e0a800}[data-tint=red]{--tc:#e0574a}[data-tint=green]{--tc:#3f9d63}[data-tint=blue]{--tc:#3d86d6}[data-tint=violet]{--tc:#8a68cf}[data-tint=grey]{--tc:#7d8786}
+.cm i.tint{width:12px;height:12px;border-radius:50%;background:var(--tc)}
+.frame[data-tint]{background:color-mix(in srgb,var(--tc) 10%,transparent);border-color:color-mix(in srgb,var(--tc) 45%,var(--line))}.frame[data-tint]>button.fl{color:color-mix(in srgb,var(--tc) 45%,var(--ink))}
+.stage:not(.calm) .node[data-tint]>.hd{background:color-mix(in srgb,var(--tc) 22%,var(--paper))!important}
+/* Boxes without a title bar, on a ground of their own. */
+.plain .node{--paper:var(--card);background:var(--paper);border-radius:5px;box-shadow:0 1px 3px #0000002e}.plain .node.on{box-shadow:0 0 0 calc(2px*var(--far,1)) var(--deep)}
+/* Where there is no title bar to colour, a colour is a strip along the top. */
+.calm .node[data-tint]{background-image:linear-gradient(var(--tc) 0 0);background-size:100% 4px;background-repeat:no-repeat}
+[data-boxes=card] .calm .node[data-tint]{--paper:color-mix(in srgb,var(--tc) 22%,var(--card));background:var(--paper)}
+/* From a frame to a conversation, with all that is in it. */
+.give{position:absolute;z-index:4;right:-6px;top:50%;width:11px;height:11px;margin-top:-6px;padding:0;border-radius:50%;border:1px solid var(--paper);background:color-mix(in srgb,var(--tc,var(--mut)) 70%,var(--line));transform:scale(var(--far,1));pointer-events:auto;touch-action:none;cursor:crosshair}.give:after{content:"";position:absolute;inset:-12px;border-radius:50%}.give:is(:hover,:focus-visible){background:var(--deep)}
+.cm [aria-checked=true]>.i{margin-left:auto}
+.plain .frame{border-radius:6px}
+.bare:not(.peek) .give{display:none}.give.away:not(:focus-visible){opacity:0;pointer-events:none}

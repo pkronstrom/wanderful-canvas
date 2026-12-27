@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { openSqlite, type SqliteDatabase, type SqliteExecutor } from "../engine/sqlite.ts";
 import type { Given } from "../items.ts";
 import type { LinkCard } from "../plugin-api.ts";
-import type { Tab, ExchangeState, FileRef, Frame, Item, ItemKind, Mark, Mode, ModelRef, NodeLayout, Part, SeenItem, Tokens, Told, UsedSkill } from "../shared.ts";
+import type { Tab, ExchangeState, FileRef, Frame, Item, ItemKind, Mark, Mode, ModelRef, NodeLayout, Part, SeenItem, Tint, Tokens, Told, UsedSkill } from "../shared.ts";
 import { privateDir } from "./paths.ts";
 import { schemaVersion, type Upgrade, upgrade } from "./upgrade.ts";
 
@@ -250,6 +250,8 @@ const UPGRADES: Upgrade[] = [
     `),
   // Higher than its words.
   (tx) => tx.exec("ALTER TABLE layout ADD COLUMN roomy INTEGER NOT NULL DEFAULT 0"),
+  // The colour that the user gave a note or a frame.
+  (tx) => tx.exec("ALTER TABLE item ADD COLUMN colour TEXT; ALTER TABLE frame ADD COLUMN colour TEXT;"),
 ];
 /** Where kept files are remembered, and by what. */
 const KEPT = { conversation_file: "conversation_id", export_file: "id" } as const;
@@ -435,13 +437,13 @@ export class ProjectDb {
   }
 
   async frames(): Promise<Frame[]> {
-    const rows = await this.db.all<{ id: string; map_id: string; title: string; removed_at: number | null }>("SELECT id, map_id, title, removed_at FROM frame ORDER BY rowid");
-    return rows.map((row) => ({ id: row.id, tab: row.map_id, title: row.title, removed: row.removed_at !== null }));
+    const rows = await this.db.all<{ id: string; map_id: string; title: string; colour: Tint | null; removed_at: number | null }>("SELECT id, map_id, title, colour, removed_at FROM frame ORDER BY rowid");
+    return rows.map((row) => ({ id: row.id, tab: row.map_id, title: row.title, removed: row.removed_at !== null, colour: row.colour ?? undefined }));
   }
-  setFrame({ id, tab, title, removed }: Frame, person: string) {
+  setFrame({ id, tab, title, removed, colour }: Frame, person: string) {
     return this.db.run(
-      "INSERT INTO frame (id, map_id, title, created_by, removed_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET title = excluded.title, removed_at = excluded.removed_at",
-      id, tab, title, person, removed ? Date.now() : null,
+      "INSERT INTO frame (id, map_id, title, created_by, removed_at, colour) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET title = excluded.title, removed_at = excluded.removed_at, colour = excluded.colour",
+      id, tab, title, person, removed ? Date.now() : null, colour ?? null,
     );
   }
 
@@ -540,14 +542,14 @@ export class ProjectDb {
   async items(): Promise<Item[]> {
     const attached = await this.db.all<{ item_id: string; conversation_id: string }>("SELECT item_id, conversation_id FROM connection ORDER BY rowid");
     const rows = await this.db.all<Record<string, string | number | null>>(
-      `SELECT item.id, item.map_id, item.kind, item.removed_at, item.private, item.pinned, item.made_by, item.suggested, item.trashed, version.* FROM item JOIN item_version AS version ON version.item_id = item.id
+      `SELECT item.id, item.map_id, item.kind, item.removed_at, item.private, item.pinned, item.made_by, item.suggested, item.trashed, item.colour, version.* FROM item JOIN item_version AS version ON version.item_id = item.id
        WHERE number = (SELECT max(number) FROM item_version WHERE item_id = item.id) ORDER BY item.created_at, item.rowid`,
     );
     const file = (value: unknown): FileRef | undefined => (value ? JSON.parse(value as string) : undefined);
     return rows.map((row) => ({
       id: row.id as string, tab: row.map_id as string, kind: row.kind as ItemKind, title: row.title as string, text: row.text as string, file: file(row.file), small: file(row.small), ...(row.card ? { card: JSON.parse(row.card as string) as LinkCard } : {}), ...(row.sound ? { sound: JSON.parse(row.sound as string) as Item["sound"] } : {}),
       version: row.number as number, gives: row.gives as Item["gives"], removed: row.removed_at !== null, private: row.private === 1, pinned: row.pinned === 1,
-      madeBy: (row.made_by as string) ?? undefined, suggested: row.suggested === 1, trashed: row.trashed === 1 || undefined,
+      madeBy: (row.made_by as string) ?? undefined, suggested: row.suggested === 1, trashed: row.trashed === 1 || undefined, colour: (row.colour as Tint) ?? undefined,
       attached: attached.filter((one) => one.item_id === row.id).map((one) => one.conversation_id),
     }));
   }
@@ -558,6 +560,9 @@ export class ProjectDb {
       await putVersion(tx, item);
       for (const id of item.attached) await tx.run("INSERT INTO connection VALUES (?, ?, ?)", item.id, id, person);
     });
+  }
+  setColour(id: string, colour: Tint | undefined) {
+    return this.db.run("UPDATE item SET colour = ? WHERE id = ?", colour ?? null, id);
   }
   /** Replaces the version with this number, or adds it. The caller knows whether the old one may still change. */
   async setItem(item: Item): Promise<void> {

@@ -1,7 +1,9 @@
 /** How things look, kept in this browser. */
 // Keep the stored key for Quiet, formerly Hidden.
 export const THEMES = { minimal: "Minimal", hidden: "Quiet", technical: "Technical", transit: "Transit", folio: "Folio" };
-export type Look = { theme: keyof typeof THEMES; /** Light or dark. Without a choice, like the device. */ shade?: "light" | "dark"; context: boolean; colours: boolean; /** Boxes line up when they are moved. */ snap: boolean; debug: boolean; text: number };
+/** How boxes look, in every theme. It also says where the colour of a note goes. */
+export const BOXES = { header: "With a title bar", strip: "Plain, colour along the top", card: "Plain, coloured all over" };
+export type Look = { theme: keyof typeof THEMES; boxes: keyof typeof BOXES; /** Light or dark. Without a choice, like the device. */ shade?: "light" | "dark"; context: boolean; colours: boolean; /** Boxes line up when they are moved. */ snap: boolean; debug: boolean; text: number };
 /** Text sizes to choose from, where 1 is the normal one. */
 export const TEXT_SIZES = [0.8, 0.9, 1, 1.15, 1.3, 1.5];
 /** The next size up or down, or nothing at the end. */
@@ -11,7 +13,7 @@ export function readLook(): Look {
   const kept = JSON.parse(localStorage.getItem("look") ?? "{}");
   // Dark was once a theme of its own.
   if (kept.theme === "technical-dark") Object.assign(kept, { theme: "technical", shade: "dark" });
-  return { theme: "minimal", context: true, colours: true, snap: true, debug: false, text: 1, ...kept };
+  return { theme: "minimal", boxes: "header", context: true, colours: true, snap: true, debug: false, text: 1, ...kept };
 }
 
 const DARK = globalThis.matchMedia?.("(prefers-color-scheme: dark)");
@@ -19,6 +21,7 @@ DARK?.addEventListener("change", () => showLook(readLook()));
 
 export function showLook(look: Look): void {
   document.documentElement.dataset.theme = look.theme;
+  document.documentElement.dataset.boxes = look.boxes;
   document.documentElement.toggleAttribute("data-dark", look.shade ? look.shade === "dark" : DARK?.matches === true);
   document.documentElement.style.setProperty("--text", `${look.text}`);
   document.documentElement.toggleAttribute("data-debug", look.debug);

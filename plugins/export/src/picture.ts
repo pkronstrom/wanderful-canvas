@@ -1,5 +1,5 @@
 import type { Board, BoardBox, Text } from "../../../src/plugin-api.ts";
-import { drawn, n, textAt } from "./map.ts";
+import { drawn, n, stripOf, textAt } from "./map.ts";
 import { roomy } from "./roomy.ts";
 import { bodyOf, linesOf, readable, safe } from "./text.ts";
 
@@ -27,10 +27,11 @@ function layOut(box: BoardBox): Laid {
 
 export function pictureOf(board: Board): Text {
   const laid = new Map(board.boxes.map((box) => [box.id, layOut(box)]));
-  return drawn(roomy(board, ({ id }) => { const { rows, picture } = laid.get(id)!; return rows.length * STEP + picture + 2 * PAD; }), 1, ({ id, kind, title, x, y, w, h }) => {
+  return drawn(roomy(board, ({ id }) => { const { rows, picture } = laid.get(id)!; return rows.length * STEP + picture + 2 * PAD; }), 1, (box) => {
+    const { id, kind, title, x, y, w, h } = box;
     const { rows, picture } = laid.get(id)!;
     return [
-      `<svg x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}"><title>${safe(title)}</title><rect class="box${kind === "conversation" ? " talk" : ""}" x="1" y="1" width="${n(w - 2)}" height="${n(h - 2)}" rx="5"/>\n`,
+      `<svg x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}"><title>${safe(title)}</title><rect class="box${kind === "conversation" ? " talk" : ""}" x="1" y="1" width="${n(w - 2)}" height="${n(h - 2)}" rx="5"/>${stripOf(box)}\n`,
       ...rows.map(({ text, bold }, at) => (text ? textAt(bold ? "title" : "plain", PAD, PAD + SMALL + at * STEP, at && !bold ? SMALL : SIZE, text) + "\n" : "")),
       ...(picture ? [`<image x="${PAD}" y="${n(rows.length * STEP + PAD)}" width="${n(w - 2 * PAD)}" height="${n(picture)}" href="`, { box: id }, `"/>`] : []),
       "</svg>",

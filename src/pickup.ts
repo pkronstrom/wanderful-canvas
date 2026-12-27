@@ -43,7 +43,7 @@ export function treeOf(canvas: Canvas, tab: string, all: boolean): string {
   const box = (item: Item): Branch => {
     const brief = item.id === briefOf(tab);
     const did = all ? "" : item.version > 1 ? "Revised " : "Added ";
-    const about = [brief ? item.outside && "changed by an agent in another program" : byWhom(item), item.pinned && !brief && "pinned by the user", item.suggested && "the agent suggests pinning it"].filter(Boolean).join(", ");
+    const about = [brief ? item.outside && "changed by an agent in another program" : byWhom(item), item.pinned && !brief && "pinned by the user", item.suggested && "the agent suggests pinning it", item.colour && `coloured ${item.colour}`].filter(Boolean).join(", ");
     const words = item.kind === "note" ? line(item.text.replace(/^#+\s.*\n/, ""), 200) : item.kind === "link" ? item.text : item.kind === "ref" ? leadsTo(canvas, item) : "";
     return {
       text: [`${did}${brief ? "brief" : item.kind === "ref" ? "reference" : item.kind} ${shortId(item.id)} "${line(nameFor(item.title), 80)}"${about ? ` [${about}]` : ""}`, ...(words ? [words] : []), ...(item.path && item.kind !== "note" ? [`File: ${item.path}`] : [])],
@@ -66,10 +66,14 @@ export function treeOf(canvas: Canvas, tab: string, all: boolean): string {
   };
   const top = [...items.filter((item) => !home(item)).map(box), ...conversations.filter((one) => !parent(one.from)).map((one) => branch(one.id))];
   const hidden = canvas.private.get(tab);
+  const shown = new Set([...here, ...items.map((one) => one.id)]);
+  // Without the boxes of the start, one that holds only those says nothing.
+  const frames = (canvas.framesOn?.(tab) ?? []).map((one) => ({ ...one, boxes: one.boxes.filter((id) => shown.has(id)) })).filter((one) => all || one.boxes.length);
   return [
     `${line(canvas.tabs.find((one) => one.id === tab)?.name ?? "", 60)} — ${all ? "everything on it" : "changes since launch"}`,
     ...(!all && canvas.items.some((one) => one.id === briefOf(tab) && one.version === 1) ? [`The brief is as it was at launch: ${shortId(briefOf(tab))}`] : []),
     ...(top.length ? draw(top) : ["(Nothing yet.)"]),
+    ...(frames.length ? ["Frames that the user drew around boxes, to say that they belong together:", ...frames.map(({ title, colour, boxes }) => `* "${line(nameFor(title), 80)}"${colour ? ` [coloured ${colour}]` : ""}: ${boxes.map(shortId).join(", ") || "no listed boxes"}`)] : []),
     ...(hidden ? [`${hidden} more ${hidden === 1 ? "is" : "are"} hidden from agents by the user.`] : []),
   ].join("\n");
 }

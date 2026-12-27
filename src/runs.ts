@@ -1,5 +1,5 @@
 import { Boxes, MAX_KEPT, readNote } from "./canvas/boxes.ts";
-import { boardOf } from "./board.ts";
+import { boardOf, framed } from "./board.ts";
 import type { Board } from "./plugin-api.ts";
 import { inGit, rootOf } from "./canvas/folder.ts";
 import { briefOf, byWhom, treeOf } from "./pickup.ts";
@@ -27,7 +27,7 @@ import { markOf, MAX_GONE, MAX_MARKS } from "./marks.ts";
 import { AGENTS, BESIDE, noteId, type NotesChange, type PdfNotes, readNotes, withNotes } from "./pdf-notes.ts";
 import { compose, Files, fit, formsOf, give, giveLines, giveName, type Given, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf, isHtml, pageWidth } from "./items.ts";
 import { lockedSays, withLock } from "./lock.ts";
-import { type UserAnswer, isPdf, isTextFile, MAX_DATA, wordsRef, type ConversationInfo, type Exchange, type FileRef, type Frame, type Item, type LiveEvent, type MapState, type Mark, type Mode, type ModelRef, type NewItem, type NodeLayout, type Place, type ProjectInfo, type RunningCommand, type SeenItem, type Helpers, type Tab, type SkillsState, type Hearing, isSound } from "./shared.ts";
+import { type UserAnswer, isPdf, isTextFile, MAX_DATA, wordsRef, type ConversationInfo, type Exchange, type FileRef, type Frame, type Item, type LiveEvent, type MapState, type Mark, type Mode, type ModelRef, type NewItem, type NodeLayout, type Place, type ProjectInfo, type RunningCommand, type SeenItem, type Helpers, type Tab, type SkillsState, type Hearing, isSound, type Tint, TINTS } from "./shared.ts";
 import { amountOf } from "./amount.ts";
 import { type Canvas, type Doc, followed, type How, open as openBox, originalOf, overview, search, type Seen, titleNow } from "./overview.ts";
 import { targetOf, targetText } from "./ref-link.ts";
@@ -136,6 +136,12 @@ const idFrom = (words: string) => {
 const tabName = (wanted: string) => wanted.replace(/\s+/g, " ").trim().slice(0, 60) || "Canvas";
 /** One part of an address in Markdown, where brackets would end it. */
 const addressed = (part: string) => encodeURIComponent(part).replace(/[()]/g, (one) => (one === "(" ? "%28" : "%29"));
+
+function tintOf(colour: string | null | undefined): Tint | undefined {
+  if (colour === null || colour === undefined) return undefined;
+  if (!TINTS.includes(colour as Tint)) throw new UserError("Unknown colour.");
+  return colour as Tint;
+}
 
 /** One open project: its conversations, what is running in them, and who is watching. */
 export class Project {
@@ -943,16 +949,29 @@ export class Project {
     }
   }
 
-  /** Adds a frame, or changes its title or whether it is there. It never goes to another canvas. */
-  async setFrame({ id, tab, title, removed }: Frame): Promise<void> {
+  /** Adds a frame, or changes its title, its colour or whether it is there. It never goes to another canvas. `colour`: null takes it off, and left out, as from a page of before there were colours, it stays. */
+  async setFrame({ id, tab, title, removed, colour }: Omit<Frame, "colour"> & { colour?: string | null }): Promise<void> {
+    const wanted = tintOf(colour);
     await this.inLine(async () => {
       const known = this.frames.get(id);
       if (!known && (this.conversations.has(id) || this.items.has(id))) throw new UserError("This is not a frame.");
       if (!known && this.frames.size >= MAX_FRAMES) throw new UserError(`A project can have ${MAX_FRAMES} frames.`);
-      const frame = { id, tab: known?.tab ?? this.tab(tab), title: title.replace(/\s+/g, " ").trim().slice(0, 80) || "Frame", removed };
+      const frame = { id, tab: known?.tab ?? this.tab(tab), title: title.replace(/\s+/g, " ").trim().slice(0, 80) || "Frame", removed, colour: colour === undefined ? known?.colour : wanted };
       await this.db.setFrame(frame, this.person);
       this.frames.set(id, frame);
       this.tell({ type: "frame", frame });
+    });
+  }
+
+  /** Gives a note a colour, or takes it off. Nothing about its words changes, so no agent is told of a change. */
+  async setColour(id: string, colour: string | null): Promise<void> {
+    const wanted = tintOf(colour);
+    await this.inLine(async () => {
+      const item = this.items.get(id);
+      if (!item || item.removed) throw new UserError("This is not here.");
+      if (item.kind !== "note") throw new UserError("Only notes and frames can have a colour.");
+      await this.db.setColour(id, wanted);
+      this.setItem({ ...item, colour: wanted });
     });
   }
 
@@ -1745,6 +1764,16 @@ export class Project {
       exchanges: seen.flatMap((row) => this.exchanges.get(row.id)!.map(toExchange)),
       items: open,
       private: hidden,
+      framesOn: (tab) => {
+        const frames = [...this.frames.values()].filter((one) => one.tab === tab && !one.removed);
+        if (!frames.length) return [];
+        const maker = (exchange: string | undefined) => exchange && this.find(exchange)?.conversationId;
+        return framed(
+          frames,
+          seen.filter((row) => row.tab === tab).map((row) => ({ id: row.id, parent: maker(row.from?.exchange) || undefined, text: this.exchanges.get(row.id)!.map((one) => `${one.question}\n${one.parts.map((part) => (part.type === "text" ? part.text : "")).join("\n")}`).join("\n") })),
+          open.filter((item) => item.tab === tab).map((item) => ({ ...item, parent: maker(item.madeBy) || undefined })), this.layout,
+        );
+      },
       textOf: async (item) => {
         if (item.kind === "note") return item.text;
         return this.givenOf(item);

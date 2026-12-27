@@ -1,4 +1,5 @@
 import type { Board, BoardArea, BoardBox, Text } from "../../../src/plugin-api.ts";
+import { STRONG } from "./colours.ts";
 import { linesOf, plain, safe } from "./text.ts";
 
 const MARGIN = 24;
@@ -13,6 +14,8 @@ text{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--ink)}
 .edge{fill:none;stroke:var(--mut);stroke-width:1.5}.given{stroke-dasharray:5 4}.tip{fill:var(--mut)}`;
 
 export const n = (value: number) => String(Math.round(value));
+/** The colour of a box, along its top. */
+export const stripOf = ({ colour, w }: BoardBox) => (colour ? `<rect x="1" y="1" width="${n(w - 2)}" height="4" rx="2" fill="${STRONG[colour]}"/>` : "");
 
 /** A web address by its site. */
 const siteOf = (address: string) => { try { return new URL(address).hostname.replace(/^www\./, ""); } catch { return ""; } };
@@ -41,7 +44,7 @@ function boxOf(box: BoardBox, most: number): string {
   return [
     // An svg of its own cuts off what goes over the edge.
     `<svg x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}"><title>${safe(title)}</title>`,
-    `<rect class="box${kind === "conversation" ? " talk" : ""}" x="1" y="1" width="${n(w - 2)}" height="${n(h - 2)}" rx="5"/>`,
+    `<rect class="box${kind === "conversation" ? " talk" : ""}" x="1" y="1" width="${n(w - 2)}" height="${n(h - 2)}" rx="5"/>${stripOf(box)}`,
     ...titles.map((line, at) => textAt("title", pad, pad / 2 + size + at * step, size, line)),
     ...rest.map((line, at) => textAt("words", pad, top + small + at * less, small, line)),
     "</svg>",
@@ -78,7 +81,7 @@ export function drawn({ project, name, boxes, frames, lines }: Board, most: numb
     `<style>${STYLE}\n</style>`,
     `<defs><marker id="tip" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path class="tip" d="M0 0L8 4L0 8z"/></marker></defs>`,
     `<rect class="sea" x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}"/>`,
-    ...frames.map((frame) => `<rect class="frame" x="${n(frame.x)}" y="${n(frame.y)}" width="${n(frame.w)}" height="${n(frame.h)}" rx="8"/>${linesOf(frame.title, frame.w, size, 1).map((line) => textAt("frame-title", frame.x + 2, frame.y - size * 0.4, size, line)).join("")}`),
+    ...frames.map((frame) => `<rect class="frame" x="${n(frame.x)}" y="${n(frame.y)}" width="${n(frame.w)}" height="${n(frame.h)}" rx="8"${frame.colour ? ` style="fill:${STRONG[frame.colour]};fill-opacity:.14;stroke:${STRONG[frame.colour]}"` : ""}/>${linesOf(frame.title, frame.w, size, 1).map((line) => textAt("frame-title", frame.x + 2, frame.y - size * 0.4, size, line)).join("")}`),
     ...lines.map(({ from, to, kind }) => `<path class="edge${kind === "given" ? " given" : ""}" marker-end="url(#tip)" d="${pathOf(byId.get(from)!, byId.get(to)!)}"/>`),
   ];
   return [`${ground.join("\n")}\n`, ...boxes.flatMap((box) => [...boxOf(box, size), "\n"]), "</svg>\n"];

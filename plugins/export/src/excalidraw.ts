@@ -1,4 +1,5 @@
 import type { Board, BoardBox } from "../../../src/plugin-api.ts";
+import { LIGHT, STRONG } from "./colours.ts";
 import { roomy } from "./roomy.ts";
 import { linesOf, readable } from "./text.ts";
 
@@ -30,14 +31,14 @@ export function sceneOf(given: Board): string {
   const arrows = lines.map((line) => ({ ...line, id: `${line.kind} ${line.from} ${line.to}`, a: byId.get(line.from)!, b: byId.get(line.to)! }));
 
   const shapes = boxes.flatMap((box) => {
-    const { id, x, y, w, h, kind, address } = box;
+    const { id, x, y, w, h, kind, address, colour } = box;
     // A frame cuts off what goes over its edge, so only what is wholly inside belongs to it.
     const frame = frames.filter((one) => x >= one.x && y >= one.y && x + w <= one.x + one.w && y + h <= one.y + one.h).sort((a, b) => a.w * a.h - b.w * b.h)[0]?.id ?? null;
     const rows = wrapped(words.get(id)!, w);
     const text = `${id} text`;
     return [
       {
-        ...base(id, "rectangle", { x: round(x), y: round(y), width: round(w), height: round(h) }), frameId: frame, roundness: { type: 3 }, backgroundColor: "#ffffff",
+        ...base(id, "rectangle", { x: round(x), y: round(y), width: round(w), height: round(h) }), frameId: frame, roundness: { type: 3 }, backgroundColor: colour ? LIGHT[colour] : "#ffffff",
         ...(kind === "conversation" && { strokeColor: "#2f9e44", strokeWidth: 2 }), link: address && /^https?:\/\//i.test(address) ? address : null,
         boundElements: [{ id: text, type: "text" }, ...arrows.filter(({ a, b }) => a === box || b === box).map((one) => ({ id: one.id, type: "arrow" }))],
       },
@@ -60,6 +61,6 @@ export function sceneOf(given: Board): string {
     };
   });
   // A frame comes after what is in it.
-  const areas = frames.map(({ id, title, x, y, w, h }) => ({ ...base(id, "frame", { x: round(x), y: round(y), width: round(w), height: round(h) }), strokeColor: "#bbb", name: title }));
+  const areas = frames.map(({ id, title, x, y, w, h, colour }) => ({ ...base(id, "frame", { x: round(x), y: round(y), width: round(w), height: round(h) }), strokeColor: colour ? STRONG[colour] : "#bbb", name: title }));
   return `${JSON.stringify({ type: "excalidraw", version: 2, source: "Wanderful", elements: [...joined, ...shapes, ...areas], appState: { viewBackgroundColor: "#ffffff" }, files: {} }, null, 1)}\n`;
 }

@@ -15,3 +15,9 @@ test("Minimal is the default and Quiet keeps the saved Hidden preference", () =>
   expect(THEMES[kept({ theme: "hidden" }).theme]).toBe("Quiet");
   expect(kept({ theme: "folio", shade: "dark" })).toMatchObject({ theme: "folio", shade: "dark" });
 });
+
+test("boxes have a title bar until another style is chosen, also for a look that was saved before there were styles", () => {
+  expect(kept().boxes).toBe("header");
+  expect(kept({ theme: "folio" }).boxes).toBe("header");
+  expect(kept({ theme: "hidden", boxes: "card" })).toMatchObject({ theme: "hidden", boxes: "card" });
+});

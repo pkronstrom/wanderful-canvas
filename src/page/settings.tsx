@@ -3,7 +3,7 @@ import type { ModelsState, PluginInfo, ServicesState } from "../shared.ts";
 import { AllowedList } from "./allowed.tsx";
 import { get, messageOf } from "./api.ts";
 import { Jobs } from "./jobs.tsx";
-import { THEMES, keepLook, type Look, nextSize, readLook } from "./look.ts";
+import { BOXES, THEMES, keepLook, type Look, nextSize, readLook } from "./look.ts";
 import { Icon } from "./parts.tsx";
 import { StartModel } from "./picker.tsx";
 import { SkillSettings } from "./skills.tsx";
@@ -79,9 +79,9 @@ export const QuickSettings = ({ preferences: { look, setLook, models, setModels 
 );
 
 /** A piece of a canvas, made of the same parts and styles as a real one, so it cannot look different. Nothing in it can be used. */
-const CanvasSample = ({ theme }: { theme: Look["theme"] }) => (
+const CanvasSample = ({ theme, boxes }: Pick<Look, "theme" | "boxes">) => (
   <div className="sample" inert aria-hidden="true">
-    <div className={`stage ${theme === "hidden" ? "calm" : ""}`}>
+    <div className={`stage ${theme === "hidden" || boxes !== "header" ? "calm" : ""} ${boxes === "header" ? "" : "plain"}`}>
       <div className="world">
         <svg className="edges">
           {["M246 66C274 66 268 44 296 44", "M246 66C274 66 268 132 296 132"].map((path, i) => <g key={path} style={{ ["--bc" as string]: `var(--h${i + 1})` }}><path d={path} /></g>)}
@@ -94,7 +94,7 @@ const CanvasSample = ({ theme }: { theme: Look["theme"] }) => (
           <header className="hd"><Icon name="branch" /><span className="nt">Water plants</span></header>
           <div className="med">Lilies and irises</div>
         </section>
-        <section className="node item is-note low" style={{ left: 296, top: 112, width: 200 }}>
+        <section className="node item is-note low" data-tint="yellow" style={{ left: 296, top: 112, width: 200 }}>
           <header className="hd"><Icon name="note" /><span className="nt">Shopping list</span></header>
           <div className="med">Liner, stones, a pump</div>
         </section>
@@ -129,7 +129,8 @@ function LookSettings({ look, setLook }: Appearance) {
           </label>
         ))}
       </fieldset>
-      <CanvasSample theme={look.theme} />
+      <CanvasSample theme={look.theme} boxes={look.boxes} />
+      <label>Boxes <select name="boxes" value={look.boxes} onChange={(event) => setLook({ ...look, boxes: event.target.value as Look["boxes"] })}>{Object.entries(BOXES).map(([boxes, name]) => <option key={boxes} value={boxes}>{name}</option>)}</select></label>
       <label>Light or dark <select name="shade" value={look.shade ?? ""} onChange={(event) => setLook({ ...look, shade: (event.target.value || undefined) as Look["shade"] })}><option value="">Same as the device</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
       <div>Text size<TextSize look={look} setLook={setLook} /></div>
       <Ticks look={look} setLook={setLook} />

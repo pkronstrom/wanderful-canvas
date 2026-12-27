@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Frame, LiveEvent, MapState, Mark, NodeLayout, Place } from "../shared.ts";
+import type { Frame, LiveEvent, MapState, Mark, NodeLayout, Place, Tint } from "../shared.ts";
 import type { Target } from "../ref-link.ts";
 import { lockedSays, withLock } from "../lock.ts";
 import { PEEK_KEY } from "./bare.ts";
@@ -302,10 +302,18 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
         const before = now.current.state?.frames.find((one) => one.id === frame.id) ?? { ...frame, removed: true };
         const set = async (frame: Frame, place?: NodeLayout) => {
           setState((old) => old && { ...old, frames: put(old.frames, [frame]), layout: place ? put(old.layout, [place]) : old.layout });
-          if (await send(`frame/${frame.id}`, frame) && place) await send("layout", { by: PAGE, nodes: [place] });
+          if (await send(`frame/${frame.id}`, { ...frame, colour: frame.colour ?? null }) && place) await send("layout", { by: PAGE, nodes: [place] });
         };
         void set(frame, place);
         remember({ back: () => void set(before), forth: () => void set(frame) });
+      },
+      setColour: (ids, colour) => {
+        const before = (now.current.state?.items ?? []).filter((one) => ids.includes(one.id) && one.colour !== colour).map((one) => [one.id, one.colour] as const);
+        if (!before.length) return;
+        const set = (all: readonly (readonly [string, Tint | undefined])[]) => { for (const [item, colour] of all) void send(`item/${item}/colour`, { colour: colour ?? null }); };
+        const after = before.map(([item]) => [item, colour] as const);
+        set(after);
+        remember({ back: () => set(before), forth: () => set(after) });
       },
       addItem: async (made, layout, attach, on) => {
         const { id: item } = layout;
@@ -685,7 +693,7 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
         ))}
         {error && <div className="note" role="alert"><span className="err">{error}</span><button className="ib" onClick={() => setError(undefined)} aria-label="Dismiss"><Icon name="close" /></button></div>}
         <main className="body">
-          <MapView key={tab} tab={tab} first={tab === whole.tabs[0]?.id} state={state} whole={whole} active={active} setActive={(id) => setChosen(id ?? NOTHING)} fail={fail} goal={goal} covered={!!shownReader || !!shownNote} showContext={look.context} colours={look.colours} snap={look.snap} hiddenTheme={look.theme === "hidden"} bare={isBare}
+          <MapView key={tab} tab={tab} first={tab === whole.tabs[0]?.id} state={state} whole={whole} active={active} setActive={(id) => setChosen(id ?? NOTHING)} fail={fail} goal={goal} covered={!!shownReader || !!shownNote} showContext={look.context} colours={look.colours} snap={look.snap} hiddenTheme={look.theme === "hidden"} plain={look.boxes !== "header"} bare={isBare}
             offers={offers} history={{ undo: past.done.length ? () => step("done") : undefined, redo: past.undone.length ? () => step("undone") : undefined }} />
           {shownReader && <Reader key={shownReader.id} state={whole} id={shownReader.id} exchange={shownReader.exchange} close={closeReader} />}
           {shownNote && <NoteReader key={shownNote.id} item={shownNote} exchanges={state.exchanges} conversations={visible} close={closeReader} />}

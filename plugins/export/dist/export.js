@@ -1,4 +1,9 @@
 // @bun
+// src/colours.ts
+var STRONG = { yellow: "#e0a800", red: "#e0574a", green: "#3f9d63", blue: "#3d86d6", violet: "#8a68cf", grey: "#7d8786" };
+var OBSIDIAN = { ...STRONG, red: "1", yellow: "3", green: "4", violet: "6" };
+var LIGHT = { yellow: "#f9ebc2", red: "#f8dad7", green: "#d3e9db", blue: "#d4e4f6", violet: "#e5def4", grey: "#e1e4e4" };
+
 // src/roomy.ts
 function roomy(board, heightOf) {
   const high = new Map(board.boxes.map((box) => [box, Math.max(box.h, Math.ceil(heightOf(box)))]));
@@ -132,7 +137,7 @@ function sceneOf(given) {
   const byId = new Map(boxes.map((box) => [box.id, box]));
   const arrows = lines.map((line) => ({ ...line, id: `${line.kind} ${line.from} ${line.to}`, a: byId.get(line.from), b: byId.get(line.to) }));
   const shapes = boxes.flatMap((box) => {
-    const { id, x, y, w, h, kind, address } = box;
+    const { id, x, y, w, h, kind, address, colour } = box;
     const frame = frames.filter((one) => x >= one.x && y >= one.y && x + w <= one.x + one.w && y + h <= one.y + one.h).sort((a, b) => a.w * a.h - b.w * b.h)[0]?.id ?? null;
     const rows = wrapped(words.get(id), w);
     const text = `${id} text`;
@@ -141,7 +146,7 @@ function sceneOf(given) {
         ...base(id, "rectangle", { x: round(x), y: round(y), width: round(w), height: round(h) }),
         frameId: frame,
         roundness: { type: 3 },
-        backgroundColor: "#ffffff",
+        backgroundColor: colour ? LIGHT[colour] : "#ffffff",
         ...kind === "conversation" && { strokeColor: "#2f9e44", strokeWidth: 2 },
         link: address && /^https?:\/\//i.test(address) ? address : null,
         boundElements: [{ id: text, type: "text" }, ...arrows.filter(({ a, b }) => a === box || b === box).map((one) => ({ id: one.id, type: "arrow" }))]
@@ -181,7 +186,7 @@ function sceneOf(given) {
       elbowed: false
     };
   });
-  const areas = frames.map(({ id, title, x, y, w, h }) => ({ ...base(id, "frame", { x: round(x), y: round(y), width: round(w), height: round(h) }), strokeColor: "#bbb", name: title }));
+  const areas = frames.map(({ id, title, x, y, w, h, colour }) => ({ ...base(id, "frame", { x: round(x), y: round(y), width: round(w), height: round(h) }), strokeColor: colour ? STRONG[colour] : "#bbb", name: title }));
   return `${JSON.stringify({ type: "excalidraw", version: 2, source: "Wanderful", elements: [...joined, ...shapes, ...areas], appState: { viewBackgroundColor: "#ffffff" }, files: {} }, null, 1)}
 `;
 }
@@ -197,6 +202,7 @@ text{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--ink)}
 .box{fill:var(--paper);stroke:var(--line)}.talk{stroke:var(--deep);stroke-width:2}
 .edge{fill:none;stroke:var(--mut);stroke-width:1.5}.given{stroke-dasharray:5 4}.tip{fill:var(--mut)}`;
 var n = (value) => String(Math.round(value));
+var stripOf = ({ colour, w }) => colour ? `<rect x="1" y="1" width="${n(w - 2)}" height="4" rx="2" fill="${STRONG[colour]}"/>` : "";
 var siteOf = (address) => {
   try {
     return new URL(address).hostname.replace(/^www\./, "");
@@ -223,7 +229,7 @@ function boxOf(box, most) {
   const rest = linesOf(words, width, small, Math.max(0, Math.floor((h - top - pad / 2) / less)));
   return [
     `<svg x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}"><title>${safe(title)}</title>`,
-    `<rect class="box${kind === "conversation" ? " talk" : ""}" x="1" y="1" width="${n(w - 2)}" height="${n(h - 2)}" rx="5"/>`,
+    `<rect class="box${kind === "conversation" ? " talk" : ""}" x="1" y="1" width="${n(w - 2)}" height="${n(h - 2)}" rx="5"/>${stripOf(box)}`,
     ...titles.map((line, at) => textAt("title", pad, pad / 2 + size + at * step, size, line)),
     ...rest.map((line, at) => textAt("words", pad, top + small + at * less, small, line)),
     "</svg>"
@@ -253,7 +259,7 @@ function drawn({ project, name, boxes, frames, lines }, most, boxOf2) {
 </style>`,
     `<defs><marker id="tip" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path class="tip" d="M0 0L8 4L0 8z"/></marker></defs>`,
     `<rect class="sea" x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}"/>`,
-    ...frames.map((frame) => `<rect class="frame" x="${n(frame.x)}" y="${n(frame.y)}" width="${n(frame.w)}" height="${n(frame.h)}" rx="8"/>${linesOf(frame.title, frame.w, size, 1).map((line) => textAt("frame-title", frame.x + 2, frame.y - size * 0.4, size, line)).join("")}`),
+    ...frames.map((frame) => `<rect class="frame" x="${n(frame.x)}" y="${n(frame.y)}" width="${n(frame.w)}" height="${n(frame.h)}" rx="8"${frame.colour ? ` style="fill:${STRONG[frame.colour]};fill-opacity:.14;stroke:${STRONG[frame.colour]}"` : ""}/>${linesOf(frame.title, frame.w, size, 1).map((line) => textAt("frame-title", frame.x + 2, frame.y - size * 0.4, size, line)).join("")}`),
     ...lines.map(({ from, to, kind }) => `<path class="edge${kind === "given" ? " given" : ""}" marker-end="url(#tip)" d="${pathOf(byId.get(from), byId.get(to))}"/>`)
   ];
   return [`${ground.join(`
@@ -421,7 +427,7 @@ function sidesOf(from, to) {
   return by === ay ? bx >= ax ? ["right", "left"] : ["left", "right"] : by > ay ? ["bottom", "top"] : ["top", "bottom"];
 }
 var nodeOf = ({ id, ...place }, { type, ...what }) => ({ id, type, ...what, ...place });
-var placeOf = ({ id, x, y, w }, height) => ({ id, x: Math.round(x), y: Math.round(y), width: Math.round(w), height: Math.round(height) });
+var placeOf = ({ id, x, y, w, colour }, height) => ({ id, x: Math.round(x), y: Math.round(y), width: Math.round(w), height: Math.round(height), ...colour && { color: OBSIDIAN[colour] } });
 function canvasOf({ boxes, frames, lines }) {
   const all = new Map(boxes.map((box) => [box.id, box]));
   const places2 = new Map(boxes.map((box) => [box.id, placeOf(box, heightOf(box, boxes))]));
@@ -2594,7 +2600,7 @@ function pageOf(board, name) {
     const isText = box.kind === "note" || box.kind === "conversation";
     const to = leadsTo(board, box.id);
     return [
-      `<article id="${ids.get(box.id)}"${box.kind === "conversation" ? ` class="talk"` : ""}><h${level}>${safe(box.title)}</h${level}>
+      `<article id="${ids.get(box.id)}"${box.kind === "conversation" ? ` class="talk"` : ""}${box.colour ? ` style="border-top:4px solid ${STRONG[box.colour]}"` : ""}><h${level}>${safe(box.title)}</h${level}>
 `,
       ...box.mime?.startsWith("image/") ? [`<img alt="${safe(box.title)}" src="`, { box: box.id }, `">
 `] : [],
@@ -2647,10 +2653,11 @@ function pictureOf(board) {
   return drawn(roomy(board, ({ id }) => {
     const { rows, picture } = laid.get(id);
     return rows.length * STEP2 + picture + 2 * PAD2;
-  }), 1, ({ id, kind, title, x, y, w: w2, h }) => {
+  }), 1, (box) => {
+    const { id, kind, title, x, y, w: w2, h } = box;
     const { rows, picture } = laid.get(id);
     return [
-      `<svg x="${n(x)}" y="${n(y)}" width="${n(w2)}" height="${n(h)}"><title>${safe(title)}</title><rect class="box${kind === "conversation" ? " talk" : ""}" x="1" y="1" width="${n(w2 - 2)}" height="${n(h - 2)}" rx="5"/>
+      `<svg x="${n(x)}" y="${n(y)}" width="${n(w2)}" height="${n(h)}"><title>${safe(title)}</title><rect class="box${kind === "conversation" ? " talk" : ""}" x="1" y="1" width="${n(w2 - 2)}" height="${n(h - 2)}" rx="5"/>${stripOf(box)}
 `,
       ...rows.map(({ text, bold }, at2) => text ? textAt(bold ? "title" : "plain", PAD2, PAD2 + SMALL + at2 * STEP2, at2 && !bold ? SMALL : SIZE2, text) + `
 ` : ""),
