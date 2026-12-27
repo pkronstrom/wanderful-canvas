@@ -216,16 +216,16 @@
         <div class="demo">
           <div class="viewport" tabindex="0">
             <video src="demo.mp4" poster="demo.jpg" muted playsinline loop width="1918" height="1078"
-              aria-label="On an empty canvas, someone asks about a four-day hike in Lapland. The agent answers and adds a map. They highlight “Day three crosses open fells” in an answer and ask “What if it’s windy?” in a new conversation beside it. The agent adds a checklist. They paste a trail guide, circle day three on the map with a pencil, ask right beside the circle “Where can we warm up here?” and tick off what is done."></video>
-            <img src="demo.jpg" width="1918" height="1078" hidden loading="lazy" alt="A finished canvas about a hike in Lapland: the first conversation, a branch about wind, a checklist with two of three items done, a trail guide, and a map with day three circled and a question pinned to it.">
+              aria-label="On an empty canvas, someone writes “I’d like to plan a 4-day hiking trip to Luirojärvi in September”. The agent answers with a route, the usual weather and a map. They highlight the weather and ask for a packing list, then highlight the route and ask about a bus from Rovaniemi. Each gets a conversation of its own. In the first conversation they ask for the huts, which arrive as links with pictures, and a meal plan. The agent asks what they don’t eat, and adds a plan with two recipes. With a pencil they circle a fell on the map and ask about a summit, then circle a lake and ask about a sauna."></video>
+            <img src="demo.jpg" width="1918" height="1078" hidden loading="lazy" alt="A finished canvas about a hike in Lapland: the first conversation, a map with two circled places and a question about each, links to three huts, a packing list, a bus connection, and a meal plan with two recipes.">
           </div>
-          <p id="caption" aria-hidden="true">A side question, sorted out beside the plan.</p>
+          <p id="caption" aria-hidden="true">One trip, with every side question in its place.</p>
           <div class="controls">
             <div class="steps" role="group" aria-label="Go to a part of the video" hidden>
-              <button type="button" data-from="0" data-show="4.8">Ask</button>
-              <button type="button" data-from="5.2" data-show="10">Branch</button>
-              <button type="button" data-from="10.4" data-show="15.8">Keep</button>
-              <button type="button" data-from="16.1" data-show="21.5">Draw</button>
+              <button type="button" data-from="0" data-show="6.2">Ask</button>
+              <button type="button" data-from="6.3" data-show="13.8">Branch</button>
+              <button type="button" data-from="14.2" data-show="29.6">Keep</button>
+              <button type="button" data-from="30.2" data-show="34.4">Draw</button>
             </div>
             <button type="button" id="zoom">
               <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
@@ -243,10 +243,10 @@
       </div>
     </section>
     <section class="why wrap">
-      <h2>One long chat is a bad place to work</h2>
-      <p>You start with a plan. Then you notice a bug, think of something better, find a page worth keeping. It all goes into the same conversation, and the work scrolls over it.</p>
-      <p>Wanderful gives each of them its own place. Branch off, sort it out, and come back to where you were.</p>
-      <p class="line">Wandering isn’t losing focus. It’s how you find things.</p>
+      <h2>You meant to come back to that</h2>
+      <p>You’re working through a plan when you spot a problem. You ask about it in the same chat and get a good answer. Then you carry on with the plan. By tomorrow, that answer is buried under a day’s work.</p>
+      <p>In Wanderful, you can give that question a conversation of its own beside the plan.</p>
+      <p class="line">You can leave a thought right where you had it.</p>
     </section>
     <div class="wrap">
       <section class="row">
@@ -255,11 +255,11 @@
             <circle cx="7" cy="6" r="3.5"/><circle cx="7" cy="26" r="3.5"/><circle cx="25" cy="6" r="3.5"/>
             <path d="M7 10v12m0 0c0-10 18-2 18-12"/>
           </svg>
-          <h2>You noticed something. Then the chat buried it.</h2>
-          <p>A bug, a doubt, a better idea: mark the words and ask. It gets a conversation of its own beside the answer, and the main work goes on where it was.</p>
+          <h2>You’re halfway through the answer and you already have two questions</h2>
+          <p>Highlight a few words in an answer and ask about them. A line connects the new conversation to the answer that started it.</p>
         </div>
         <div class="capture" tabindex="0">
-          <img src="branch.jpg" width="1310" height="720" data-x=".38" alt="The words “Day three crosses open fells” are marked in an answer. A green line leads from them to a new conversation, “What if it’s windy?”">
+          <img src="branch.jpg" width="1310" height="720" data-x=".38" alt="The weather is highlighted in an answer about a hike. Lines lead from the answer to two new conversations, “Packing list for this weather?” and “Is there a bus from Rovaniemi?”">
         </div>
       </section>
       <section class="row">
@@ -268,10 +268,10 @@
             <path d="M5 4h22v24H5Zm5 8 2 2 4-4m3 2h4M10 21l2 2 4-4m3 2h4"/>
           </svg>
           <h2>You know it was said. Somewhere up there.</h2>
-          <p>What matters gets a box of its own: a checklist, a decision, a link, a file. It stays in sight beside the work, and doesn’t scroll away with it.</p>
+          <p>Keep a checklist beside the conversation. Put a link next to the note it belongs with. Both stay in place as the chat grows.</p>
         </div>
         <div class="capture" tabindex="0">
-          <img src="keep.jpg" width="1010" height="556" data-x=".78" alt="Beside a conversation stand a checklist with one of three items done, and a trail guide with a picture.">
+          <img src="keep.jpg" width="1070" height="589" data-x=".78" alt="Beside two short conversations stand a packing list with five boxes to tick, and a link about how to get to Kiilopää.">
         </div>
       </section>
       <section class="row">
@@ -280,7 +280,7 @@
             <path d="m16 3 14 7-14 7L2 10Zm-14 13 14 7 14-7M2 22l14 7 14-7"/>
           </svg>
           <h2>Half the answer is in a video. The other half is in a paper.</h2>
-          <p>Put both on one canvas and ask across them. Agents read the abstract behind a paper link, or all of its PDF. With a plugin, they read what is said in a video.</p>
+          <p>Connect both to the same question. The agent can read the paper’s abstract from a link, or the full paper from a PDF. With a plugin, it can read the video transcript too.</p>
         </div>
         <div class="capture" tabindex="0">
           <img src="study.jpg" width="1500" height="688" data-x=".47" alt="A NASA video and a link to a scientific paper about water on the Moon connect to one question. Two follow-up questions and a note stand beside it.">
@@ -291,27 +291,27 @@
           <svg class="symbol" viewBox="0 0 32 32" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none" aria-hidden="true">
             <path d="m4 22 17-17q3-3 6 0t0 6L10 28l-8 2Zm14-14 6 6M4 22l6 6"/>
           </svg>
-          <h2>You can see what’s wrong. Explaining it takes a paragraph.</h2>
-          <p>Point at it instead. Circle the part you mean and ask right there. The agent gets your question and where you drew.</p>
+          <h2>Sometimes it’s easier to point</h2>
+          <p>Circle a spot on a map or part of a picture and ask about it. The agent gets your question and the location you marked.</p>
         </div>
         <div class="capture" tabindex="0">
-          <img src="draw.jpg" width="1060" height="540" data-x=".4" alt="A hand with a pencil has circled part of a route on a map. The question box beside the circle says “Where can we warm up here?”">
+          <img src="draw.jpg" width="1060" height="540" data-x=".4" alt="A hand with a pencil has circled part of a route on a map. The question box beside the circle says “Could we add a summit here?”">
         </div>
       </section>
       <section class="gains">
         <h2>Side thoughts are cheap here</h2>
         <dl>
           <div>
-            <dt>Pay mostly for what’s new</dt>
-            <dd>A branch starts with everything said so far. When your provider still has that cached, it costs a fraction of the usual price. That works best soon after the answer, with the same model.</dd>
+            <dt>Earlier messages can cost less</dt>
+            <dd>A branch includes the conversation up to that point. If your provider still has those messages cached, it may charge less to reuse them. That’s most likely when you branch soon after an answer and use the same model.</dd>
           </div>
           <div>
             <dt>Ask several things at once</dt>
-            <dd>Each branch has its own agent. Start one, then another, and keep reading while they work.</dd>
+            <dd>Each branch has its own agent. You can ask your next question while the first agent is still working.</dd>
           </div>
           <div>
-            <dt>Keep the main thread clean</dt>
-            <dd>What happens in a branch stays there. The first conversation doesn’t get longer, and its agent doesn’t get sidetracked.</dd>
+            <dt>Keep the original conversation as it was</dt>
+            <dd>Questions and answers in a branch stay in that conversation. When you go back to the original, you can carry on where you left off.</dd>
           </div>
         </dl>
       </section>
@@ -393,17 +393,19 @@ bun run start</code></pre>
     // Keep the changing canvas legible even when the whole movie fits on a phone.
     video.addEventListener('timeupdate', () => {
       const t = video.currentTime;
-      const line = t < 2.5 ? 'It starts with one question.'
-        : t < 5.2 ? 'The answer comes with a map.'
-        : t < 6.8 ? 'Day three crosses open fells.'
-        : t < 8.8 ? 'What if it’s windy?'
-        : t < 10.4 ? 'A new conversation, beside the plan.'
-        : t < 13.2 ? 'The agent makes a checklist.'
-        : t < 16.1 ? 'Paste the trail guide. Tick it off.'
-        : t < 19.3 ? 'Circle day three on the map.'
-        : t < 22.7 ? 'Ask right there.'
-        : t < 24.8 ? 'Montell hut, before Nammalakuru.'
-        : 'Done, and the plan is where it was.';
+      const line = t < 3.1 ? 'It starts with one question.'
+        : t < 6.3 ? 'The answer comes with a map.'
+        : t < 9.4 ? 'Highlight the weather. Ask for a packing list.'
+        : t < 12.4 ? 'Is there a bus? That’s another branch.'
+        : t < 14.2 ? 'Both are answered beside the plan.'
+        : t < 20.8 ? 'Back in the plan: the huts on the way.'
+        : t < 23 ? 'And a meal plan.'
+        : t < 25.7 ? 'The agent asks when it needs to know.'
+        : t < 30.2 ? 'Dinners, with recipes.'
+        : t < 34.8 ? 'Circle a fell. Could we climb it?'
+        : t < 36.9 ? 'Yes, on the last day.'
+        : t < 41.8 ? 'Circle the lake. Is there a sauna?'
+        : 'One trip, with every side question in its place.';
       if (line !== caption.textContent) caption.textContent = line;
       const now = [...steps.children].findLast((step) => t >= step.dataset.from - .05);
       for (const step of steps.children) step === now ? step.setAttribute('aria-current', 'true') : step.removeAttribute('aria-current');
@@ -417,10 +419,10 @@ bun run start</code></pre>
       if (video.hidden) {
         viewport.scrollLeft = viewport.scrollWidth * .19;
       } else if (enlarged) {
-        // Follows the story: the question, the branch, the checklist, the map, the answer, the checklist.
-        const x = t < 3.2 ? .5 : t < 8.9 ? .2 : t < 10.4 ? .57 : t < 16.1 ? .79 : t < 22.7 ? .25 : t < 24.8 ? .58 : .79;
+        // Follows the story: the question, the answer, the branches, the huts, the meals, the map.
+        const x = t < 3.1 ? .42 : t < 6.3 ? .75 : t < 9.4 ? .2 : t < 14.2 ? .42 : t < 18 ? .57 : t < 20.8 ? .45 : t < 25.7 ? .2 : t < 30.2 ? .72 : t < 34.8 ? .52 : t < 36.9 ? .2 : t < 39.9 ? .78 : t < 41.8 ? .2 : .32;
         viewport.scrollLeft = viewport.scrollWidth * x - viewport.clientWidth / 2;
-        viewport.scrollTop = t >= 16.1 && t < 24.8 ? viewport.scrollHeight : 0;
+        viewport.scrollTop = (t >= 18 && t < 20.8) || (t >= 25.7 && t < 30.2) || (t >= 36.9 && t < 41.8) ? viewport.scrollHeight : 0;
       }
     }
 
