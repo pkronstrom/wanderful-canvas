@@ -26,7 +26,10 @@ function start(init: Init) {
   let { rev } = init;
   let plan: Plan | undefined;
   let problem = "";
+  /** What there was before each change. */
   const undone: Plan[] = [];
+  /** What was taken back. */
+  const redone: Plan[] = [];
   let chosen = new Set<string>();
   let proposal: (Proposal & { id: string; text: string }) | undefined;
 
@@ -90,9 +93,29 @@ function start(init: Init) {
   const change = (next: Plan) => {
     if (plan) undone.push(plan);
     if (undone.length > 100) undone.shift();
+    redone.length = 0;
     plan = next;
     save();
   };
+  const undo = (from: Plan[], to: Plan[]) => {
+    if (!plan || proposal || !from.length) return;
+    to.push(plan);
+    plan = from.pop()!;
+    save();
+  };
+  // Leaflet stops a press on the map from taking the keys, and then they go to the canvas behind.
+  if (large) paper.addEventListener("pointerdown", () => window.focus(), true);
+  /** The field that something was typed in. It takes back its own words first. A new place has the cursor in its name, where nothing was typed yet. */
+  let typed: EventTarget | null = null;
+  if (large) {
+    window.addEventListener("input", (event) => { typed = event.target; });
+    window.addEventListener("focusout", () => { typed = null; });
+    window.addEventListener("keydown", (event) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.key.toLowerCase() !== "z" || event.target === typed) return;
+      event.preventDefault();
+      event.shiftKey ? undo(redone, undone) : undo(undone, redone);
+    });
+  }
   const save = () => {
     chosen = new Set([...chosen].filter((id) => plan!.places.some((one) => one.id === id)));
     say({ type: "save", text: writePlan(plan!), rev });
@@ -257,7 +280,7 @@ function start(init: Init) {
       ...(steps.length ? [el("p", { className: "total" }, el("b", {}, totalOf(plan)))] : []),
       el("div", { className: "row" },
         el("button", { disabled: plan.places.length < 3, title: "Goes to the nearest place next. Often good, not always the shortest", onclick: () => change(withOrder(plan!, suggest(plan!))) }, "Nearest next"),
-        el("button", { disabled: !undone.length, onclick: () => { plan = undone.pop()!; save(); } }, "Undo"), el("button", { disabled: !plan.places.length, onclick: fit }, "Show all")),
+        el("button", { disabled: !undone.length, title: "⌘Z or Ctrl+Z. With Shift it comes back", onclick: () => undo(undone, redone) }, "Undo"), el("button", { disabled: !plan.places.length, onclick: fit }, "Show all")),
       ...(may.route ? [el("div", { className: "row" }, modes, el("button", { disabled: !steps.length || busy, onclick: () => void direct() }, "Get directions"), el("small", {}, may.route))] : steps.length ? [el("small", {}, "These are estimates in straight lines, not ways to walk. Directions need a service, see Settings, Plugins.")] : []),
       ...(directing ? [el("p", { role: "status" }, directing)] : []));
   };
@@ -289,7 +312,7 @@ function start(init: Init) {
     data: (text: string, now: number) => {
       rev = now;
       read(text);
-      undone.length = 0;
+      undone.length = redone.length = 0;
       const open = proposal;
       proposal = undefined;
       if (open) propose(open);

@@ -189,20 +189,20 @@ export const hostOf = (address: string) => { try { return new URL(address.replac
 function AskAgent({ item, plugin, selection }: { item: Item; plugin: PluginInfo; selection?: { label: string; text: string } }) {
   const act = useCommands();
   const [text, setText] = useState("");
-  const [look, setLook] = useState(true);
+  const [look, setLook] = useState(false);
   const [busy, setBusy] = useState(false);
   const [changed, setChanged] = useState(false);
   const pending = useRef<{ words: string; id: string }>(undefined);
-  /** Since when the user can see what goes along. */
+  /** Since when it is what goes along. */
   const since = useRef(0);
-  useLayoutEffect(() => { since.current = Date.now(); setLook(true); }, [selection?.text]);
+  useLayoutEffect(() => { since.current = Date.now(); }, [selection?.text]);
   const send = async (event: FormEvent) => {
     event.preventDefault();
     if (!text.trim() || busy) return;
     // The plugin could change it just before the press.
     const early = Date.now() - since.current < 1000;
     setChanged(early);
-    if (early) return;
+    if (early) return setLook(true);
     const question = selection ? `${quoted(selection.text)}\n${sourced(item.title, plugin.name)}\n\n${text.trim()}` : text.trim();
     if (pending.current?.words !== question) pending.current = { words: question, id: crypto.randomUUID() };
     setBusy(true);
