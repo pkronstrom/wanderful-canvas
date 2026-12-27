@@ -2,7 +2,7 @@
   "api": 2,
   "id": "export",
   "name": "Export",
-  "version": "0.3.0",
+  "version": "0.5.0",
   "description": "Takes a canvas, or boxes that you choose, to other programs: as Markdown, a web page, PDF, a picture, or a board for Obsidian or Excalidraw.",
   "attaches": [
     {

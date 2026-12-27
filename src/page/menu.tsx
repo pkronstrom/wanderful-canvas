@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { NodeLayout } from "../shared.ts";
+import type { NodeLayout, Tint } from "../shared.ts";
 import { useCommands, useViewing } from "./commands.ts";
 import { TOUCH } from "./look.ts";
 import { Icon } from "./parts.tsx";
 
-export type Choice = { label: string; icon?: Parameters<typeof Icon>[0]["name"]; run: () => void; /** It changes nothing, so view mode has it too. */ reads?: true; /** What `run` opens in the place of the menu. */ rows?: Choice[] };
+export type Choice = { label: string; icon?: Parameters<typeof Icon>[0]["name"]; /** A colour in the place of the sign. */ tint?: Tint; /** It is what is chosen now. */ on?: boolean; run: () => void; /** It changes nothing, so view mode has it too. */ reads?: true; /** What `run` opens in the place of the menu. */ rows?: Choice[] };
 /** What belongs together stands together, with a line between the groups. */
 export type MenuAt = { x: number; y: number; title: string; groups: Choice[][] };
 
@@ -45,7 +45,7 @@ export function Menu({ menu, close }: { menu: MenuAt; close: () => void }) {
     <div className="cm" role="menu" aria-label={menu.title} ref={box} style={place} onKeyDown={keys} onPointerDown={(event) => event.stopPropagation()} onContextMenu={(event) => event.preventDefault()}>
       {menu.groups.map((group) => (
         <div role="group" key={group[0]!.label}>
-          {group.map(({ label, icon, run }) => <button key={label} role="menuitem" onClick={() => { close(); run(); }}>{icon ? <Icon name={icon} /> : <i />}<span>{label}</span></button>)}
+          {group.map(({ label, icon, tint, on, run }) => <button key={label} role={on === undefined ? "menuitem" : "menuitemradio"} aria-checked={on} onClick={() => { close(); run(); }}>{icon ? <Icon name={icon} /> : <i className={tint && "tint"} data-tint={tint} />}<span>{label}</span>{on && <Icon name="check" />}</button>)}
         </div>
       ))}
     </div>

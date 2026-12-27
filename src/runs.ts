@@ -1,5 +1,5 @@
 import { Boxes, MAX_KEPT, readNote } from "./canvas/boxes.ts";
-import { boardOf } from "./board.ts";
+import { boardOf, framed } from "./board.ts";
 import type { Board } from "./plugin-api.ts";
 import { inGit, rootOf } from "./canvas/folder.ts";
 import { briefOf, byWhom, treeOf } from "./pickup.ts";
@@ -22,12 +22,12 @@ import { summarise } from "./engine/summary.ts";
 import { searchesThrough, searchWeb } from "./engine/websearch.ts";
 import type { Models } from "./engine/models.ts";
 import { type Answers, isServed } from "./services/model-servers.ts";
-import { type BoxChange, type Marking, type Passed, type Put, type PutDone, type Removal, type WebPicture, REFUSED, type Waiting } from "./engine/tools.ts";
+import { type BoxChange, type LineWanted, type Marking, type Passed, type Put, type PutDone, type Relocation, type Removal, type Unlining, type WebPicture, REFUSED, type Waiting } from "./engine/tools.ts";
 import { markOf, MAX_GONE, MAX_MARKS } from "./marks.ts";
 import { AGENTS, BESIDE, noteId, type NotesChange, type PdfNotes, readNotes, withNotes } from "./pdf-notes.ts";
-import { compose, Files, fit, formsOf, give, giveLines, giveName, type Given, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf, isHtml, pageWidth } from "./items.ts";
+import { compose, Files, fit, formsOf, give, giveLines, giveName, type Given, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf, isHtml, pageWidth, shortId } from "./items.ts";
 import { lockedSays, withLock } from "./lock.ts";
-import { type UserAnswer, isPdf, isTextFile, MAX_DATA, wordsRef, type ConversationInfo, type Exchange, type FileRef, type Frame, type Item, type LiveEvent, type MapState, type Mark, type Mode, type ModelRef, type NewItem, type NodeLayout, type Place, type ProjectInfo, type RunningCommand, type SeenItem, type Helpers, type Tab, type SkillsState, type Hearing, isSound } from "./shared.ts";
+import { type UserAnswer, isPdf, isTextFile, MAX_DATA, wordsRef, type ConversationInfo, type Exchange, type FileRef, type Frame, type Item, type LiveEvent, type MapState, type Mark, type Mode, type ModelRef, type NewItem, type NodeLayout, type Place, type ProjectInfo, type Relation, type RunningCommand, type SeenItem, type Helpers, type Tab, type SkillsState, type Hearing, isSound, type Tint, TINTS } from "./shared.ts";
 import { amountOf } from "./amount.ts";
 import { type Canvas, type Doc, followed, type How, open as openBox, originalOf, overview, search, type Seen, titleNow } from "./overview.ts";
 import { targetOf, targetText } from "./ref-link.ts";
@@ -45,7 +45,7 @@ import type { Source } from "./services/jobs.ts";
 import { joined, saidIn } from "./services/text.ts";
 import { dueOf, lasts, newsOf, pathOf } from "./path.ts";
 import { Skills } from "./skills.ts";
-import { type ConversationRow, type ExchangeRow, ProjectDb } from "./store/project-db.ts";
+import { type ConversationRow, type ExchangeRow, ProjectDb, type Tie } from "./store/project-db.ts";
 import { addAllowed } from "./tools/allowed.ts";
 import { Leftovers } from "./tools/leftovers.ts";
 import { type Hidden, hiddenFiles, holdsSecrets, reading, realPath } from "./tools/rules.ts";
@@ -119,6 +119,17 @@ const MAX_PAGE = 400_000;
 const MAX_BOARD = 4_000_000;
 const MAX_TABS = 200;
 const MAX_FRAMES = 2000;
+/** In one step. */
+const MAX_MOVED = 500;
+/** `nodes`: where they are on that canvas. `attach`: what they are connected to there. */
+type Moving = { items: readonly string[]; frames?: readonly string[]; to: string; nodes?: NodeLayout[]; by?: string; attach?: readonly Tie[] };
+/** Each with the id of its copy. Without `to` they stay on their canvas. */
+type Copying = { items: readonly (readonly [from: string, id: string])[]; frames?: readonly (readonly [from: string, id: string])[]; to?: string; nodes?: NodeLayout[]; by?: string };
+/** With those that were removed. */
+const MAX_RELATIONS = 5000;
+const MAX_LABEL = 200;
+/** That an agent draws in one call. */
+const MAX_LINES = 30;
 /** Answers with fewer characters than this in all are not summarised. */
 const SHORT = 300;
 const foldersIn = (dir: string) => {
@@ -128,9 +139,20 @@ const foldersIn = (dir: string) => {
     return [];
   }
 };
+/** The same id for the same words. */
+const idFrom = (words: string) => {
+  const hash = createHash("sha256").update(words).digest("hex");
+  return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-${hash.slice(12, 16)}-${hash.slice(16, 20)}-${hash.slice(20, 32)}`;
+};
 const tabName = (wanted: string) => wanted.replace(/\s+/g, " ").trim().slice(0, 60) || "Canvas";
 /** One part of an address in Markdown, where brackets would end it. */
 const addressed = (part: string) => encodeURIComponent(part).replace(/[()]/g, (one) => (one === "(" ? "%28" : "%29"));
+
+function tintOf(colour: string | null | undefined): Tint | undefined {
+  if (colour === null || colour === undefined) return undefined;
+  if (!TINTS.includes(colour as Tint)) throw new UserError("Unknown colour.");
+  return colour as Tint;
+}
 
 /** One open project: its conversations, what is running in them, and who is watching. */
 export class Project {
@@ -139,6 +161,7 @@ export class Project {
   private items = new Map<string, Item>();
   private tabs: Tab[] = [];
   private frames = new Map<string, Frame>();
+  private relations = new Map<string, Relation>();
   private marks = new Map<string, Mark>();
   private layout = new Map<string, NodeLayout>();
   private listeners = new Set<Listener>();
@@ -214,8 +237,13 @@ export class Project {
             return item && (item.kind === "note" || !project!.mayChange(byEngine(id)!.id, item)) ? { id: item.id, title: item.title, note: item.kind === "note" } : undefined;
           },
           boxChange: (id, wanted) => project!.boxChange(byEngine(id)!.id, wanted),
+          newCanvases: (id, call, names) => project!.newCanvases(byEngine(id)!.id, call, names),
           toRemove: (id, wanted) => project!.toRemove(byEngine(id)!.id, wanted),
           remove: (id, boxes, asked) => project!.removeFor(byEngine(id)!.id, boxes, asked),
+          toMove: (id, wanted, canvas, copy) => project!.toMove(byEngine(id)!.id, wanted, canvas, copy),
+          move: (id, call, boxes, to, copy, asked) => project!.moveFor(byEngine(id)!.id, call, boxes, to, copy, asked),
+          toUnline: (id, wanted) => project!.toUnline(byEngine(id)!.id, wanted),
+          drawLines: (id, call, wanted, gone, asked) => project!.drawFor(byEngine(id)!.id, call, wanted, gone, asked),
           mark: (id, call, wanted) => project!.mark(byEngine(id)!.id, call, wanted),
           put: (id, call, wanted, passed) => project!.put(byEngine(id)!.id, call, wanted, passed),
           mode: (id) => byEngine(id)?.mode ?? "ask",
@@ -513,6 +541,7 @@ export class Project {
   private async recover(onProblem: (message: string) => void): Promise<void> {
     this.tabs = await this.db.tabs(this.person);
     for (const frame of await this.db.frames()) this.frames.set(frame.id, frame);
+    for (const one of await this.db.relations()) this.relations.set(one.id, one);
     for (const mark of await this.db.marks()) this.marks.set(mark.id, mark);
     for (const node of await this.db.layout(this.person)) this.layout.set(node.id, node);
     for (const item of await this.db.items()) this.items.set(item.id, { ...item, outside: this.outside.get(item.id) });
@@ -570,6 +599,15 @@ export class Project {
       this.tabs = [...this.tabs, tab];
       this.tell({ type: "tabs", tabs: this.tabs });
     });
+  }
+  /** Empty canvases that an agent makes. The ids follow from the call, so running it again after a crash makes none twice. */
+  private async newCanvases(me: string, call: string, names: readonly string[]): Promise<{ id: string; name: string }[]> {
+    if (!names.length || names.length > 30 || names.some((name) => !name.trim())) throw new UserError("Give 1 to 30 names. Nothing was made.");
+    const ids = names.map((_, at) => idFrom(`${me} ${call} canvas ${at}`));
+    // All or none, so nobody is left with half of them.
+    if (this.tabs.length + ids.filter((id) => !this.tabs.some((one) => one.id === id)).length > MAX_TABS) throw new UserError(`A project can have ${MAX_TABS} canvases, with those that were removed. Nothing was made.`);
+    for (const [at, id] of ids.entries()) await this.addTab(id, names[at]!);
+    return ids.map((id) => this.tabs.find((one) => one.id === id)!);
   }
   /** A canvas for exploring something on the side, for an agent in another program. Its brief goes with the first question, and nothing is sent. */
   async scratch(name: string, brief: string, defaultModel: ModelRef | undefined): Promise<{ tab: string; conversation: string }> {
@@ -928,16 +966,54 @@ export class Project {
     }
   }
 
-  /** Adds a frame, or changes its title or whether it is there. It never goes to another canvas. */
-  async setFrame({ id, tab, title, removed }: Frame): Promise<void> {
+  /** Adds a frame, or changes its title, its colour or whether it is there. It never goes to another canvas. `colour`: null takes it off, and left out, as from a page of before there were colours, it stays. `boxes`: makes it a column when it is new. A frame never becomes one. */
+  async setFrame({ id, tab, title, removed, colour, boxes }: Omit<Frame, "colour"> & { colour?: string | null }): Promise<void> {
+    const wanted = tintOf(colour);
     await this.inLine(async () => {
       const known = this.frames.get(id);
       if (!known && (this.conversations.has(id) || this.items.has(id))) throw new UserError("This is not a frame.");
       if (!known && this.frames.size >= MAX_FRAMES) throw new UserError(`A project can have ${MAX_FRAMES} frames.`);
-      const frame = { id, tab: known?.tab ?? this.tab(tab), title: title.replace(/\s+/g, " ").trim().slice(0, 80) || "Frame", removed };
-      await this.db.setFrame(frame, this.person);
-      this.frames.set(id, frame);
-      this.tell({ type: "frame", frame });
+      const frame = { id, tab: known?.tab ?? this.tab(tab), title: title.replace(/\s+/g, " ").trim().slice(0, 80) || "Frame", removed, colour: colour === undefined ? known?.colour : wanted };
+      const held = known && !known.boxes ? undefined : boxes ? [...new Set(boxes)].filter((one) => this.items.get(one)?.tab === frame.tab) : known?.boxes;
+      // A box is in one column at most: the last one that it was put in. One that is taken away, as by an undo, claims nothing.
+      const others = boxes && held?.length && !removed ? [...this.frames.values()].filter((one) => one.id !== id && one.boxes?.some((box) => held.includes(box))) : [];
+      for (const one of [...others.map((other): Frame => ({ ...other, boxes: other.boxes!.filter((box) => !held!.includes(box)) })), { ...frame, ...(held && { boxes: held }) }]) {
+        await this.db.setFrame(one, this.person);
+        this.frames.set(one.id, one);
+        this.tell({ type: "frame", frame: one });
+      }
+    });
+  }
+
+  /** The canvas of a box or a frame that a line can end at. */
+  private endOn = (id: string) => (this.conversations.get(id) ?? this.items.get(id) ?? this.frames.get(id))?.tab;
+  /** Adds lines between boxes or frames of one canvas, or changes them: all or none. One that the user changed is no longer the agent's. */
+  async setRelations(wanted: readonly Omit<Relation, "madeBy">[], madeBy?: string): Promise<void> {
+    await this.inLine(async () => {
+      if (new Set([...this.relations.keys(), ...wanted.map((one) => one.id)]).size > MAX_RELATIONS) throw new UserError(`A project can have ${MAX_RELATIONS} lines, with those that were removed.`);
+      const relations = wanted.map(({ id, tab, from, to, label, plain, removed }): Relation => {
+        const known = this.relations.get(id);
+        const one = { id, tab: known?.tab ?? this.tab(tab), from, to, label: label.replace(/\s+/g, " ").trim().slice(0, MAX_LABEL), plain, removed };
+        // One that is taken away can have lost its ends.
+        if (!removed && (from === to || this.endOn(from) !== one.tab || this.endOn(to) !== one.tab)) throw new UserError("A line goes from one box to another on the same canvas.");
+        const same = known && known.from === from && known.to === to && known.label === one.label && known.plain === plain;
+        return { ...one, madeBy: known ? (same ? known.madeBy : undefined) : madeBy };
+      });
+      await this.db.setRelations(relations, this.person);
+      for (const one of relations) this.relations.set(one.id, one);
+      this.tell({ type: "relations", relations });
+    });
+  }
+
+  /** Gives a note a colour, or takes it off. Nothing about its words changes, so no agent is told of a change. */
+  async setColour(id: string, colour: string | null): Promise<void> {
+    const wanted = tintOf(colour);
+    await this.inLine(async () => {
+      const item = this.items.get(id);
+      if (!item || item.removed) throw new UserError("This is not here.");
+      if (item.kind !== "note") throw new UserError("Only notes and frames can have a colour.");
+      await this.db.setColour(id, wanted);
+      this.setItem({ ...item, colour: wanted });
     });
   }
 
@@ -1446,6 +1522,7 @@ export class Project {
       }))),
       exchanges: talks.flatMap(({ id }) => this.exchanges.get(id)!.map(toExchange)),
       frames: [...this.frames.values()].filter((one) => one.tab === tab && !one.removed),
+      relations: this.relationsOn(tab, () => true),
       layout: this.layout,
     });
     if (JSON.stringify(board).length > MAX_BOARD) throw new UserError("This is too much to export at once. Choose fewer boxes.");
@@ -1674,6 +1751,95 @@ export class Project {
     });
   }
 
+  /**
+   * Puts boxes and frames on another canvas of the project, with their files. Connections to conversations stay behind, and are given back so
+   * that this can be undone: then they are in `attach`.
+   */
+  async moveBoxes({ items, frames = [], to, nodes = [], by = "", attach = [] }: Moving): Promise<{ cut: Tie[]; stayed: string[] }> {
+    if (items.length + frames.length > MAX_MOVED) throw new UserError(`At most ${MAX_MOVED} boxes can be moved at once.`);
+    return this.inLine(async () => {
+      const tab = this.tab(to);
+      const boxes = [...new Set(items)].map((id) => this.item(id)).filter((one) => one.tab !== tab);
+      for (const { id, title } of boxes) if (this.layout.get(id)?.locked) throw new UserError(`“${title}” is locked, so nothing was moved. Unlock it first.`);
+      const areas = [...new Set(frames)].map((id) => this.frames.get(id)).filter((one) => !!one && one.tab !== tab) as Frame[];
+      if (boxes.length) await this.boxes.check(true); // what is in the files now is saved first
+      const cut = boxes.flatMap((one) => one.attached.filter((id) => this.conversations.get(id)?.tab !== tab).map((id): Tie => [one.id, id]));
+      const tie = attach.filter(([item, id]) => { const talk = this.conversations.get(id); return talk && !talk.removed && talk.tab === tab && boxes.some((one) => one.id === item); });
+      await this.db.moveTo(tab, boxes.map((one) => one.id), areas.map((one) => one.id), cut, tie, this.person);
+      const moved = new Set([...boxes, ...areas].map((one) => one.id));
+      // Its place first, so that it does not show for a moment where it was.
+      await this.setLayout(nodes.filter((node) => moved.has(node.id)), by);
+      for (const frame of areas) {
+        this.frames.set(frame.id, { ...frame, tab });
+        this.tell({ type: "frame", frame: { ...frame, tab } });
+      }
+      const from = new Map(boxes.map((one) => [one.id, one.tab]));
+      const stayed: string[] = [];
+      for (const { id } of boxes) {
+        const now = this.items.get(id)!;
+        const attached = [...now.attached.filter((one) => !cut.some(([item, talk]) => item === id && talk === one)), ...tie.flatMap(([item, talk]) => (item === id && !now.attached.includes(talk) ? [talk] : []))];
+        this.setItem({ ...now, tab, attached });
+        if (!(await this.boxes.bring(id, from.get(id)!))) stayed.push(now.title);
+        this.setItem(this.boxes.described(this.items.get(id)!, this.items.get(id)!.problem));
+      }
+      const marks = [...this.marks.values()].filter((one) => one.on !== undefined && from.has(one.on)).map((one) => ({ ...one, tab }));
+      for (const mark of marks) this.marks.set(mark.id, mark);
+      if (marks.length) this.tell({ type: "marks", marks });
+      return { cut, stayed };
+    });
+  }
+
+  /** Makes copies of boxes and frames, each with an id that the caller made. A copy has a file of its own, and is connected to nothing. */
+  async duplicate({ items, frames = [], to, nodes = [], by = "" }: Copying, more: More = {}): Promise<void> {
+    if (items.length + frames.length > MAX_MOVED) throw new UserError(`At most ${MAX_MOVED} boxes can be copied at once.`);
+    await this.inLine(async () => {
+      const known = (id: string) => this.items.has(id) || this.conversations.has(id) || this.frames.has(id);
+      const wanted = items.filter(([, id]) => !known(id));
+      const tab = to === undefined ? undefined : this.tab(to);
+      if (wanted.length) await this.boxes.check(true);
+      const boxes = wanted.map(([from, id]) => [this.item(from), id] as const);
+      // A copied column holds the copies.
+      const copies = new Map(items);
+      const areas = frames.flatMap(([from, id]) => { const frame = this.frames.get(from); return frame && !known(id) ? [{ ...frame, id, tab: tab ?? frame.tab, removed: false, ...(frame.boxes && { boxes: frame.boxes.flatMap((box) => copies.get(box) ?? []) }) }] : []; });
+      if (this.frames.size + areas.length > MAX_FRAMES) throw new UserError(`A project can have ${MAX_FRAMES} frames.`);
+      // Before anything is made, so that nobody is left with half of them.
+      for (const [one] of boxes) if (one.problem || (one.file && !(await this.files.read(one.file.hash)))) throw new UserError(`The file of “${one.title}” is gone or cannot be read, so nothing was copied.`);
+      const drawn = boxes.flatMap(([one, id]) => [...this.marks.values()].filter((mark) => mark.on === one.id && !mark.removed).map((mark): Mark => ({ ...mark, id: crypto.randomUUID(), on: id, tab: tab ?? one.tab })));
+      if (drawn.length && [...this.marks.values()].filter((one) => !one.removed).length + drawn.length > MAX_MARKS) throw new UserError(`A project can have ${MAX_MARKS} drawings and comments.`);
+      const made = new Set<string>(areas.map((one) => one.id));
+      for (const frame of areas) {
+        await this.db.setFrame(frame, this.person);
+        this.frames.set(frame.id, frame);
+      }
+      const maker = more.madeBy && this.find(more.madeBy)?.conversationId;
+      for (const [one, id] of boxes) {
+        const item: Item = { ...one, ...more, id, tab: tab ?? one.tab, version: 1, attached: [], removed: false, pinned: false, suggested: false, madeBy: more.madeBy, private: one.private || more.private === true };
+        await this.db.addItem(item, this.person);
+        try {
+          await this.boxes.add(item, { name: one.kind === "note" && one.path && this.boxes.isProjects(one.id) ? basename(one.path) : undefined });
+          if (one.layer) this.boxes.copyNotes(one.id, id);
+        } catch (error) {
+          await this.db.dropItem(id);
+          throw error;
+        }
+        if (one.colour) await this.db.setColour(id, one.colour);
+        this.items.set(id, item);
+        made.add(id);
+      }
+      await this.setLayout(nodes.filter((node) => made.has(node.id)), by);
+      for (const frame of areas) this.tell({ type: "frame", frame });
+      for (const [, id] of boxes) {
+        this.setItem(this.boxes.described(this.items.get(id)!));
+        if (maker && this.items.get(id)!.kind === "note") await this.sees(maker, this.items.get(id)!, []);
+      }
+      if (drawn.length) {
+        await this.db.setMarks(drawn, this.person);
+        for (const mark of drawn) this.marks.set(mark.id, mark);
+        this.tell({ type: "marks", marks: drawn });
+      }
+    });
+  }
+
   /** Whether agents see a conversation or a box when they look over the canvas. */
   setPrivate(id: string, isPrivate: boolean): Promise<void> {
     return this.setSeen(id, () => ({ private: isPrivate, pinned: false }));
@@ -1730,6 +1896,17 @@ export class Project {
       exchanges: seen.flatMap((row) => this.exchanges.get(row.id)!.map(toExchange)),
       items: open,
       private: hidden,
+      framesOn: (tab) => {
+        const frames = [...this.frames.values()].filter((one) => one.tab === tab && !one.removed);
+        if (!frames.length) return [];
+        const maker = (exchange: string | undefined) => exchange && this.find(exchange)?.conversationId;
+        return framed(
+          frames,
+          seen.filter((row) => row.tab === tab).map((row) => ({ id: row.id, parent: maker(row.from?.exchange) || undefined, text: this.exchanges.get(row.id)!.map((one) => `${one.question}\n${one.parts.map((part) => (part.type === "text" ? part.text : "")).join("\n")}`).join("\n") })),
+          open.filter((item) => item.tab === tab).map((item) => ({ ...item, parent: maker(item.madeBy) || undefined })), this.layout,
+        );
+      },
+      linesOn: (tab) => this.relationsOn(tab, (id) => [...seen, ...open].some((one) => one.id === id && one.tab === tab)),
       textOf: async (item) => {
         if (item.kind === "note") return item.text;
         return this.givenOf(item);
@@ -1794,6 +1971,7 @@ export class Project {
       const path = this.pathFor(item);
       return { refuse: path ? `This is a file, not a note. Change it with edit: ${path}` : "Only the text of notes can be changed. Make a new box instead, and take this one away with canvas_remove." };
     }
+    if (wanted.canvas !== undefined && !item.tab.startsWith(wanted.canvas.trim().toLowerCase())) return { refuse: "This does not move a box. Leave canvas out to change this note where it is, or use canvas_move." };
     if (item.problem) return { refuse: "The file of this note is gone or cannot be read. Tell the user." };
     if (this.boxes.isProjects(item.id)) return { refuse: `This box shows ${item.path}, a file of the project. Change that file with edit or write.` };
     if (wanted.link !== undefined || wanted.path !== undefined || wanted.pictures || wanted.page || wanted.file || (wanted.text === undefined) === (wanted.replace === undefined)) return { refuse: "To change a note, give either text or replace." };
@@ -1819,19 +1997,18 @@ export class Project {
     return { id: item.id, title: item.title, before: item.text, after, ask: !this.mayChange(me, item), whole };
   }
 
-  private async toRemove(me: string, ids: readonly string[]): Promise<Removal> {
+  private async toRemove(me: string, ids: readonly string[], locked = false): Promise<Removal> {
     const { items } = this.canvas(me);
     const boxes: Item[] = [];
     for (const wanted of new Set(ids.map((one) => one.trim().toLowerCase()))) {
       const found = wanted.length < 4 ? [] : items.filter(({ id }) => id.toLowerCase().startsWith(wanted));
       const item = found[0];
       if (!item || found.length > 1) return { refuse: `There is no single box ${wanted} on the canvas. Look at the canvas for the ids. Nothing was removed.` };
-      if (item.tab !== this.get(me).tab) return { refuse: `${wanted} is on another canvas. Only boxes on this one can be removed. Nothing was removed.` };
-      if (this.layout.get(item.id)?.locked) return { refuse: `The user locked ${wanted}, so it stays. Nothing was removed.` };
+      if (!locked && this.layout.get(item.id)?.locked) return { refuse: `The user locked ${wanted}, so it stays. Nothing was removed.` };
       if (!boxes.includes(item)) boxes.push(item);
     }
     if (!boxes.length) return { refuse: "Give the ids of the boxes." };
-    return { boxes: boxes.map(({ id, title }) => ({ id, title })), ask: !boxes.every((item) => this.mayChange(me, item)) };
+    return { boxes: boxes.map(({ id, title, tab }) => ({ id, title, ...(tab !== this.get(me).tab && { on: this.tabs.find((one) => one.id === tab)!.name }) })), ask: !boxes.every((item) => this.mayChange(me, item)) };
   }
   /** Marks passages in a PDF for an agent, or takes marks of agents away. */
   private async mark(me: string, call: string, { id, marks = [], remove = [] }: Marking) {
@@ -1858,9 +2035,81 @@ export class Project {
     });
   }
 
+  /** The lines on a canvas between what is there. `listed`: whether whoever looks may know of a box. Titles of frames are never hidden. */
+  private relationsOn = (tab: string, listed: (id: string) => boolean) =>
+    [...this.relations.values()].filter((one) => one.tab === tab && !one.removed && [one.from, one.to].every((id) => { const frame = this.frames.get(id); return frame ? !frame.removed : listed(id); }));
+  /** Which lines an agent wants to take away, and whether the user has to be asked. */
+  private async toUnline(me: string, ids: readonly string[]): Promise<Unlining> {
+    const canvas = this.canvas(me);
+    const all = canvas.tabs.flatMap((tab) => canvas.linesOn!(tab.id));
+    const lines: Relation[] = [];
+    for (const wanted of new Set(ids.map((one) => one.trim().toLowerCase()))) {
+      const found = wanted.length < 4 ? [] : all.filter(({ id }) => id.toLowerCase().startsWith(wanted));
+      if (found.length !== 1) return { refuse: `There is no single line ${wanted} on the canvas. Look at the canvas for the ids of lines. Nothing was changed.` };
+      lines.push(this.relations.get(found[0]!.id)!);
+    }
+    const nameOf = (id: string) => this.frames.get(id)?.title ?? canvas.conversations.find((one) => one.id === id)?.name ?? canvas.items.find((one) => one.id === id)?.title ?? "";
+    return { lines: lines.map(({ id, from, to, label, plain }) => ({ id, says: `${nameOf(from)} ${plain ? "—" : "→"} ${nameOf(to)}${label && `: ${label}`}` })), ask: lines.some((one) => !one.madeBy || this.find(one.madeBy)?.conversationId !== me) };
+  }
+  /** Draws lines for an agent, and takes others away, all or none. */
+  private async drawFor(me: string, call: string, wanted: readonly LineWanted[], gone: readonly string[], asked: boolean): Promise<string[]> {
+    if (wanted.length > MAX_LINES) throw new UserError(`Draw at most ${MAX_LINES} lines at once. Nothing was changed.`);
+    if (!asked && gone.some((id) => { const one = this.relations.get(id)!; return !one.removed && (!one.madeBy || this.find(one.madeBy)?.conversationId !== me); })) throw new UserError("The user changed one of these lines just now, so nothing was done. Try again, and the user is asked.");
+    const canvas = this.canvas(me);
+    const boxes = [...canvas.conversations, ...canvas.items];
+    const boxOf = (id: string) => {
+      const start = id.trim().toLowerCase();
+      const found = start.length < 4 ? [] : boxes.filter((one) => one.id.toLowerCase().startsWith(start));
+      if (found.length !== 1) throw new UserError(`There is no single box ${id} on the canvas. Look at the canvas for the ids. Nothing was changed.`);
+      return found[0]!;
+    };
+    const lines = wanted.map(({ from, to, label = "", plain = false }, at): Omit<Relation, "madeBy"> => {
+      const [a, b, id] = [boxOf(from), boxOf(to), idFrom(`${me} ${call} line ${at}`)];
+      const there = [...this.relations.values()].find((one) => one.from === a.id && one.to === b.id && !one.removed && one.id !== id && !gone.includes(one.id));
+      if (there) throw new UserError(`There is a line from ${from} to ${to} already: ${shortId(there.id)}. To change it, remove it in the same call. Nothing was changed.`);
+      return { id, tab: a.tab, from: a.id, to: b.id, label, plain, removed: false };
+    });
+    // Run again after a restart, those that were drawn are there, and the user may have changed them since.
+    const fresh = lines.filter((one) => !this.relations.has(one.id));
+    await this.setRelations([...gone.map((id) => ({ ...this.relations.get(id)!, removed: true })), ...fresh], this.exchanges.get(me)!.at(-1)!.id);
+    return lines.map((one) => one.id);
+  }
+
   private async removeFor(me: string, boxes: readonly { id: string }[], asked: boolean): Promise<void> {
     if (!asked && boxes.some(({ id }) => !this.items.get(id)!.removed && !this.mayChange(me, this.items.get(id)!))) throw new UserError("The user pinned one of these just now, so nothing was done. Try again, and the user is asked.");
     for (const { id } of boxes) await this.removeItem(id, true);
+  }
+
+  private async toMove(me: string, ids: readonly string[], canvas: string, copy: boolean): Promise<Relocation> {
+    if (ids.length > 100) return { refuse: "At most 100 boxes at once. Nothing was done." };
+    let to: Tab;
+    try {
+      const tab = this.tabLike(canvas.trim().toLowerCase());
+      to = this.tabs.find((one) => one.id === tab)!;
+    } catch (error) {
+      if (error instanceof UserError) return { refuse: error.message };
+      throw error;
+    }
+    // A copy leaves a locked box as it is.
+    const found = await this.toRemove(me, ids, copy);
+    if ("refuse" in found) return { refuse: found.refuse.replace("Nothing was removed.", "Nothing was done.") };
+    if (!copy && found.boxes.some(({ id }) => this.items.get(id)!.tab === to.id)) return { refuse: `Some of these are on the canvas "${to.name}" already. Nothing was moved.` };
+    return { boxes: found.boxes, to: { id: to.id, name: to.name }, ask: !copy && found.ask };
+  }
+  private async moveFor(me: string, call: string, boxes: readonly { id: string }[], to: string, copy: boolean, asked: boolean): Promise<{ made: { id: string; title: string }[]; cut: number; stayed: string[] }> {
+    const ids = boxes.map((one) => one.id);
+    const named = (ids: string[]) => ids.map((id) => ({ id, title: this.items.get(id)!.title }));
+    // Without a place, the page finds one among what is there.
+    const placeless = (from: string, id = from): NodeLayout => ({ ...this.layout.get(from), id, x: undefined, y: undefined, z: undefined, locked: undefined });
+    if (copy) {
+      const pairs = ids.map((id, at): [string, string] => [id, idFrom(`${me} ${call} copy ${at}`)]);
+      await this.duplicate({ items: pairs, to, nodes: pairs.map(([from, id]) => placeless(from, id)) }, { madeBy: this.running(me)?.id, private: this.get(me).private });
+      return { made: named(pairs.map(([, id]) => id)), cut: 0, stayed: [] };
+    }
+    const left = ids.filter((id) => this.items.get(id)!.tab !== to);
+    if (!asked && left.some((id) => !this.mayChange(me, this.items.get(id)!))) throw new UserError("The user pinned one of these just now, so nothing was done. Try again, and the user is asked.");
+    const { cut, stayed } = await this.moveBoxes({ items: left, to, nodes: left.map((id) => placeless(id)) });
+    return { made: named(ids), cut: cut.length, stayed };
   }
 
   /** Does what the gate let through. What others changed in the meantime is kept, or nothing is done. */
@@ -1899,10 +2148,9 @@ export class Project {
     let id: string;
     let missing: string[] | undefined;
     {
-      const hash = createHash("sha256").update(`${me} ${call}`).digest("hex");
-      id = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-${hash.slice(12, 16)}-${hash.slice(16, 20)}-${hash.slice(20, 32)}`;
+      id = idFrom(`${me} ${call}`);
       const madeBy = this.running(me)?.id;
-      const more = { tab: this.get(me).tab, madeBy, private: this.get(me).private, suggested: wanted.pin === true && !this.get(me).private };
+      const more = { tab: wanted.canvas === undefined ? this.get(me).tab : this.tabLike(wanted.canvas.trim().toLowerCase()), madeBy, private: this.get(me).private, suggested: wanted.pin === true && !this.get(me).private };
       if (pictures) {
         if (!this.items.has(id)) {
           const made = await this.gallery(id, more.tab, text ?? "", pictures);
@@ -2442,6 +2690,7 @@ export class Project {
       exchanges: [...this.exchanges.values()].flat().map(toExchange),
       items: [...this.items.values()],
       frames: [...this.frames.values()],
+      relations: [...this.relations.values()],
       marks: [...this.marks.values()].filter((mark) => !mark.removed),
       layout: [...this.layout.values()],
       commands: this.commands(),

@@ -150,15 +150,19 @@ export type Text = string | (string | { box: string })[];
  * One canvas, or a part of it. What the user hid or removed is not in it, and no line leads to it. `project` and `name`: of the project and the canvas.
  * `boxes`: from the lowest to the highest, where one covers another. `lines`: only between these boxes.
  */
-export type Board = { project: string; name: string; /** Only some of the boxes were chosen. */ part?: true; boxes: BoardBox[]; frames: BoardFrame[]; lines: BoardLine[] };
+export type Board = { project: string; name: string; /** Only some of the boxes were chosen. */ part?: true; boxes: BoardBox[]; frames: BoardFrame[]; lines: BoardLine[]; /** Lines that somebody drew. Missing when there are none. */ relations?: BoardRelation[] };
 /** Pixels at full size. `x` grows to the right and `y` down, and both can be less than nothing. */
 export type BoardArea = { x: number; y: number; w: number; h: number };
-export type BoardFrame = BoardArea & { id: string; title: string };
+/** What the user coloured a note or a frame with. There can be new names: show those without a colour. */
+export type BoardColour = "yellow" | "red" | "green" | "blue" | "violet" | "grey";
+/** `column`: its boxes stand right below each other, in an order that the user chose. */
+export type BoardFrame = BoardArea & { id: string; title: string; colour?: BoardColour; column?: true };
 export type BoardBox = BoardArea & {
   id: string;
   /** "conversation", "note", "link", "image", "file" or "ref", which points to something else. There can be new ones: show their title. */
   kind: string;
   title: string;
+  colour?: BoardColour;
   /** The size, and for a box that was never shown also the place, is not known. It was worked out from the kind and the length of the text. */
   guessed?: true;
   /** Only its title is shown on the canvas. */
@@ -178,6 +182,8 @@ export type BoardBox = BoardArea & {
 };
 /** "branch": from a conversation to one that goes on from it. "made": from a conversation to a box that its agent made. "given": from a box to a conversation that has it. */
 export type BoardLine = { from: string; to: string; kind: "branch" | "made" | "given" };
+/** Says how two of the boxes or frames relate, in the words of its label. `plain`: it has no direction. */
+export type BoardRelation = { from: string; to: string; label?: string; plain?: true };
 
 // ---- file.view: messages through the port that comes with `init`
 

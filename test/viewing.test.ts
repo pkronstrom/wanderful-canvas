@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { type Commands, onlyViewing } from "../src/page/commands.ts";
 
-const NAMES = ["ask", "rewind", "branch", "again", "decide", "goOn", "stop", "setMode", "useNewInstructions", "setModel", "rename", "remove", "restore", "arrange", "setFrame", "addItem", "editItem", "saveSketch", "saveData", "keepCopy", "recoverItem", "readItem", "saveAsNote", "removeItem", "trashItem", "removeAll", "setPrivate", "setPinned", "attach", "addFiles", "saveFile", "copy", "select", "goTo", "openReader"];
+const NAMES = ["ask", "rewind", "branch", "again", "decide", "goOn", "stop", "setMode", "useNewInstructions", "setModel", "rename", "remove", "restore", "arrange", "setFrame", "setFrames", "setColour", "addItem", "editItem", "saveSketch", "saveData", "keepCopy", "recoverItem", "readItem", "saveAsNote", "removeItem", "trashItem", "removeAll", "setPrivate", "setPinned", "attach", "addFiles", "saveFile", "copy", "select", "goTo", "openReader"];
 
 test("view mode refuses what changes the canvas, and leaves reading, answering an agent and words that wait to be saved", async () => {
   const ran: string[] = [];

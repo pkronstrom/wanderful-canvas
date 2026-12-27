@@ -378,13 +378,11 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, z, hidden, 
   /** Words take no more room than they need. What is drawn fills the height that it was given. */
   const words = (item.kind === "note" && !plugin && !isPage(item) && !isSketch(item)) || (item.kind === "link" && (!!item.card || !videoOf(item.text)));
   return (
-    <section className={`node item is-${isSketch(item) ? "sketch" : isPage(item) ? "page" : item.kind} ${open && !slim ? "" : "low"} ${active ? "on" : ""} ${lit ? "lit" : ""} ${layout?.locked ? "locked" : ""}`} data-node={id} data-words={words ? "" : undefined} tabIndex={-1} aria-label={title} aria-current={active || undefined}
+    <section className={`node item is-${isSketch(item) ? "sketch" : isPage(item) ? "page" : item.kind} ${open && !slim ? "" : "low"} ${active ? "on" : ""} ${lit ? "lit" : ""} ${layout?.locked ? "locked" : ""}`} data-node={id} data-tint={item.colour} data-words={words ? "" : undefined} tabIndex={-1} aria-label={title} aria-current={active || undefined}
       style={{ left: x, top: y, zIndex: zIndexOf(z), width: (open ? layout?.w : layout?.lowW) ?? (open && isPage(item) ? pageWidth(item) : ITEM_WIDTH), [words && !layout?.roomy ? "maxHeight" : "height"]: open && !slim ? layout?.h : undefined, visibility: hidden ? "hidden" : undefined }}>
       <header className="hd" data-drag={id} onDoubleClick={() => opens && act.openReader(id)}>
         <Icon name={videoOf(item.text) && item.kind === "link" ? "play" : isSketch(item) ? "sketch" : isPage(item) ? "page" : ICON[item.kind]} />
         {isOnlyAddress(item) ? <span className="nt"><a data-node-title={id} href={item.text} target="_blank" rel="noopener noreferrer" title={item.text} draggable={false}>{title}</a></span> : <button className="nt" data-node-title={id} title={points ? `Go to “${title}”` : (item.path ?? title)} onClick={() => (points ? act.goTo(points) : act.select(id))}>{!open && (item.card || item.file?.plain) ? <><span>{title}</span><small>{hostOf(item.text)}</small></> : title}</button>}
-        {open && item.pinned && <Pin id={id} />}
-        {item.private && <Private />}
         {item.outside && <Outside how={item.outside} />}
         {unsent && <span className="un" role="img" title="Changed. The agent hears of it with your next question" aria-label="Changed, not sent yet" />}
         <span className="hb">
@@ -395,6 +393,9 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, z, hidden, 
           {!layout?.locked && !slim && <button className={`ib fold ${open ? "op" : ""}`} onClick={() => act.arrange([{ ...layout, id, open: !open }])} aria-expanded={open} aria-label={open ? "Collapse" : "Expand"} title={open ? "Collapse" : "Expand"}><Icon name="chev" /></button>}
           {(open || viewing) && opens && <button className="ib" onClick={() => act.openReader(id)} aria-label={`Open ${title} full screen`} title="Open full screen"><Icon name="full" /></button>}
         </span>
+        {/* What it is stays in the corner, and what can be done comes beside it. */}
+        {open && item.pinned && <Pin id={id} />}
+        {item.private && <Private />}
         {slim && <PreviewButton item={item} look={setLook} />}
       </header>
       {(open || slim) && (

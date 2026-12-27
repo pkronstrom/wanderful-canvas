@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Frame, LiveEvent, MapState, Mark, NodeLayout, Place } from "../shared.ts";
+import type { Frame, LiveEvent, MapState, Mark, NodeLayout, Relation, Place, Tint } from "../shared.ts";
 import type { Target } from "../ref-link.ts";
 import { lockedSays, withLock } from "../lock.ts";
 import { PEEK_KEY } from "./bare.ts";
@@ -25,7 +25,7 @@ import { Reader } from "./reader.tsx";
 import { named, placeOf, refInfo, RefsContext, usedOn, UsesContext } from "./refs.ts";
 import { ServicesContext } from "./services.tsx";
 import { QuickSettings, SECTIONS, Settings, useSettings, useSettingsShortcut } from "./settings.tsx";
-import { Tabs } from "./tabs.tsx";
+import { newName, Tabs } from "./tabs.tsx";
 import { Connect, Gone } from "./sign-ins.tsx";
 
 const PAGE = crypto.randomUUID();
@@ -47,6 +47,7 @@ function apply(state: MapState | undefined, event: LiveEvent): MapState | undefi
     case "exchange": return { ...state, exchanges: put(state.exchanges, [event.exchange]) };
     case "tabs": return { ...state, tabs: event.tabs };
     case "marks": return { ...state, marks: put(state.marks, event.marks) };
+    case "relations": return { ...state, relations: put(state.relations, event.relations) };
     case "frame": return { ...state, frames: put(state.frames, [event.frame]) };
     case "item": return { ...state, items: put(state.items, [event.item]) };
     case "commands": return { ...state, commands: event.commands };
@@ -59,7 +60,7 @@ function apply(state: MapState | undefined, event: LiveEvent): MapState | undefi
 function onTab(whole: MapState, tab: string): MapState {
   const conversations = whole.conversations.filter((one) => one.tab === tab);
   const here = new Set(conversations.map((one) => one.id));
-  return { ...whole, conversations, exchanges: whole.exchanges.filter((one) => here.has(one.conversationId)), items: whole.items.filter((one) => one.tab === tab), frames: whole.frames.filter((one) => one.tab === tab), marks: whole.marks.filter((one) => one.tab === tab) };
+  return { ...whole, conversations, exchanges: whole.exchanges.filter((one) => here.has(one.conversationId)), items: whole.items.filter((one) => one.tab === tab), frames: whole.frames.filter((one) => one.tab === tab), relations: whole.relations.filter((one) => one.tab === tab), marks: whole.marks.filter((one) => one.tab === tab) };
 }
 
 /** A change to the map, and how to take it back. Never a question or anything an agent did. */
@@ -203,6 +204,8 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
         return false;
       }
     };
+    /** The words of a note that are being saved. A copy waits for them. */
+    let writing: Promise<unknown> | undefined;
     /** What the eraser took since it was put down. */
     let swiped: { id: string; was: Mark[]; is: Mark[]; step: Step } | undefined;
     const to = (conversation: string, what: string, body?: unknown) => send(`conversation/${conversation}/${what}`, body);
@@ -298,14 +301,38 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
         if (!swipe) setPast(({ done, undone }) => ({ done: done.filter((one) => one !== step), undone }));
         return false;
       },
-      setFrame: (frame, place) => {
-        const before = now.current.state?.frames.find((one) => one.id === frame.id) ?? { ...frame, removed: true };
-        const set = async (frame: Frame, place?: NodeLayout) => {
-          setState((old) => old && { ...old, frames: put(old.frames, [frame]), layout: place ? put(old.layout, [place]) : old.layout });
-          if (await send(`frame/${frame.id}`, frame) && place) await send("layout", { by: PAGE, nodes: [place] });
+      setFrame: (frame, place) => act.setFrames([frame], place ? [place] : []),
+      setFrames: (frames, places = []) => {
+        const { frames: all, layout } = now.current.state ?? { frames: [], layout: [] };
+        const before = frames.map((frame) => all.find((one) => one.id === frame.id) ?? { ...frame, removed: true });
+        const were = places.map((node) => ({ ...(layout.find((one) => one.id === node.id) ?? { id: node.id }), locked: undefined }));
+        const set = async (frames: Frame[], places: NodeLayout[]) => {
+          setState((old) => old && { ...old, frames: put(old.frames, frames), layout: put(old.layout, places.map((node) => withLock(old.layout.find((one) => one.id === node.id), node))) });
+          // A new one has to be there before its place.
+          for (const frame of frames) if (!(await send(`frame/${frame.id}`, { ...frame, colour: frame.colour ?? null }))) return;
+          if (places.length) await send("layout", { by: PAGE, nodes: places });
         };
-        void set(frame, place);
-        remember({ back: () => void set(before), forth: () => void set(frame) });
+        void set(frames, places);
+        remember({ back: () => void set(before, were), forth: () => void set(frames, places) });
+      },
+      setRelations: (relations) => {
+        if (!relations.length) return;
+        const all = now.current.state?.relations ?? [];
+        const before = relations.map((one) => all.find(({ id }) => id === one.id) ?? { ...one, removed: true });
+        const set = (relations: Relation[]) => {
+          setState((old) => old && { ...old, relations: put(old.relations, relations) });
+          void send("relations", { relations });
+        };
+        set(relations);
+        remember({ back: () => set(before), forth: () => set(relations) });
+      },
+      setColour: (ids, colour) => {
+        const before = (now.current.state?.items ?? []).filter((one) => ids.includes(one.id) && one.colour !== colour).map((one) => [one.id, one.colour] as const);
+        if (!before.length) return;
+        const set = (all: readonly (readonly [string, Tint | undefined])[]) => { for (const [item, colour] of all) void send(`item/${item}/colour`, { colour: colour ?? null }); };
+        const after = before.map(([item]) => [item, colour] as const);
+        set(after);
+        remember({ back: () => set(before), forth: () => set(after) });
       },
       addItem: async (made, layout, attach, on) => {
         const { id: item } = layout;
@@ -318,7 +345,9 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
       },
       editItem: async (item, text, based) => {
         try {
-          return await post<{ stamp?: string }>(`projects/${id}/item/${item}/text`, { text, stamp: based ?? "" });
+          const sent = post<{ stamp?: string }>(`projects/${id}/item/${item}/text`, { text, stamp: based ?? "" });
+          writing = sent.catch(() => {});
+          return await sent;
         } catch (error) {
           if (error instanceof Conflict) return { theirs: error.theirs };
           fail(error);
@@ -414,6 +443,46 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
         offerBack("Removed from the map", step);
       },
       trashItem: (item) => void (stays(item) ? undefined : send(`item/${item}/trash`).then((done) => done && setToast({ text: "Moved to the Trash" }))),
+      moveTo: async (to, items, frames, nodes) => {
+        const { state, tab } = now.current;
+        const ids = new Set([...items, ...frames]);
+        const before = [...ids].map((id) => ({ ...(state?.layout.find((one) => one.id === id) ?? { id }), locked: undefined }));
+        let cut: [string, string][] = [];
+        const go = async (to: string, nodes: NodeLayout[], attach: [string, string][]) => {
+          setError(undefined);
+          try {
+            const done = await post<{ cut: [string, string][]; stayed: string[] }>(`projects/${id}/move`, { items, frames, to, nodes, attach, by: PAGE });
+            // The server tells everybody else where they are.
+            setState((old) => old && { ...old, layout: put(old.layout, nodes.map((node) => withLock(old.layout.find((one) => one.id === node.id), node))) });
+            return done;
+          } catch (error) {
+            fail(error);
+            return undefined;
+          }
+        };
+        if (to.fresh && !(await send(`tab/${to.id}/add`, { name: to.name }))) return;
+        const done = await go(to.id, nodes, []);
+        if (!done) return;
+        cut = done.cut;
+        const step = { back: () => void go(tab, before, cut), forth: () => void go(to.id, nodes, []).then((again) => { if (again) cut = again.cut; }) };
+        setPast(({ done }) => ({ done: [...done.slice(-99), step], undone: [] }), tab);
+        const what = items.length === 1 && !frames.length ? `“${state?.items.find((one) => one.id === items[0])?.title || "Empty note"}”` : items.length ? `${items.length} ${items.length === 1 ? "box" : "boxes"}` : "the frame";
+        const lost = cut.length ? `. ${cut.length === 1 ? "A connection to a conversation was" : `${cut.length} connections to conversations were`} cut` : "";
+        const left = done.stayed.length ? `. ${done.stayed.length === 1 ? "A file" : `${done.stayed.length} files`} could not be moved and stayed in the old folder` : "";
+        setToast({ text: `Moved ${what} to “${to.name}”${lost}${left}`, label: "Undo", run: () => { step.back(); setPast(({ done, undone }) => ({ done: done.filter((one) => one !== step), undone }), tab); } });
+      },
+      duplicate: async (items, frames, nodes) => {
+        const { state, tab } = now.current;
+        await writing;
+        if (!(await send("duplicate", { items, frames, nodes, by: PAGE }))) return false;
+        setState((old) => old && { ...old, layout: put(old.layout, nodes) });
+        const set = (removed: boolean) => {
+          for (const [, item] of items) void send(`item/${item}/${removed ? "remove" : "restore"}`);
+          for (const [from, frame] of frames) { const one = state?.frames.find((it) => it.id === from); if (one) void send(`frame/${frame}`, { ...one, id: frame, colour: one.colour ?? null, removed }); }
+        };
+        setPast(({ done }) => ({ done: [...done.slice(-99), { back: () => set(true), forth: () => set(false) }], undone: [] }), tab);
+        return true;
+      },
       setPrivate: (item, on) => {
         const set = (on: boolean) => send(`private/${item}`, { on });
         const { state } = now.current;
@@ -605,10 +674,7 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
   const tabCall = (one: string, what: string, body?: unknown) => post(`projects/${id}/tab/${one}/${what}`, body).then(() => true, (error) => (fail(error), false));
   const addTab = async () => {
     const made = crypto.randomUUID();
-    const names = new Set(whole.tabs.map((one) => one.name));
-    let number = tabs.length + 1;
-    while (names.has(`Canvas ${number}`)) number++;
-    if (await tabCall(made, "add", { name: `Canvas ${number}` })) goTab(made);
+    if (await tabCall(made, "add", { name: newName(whole.tabs) })) goTab(made);
   };
   const removeTab = async (gone: string) => {
     const at = tabs.findIndex((one) => one.id === gone);
@@ -685,7 +751,7 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
         ))}
         {error && <div className="note" role="alert"><span className="err">{error}</span><button className="ib" onClick={() => setError(undefined)} aria-label="Dismiss"><Icon name="close" /></button></div>}
         <main className="body">
-          <MapView key={tab} tab={tab} first={tab === whole.tabs[0]?.id} state={state} whole={whole} active={active} setActive={(id) => setChosen(id ?? NOTHING)} fail={fail} goal={goal} covered={!!shownReader || !!shownNote} showContext={look.context} colours={look.colours} snap={look.snap} hiddenTheme={look.theme === "hidden"} bare={isBare}
+          <MapView key={tab} tab={tab} first={tab === whole.tabs[0]?.id} state={state} whole={whole} active={active} setActive={(id) => setChosen(id ?? NOTHING)} fail={fail} goal={goal} covered={!!shownReader || !!shownNote} showContext={look.context} colours={look.colours} snap={look.snap} theme={look.theme} plain={look.boxes !== "header"} bare={isBare}
             offers={offers} history={{ undo: past.done.length ? () => step("done") : undefined, redo: past.undone.length ? () => step("undone") : undefined }} />
           {shownReader && <Reader key={shownReader.id} state={whole} id={shownReader.id} exchange={shownReader.exchange} close={closeReader} />}
           {shownNote && <NoteReader key={shownNote.id} item={shownNote} exchanges={state.exchanges} conversations={visible} close={closeReader} />}

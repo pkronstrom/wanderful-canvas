@@ -14,6 +14,7 @@ const ICONS = {
   stop: "M4.5 4.5h7v7h-7z",
   folder: "M2 4h4.5L8 6h6v7H2z",
   check: "m3.5 8.5 3 3 6-7",
+  paint: "M8 2C8 2 4 6.500 4 9.500a4 4 0 0 0 8 0C12 6.500 8 2 8 2z",
   close: "m4 4 8 8M12 4l-8 8",
   chat: "M3 3.5h10v7H7.5L4.5 13v-2.5H3z",
   /** An agent at work: a spark, not the bubble that opens the question field. */
@@ -35,6 +36,7 @@ const ICONS = {
   unlock: "M4 7.500h8v6H4zM5.500 7.500V5a2.500 2.500 0 0 1 4.800-1",
   hidden: "M2 2l12 12M4 4.600C2.800 5.500 2 6.700 1.500 8c1 2.500 3.500 4.500 6.500 4.500 1.200 0 2.300-.3 3.300-.8M6.500 3.700C7 3.550 7.500 3.500 8 3.500c3 0 5.500 2 6.500 4.500-.3.8-.8 1.600-1.400 2.200",
   frame: "M4.500 1.500v13M11.500 1.500v13M1.500 4.500h13M1.500 11.500h13",
+  column: "M4 2h8v12H4zM6 5h4M6 8h4M6 11h4",
   note: "M3 2.5h10v11H3zM5.500 6h5M5.500 8.500h5M5.500 11h3",
   ref: "M9 2.500h4.500V7M13.500 2.500 7.500 8.500M11.500 9.500v4h-9v-9h4",
   link: "M6.500 9.500l3-3M7 4.500l1.500-1.500a2.500 2.500 0 0 1 3.500 3.500l-1.500 1.500M9 11.500 7.500 13A2.500 2.500 0 0 1 4 9.500l1.500-1.500",
@@ -42,6 +44,7 @@ const ICONS = {
   file: "M4 2h5l3 3v9H4zM9 2v3h3",
   play: "M5 3.500v9l7-4.500z",
   out: "M8 10V2.500M5 5.500l3-3 3 3M3 9v4.500h10V9",
+  save: "M8 2.500V10M5 7l3 3 3-3M3 9.500v4h10v-4",
   page: "M2 3h12v10H2zM2 6h12M6.500 6v7",
   sketch: "M2.500 13.500c2-4 3-6 4.500-6s-.5 4 1.500 4 1.500-2.500 3-2.500M10 5l3-3 1.500 1.500-3 3L9.500 7z",
   finger: "M6 9.500V3.300a1.100 1.100 0 0 1 2.200 0V7.500l3.300.7c.9.2 1.500.9 1.400 1.800l-.4 3.500H7.200L4 10.300c-.8-.9.3-2 1.200-1.300z",
@@ -129,7 +132,7 @@ export const Markdown = memo(({ text, marks = NO_MARKS, breaks = false }: { text
 type Tool = Extract<Part, { type: "tool" }>;
 export type Decide = (tool: Tool, allow: boolean, forConversation: boolean, always?: AlwaysOffer["id"]) => void;
 
-const VERBS: Record<string, string> = { bash: "Run", read: "Read", find: "Find", grep: "Search", web_search: "Search the web:", ask_user: "Ask you:", canvas: "Look at", canvas_open: "Read", skill: "Read the skill", canvas_put: "Put on the canvas", canvas_remove: "Take off the canvas", canvas_mark: "Mark in", write: "Write", edit: "Edit" };
+const VERBS: Record<string, string> = { bash: "Run", read: "Read", find: "Find", grep: "Search", web_search: "Search the web:", ask_user: "Ask you:", canvas: "Look at", canvas_open: "Read", skill: "Read the skill", canvas_new: "New canvas:", canvas_put: "Put on the canvas", canvas_remove: "Take off the canvas", canvas_move: "Move", canvas_line: "Lines:", canvas_mark: "Mark in", write: "Write", edit: "Edit" };
 const STATES: Record<Tool["state"], string> = {
   waiting: "Waiting", running: "Working", done: "Done", failed: "Failed", refused: "Not done", interrupted: "Cut off", stopped: "Stopped",
 };

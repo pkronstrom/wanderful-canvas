@@ -30,7 +30,7 @@ Only when the user asks. It works for any canvas, also one the user made in the 
 |---|---|
 | `wanderful list [--all]` | the canvases of this folder's project, or of every project, with their ids |
 | `wanderful changed <canvas>` | what was added or revised since launch, by branch |
-| `wanderful tree <canvas>` | everything on it |
+| `wanderful tree <canvas>` | everything on it, with the frames and columns, what stands in each, the colours, and the lines that say how boxes relate. The order in a column is the user's |
 | `wanderful read <canvas> <box>` | one conversation, note or file in full. Long ones come in parts: go on with `--from` |
 | `wanderful open <canvas>` | shows it to the user again |
 

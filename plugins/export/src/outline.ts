@@ -20,8 +20,20 @@ export function outlineOf({ boxes, frames }: Board): Part[] {
   return [{ boxes: inOrder(boxes.filter(({ frame }) => !frame)) }, ...named].filter((part) => part.boxes.length);
 }
 
-/** What a box is connected to. Each connection is said once, where it begins. */
-export function leadsTo(board: Board, id: string): { says: string; box: BoardBox }[] {
+/** What a box is connected to. Each connection is said once, where it begins, but one from a frame at the box where it ends. `box`: missing when it is a frame. */
+export function leadsTo(board: Board, id: string): { says: string; title: string; box?: BoardBox }[] {
   const says = { branch: "Goes on in", made: "Made", given: "Given to" };
-  return board.lines.filter(({ from }) => from === id).flatMap(({ to, kind }) => { const box = board.boxes.find((one) => one.id === to); return box ? [{ says: says[kind], box }] : []; });
+  const boxOf = (id: string) => board.boxes.find((one) => one.id === id);
+  const frameOf = (id: string) => { const found = board.frames.find((one) => one.id === id); return found && (found.title.trim() || "Frame"); };
+  const given = board.lines.filter(({ from }) => from === id).flatMap(({ to, kind }) => { const box = boxOf(to); return box ? [{ says: says[kind], title: box.title, box }] : []; });
+  const drawn = (board.relations ?? []).flatMap(({ from, to, label, plain }) => {
+    const words = label?.replace(/\s+/g, " ").trim();
+    if (from === id) {
+      const box = boxOf(to), title = box?.title ?? frameOf(to);
+      return title === undefined ? [] : [{ says: words || (plain ? "Goes with" : "Leads to"), title, ...(box && { box }) }];
+    }
+    const frame = to === id ? frameOf(from) : undefined;
+    return frame === undefined ? [] : [{ says: words ? `${words}, from` : "From", title: frame }];
+  });
+  return [...given, ...drawn];
 }

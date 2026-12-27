@@ -2,7 +2,7 @@ import type { Target } from "../ref-link.ts";
 import type { Copy } from "./copy.ts";
 import { createContext, useContext } from "react";
 import type { Made } from "./incoming.ts";
-import type { UserAnswer, Frame, Item, Mark, Mode, ModelRef, NodeLayout, AlwaysOffer } from "../shared.ts";
+import type { UserAnswer, Frame, Item, Mark, Mode, ModelRef, NodeLayout, Relation, AlwaysOffer, Tint } from "../shared.ts";
 
 export type Branch = { id: string; from?: string; quote?: string; question: string; questionId: string; items?: string[]; /** Of these, the agent gets only the name. */ named?: string[]; /** Another one than it would get by itself. */ model?: ModelRef; /** The canvas it goes on. The open one, when it is not given. */ tab?: string; /** A branch goes on that canvas too, and not beside its parent. */ here?: boolean };
 
@@ -28,8 +28,14 @@ export type Commands = {
   restore(conversations: string[]): void;
   /** Can be undone, unless `silent`. A locked box stays where it is. `said`: tells the user, with a button to undo it. `back`: what else happens when it is undone. */
   arrange(nodes: NodeLayout[], options?: { silent?: boolean; said?: string; back?: () => void }): void;
-  /** Adds a frame at a place, or changes its title or whether it is there. Can be undone. */
+  /** Adds a frame at a place, or changes its title, its colour or whether it is there. Can be undone. */
   setFrame(frame: Frame, place?: NodeLayout): void;
+  /** Changes several of them, and where boxes are, in one step to undo. */
+  setFrames(frames: Frame[], places?: NodeLayout[]): void;
+  /** Adds lines between boxes, changes them, or takes them away. One step to undo. */
+  setRelations(relations: Relation[]): void;
+  /** Gives notes a colour, or takes it off. One step to undo. */
+  setColour(ids: string[], colour: Tint | undefined): void;
   /** Adds marks, changes them, or takes them away. One step to undo, also together with those before it of the same `swipe`. When they are not taken, all is as before. */
   setMarks(marks: Mark[], swipe?: string): Promise<boolean>;
   /** Puts something on the map, or throws. The place comes from the map. */
@@ -57,6 +63,10 @@ export type Commands = {
   trashItem(id: string): void;
   /** Takes several boxes off the map, as one step to undo. */
   removeAll(conversations: string[], items: string[]): void;
+  /** Puts boxes and frames on another canvas, as one step to undo. `nodes`: where they go there. `fresh`: that canvas is made for them. */
+  moveTo(to: { id: string; name: string; fresh?: boolean }, items: string[], frames: string[], nodes: NodeLayout[]): void;
+  /** Makes copies on this canvas. `nodes`: where they go, by the ids of the copies. Gives whether they were made. */
+  duplicate(items: [from: string, id: string][], frames: [from: string, id: string][], nodes: NodeLayout[]): Promise<boolean>;
   /** Whether agents see it when they look over the canvas. */
   setPrivate(id: string, on: boolean): void;
   /** Tells every conversation that this is on the canvas, or stops telling. */

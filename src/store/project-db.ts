@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { openSqlite, type SqliteDatabase, type SqliteExecutor } from "../engine/sqlite.ts";
 import type { Given } from "../items.ts";
 import type { LinkCard } from "../plugin-api.ts";
-import type { Tab, ExchangeState, FileRef, Frame, Item, ItemKind, Mark, Mode, ModelRef, NodeLayout, Part, SeenItem, Tokens, Told, UsedSkill } from "../shared.ts";
+import type { Tab, ExchangeState, FileRef, Frame, Item, ItemKind, Mark, Mode, ModelRef, NodeLayout, Part, Relation, SeenItem, Tint, Tokens, Told, UsedSkill } from "../shared.ts";
 import { privateDir } from "./paths.ts";
 import { schemaVersion, type Upgrade, upgrade } from "./upgrade.ts";
 
@@ -250,6 +250,25 @@ const UPGRADES: Upgrade[] = [
     `),
   // Higher than its words.
   (tx) => tx.exec("ALTER TABLE layout ADD COLUMN roomy INTEGER NOT NULL DEFAULT 0"),
+  // The colour that the user gave a note or a frame.
+  (tx) => tx.exec("ALTER TABLE item ADD COLUMN colour TEXT; ALTER TABLE frame ADD COLUMN colour TEXT;"),
+  // The ids of the boxes in a column, in their order, as JSON. A frame has none.
+  (tx) => tx.exec("ALTER TABLE frame ADD COLUMN boxes TEXT"),
+  // Lines that say how boxes and frames relate.
+  (tx) =>
+    tx.exec(`
+      CREATE TABLE relation (
+        id TEXT PRIMARY KEY,
+        map_id TEXT NOT NULL REFERENCES map,
+        from_id TEXT NOT NULL,
+        to_id TEXT NOT NULL,
+        label TEXT NOT NULL,
+        plain INTEGER NOT NULL,
+        made_by TEXT,
+        created_by TEXT NOT NULL REFERENCES person,
+        removed_at INTEGER
+      ) STRICT;
+    `),
 ];
 /** Where kept files are remembered, and by what. */
 const KEPT = { conversation_file: "conversation_id", export_file: "id" } as const;
@@ -304,6 +323,9 @@ export type ExchangeRow = {
   told?: Told[];
   seen?: SeenItem[];
 };
+
+/** An item and a conversation that it is connected to. */
+export type Tie = readonly [item: string, conversation: string];
 
 export type RunRow = { id: string; exchangeId: string; again: boolean };
 
@@ -435,14 +457,28 @@ export class ProjectDb {
   }
 
   async frames(): Promise<Frame[]> {
-    const rows = await this.db.all<{ id: string; map_id: string; title: string; removed_at: number | null }>("SELECT id, map_id, title, removed_at FROM frame ORDER BY rowid");
-    return rows.map((row) => ({ id: row.id, tab: row.map_id, title: row.title, removed: row.removed_at !== null }));
+    const rows = await this.db.all<{ id: string; map_id: string; title: string; colour: Tint | null; removed_at: number | null; boxes: string | null }>("SELECT id, map_id, title, colour, removed_at, boxes FROM frame ORDER BY rowid");
+    return rows.map((row) => ({ id: row.id, tab: row.map_id, title: row.title, removed: row.removed_at !== null, colour: row.colour ?? undefined, ...(row.boxes !== null && { boxes: JSON.parse(row.boxes) as string[] }) }));
   }
-  setFrame({ id, tab, title, removed }: Frame, person: string) {
+  setFrame({ id, tab, title, removed, colour, boxes }: Frame, person: string) {
     return this.db.run(
-      "INSERT INTO frame (id, map_id, title, created_by, removed_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET title = excluded.title, removed_at = excluded.removed_at",
-      id, tab, title, person, removed ? Date.now() : null,
+      "INSERT INTO frame (id, map_id, title, created_by, removed_at, colour, boxes) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET title = excluded.title, removed_at = excluded.removed_at, colour = excluded.colour, boxes = excluded.boxes",
+      id, tab, title, person, removed ? Date.now() : null, colour ?? null, boxes ? JSON.stringify(boxes) : null,
     );
+  }
+
+  async relations(): Promise<Relation[]> {
+    const rows = await this.db.all<{ id: string; map_id: string; from_id: string; to_id: string; label: string; plain: number; made_by: string | null; removed_at: number | null }>("SELECT id, map_id, from_id, to_id, label, plain, made_by, removed_at FROM relation ORDER BY rowid");
+    return rows.map((row) => ({ id: row.id, tab: row.map_id, from: row.from_id, to: row.to_id, label: row.label, plain: row.plain === 1, removed: row.removed_at !== null, madeBy: row.made_by ?? undefined }));
+  }
+  setRelations(relations: readonly Relation[], person: string) {
+    return this.db.transaction(async (tx) => {
+      for (const { id, tab, from, to, label, plain, removed, madeBy } of relations)
+        await tx.run(
+          "INSERT INTO relation (id, map_id, from_id, to_id, label, plain, made_by, created_by, removed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET from_id = excluded.from_id, to_id = excluded.to_id, label = excluded.label, plain = excluded.plain, made_by = excluded.made_by, removed_at = excluded.removed_at",
+          id, tab, from, to, label, plain ? 1 : 0, madeBy ?? null, person, removed ? Date.now() : null,
+        );
+    });
   }
 
   async conversations(person: string): Promise<ConversationRow[]> {
@@ -540,14 +576,14 @@ export class ProjectDb {
   async items(): Promise<Item[]> {
     const attached = await this.db.all<{ item_id: string; conversation_id: string }>("SELECT item_id, conversation_id FROM connection ORDER BY rowid");
     const rows = await this.db.all<Record<string, string | number | null>>(
-      `SELECT item.id, item.map_id, item.kind, item.removed_at, item.private, item.pinned, item.made_by, item.suggested, item.trashed, version.* FROM item JOIN item_version AS version ON version.item_id = item.id
+      `SELECT item.id, item.map_id, item.kind, item.removed_at, item.private, item.pinned, item.made_by, item.suggested, item.trashed, item.colour, version.* FROM item JOIN item_version AS version ON version.item_id = item.id
        WHERE number = (SELECT max(number) FROM item_version WHERE item_id = item.id) ORDER BY item.created_at, item.rowid`,
     );
     const file = (value: unknown): FileRef | undefined => (value ? JSON.parse(value as string) : undefined);
     return rows.map((row) => ({
       id: row.id as string, tab: row.map_id as string, kind: row.kind as ItemKind, title: row.title as string, text: row.text as string, file: file(row.file), small: file(row.small), ...(row.card ? { card: JSON.parse(row.card as string) as LinkCard } : {}), ...(row.sound ? { sound: JSON.parse(row.sound as string) as Item["sound"] } : {}),
       version: row.number as number, gives: row.gives as Item["gives"], removed: row.removed_at !== null, private: row.private === 1, pinned: row.pinned === 1,
-      madeBy: (row.made_by as string) ?? undefined, suggested: row.suggested === 1, trashed: row.trashed === 1 || undefined,
+      madeBy: (row.made_by as string) ?? undefined, suggested: row.suggested === 1, trashed: row.trashed === 1 || undefined, colour: (row.colour as Tint) ?? undefined,
       attached: attached.filter((one) => one.item_id === row.id).map((one) => one.conversation_id),
     }));
   }
@@ -559,6 +595,9 @@ export class ProjectDb {
       for (const id of item.attached) await tx.run("INSERT INTO connection VALUES (?, ?, ?)", item.id, id, person);
     });
   }
+  setColour(id: string, colour: Tint | undefined) {
+    return this.db.run("UPDATE item SET colour = ? WHERE id = ?", colour ?? null, id);
+  }
   /** Replaces the version with this number, or adds it. The caller knows whether the old one may still change. */
   async setItem(item: Item): Promise<void> {
     await this.db.transaction((tx) => putVersion(tx, item));
@@ -568,6 +607,18 @@ export class ProjectDb {
   }
   setItemRemoved(id: string, removed: boolean) {
     return this.db.run("UPDATE item SET removed_at = ? WHERE id = ?", removed ? Date.now() : null, id);
+  }
+  /** Puts items and frames on another canvas, with what is drawn on them. `cut`, `tie`: connections of an item to a conversation. */
+  moveTo(tab: string, items: readonly string[], frames: readonly string[], cut: readonly Tie[], tie: readonly Tie[], person: string) {
+    return this.db.transaction(async (tx) => {
+      for (const id of items) {
+        await tx.run("UPDATE item SET map_id = ? WHERE id = ?", tab, id);
+        await tx.run("UPDATE mark SET map_id = ? WHERE on_id = ?", tab, id);
+      }
+      for (const id of frames) await tx.run("UPDATE frame SET map_id = ? WHERE id = ?", tab, id);
+      for (const [item, conversation] of cut) await tx.run("DELETE FROM connection WHERE item_id = ? AND conversation_id = ?", item, conversation);
+      for (const [item, conversation] of tie) await tx.run("INSERT OR IGNORE INTO connection VALUES (?, ?, ?)", item, conversation, person);
+    });
   }
   /** Hiding something also takes its pin off. */
   setShown(id: string, seen: { private: boolean; pinned: boolean }) {

@@ -72,3 +72,19 @@ test("the file is as Obsidian writes it", () => {
 }`);
   expect(canvasOf(board([]))).toBe('{\n\t"nodes":[],\n\t"edges":[]\n}');
 });
+
+const COLOURED: Board = { project: "P", name: "Main", lines: [], boxes: [{ id: "a", kind: "note", title: "a", x: 0, y: 0, w: 250, h: 100, colour: "red" }], frames: [{ id: "f", title: "Area", x: -20, y: -20, w: 300, h: 200, colour: "blue" }] };
+test("a colour stands where Obsidian writes it, or it would save the board again", () => {
+  const made = canvasOf(COLOURED);
+  expect(made).toContain('"height":200,"color":"#3d86d6","label":"Area"}');
+  expect(made).toContain('"height":100,"color":"1"}');
+  expect(canvasOf(board([box("a")]))).not.toContain("color");
+});
+
+test("a drawn line keeps its label, also from a frame", () => {
+  const { edges } = read(canvasOf(board([box("a"), box("b", { x: 400 })], { frames: [{ id: "f", title: "Area", x: 900, y: 0, w: 90, h: 90 }], relations: [{ from: "a", to: "b", label: "backs" }, { from: "f", to: "b", plain: true }] })));
+  expect(edges).toEqual([
+    { id: "related a b", fromNode: "a", fromSide: "right", toNode: "b", toSide: "left", label: "backs" },
+    { id: "related f b", fromNode: "f", fromSide: "left", toNode: "b", toSide: "right", toEnd: "none" },
+  ] as never);
+});

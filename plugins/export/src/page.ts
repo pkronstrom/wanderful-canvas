@@ -1,5 +1,6 @@
 import { Marked } from "marked";
 import type { Board, BoardBox, Text } from "../../../src/plugin-api.ts";
+import { STRONG } from "./colours.ts";
 import { COLOURS, mapOf } from "./map.ts";
 import { leadsTo, outlineOf } from "./outline.ts";
 import { bodyOf, isWeb, safe } from "./text.ts";
@@ -36,11 +37,11 @@ export function pageOf(board: Board, name: string): Text {
     const isText = box.kind === "note" || box.kind === "conversation";
     const to = leadsTo(board, box.id);
     return [
-      `<article id="${ids.get(box.id)}"${box.kind === "conversation" ? ` class="talk"` : ""}><h${level}>${safe(box.title)}</h${level}>\n`,
+      `<article id="${ids.get(box.id)}"${box.kind === "conversation" ? ` class="talk"` : ""}${box.colour ? ` style="border-top:4px solid ${STRONG[box.colour]}"` : ""}><h${level}>${safe(box.title)}</h${level}>\n`,
       ...(box.mime?.startsWith("image/") ? [`<img alt="${safe(box.title)}" src="`, { box: box.id }, `">\n`] : []),
       box.address ? `<p>${isWeb(box.address) ? `<a href="${safe(box.address)}" rel="noreferrer">${safe(box.address)}</a>` : safe(box.address)}</p>\n` : "",
       text ? (isText ? shown(text) : box.address ? `<p>${safe(text)}</p>\n` : `<pre>${safe(text)}</pre>\n`) : "",
-      to.length ? `<ul class="to">${to.map(({ says, box }) => `<li>${says}: <a href="#${ids.get(box.id)}">${safe(box.title)}</a></li>`).join("")}</ul>` : "",
+      to.length ? `<ul class="to">${to.map(({ says, title, box }) => `<li>${safe(says)}: ${box ? `<a href="#${ids.get(box.id)}">${safe(title)}</a>` : safe(title)}</li>`).join("")}</ul>` : "",
       "</article>\n",
     ];
   };

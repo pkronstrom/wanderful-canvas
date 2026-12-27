@@ -44,6 +44,7 @@ export async function openProject(base: string, speed?: number, onFailed?: () =>
     else if (event.type === "conversation") put(map.conversations, event.conversation);
     else if (event.type === "item") put(map.items, event.item);
     else if (event.type === "frame") put(map.frames, event.frame);
+    else if (event.type === "relations") event.relations.forEach((one) => put(map.relations, one));
     else if (event.type === "marks") { for (const mark of event.marks) put(map.marks, mark); map.marks = map.marks.filter((mark) => !mark.removed); }
     else if (event.type === "tabs") map.tabs = structuredClone(event.tabs);
     else if (event.type === "commands") map.commands = event.commands;

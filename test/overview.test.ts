@@ -86,3 +86,57 @@ test("a private note can be read by the conversation it was given to, until it c
   await p.project.editItem(secret, "something new");
   expect((await call("canvas_open", { id: secret.slice(0, 8) })).state).toBe("failed");
 });
+
+test("an agent is told what stands in each frame, and nothing of what is hidden there", async () => {
+  await p.ask("Which plants?");
+  await p.ended();
+  const tab = p.map().tabs[0]!.id;
+  const [fern, moss, secret, far] = [await note("Fern"), await note("Moss"), await note("Orchid surprise"), await note("Far away")];
+  // Moss has no height, and its place alone says that it is inside.
+  await p.project.setLayout([
+    { id: fern, x: 20, y: 20, w: 200, h: 100 }, { id: moss, x: 260, y: 20 }, { id: secret, x: 20, y: 200, w: 200, h: 100 }, { id: far, x: 3000, y: 20, w: 200, h: 100 }, { id: p.id, x: 5000, y: 0 },
+  ], "page");
+  const put = async (id: string, title: string, at: object, more: object = {}) => {
+    await p.project.setFrame({ id, tab, title, removed: false, ...more });
+    await p.project.setLayout([{ id, ...at }], "page");
+  };
+  await put("shade", "Likes shade", { x: 0, y: 0, w: 700, h: 700 }, { colour: "green" });
+  await put("inner", "Buy first", { x: 0, y: 0, w: 240, h: 150 });
+  await put("empty", "Later", { x: 0, y: 5000, w: 240, h: 150 });
+  await put("gone", "Thrown away", { x: 0, y: 0, w: 700, h: 700 }, { removed: true });
+  await p.project.setPrivate(secret, true);
+  await p.project.setColour(fern, "yellow");
+  await p.project.setColour(secret, "violet");
+
+  const { output } = await call("canvas");
+  const id = (one: string) => one.slice(0, 8);
+  for (const words of [`* "Likes shade" · coloured green · ${id(fern)}, ${id(moss)}\n`, `* "Buy first" · ${id(fern)}\n`, '* "Later" · no listed boxes', `note "Fern" · coloured yellow`]) expect(output).toContain(words);
+  for (const words of ["Thrown", "Orchid", id(secret), "violet"]) expect(output).not.toContain(words);
+  expect((await call("canvas_open", { id: id(fern) })).output).toContain('(In the frame "Likes shade" and the frame "Buy first".)');
+  expect((await call("canvas_open", { id: id(far) })).output).not.toContain("In the frame");
+  const tree = await p.project.pickup(tab, { all: true });
+  expect(tree).toContain(`* "Likes shade" [coloured green]: ${id(fern)}, ${id(moss)}\n`);
+  expect(tree).not.toContain(id(secret));
+});
+
+test("an agent reads a column in its order, without what is hidden in it", async () => {
+  await p.ask("Which plants?");
+  await p.ended();
+  const tab = p.map().tabs[0]!.id;
+  const [fern, moss, secret] = [await note("Fern"), await note("Moss"), await note("Orchid surprise")];
+  await p.project.setPrivate(secret, true);
+  // Their own places say something else, and mean nothing.
+  await p.project.setLayout([{ id: fern, x: 0, y: 0 }, { id: moss, x: 4000, y: 4000 }], "page");
+  await p.project.setFrame({ id: "todo", tab, title: "Buy", removed: false, boxes: [moss, secret, fern] });
+  await p.project.setLayout([{ id: "todo", x: 1000, y: 1000, w: 288, h: 96 }], "page");
+  const id = (one: string) => one.slice(0, 8);
+  const { output } = await call("canvas");
+  expect(output).toContain(`* "Buy" · column, in this order · ${id(moss)}, ${id(fern)}\n`);
+  expect(output).not.toContain(id(secret));
+  expect((await call("canvas_open", { id: id(fern) })).output).toContain('(In the column "Buy".)');
+  const board = await p.project.board(tab, {});
+  const at = (one: string) => board.boxes.find((box) => box.id === one)!;
+  expect(board.frames[0]).toMatchObject({ id: "todo", column: true, x: 1000, y: 1000, w: 288 });
+  expect(at(moss)).toMatchObject({ x: 1012, y: 1012, w: 264, frame: "todo", guessed: true });
+  expect(at(fern).y).toBeGreaterThan(at(moss).y);
+});

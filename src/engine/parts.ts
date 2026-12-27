@@ -21,7 +21,12 @@ export function subject(name: string, args: Record<string, unknown>): string {
   if (name === "web_search" || name === "ask_user") return text(args.question);
   if (name === "canvas") return args.search ? `“${text(args.search)}”` : "the whole canvas";
   if (name === "canvas_put") return text(args.path) || text(args.link) || text(((args.page ?? args.file) as { name?: unknown } | undefined)?.name) || text(args.text).trim().split("\n")[0]!.replace(/^#+\s*/, "").slice(0, 120) || (args.pictures ? "Pictures" : "");
-  if (name === "canvas_remove") return Array.isArray(args.ids) ? args.ids.map(text).join(", ") : "";
+  if (name === "canvas_new") return Array.isArray(args.names) ? args.names.map(text).join(", ") : "";
+  if (name === "canvas_remove" || name === "canvas_move") return Array.isArray(args.ids) ? args.ids.map(text).join(", ") : "";
+  if (name === "canvas_line") {
+    const [lines, gone] = [args.lines, args.remove].map((one) => (Array.isArray(one) ? one : []));
+    return [lines!.length && (lines!.map((one) => text((one as { label?: unknown } | null)?.label)).filter(Boolean).join(", ") || `${lines!.length} on the canvas`), gone!.length && `${gone!.length} to remove`].filter(Boolean).join(" · ").slice(0, 120);
+  }
   if (name === "canvas_mark") return text(args.id);
   if (name === "skill") return [text(args.name), text(args.file)].filter(Boolean).join(": ");
   if (name === "canvas_open") return [text(args.id), args.section != null && `section ${text(args.section)}`, args.find && `“${text(args.find)}”`].filter(Boolean).join(" · ");

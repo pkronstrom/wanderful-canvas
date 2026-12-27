@@ -144,6 +144,42 @@ export function within(area: Rect, boxes: ReadonlyMap<string, Rect>): string[] {
   const inside = (x: number, y: number) => x >= area.x && x <= area.x + area.w && y >= area.y && y <= area.y + area.h;
   return [...boxes].flatMap(([id, box]) => (inside(box.x + box.w / 2, box.y + box.h / 2) ? [id] : []));
 }
+/** A titled area. With `boxes` it is a column, see `Frame`. */
+export type Area = Rect & { boxes?: readonly string[] };
+/** Around the boxes of a column. */
+const PAD = 12;
+/** How wide a new column is, and how high one is without boxes. */
+export const COLUMN = { w: GRID * 12, h: GRID * 4 };
+/** How wide each box in a column is. */
+export const widthIn = (column: number) => column - 2 * PAD;
+/** Puts the boxes of a column below each other, and gives it the height that they need. */
+export function stack({ x, y, w }: Pick<Rect, "x" | "y" | "w">, boxes: readonly string[], heightOf: (id: string) => number): { area: Area; rects: Map<string, Rect> } {
+  const rects = new Map<string, Rect>();
+  let next = y + PAD;
+  for (const id of boxes) {
+    const h = heightOf(id);
+    rects.set(id, { x: x + PAD, y: next, w: widthIn(w), h });
+    next += h + GAP;
+  }
+  return { area: { x, y, w, h: boxes.length ? next - GAP + PAD - y : COLUMN.h, boxes }, rects };
+}
+/** Where a box that is let go at `y` comes to stand in a column: before which of `boxes`, and the height of the line that shows it. */
+export function landing(area: Area, boxes: readonly string[], rects: ReadonlyMap<string, Rect>, y: number): { index: number; y: number } {
+  const all = boxes.map((id) => rects.get(id)!);
+  const index = all.filter((box) => box.y + box.h / 2 < y).length;
+  const [above, below] = [all[index - 1], all[index]];
+  return { index, y: below ? below.y - GAP / 2 : above ? above.y + above.h + GAP / 2 : area.y + PAD };
+}
+/** What belongs to an area. To a column its boxes, and to a frame what stands in it, with all of each column that begins in it. */
+export function belongs(id: string, areas: ReadonlyMap<string, Area>, rects: ReadonlyMap<string, Rect>): string[] {
+  const area = areas.get(id)!;
+  if (area.boxes) return [...area.boxes];
+  const columns = [...areas].filter(([, one]) => one.boxes);
+  const held = new Set(columns.flatMap(([, one]) => one.boxes!));
+  return [...within(area, new Map([...rects].filter(([one]) => !held.has(one)))), ...columns.flatMap(([, one]) => (begins(area, one) ? one.boxes! : []))];
+}
+/** Whether the top of a column is in a frame. How far down it goes changes with its boxes. */
+export const begins = (area: Rect, column: Rect) => within(area, new Map([["", { ...column, h: PAD }]])).length > 0;
 /** Whether all of `box` is in `area`. */
 export const holds = (area: Rect, box: Rect) => box.x >= area.x && box.y >= area.y && box.x + box.w <= area.x + area.w && box.y + box.h <= area.y + area.h;
 /** The area around boxes, on the grid and with some room at the edges. */
@@ -211,12 +247,13 @@ export function place(boxes: Box[]): Map<string, Rect> {
 
 /**
  * Pushes boxes down so none overlap. The higher ones keep their place, and before them `first`. `still`: what the user put
- * over or under others, or locked. These are not pushed and push nothing.
+ * over or under others, or locked. These are not pushed and push nothing. `areas`: columns, which stay
+ * and push what is no part of them.
  */
-export function settle(wanted: Map<string, Rect>, first?: string, still: ReadonlySet<string> = new Set()): Map<string, Rect> {
+export function settle(wanted: Map<string, Rect>, first?: string, still: ReadonlySet<string> = new Set(), areas: readonly Rect[] = []): Map<string, Rect> {
   const order = [...wanted].sort(([a, p], [b, q]) => (a === first ? -1 : b === first ? 1 : p.y - q.y || p.x - q.x));
   const done = new Map<string, Rect>();
-  const inTheWay: Rect[] = [];
+  const inTheWay: Rect[] = [...areas];
   for (const [id, rect] of order) {
     const at = still.has(id) ? rect : clear(rect, inTheWay);
     if (!still.has(id)) inTheWay.push(at);
@@ -253,8 +290,8 @@ export function beside(items: (Box & { to?: string })[], tidied: Map<string, Rec
 
 const EDGE = 16;
 type Point = [x: number, y: number];
-/** A line through these points, with small round corners. */
-function through(points: Point[]): string {
+/** A line through these points, with round corners. */
+function through(points: Point[], radius: number): string {
   // Without the points that change nothing.
   const at = points.filter(([x, y], i) => {
     const [before, after] = [points[i - 1], points[i + 1]];
@@ -264,20 +301,22 @@ function through(points: Point[]): string {
   for (let i = 1; i < at.length - 1; i++) {
     const [[ax, ay], [x, y], [bx, by]] = [at[i - 1]!, at[i]!, at[i + 1]!];
     const [before, after] = [Math.hypot(x - ax, y - ay), Math.hypot(bx - x, by - y)];
-    const r = Math.min(5, before / 2, after / 2);
+    const r = Math.min(radius, before / 2, after / 2);
     if (r < 1) path += `L${x} ${y}`;
     else path += `L${x - ((x - ax) / before) * r} ${y - ((y - ay) / before) * r}Q${x} ${y} ${x + ((bx - x) / after) * r} ${y + ((by - y) / after) * r}`;
   }
   return `${path}L${at.at(-1)![0]} ${at.at(-1)![1]}`;
 }
 
-/** A line with square corners from the side of one box to the side of another. */
-export function wire(x1: number, y1: number, x2: number, y2: number): string {
+/** A loose line from the side of one box to the side of another. */
+export function wire(x1: number, y1: number, x2: number, y2: number, radius = 14): string {
   const middle = (x1 + x2) / 2;
-  return through([[x1, y1], [middle, y1], [middle, y2], [x2, y2]]);
+  return through([[x1, y1], [middle, y1], [middle, y2], [x2, y2]], radius);
 }
 
-const APART = 7;
+/** The height of a label on a line. */
+const LABEL = 20;
+const APART = 10;
 /** How far a line goes out before it turns along its box. */
 const OUT = 24;
 type Part = { x: number; y: number; X: number; Y: number };
@@ -295,93 +334,242 @@ const seen = (part: Part, boxes: Rect[]) => boxes.reduce<Part[]>((left, box) => 
 /** Whether two parts lie on each other, or too close beside each other to tell them apart. */
 const together = (a: Part, b: Part) => {
   if (!lengthOf(a) || !lengthOf(b) || isFlat(a) !== isFlat(b)) return false;
-  return isFlat(a) ? Math.abs(a.y - b.y) < APART - 1 && a.x < b.X && b.x < a.X : Math.abs(a.x - b.x) < APART - 1 && a.y < b.Y && b.y < a.Y;
+  return isFlat(a) ? Math.abs(a.y - b.y) < APART && a.x < b.X && b.x < a.X : Math.abs(a.x - b.x) < APART && a.y < b.Y && b.y < a.Y;
 };
-const same = (a: Part, b: Part) => (isFlat(a) ? a.y === b.y : a.x === b.x);
-const cross = (a: Part, b: Part) => isFlat(a) !== isFlat(b) && a.x < b.X && b.x < a.X && a.y < b.Y && b.y < a.Y;
+/** Only nearby segments can cross or run together. */
+const nearPart = (a: Part, b: Part) => a.x < b.X + APART && b.x < a.X + APART && a.y < b.Y + APART && b.y < a.Y + APART;
+const cross = (a: Part, b: Part) => a.x < b.X && b.x < a.X && a.y < b.Y && b.y < a.Y;
 
-/** The simple ways from one box to another. `y`: how far down in `a` it starts, when that is not the middle. */
-function* waysOf(a: Rect, b: Rect, y: number | undefined, hub: boolean): Generator<Point[]> {
-  const [left, right] = [Math.max(a.x, b.x) + EDGE, Math.min(a.x + a.w, b.x + b.w) - EDGE];
-  const below = b.y >= a.y + a.h;
-  if (y === undefined && left < right && (below || b.y + b.h <= a.y)) {
-    const x = Math.max(left, Math.min(right, a.x + a.w / 2));
-    yield below ? [[x, a.y + a.h], [x, b.y]] : [[x, a.y], [x, b.y + b.h]];
+type End = { box: Rect; offset: number; order: number; distance: number; rank: number };
+const middle = (start: number, size: number, offset: number) => start + size / 2 + Math.sign(offset) * Math.min(Math.abs(offset), Math.max(0, size / 2 - EDGE));
+
+/** Try both orientations of the same shapes. In this one the first segment is horizontal.
+ * A passage fixes that segment to a particular row. */
+function waysOf(a: Rect, b: Rect, y: number | undefined, start: number, end: number, rank: number, weigh: (points: Point[], detour?: boolean) => void, shift: number, wall?: Rect, corner?: "near" | "far") {
+  const y1 = y ?? middle(a.y, a.h, start), y2 = middle(b.y, b.h, end);
+  const outBy = OUT + shift;
+  const right = a.x + a.w, far = b.x + b.w;
+  const dir = b.x + b.w / 2 >= a.x + a.w / 2 ? 1 : -1;
+  const x1 = dir > 0 ? right : a.x, x2 = dir > 0 ? b.x : far;
+  const gap = (x2 - x1) * dir;
+  if (wall) {
+    // A lane just beyond the obstruction, with room for a rounded turn at each end.
+    if (gap <= 0) return;
+    // A neighbouring box may block the run from the middle to the lane.
+    const side = corner === "near" ? dir : -dir;
+    const from = middle(a.x, a.w, corner ? side * a.w : start);
+    const to = middle(b.x, b.w, corner ? -side * b.w : end);
+    for (const lane of [wall.y - outBy, wall.y + wall.h + outBy]) {
+      const first = x1 + dir * Math.min(outBy, gap / 3);
+      const last = x2 - dir * Math.min(outBy, gap / 3);
+      const before: Point[] = y === undefined && lane >= a.y + EDGE && lane <= a.y + a.h - EDGE ? [[x1, lane]]
+        : y === undefined && (lane < a.y || lane > a.y + a.h)
+        ? [[from, lane < a.y ? a.y : a.y + a.h], [from, lane]]
+        : [[x1, y1], [first, y1], [first, lane]];
+      const after: Point[] = lane >= b.y + EDGE && lane <= b.y + b.h - EDGE ? [[x2, lane]]
+        : lane < b.y || lane > b.y + b.h
+        ? [[to, lane], [to, lane < b.y ? b.y : b.y + b.h]]
+        : [[last, lane], [last, y2], [x2, y2]];
+      weigh([...before, ...after]);
+    }
+    return;
   }
-  const y1 = a.y + (y ?? a.h / 2);
-  const middle = b.y + b.h / 2;
-  const edge = b.y + b.h / 2 > y1 ? b.y : b.y + b.h;
-  for (const dir of [1, -1]) {
-    const x1 = dir > 0 ? a.x + a.w : a.x;
-    const x2 = dir > 0 ? b.x : b.x + b.w;
-    const gap = (x2 - x1) * dir;
-    if (gap > 0) {
-      if (y1 >= b.y + Math.min(EDGE, b.h / 2) && y1 <= b.y + b.h - Math.min(EDGE, b.h / 2)) yield [[x1, y1], [x2, y1]];
-      // Near the box that has more lines, so that they part or meet as one.
-      const near = Math.min(OUT, gap / 2);
-      for (const n of [0, 1, -1, 2, -2]) {
-        const turn = (hub ? x1 + dir * near : x2 - dir * near) + n * APART;
-        if ((turn - x1) * dir > 4 && (x2 - turn) * dir > 4) yield [[x1, y1], [turn, y1], [turn, middle], [x2, middle]];
+  if (gap > 0) {
+    const low = Math.max(a.y, b.y) + EDGE, high = Math.min(a.y + a.h, b.y + b.h) - EDGE;
+    const at = y ?? Math.max(low, Math.min(high, y1));
+    if (y1 === y2) weigh([[x1, y1], [x2, y1]]);
+    else if (at >= low && at <= high) {
+      weigh([[x1, at], [x2, at]]);
+      if (y === undefined && (at === low || at === high)) weigh([[x1, (low + high) / 2], [x2, (low + high) / 2]]);
+    }
+    if (y1 !== y2) {
+      // Aim diagonals towards their destination, leaving the middle free for straight lines.
+      const inset = EDGE + rank * APART + Math.abs(shift);
+      const from = y === undefined && low > high ? a.y + a.h / 2 + Math.sign(y2 - y1) * Math.max(0, a.h / 2 - inset) : y1;
+      // Even a narrow gap can hold a second turn beside the centre.
+      const near = Math.min(outBy + rank * EDGE, gap / 2, Math.max(LEAST, gap / 2 - Math.abs(shift)));
+      // When the centre is busy, the end nearer the outside edge can open a clear lane.
+      if (shift && low > high && b.h > EDGE * 2) {
+        const to = y2 < y1 ? b.y + EDGE : b.y + b.h - EDGE;
+        const turn = x1 + dir * near;
+        weigh([[x1, from], [turn, from], [turn, to], [x2, to]]);
+      }
+      for (const turn of [x1 + dir * near, x2 - dir * near, (x1 + x2) / 2]) {
+        weigh([[x1, from], [turn, from], [turn, y2], [x2, y2]]);
       }
     }
-    // Straight into its upper or lower edge.
-    const x = Math.max(b.x + EDGE, Math.min(b.x + b.w - EDGE, dir > 0 ? Math.max(x1 + OUT, b.x + b.w / 2) : Math.min(x1 - OUT, b.x + b.w / 2)));
-    if ((x - x1) * dir >= OUT / 2) yield [[x1, y1], [x, y1], [x, edge]];
-    for (const n of [0, 1, 2]) {
-      // Round one side of both.
-      const out = dir > 0 ? Math.max(x1, b.x + b.w) + OUT + n * APART : Math.min(x1, b.x) - OUT - n * APART;
-      yield [[x1, y1], [out, y1], [out, middle], [dir > 0 ? b.x + b.w : b.x, middle]];
+  }
+  const x = middle(b.x, b.w, end);
+  if ((x - x1) * dir >= EDGE && (y1 < b.y || y1 > b.y + b.h)) {
+    const edge = y1 < b.y ? b.y : b.y + b.h;
+    weigh([[x1, y1], [x, y1], [x, edge]]);
+    if (y === undefined && gap > Math.abs(y1 - edge)) {
+      const along = middle(a.y, a.h, Math.sign(edge - y1) * a.h / 4);
+      const across = middle(b.x, b.w, -dir * b.w / 4);
+      weigh([[x1, along], [across, along], [across, edge]]);
     }
+    // Between two rows and two columns, stay in the gaps.
+    if (gap > outBy && Math.abs(y1 - edge) > outBy) {
+      const first = x1 + dir * outBy, last = edge + Math.sign(y1 - edge) * outBy;
+      weigh([[x1, y1], [first, y1], [first, last], [x, last], [x, edge]]);
+    }
+  }
+  if (y1 === y2 || (gap > 0 && shift !== 0)) return;
+  // Around the same side of both boxes, nest the turns instead of crossing at one end.
+  const from = y1 < y2 && y === undefined ? middle(a.y, a.h, -start) : y1;
+  const to = y1 > y2 ? middle(b.y, b.h, -end) : y2;
+  for (const side of [-1, 1]) {
+    const out = side > 0 ? Math.max(right, far) + outBy : Math.min(a.x, b.x) - outBy;
+    weigh([[side > 0 ? right : a.x, from], [out, from], [out, to], [side > 0 ? far : b.x, to]], gap > 0);
   }
 }
 
-/**
- * All lines of the map, planned together. The lines of a box leave from the middle of its edge and part like the branches of a
- * tree, and those to one box meet the same way. Others do not lie on each other. They may pass behind the boxes in between: a short line is calmer than a long way round. `y` is
- * how far down in its first box a line has to start, when it is about a passage there.
- */
-export function route(lines: { from: string; to: string; y?: number }[], rects: ReadonlyMap<string, Rect>): ({ path: string; x: number; y: number; mid: { x: number; y: number } } | undefined)[] {
-  const boxes = [...rects.values()];
-  const count = (key: "from" | "to", id: string) => lines.filter((one) => one[key] === id).length;
-  const placed: { from: string; to: string; parts: Part[] }[] = [];
-  const all = lines.map((line) => {
-    const [a, b] = [rects.get(line.from), rects.get(line.to)];
-    if (!a || !b) return undefined;
-    const from = `${line.from} ${line.y ?? ""}`;
-    let best: { points: Point[]; parts: Part[]; cost: number } | undefined;
-    const hub = count("from", line.from) >= count("to", line.to);
-    const weigh = (points: Point[]) => {
-      let cost = points.length * 30;
+/** Look only in the row or column of each segment. Most of the map is far away. */
+function bands<T>(size: number) {
+  const rows = new Map<number, T[]>(), columns = new Map<number, T[]>();
+  const add = (map: Map<number, T[]>, low: number, high: number, item: T) => {
+    for (let i = Math.floor((low - APART) / size); i <= Math.floor((high + APART) / size); i++) {
+      if (!map.has(i)) map.set(i, []);
+      map.get(i)!.push(item);
+    }
+  };
+  return {
+    put(item: T, { x, y, X, Y }: Part) {
+      add(rows, y, Y, item);
+      add(columns, x, X, item);
+    },
+    near(part: Part) {
+      return (isFlat(part) ? rows.get(Math.floor(part.y / size)) : columns.get(Math.floor(part.x / size))) ?? [];
+    },
+  };
+}
+
+const flipped = ({ x, y, w, h }: Rect): Rect => ({ x: y, y: x, w: h, h: w });
+
+/** Frames can be ends, but do not obstruct lines to their contents. Row offsets stay fixed. `wide`: the width of its label, which is kept clear of boxes where it can be. */
+export function route(lines: { from: string; to: string; y?: number; drawn?: boolean; wide?: number }[], rects: ReadonlyMap<string, Rect>, areas: ReadonlyMap<string, Rect> = new Map(), radius = 14): ({ path: string; x: number; y: number; mid: { x: number; y: number } } | undefined)[] {
+  // Bound the number of bands even for very widely scattered boxes.
+  let size = 256;
+  for (const { x, y, w, h } of [...rects.values(), ...areas.values()]) size = Math.max(size, Math.abs(x) / 64, Math.abs(y) / 64, w / 64, h / 64);
+  const boxes = bands<Rect>(size);
+  for (const box of rects.values()) boxes.put(box, { x: box.x, y: box.y, X: box.x + box.w, Y: box.y + box.h });
+  // Order the ports on each side by the position of the opposite box. Only neighbours
+  // participate, so dragging a distant box cannot change the spacing.
+  const sides = new Map<string, End[]>();
+  const corners = new Map<string, End[]>();
+  const port = (id: string, box: Rect, other: Rect, row: boolean) => {
+    const dx = other.x + other.w / 2 - box.x - box.w / 2, dy = other.y + other.h / 2 - box.y - box.h / 2;
+    const across = row || Math.abs(dx) - (box.w + other.w) / 2 >= Math.abs(dy) - (box.h + other.h) / 2;
+    const key = id + (across ? dx > 0 ? "R" : "L" : dy > 0 ? "B" : "T");
+    const end = { box, offset: 0, order: across ? dy : dx, distance: Math.abs(dx) + Math.abs(dy), rank: 0 };
+    if (!sides.has(key)) sides.set(key, []);
+    sides.get(key)!.push(end);
+    return end;
+  };
+  // Fan out from the busier box, even for incoming lines. Restore the arrow
+  // direction after routing. A line from a particular row always starts there.
+  const degree = new Map<string, number>();
+  for (const { from, to } of lines) {
+    degree.set(from, (degree.get(from) ?? 0) + 1);
+    degree.set(to, (degree.get(to) ?? 0) + 1);
+  }
+  const pairs = lines.map(({ from, to, y }) => {
+    const reverse = y === undefined && degree.get(from)! < degree.get(to)!;
+    if (reverse) [from, to] = [to, from];
+    const a = rects.get(from) ?? areas.get(from), b = rects.get(to) ?? areas.get(to);
+    if (!a || !b) return;
+    const start = port(from, a, b, y !== undefined);
+    // Diagonals can leave either side of their corner. Reserve the outermost
+    // slot for the furthest destination, even when the other side wins.
+    if (y === undefined && (a.x + a.w < b.x || b.x + b.w < a.x) && (a.y + a.h < b.y || b.y + b.h < a.y)) {
+      const key = from + (a.x < b.x ? "R" : "L") + (a.y < b.y ? "B" : "T");
+      if (!corners.has(key)) corners.set(key, []);
+      corners.get(key)!.push(start);
+    }
+    return { start, end: port(to, b, a, false), reverse };
+  });
+  for (const ends of sides.values()) {
+    ends.sort((a, b) => a.order - b.order);
+    ends.forEach((end, i) => end.offset = (i - (ends.length - 1) / 2) * EDGE);
+  }
+
+  for (const ends of corners.values()) {
+    ends.sort((a, b) => b.distance - a.distance);
+    ends.forEach((end, i) => end.rank = i);
+  }
+  const placed = bands<Part>(size);
+  const all = pairs.map((pair, i) => {
+    if (!pair) return;
+    const { box: a, offset: start, rank } = pair.start;
+    const { box: b, offset: end } = pair.end;
+    const line = lines[i]!;
+    let directWall: Rect | undefined;
+    let best: { points: Point[]; parts: Part[]; cost: number; wall?: Rect; retry: boolean } | undefined;
+    const weigh = (points: Point[], detour = false) => {
+      // A far-side exit is a last resort when the facing sides are blocked.
+      let cost = (points.length - 2) * 36 + (detour ? 850 : 0);
       for (let i = 1; i < points.length; i++) cost += Math.abs(points[i]![0] - points[i - 1]![0]) + Math.abs(points[i]![1] - points[i - 1]![1]);
       if (best && cost >= best.cost) return;
       const parts = partsOf(points);
-      // Never through its own two boxes, and behind others only when that saves a good deal.
-      // Nor right along the edge of another, where it looks like a part of it.
-      for (const box of boxes) if (parts.some((one) => isUnder(one, box, box === a || box === b ? -2 : 5))) cost += box === a || box === b ? 5000 : 200;
-      if (best && cost >= best.cost) return;
-      for (const other of placed) {
-        const kin = other.from === from || other.to === line.to;
-        for (const one of parts) for (const part of other.parts) {
-          if (together(one, part)) {
-            if (kin && same(one, part)) cost -= Math.min(20, lengthOf(one) / 10);
-            else cost += 400;
-          }
-          else if (cross(one, part)) cost += 60;
+      let wall: Rect | undefined, shared = false;
+      for (const one of parts) {
+        if (isUnder(one, a) || isUnder(one, b)) cost += 10000;
+        for (const box of boxes.near(one)) {
+          if (box === a || box === b || !isUnder(one, box, 5)) continue;
+          if (box !== wall) cost += line.drawn ? 2000 : 1250;
+          wall = box;
+          if (parts.length === 1) directWall = box;
+        }
+        if (best && cost >= best.cost) return;
+        for (const part of placed.near(one)) {
+          if (!nearPart(one, part)) continue;
+          if (together(one, part)) { cost += 500; shared = true; }
+          else if (cross(one, part)) cost += 44;
+          if (best && cost >= best.cost) return;
         }
       }
-      if (!best || cost < best.cost) best = { points, parts, cost };
+      // A few pixels saved do not justify switching sides.
+      if (!best || cost + 10 < best.cost) best = { points, parts, cost, wall, retry: shared || detour || !!wall };
     };
-    for (const points of waysOf(a, b, line.y, hub)) weigh(points);
-    if (!best) return undefined;
-    placed.push({ from, to: line.to, parts: best.parts });
+    const tryWays = (shift: number, wall?: Rect, corner?: "near" | "far") => {
+      waysOf(a, b, line.y === undefined ? undefined : a.y + line.y, start + shift, end + shift, rank, weigh, shift, wall, corner);
+      if (line.y === undefined) waysOf(flipped(a), flipped(b), undefined, start + shift, end + shift, rank, (points, detour) => weigh(points.map(([y, x]) => [x, y]), detour), shift, wall && flipped(wall), corner);
+    };
+    tryWays(0);
+    const wall = best?.wall ?? directWall;
+    if (wall) tryWays(0, wall);
+    if (best?.retry) for (const shift of [-APART, APART, 2 * APART, 3 * APART, 4 * APART, 5 * APART]) {
+      tryWays(shift);
+      if (wall) tryWays(shift, wall);
+      // Try the corners once, including around a second box blocking the detour.
+      if (wall && best?.wall && shift === -APART) {
+        tryWays(shift, wall, "near");
+        if (best.wall) tryWays(shift, wall, "far");
+        if (best.wall && best.wall !== wall) tryWays(shift, best.wall, "far");
+      }
+      if (!best?.retry) break;
+    }
+    if (best && pair.reverse) best.points.reverse();
+    if (best) for (const part of best.parts) placed.put(part, part);
     return best;
   });
-  return all.map((one) => {
+  return all.map((one, index) => {
     if (!one) return undefined;
     // The middle of its longest part that is its own and in sight, where something can be put on it.
-    const open = one.parts.flatMap((part) => seen(part, boxes));
-    const own = open.filter((part) => !placed.some(({ parts }) => parts !== one.parts && parts.some((other) => together(part, other))));
+    const open = one.parts.flatMap((part) => seen(part, boxes.near(part).filter((box) => isUnder(part, box))));
+    const own = open.filter((part) => !placed.near(part).some((other) => part !== other && nearPart(part, other) && together(part, other)));
     const { x, y, X, Y } = (own.some((part) => lengthOf(part) > 20) ? own : open.length ? open : one.parts).reduce((long, part) => (lengthOf(part) > lengthOf(long) ? part : long));
-    return { path: through(one.points), x: one.points[0]![0], y: one.points[0]![1], mid: { x: (x + X) / 2, y: (y + Y) / 2 } };
+    let mid = { x: (x + X) / 2, y: (y + Y) / 2 };
+    const wide = lines[index]!.wide ?? 0;
+    const clear = (at: typeof mid) => {
+      const label = { x: at.x - wide / 2, X: at.x + wide / 2, y: at.y - LABEL / 2, Y: at.y + LABEL / 2 };
+      return !boxes.near(label).some((box) => isUnder(label, box, 2));
+    };
+    if (wide && !clear(mid)) {
+      const far = (at: typeof mid) => Math.abs(at.x - mid.x) + Math.abs(at.y - mid.y);
+      const spots = (own.length ? own : open).flatMap((part) => Array.from({ length: Math.floor(lengthOf(part) / LABEL) + 1 }, (_, i) => (isFlat(part) ? { x: part.x + i * LABEL, y: part.y } : { x: part.x, y: part.y + i * LABEL })));
+      mid = spots.sort((a, b) => far(a) - far(b)).find(clear) ?? mid;
+    }
+    return { path: through(one.points, radius), x: one.points[0]![0], y: one.points[0]![1], mid };
   });
 }

@@ -444,6 +444,37 @@ export class Boxes {
     if (row?.mine) this.at(row).toBin(id, row.path);
   }
 
+  /**
+   * Takes the file of a box along from the folder of the canvas it was on. One that the user put somewhere else stays there, and so does one
+   * that cannot be moved: the box follows it where it is. Gives whether it is where it should be.
+   */
+  async bring(id: string, from: string): Promise<boolean> {
+    const [row, item] = [this.rows.get(id), this.host.items.get(id)!];
+    if (!row?.mine || !row.stamp || this.stuck.has(id) || !this.folder.exists(row.path)) return true;
+    const homeOf = async (tab: string) => [await this.folderOf(tab), item.kind !== "note" && "files"].filter(Boolean).join("/");
+    const [old, next] = [await homeOf(from), await homeOf(item.tab)];
+    // Looked up again: the folder may have been followed just now.
+    const { path: at } = this.rows.get(id)!;
+    if (old === next || at.split("/").slice(0, -1).join("/") !== old) return true;
+    try {
+      const path = this.folder.free(basename(at), next || undefined);
+      this.folder.rename(at, path);
+      await this.set({ ...this.rows.get(id)!, path });
+      this.folder.bringNotes(at, path);
+    } catch (error) {
+      if (!(error instanceof UserError)) throw error;
+      return false;
+    }
+    const home = await this.folderOf(item.tab);
+    if (home) await this.db.setTabFolder({ tab: item.tab, path: home, ino: this.folder.folderIno(home) });
+    return true;
+  }
+  /** Gives a copy of a PDF the notes that are on the first one. */
+  copyNotes(from: string, to: string): void {
+    const [found, row] = [this.notesOf(from), this.rows.get(to)];
+    if (found && row) this.at(row).write(`${row.path}${BESIDE}`, new TextEncoder().encode(found.text));
+  }
+
   /** Where the file of a removed box is now. */
   binned(id: string): string | undefined {
     const row = this.rows.get(id);

@@ -72,6 +72,10 @@ export type FileRef = { hash: string; mime: string; size: number; chars?: number
 /** One canvas of a project. They share its folder. */
 export type Tab = { id: string; name: string; removed: boolean };
 
+/** What a note or a frame can be coloured with. The page decides how each looks in a theme. */
+export const TINTS = ["yellow", "red", "green", "blue", "violet", "grey"] as const;
+export type Tint = (typeof TINTS)[number];
+
 /** A box on the canvas that is not a conversation. */
 export type Item = {
   id: string;
@@ -122,6 +126,8 @@ export type Item = {
   outside?: "added" | "changed";
   /** The agent that made it suggests a pin, and the user has not said yes or no. */
   suggested?: boolean;
+  /** Of a note. It is no part of its words, so no version and no file changes with it. */
+  colour?: Tint;
 };
 
 /** Sound that a plugin found behind a link: one of its `wants` that gives sound, with the values for it. Nothing is fetched before the user asks. */
@@ -363,8 +369,18 @@ export type Note = {
 /** Drawn or written over a box, or on the canvas itself. It never changes what is in the box. On a box, the start of its content is 0, 0. A picture, page or sketch is 1000 wide there, and words have their own size. */
 export type Mark = { id: string; tab: string; on?: string; look: Drawn | Note; removed: boolean };
 
-/** A titled area on a canvas. What stands in it moves along. Its place is in the layout, and agents do not know of it. */
-export type Frame = { id: string; tab: string; title: string; removed: boolean };
+/** A titled area on a canvas. What stands in it moves along. Its place is in the layout. */
+/**
+ * `boxes`: only a column has them. It holds its boxes itself, from top to bottom, so where they stand follows from this list and
+ * not from their own places in the layout. Boxes that were removed stay in it, for when they are restored. A frame has what lies in it.
+ */
+export type Frame = { id: string; tab: string; title: string; removed: boolean; colour?: Tint; boxes?: string[] };
+
+/**
+ * A line that says how two boxes relate. It gives nothing to a conversation: for that, a box is attached. `from` and `to`: a box or a frame on
+ * its canvas. When one of them was removed, the line waits for it. `plain`: without an arrowhead. `madeBy`: the question whose agent drew it.
+ */
+export type Relation = { id: string; tab: string; from: string; to: string; label: string; plain: boolean; removed: boolean; madeBy?: string };
 
 /** Where a conversation is on the map. Without a place or size, the page decides. */
 /** `lowW` and `lowH`: its size while it is collapsed. */
@@ -395,6 +411,7 @@ export type MapState = {
   exchanges: Exchange[];
   items: Item[];
   frames: Frame[];
+  relations: Relation[];
   marks: Mark[];
   layout: NodeLayout[];
   commands: RunningCommand[];
@@ -407,6 +424,7 @@ export type LiveEvent =
   | { type: "item"; item: Item }
   | { type: "tabs"; tabs: Tab[] }
   | { type: "frame"; frame: Frame }
+  | { type: "relations"; relations: Relation[] }
   | { type: "marks"; marks: Mark[] }
   | { type: "commands"; commands: RunningCommand[] }
   /** `by` is the page that moved them, so it can skip its own echo. */

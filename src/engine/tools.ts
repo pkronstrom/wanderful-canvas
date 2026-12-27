@@ -36,7 +36,9 @@ import type { Checked } from "./checker.ts";
 import { MAX_QUERY, type Through } from "./websearch.ts";
 import { ABOUT, FETCHED, type Fetched, fetchText, type Started, type TextHost, wantsText } from "./fetch-text.ts";
 
-type Removing = { boxes: { id: string; title: string }[]; asked: boolean };
+type Relocating = { boxes: { id: string; title: string; on?: string }[]; to: { id: string; name: string }; asked: boolean };
+type Unlined = { gone: string[]; asked: boolean };
+type Removing = { boxes: { id: string; title: string; on?: string }[]; asked: boolean };
 /** Tools whose effects cannot be repeated safely. Commands count, because nobody can tell in advance. */
 const CHANGES = new Set(["write", "edit", "bash"]);
 
@@ -95,7 +97,7 @@ export type Waiting = { /** Which signal makes it look at the permissions again.
 /** A picture from the web for a gallery. `from`: the page it is on. */
 export type WebPicture = { address: string; name: string; from?: string };
 /** What an agent wants on the canvas: words, a web address or a file of the project. With `id` the words of a box that is there. */
-export type Put = { id?: string; text?: string; pictures?: WebPicture[]; page?: { name: string; html: string }; file?: { name: string; text: string }; replace?: { old: string; new: string }[]; link?: string; path?: string; pin?: boolean };
+export type Put = { id?: string; text?: string; /** The canvas it goes on, when that is another one of the project. */ canvas?: string; pictures?: WebPicture[]; page?: { name: string; html: string }; file?: { name: string; text: string }; replace?: { old: string; new: string }[]; link?: string; path?: string; pin?: boolean };
 export type Marking = { id: string; marks?: { quote: string; page?: number; comment?: string }[]; remove?: string[] };
 /** What the gate let an agent change. `whole`: it knew all of the text before. */
 export type Passed = { before: string; after: string; asked: boolean; whole: boolean };
@@ -104,7 +106,14 @@ export type Passed = { before: string; after: string; asked: boolean; whole: boo
 export type PutDone = { path?: string; id: string; title: string; unfetched?: boolean; reading?: boolean; merged?: boolean; unread?: boolean; there?: string; missing?: string[] };
 export type BoxChange = { refuse: string } | { id: string; title: string; before: string; after: string; ask: boolean; whole: boolean };
 /** Boxes that an agent wants to take off the canvas. `ask`: some of them are not its own. */
-export type Removal = { refuse: string } | { boxes: { id: string; title: string }[]; ask: boolean };
+/** `on`: the name of the canvas, when that is another one. */
+export type Removal = { refuse: string } | { boxes: { id: string; title: string; on?: string }[]; ask: boolean };
+
+export type Relocation = { refuse: string } | { boxes: { id: string; title: string; on?: string }[]; to: { id: string; name: string }; ask: boolean };
+
+export type LineWanted = { from: string; to: string; label?: string; plain?: boolean };
+/** `says`: the line in words, for the user. */
+export type Unlining = { refuse: string } | { lines: { id: string; says: string }[]; ask: boolean };
 
 /** Without fields that a model filled with nothing, as some do with all that they do not use. */
 const filled = <T extends object>(args: T): T => Object.fromEntries(Object.entries(args).filter(([, value]) => !isEmpty(value))) as T;
@@ -134,10 +143,19 @@ export type ToolHost = {
   boxChange(conversationId: number, wanted: Put): Promise<BoxChange>;
   /** Makes a box, or changes the words of a note. `call` is the same when a call is run again. */
   put(conversationId: number, call: string, wanted: Put, passed?: Passed): Promise<PutDone>;
+  /** Makes empty canvases in the project. `call` is the same when a call is run again. */
+  newCanvases(conversationId: number, call: string, names: readonly string[]): Promise<{ id: string; name: string }[]>;
   /** What an agent wants to take off the canvas, and whether the user has to be asked. */
   toRemove(conversationId: number, ids: readonly string[]): Promise<Removal>;
+  /** The same for boxes that an agent wants on another canvas. A copy is never asked about. */
+  toMove(conversationId: number, ids: readonly string[], canvas: string, copy: boolean): Promise<Relocation>;
+  move(conversationId: number, call: string, boxes: readonly { id: string }[], to: string, copy: boolean, asked: boolean): Promise<{ made: { id: string; title: string }[]; cut: number; stayed: string[] }>;
   /** Puts these boxes in the bin. `asked`: the user said yes. */
   remove(conversationId: number, boxes: readonly { id: string }[], asked: boolean): Promise<void>;
+  /** Which lines an agent wants to take away, and whether the user has to be asked. */
+  toUnline(conversationId: number, ids: readonly string[]): Promise<Unlining>;
+  /** Draws lines between boxes and takes the lines `gone` away. `asked`: the user said yes. Gives the ids of the drawn ones. `call` is the same when a call is run again. */
+  drawLines(conversationId: number, call: string, wanted: readonly LineWanted[], gone: readonly string[], asked: boolean): Promise<string[]>;
   /** Marks passages in a PDF, or takes marks of agents away. `call` is the same when a call is run again. */
   mark(conversationId: number, call: string, wanted: Marking): Promise<{ box: { id: string; title: string }; made: number; removed: number; missing: string[] }>;
   /** Commands that Auto mode let through and that run now, with the reason. */
@@ -309,7 +327,7 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
     defineTool({
       name: "canvas",
       description:
-        "Look over the user's canvas, for work and decisions that are already there: every conversation with where it branched off, its last question and answer, and every note, file, link and picture. With search, finds where some words are instead, also in the other canvases and in what this conversation said before.",
+        "Look over the user's canvas, for work and decisions that are already there: every conversation with where it branched off, its last question and answer, and every note, file, link and picture, with the frames and columns that the user put them in and the colours of notes. With search, finds where some words are instead, also in the other canvases and in what this conversation said before.",
       parameters: obj({ search: opt(str({ description: "Words to find in conversations and boxes. Leave out for the overview." })) }),
       replay: "safe",
       execute: async (args, api) => ({ output: [{ type: "text", text: (await host.look(api.conversationId, { search: args.search })).text }] }),
@@ -333,6 +351,17 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
       },
     }),
     defineTool({
+      name: "canvas_new",
+      description:
+        "Make new, empty canvases in this project: the tabs at the top, each for a topic of its own. Only when the user asks for a canvas or tab, or for something to be split over several. Give all names in one call, in their order. Then fill them with canvas_put and the id of each as canvas. The user stays where they are, and only they can rename or remove a canvas.",
+      parameters: obj({ names: arr(str({ description: "A short name that tells it apart, at most 60 characters" }), { description: "At most 30" }) }),
+      replay: "safe",
+      execute: async (args, api) => {
+        const made = await host.newCanvases(api.conversationId, String(api.taskId), args.names);
+        return { output: [{ type: "text", text: `Made ${made.length === 1 ? "a canvas" : `${made.length} canvases`}: ${made.map(({ id, name }) => `${shortId(id)} "${nameFor(name)}"`).join(", ")}.` }] };
+      },
+    }),
+    defineTool({
       name: "canvas_put",
       description:
         "Put a box on the user's canvas, linked to this answer: a Markdown document, a page written in HTML that is drawn live (a layout, a mockup, or a diagram that no plugin draws), a text file of a kind that is drawn here, a web link, a gallery of pictures from the web, or a picture or other file that is in the project. With id, changes a note that is there: give replace for some passages, or text for all of it. Change your own note instead of making a second one. The user may be writing in the same note; changes in other places are kept. The user is asked first when it is pinned or not made in this conversation. Then say in a sentence what you made, and do not repeat its content.",
@@ -345,6 +374,7 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
         link: opt(str({ description: "A web address, with nothing else beside it. When a plugin knows its site it becomes a card, with a picture and facts. A link inside a note never does. Otherwise only the address is kept" })),
         path: opt(str({ description: "A file in the project. The box follows that file" })),
         id: opt(str({ description: "The note to change, as canvas gives it" })),
+        canvas: opt(str({ description: "Id of another canvas of the project to put a new box on, as canvas or canvas_new gives it. Left out, it goes on this one. canvas_move moves a box that is there" })),
         suggest_pin: opt(bool({ description: "Suggest to the user that every conversation should know of this box. Only for what the whole project depends on" })),
       }),
       replay: "safe",
@@ -366,13 +396,48 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
     }),
     defineTool({
       name: "canvas_remove",
-      description: "Take boxes off the user's canvas: notes, links, files and pictures, not conversations. They go to the bin, and the user can restore them. Only when the user asks for it, or when you replaced a box of your own by a better one. Those that you made here go right away. For others the user is asked once, so give all of them in one call. A box that shows a file of the project only stops showing it.",
+      description: "Take boxes off the user's canvas: notes, links, files and pictures, not conversations. They go to the bin, and the user can restore them. Also from another canvas of the project. Only when the user asks for it, or when you replaced a box of your own by a better one. Those that you made here go right away. For others the user is asked once, so give all of them in one call. A box that shows a file of the project only stops showing it.",
       parameters: obj({ ids: arr(str(), { description: "Their ids, as canvas gives them" }) }),
       replay: "safe",
       execute: async (_args, api, context) => {
         const { boxes, asked } = (await api.memo<Removing>("wanderful.remove", context))!;
         await host.remove(api.conversationId, boxes, asked);
         return { output: [{ type: "text", text: `Now in the bin: ${boxes.map(({ id, title }) => `${shortId(id)} "${nameFor(title)}"`).join(", ")}.` }] };
+      },
+    }),
+    defineTool({
+      name: "canvas_move",
+      description: "Move boxes to another canvas of the project, or copy them: notes, links, files and pictures, not conversations. Only when the user asks for it, or to sort what you made yourself. A moved box keeps its id and takes its file along, a file of the project stays where it is, and its connections to conversations are cut. Those that you made here move right away. For others the user is asked once, so give all of them in one call. A copy is a box of its own with a file of its own, and changes nothing about the first one.",
+      parameters: obj({
+        ids: arr(str(), { description: "Their ids, as canvas gives them. At most 100" }),
+        canvas: str({ description: "Id of the canvas they go to, as canvas or canvas_new gives it" }),
+        copy: opt(bool({ description: "Leave them where they are, and put copies there" })),
+      }),
+      replay: "safe",
+      execute: async (args, api, context) => {
+        const { boxes, to, asked } = (await api.memo<Relocating>("wanderful.move", context))!;
+        const { made, cut, stayed } = await host.move(api.conversationId, String(api.taskId), boxes, to.id, args.copy === true, asked);
+        const said = [
+          `${args.copy ? "Copied" : "Moved"} to ${shortId(to.id)} "${nameFor(to.name)}": ${made.map(({ id, title }) => `${shortId(id)} "${nameFor(title)}"`).join(", ")}.`,
+          cut > 0 && `${cut === 1 ? "A connection to a conversation was" : `${cut} connections to conversations were`} cut.`,
+          stayed.length > 0 && `These files could not be moved and are still in the folder of the canvas before: ${stayed.map((title) => `"${nameFor(title)}"`).join(", ")}.`,
+        ];
+        return { output: [{ type: "text", text: said.filter(Boolean).join(" ") }] };
+      },
+    }),
+    defineTool({
+      name: "canvas_line",
+      description: "Draw lines between boxes on the user's canvas, to show how they relate, with a few words on each: what supports, contradicts, causes or follows from what. Or take lines away. Give all in one call. Draw those that say something the user would not see otherwise, not one for every pair. A line gives nothing to a conversation. Both boxes are on the same canvas. For lines that you did not draw here, the user is asked before they go.",
+      parameters: obj({
+        lines: opt(arr(obj({ from: str({ description: "Id of a box, as canvas gives it" }), to: str({ description: "Id of the box that it points to" }), label: opt(str({ description: "One to five words" })), plain: opt(bool({ description: "Without an arrowhead, when it has no direction" })) }), { description: "At most 30" })),
+        remove: opt(arr(str(), { description: "Ids of lines, as canvas gives them. To change a line, remove it and draw it again in the same call" })),
+      }),
+      replay: "safe",
+      execute: async (args, api, context) => {
+        const { gone, asked } = (await api.memo<Unlined>("wanderful.lines", context)) ?? { gone: [], asked: false };
+        const drawn = await host.drawLines(api.conversationId, String(api.taskId), args.lines ?? [], gone, asked);
+        const count = (number: number) => `${number} line${number === 1 ? "" : "s"}`;
+        return { output: [{ type: "text", text: [drawn.length && `Drew ${count(drawn.length)}: ${drawn.map(shortId).join(", ")}.`, gone.length && `Removed ${count(gone.length)}.`].filter(Boolean).join(" ") || "Nothing was changed." }] };
       },
     }),
     defineTool({
@@ -434,9 +499,9 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
       if (isOpen(conversationId, path)) return { kind: "allow" as const, far: true };
       return { kind: "ask" as const, reason: "Search and read here, outside the project, in this conversation", canAllowAll: false };
     }
-    if (["find", "grep", "canvas", "canvas_open", "skill"].includes(name)) return { kind: "allow" as const };
+    if (["find", "grep", "canvas", "canvas_open", "canvas_new", "skill"].includes(name)) return { kind: "allow" as const };
     if (name === "bash") return { kind: "ask" as const, reason: "Run a command", canAllowAll: false };
-    if ((name === "canvas_put" && path === undefined) || name === "canvas_remove" || name === "canvas_mark") return { kind: "allow" as const };
+    if ((name === "canvas_put" && path === undefined) || name === "canvas_remove" || name === "canvas_move" || name === "canvas_line" || name === "canvas_mark") return { kind: "allow" as const };
     if (path === undefined) return { kind: "refuse" as const, why: "This tool needs a path." };
     if (host.hidden(conversationId).has(path)) return { kind: "refuse" as const, why: "The user hid this from agents." };
     const verdict = reading(root, path);
@@ -581,8 +646,31 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
         const count = boxes.length === 1 ? `“${boxes[0]!.title}”` : `${boxes.length} boxes`;
         shows.subject = count;
         if (asked) {
-          shows.change = [{ after: boxes.map(({ title }) => title).join("\n") }];
+          shows.change = [{ after: boxes.map(({ title, on }) => (on === undefined ? title : `${title} · on the canvas “${on}”`)).join("\n") }];
           verdict = { kind: "ask", reason: `Put ${count} in the bin`, canAllowAll: false };
+        }
+      }
+      if (call.name === "canvas_move") {
+        const known = await api.memo<Relocating>("wanderful.move", context);
+        const looked = known ? undefined : await host.toMove(conversationId, args.ids as string[], String(args.canvas), args.copy === true);
+        if (looked && "refuse" in looked) return { block: looked.refuse };
+        const { boxes, to, asked } = known ?? (await api.memo<Relocating>("wanderful.move", { boxes: looked!.boxes, to: looked!.to, asked: looked!.ask }, context));
+        const count = boxes.length === 1 ? `“${boxes[0]!.title}”` : `${boxes.length} boxes`;
+        shows.subject = `${count} to “${to.name}”`;
+        if (asked) {
+          shows.change = [{ after: boxes.map(({ title, on }) => (on === undefined ? title : `${title} · on the canvas “${on}”`)).join("\n") }];
+          verdict = { kind: "ask", reason: `Move ${count} to the canvas “${to.name}”`, canAllowAll: false };
+        }
+      }
+      if (call.name === "canvas_line" && Array.isArray(args.remove) && args.remove.length) {
+        const known = await api.memo<Unlined>("wanderful.lines", context);
+        const looked = await host.toUnline(conversationId, args.remove as string[]);
+        // Known from before a restart: they may be gone already, and the call does the rest.
+        if ("refuse" in looked && !known) return { block: looked.refuse };
+        const { gone, asked } = known ?? (await api.memo<Unlined>("wanderful.lines", { gone: "refuse" in looked ? [] : looked.lines.map(({ id }) => id), asked: "refuse" in looked || looked.ask }, context));
+        if (asked) {
+          if (!("refuse" in looked)) shows.change = [{ after: looked.lines.map(({ says }) => says).join("\n") }];
+          verdict = { kind: "ask", reason: `Remove ${gone.length === 1 ? "a line" : `${gone.length} lines`} from the canvas`, canAllowAll: false };
         }
       }
       if (call.name === "canvas_put" && Array.isArray(args.pictures) && verdict.kind === "allow") {

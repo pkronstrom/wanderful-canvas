@@ -63,7 +63,7 @@ export function lowered(text: string, level: number): string {
 }
 
 type Tool = Extract<Part, { type: "tool" }>;
-const DID: Record<string, string> = { bash: "Ran", read: "Read", find: "Looked for files:", grep: "Searched for", web_search: "Searched the web:", ask_user: "Asked the user:", canvas: "Looked at", canvas_open: "Read", skill: "Read the skill", canvas_put: "Put on the canvas:", canvas_remove: "Took off the canvas:", canvas_mark: "Marked in", write: "Wrote", edit: "Changed" };
+const DID: Record<string, string> = { bash: "Ran", read: "Read", find: "Looked for files:", grep: "Searched for", web_search: "Searched the web:", ask_user: "Asked the user:", canvas: "Looked at", canvas_open: "Read", skill: "Read the skill", canvas_new: "Made canvases:", canvas_put: "Put on the canvas:", canvas_remove: "Took off the canvas:", canvas_move: "Moved", canvas_mark: "Marked in", write: "Wrote", edit: "Changed" };
 const ENDS: Partial<Record<Tool["state"], string>> = { failed: "failed", refused: "refused", interrupted: "cut off", stopped: "stopped" };
 const code = (text: string) => {
   const ticks = "`".repeat(Math.max(0, ...(text.match(/`+/g) ?? []).map((one) => one.length)) + 1);
