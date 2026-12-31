@@ -1,8 +1,8 @@
 import { Boxes, MAX_KEPT, readNote } from "./canvas/boxes.ts";
-import type { Rect } from "./page/layout.ts";
+import { around, COLUMN, GRID, grouped, ITEM_WIDTH, type Rect, shift, stack } from "./page/layout.ts";
 import { isOnlyAddress } from "./page/links.ts";
 import { nameFor } from "./names.ts";
-import { beside, boardOf, framed, roomFor, type Side, SIDES, type Spots, spots } from "./board.ts";
+import { beside, boardOf, framed, inside, othersOf, roomFor, type Side, SIDES, type Spots, spots } from "./board.ts";
 import type { Board } from "./plugin-api.ts";
 import { inGit, rootOf } from "./canvas/folder.ts";
 import { briefOf, byWhom, treeOf } from "./pickup.ts";
@@ -1012,15 +1012,15 @@ export class Project {
     }
   }
 
-  /** Adds a frame, or changes its title, its colour or whether it is there. It never goes to another canvas. `colour`: null takes it off, and left out, as from a page of before there were colours, it stays. `boxes`: makes it a column when it is new. A frame never becomes one. `maker`: the conversation whose agent does it. */
-  async setFrame({ id, tab, title, removed, colour, boxes }: Omit<Frame, "colour"> & { colour?: string | null }, maker?: string): Promise<void> {
+  /** Adds a frame, or changes its title, its colour or whether it is there. It never goes to another canvas. `colour`: null takes it off, and left out, as from a page of before there were colours, it stays. `boxes`: makes it a column with these. Null makes it a frame, and left out, it stays what it is. `maker`: the conversation whose agent does it. */
+  async setFrame({ id, tab, title, removed, colour, boxes }: Omit<Frame, "colour" | "boxes"> & { colour?: string | null; boxes?: string[] | null }, maker?: string): Promise<void> {
     const wanted = tintOf(colour);
     await this.inLine(async () => {
       const known = this.frames.get(id);
       if (!known && (this.conversations.has(id) || this.items.has(id))) throw new UserError("This is not a frame.");
       if (!known && this.frames.size >= MAX_FRAMES) throw new UserError(`A project can have ${MAX_FRAMES} frames.`);
       const frame = { id, tab: known?.tab ?? this.tab(tab), title: title.replace(/\s+/g, " ").trim().slice(0, 80) || "Frame", removed, colour: colour === undefined ? known?.colour : wanted };
-      const held = known && !known.boxes ? undefined : boxes ? [...new Set(boxes)].filter((one) => this.items.get(one)?.tab === frame.tab) : known?.boxes;
+      const held = boxes === null ? undefined : boxes ? [...new Set(boxes)].filter((one) => this.items.get(one)?.tab === frame.tab) : known?.boxes;
       // A box is in one column at most: the last one that it was put in. One that is taken away, as by an undo, claims nothing.
       const others = boxes && held?.length && !removed ? [...this.frames.values()].filter((one) => one.id !== id && one.boxes?.some((box) => held.includes(box))) : [];
       for (const one of [...others.map((other): Frame => ({ ...other, boxes: other.boxes!.filter((box) => !held!.includes(box)) })), { ...frame, ...(held && { boxes: held }) }]) {
@@ -1098,6 +1098,11 @@ export class Project {
   }
 
   /** Stores where things are on the map. `by` is the page that moved them. */
+  /** How big boxes are on a page, for agents that arrange them. Nothing is stored: another page may show them another way. */
+  private sizes = new Map<string, { w: number; h: number }>();
+  setSizes(nodes: readonly NodeLayout[]): void {
+    for (const { id, w, h } of nodes) if (w && h && (this.items.has(id) || this.conversations.has(id))) this.sizes.set(id, { w, h });
+  }
   async setLayout(nodes: NodeLayout[], by: string): Promise<void> {
     const known = nodes.filter((node) => this.conversations.has(node.id) || this.items.has(node.id) || this.frames.has(node.id)).map((node) => withLock(this.layout.get(node.id), node));
     await this.db.setLayout(known, this.person);
@@ -2151,6 +2156,7 @@ export class Project {
       frames: [...this.frames.values()].filter((one) => one.tab === tab && !one.removed),
       conversations: conversations.map(({ id }) => this.conversations.get(id)!).filter((row) => row.tab === tab).map((row) => ({ id: row.id, parent: maker(row.from?.exchange), text: this.exchanges.get(row.id)!.map((one) => `${one.question}\n${one.parts.map((part) => (part.type === "text" ? part.text : "")).join("\n")}`).join("\n") })),
       items: items.filter((item) => item.tab === tab).map((item) => ({ ...item, parent: maker(item.madeBy) })),
+      sizes: this.sizes,
     }, moved.size ? new Map([...this.layout, ...moved]) : this.layout);
   }
   /** Where everything lies on the canvas of a conversation, in words. From the top, and in each row from the left. */
@@ -2174,12 +2180,17 @@ export class Project {
     const canvas = this.canvas(me);
     const groups: Extract<Grouping, { groups: unknown }>["groups"] = [];
     let [tab, ask]: [string | undefined, boolean] = [undefined, false];
-    for (const { title, ids, colour } of wanted) {
+    for (const { title, ids, colour, list } of wanted) {
       const name = titleOfGroup(title);
       if (!name || titles.has(name.toLowerCase())) return refuse(name ? `Two groups are called "${name}".` : "Each group needs a title.");
       titles.add(name.toLowerCase());
       if (colour !== undefined && !TINTS.includes(colour as Tint)) return refuse(`There is no colour ${colour}: use ${TINTS.join(", ")}.`);
-      const found = await this.toRemove(me, ids);
+      const there = this.groupsLike(me, name);
+      // Without boxes it is only laid out anew, or made a column.
+      if (!ids.length && (!there.length || list === undefined)) return refuse(`Say which boxes go into "${name}".`);
+      if (there.length > 1) return refuse(`Several groups are called "${name}".`);
+      if (there[0]) tab ??= there[0].tab;
+      const found: Removal = ids.length ? await this.toRemove(me, ids) : { boxes: [], ask: false };
       if ("refuse" in found) return { refuse: found.refuse.replace("Nothing was removed.", "Nothing was moved.") };
       ask ||= found.ask;
       for (const { id } of found.boxes) {
@@ -2188,58 +2199,109 @@ export class Project {
         tab ??= this.items.get(id)!.tab;
         if (this.items.get(id)!.tab !== tab) return refuse("These boxes are on different canvases. Group those of one canvas in one call.");
       }
-      groups.push({ title: name, ...(colour && { colour }), boxes: found.boxes.map(({ id, title }) => ({ id, title })) });
+      groups.push({ title: name, ...(colour && { colour }), ...(list !== undefined && { list }), boxes: found.boxes.map(({ id, title }) => ({ id, title })) });
     }
-    const inside = framed(this.spotsOn(tab!, canvas.conversations, canvas.items));
-    for (const { title, boxes } of groups) {
-      const same = inside.filter((one) => one.title.toLowerCase() === title.toLowerCase());
-      if (same.some((one) => !one.column)) return refuse(`The user has a frame called "${title}", and what is in it depends on where the boxes stand. Take another title.`);
+    const all = framed(this.spotsOn(tab!, canvas.conversations, canvas.items));
+    for (const { title, boxes, list } of groups) {
+      const there = this.groupsLike(me, title)[0];
+      if (there && there.tab !== tab) return refuse(`The group "${title}" is on another canvas. Take another title, or move the boxes there first.`);
+      if (there && this.grouped.get(there.id) !== me) ask = true;
+      if (there && list !== undefined && all.find((one) => one.id === there.id)?.boxes.some((id) => this.layout.get(id)?.locked)) return refuse(`The user locked a box in "${title}", so it stays as it is.`);
       for (const box of boxes) {
-        const from = inside.find((one) => one.boxes.includes(box.id) && this.grouped.get(one.id) !== me && one.title.toLowerCase() !== title.toLowerCase());
+        const from = all.find((one) => one.boxes.includes(box.id) && this.grouped.get(one.id) !== me && one.id !== there?.id);
         if (from) [box.from, ask] = [from.title, true];
       }
     }
     return { groups, ask };
   }
+  /** The frames and columns with this title: those on the canvas of the conversation, or else on others. */
+  private groupsLike(me: string, title: string): Frame[] {
+    const all = [...this.frames.values()].filter((one) => !one.removed && one.title.toLowerCase() === title.trim().toLowerCase() && this.layout.get(one.id)?.x !== undefined);
+    const near = all.filter((one) => one.tab === this.get(me).tab);
+    return near.length ? near : all;
+  }
   private async groupFor(me: string, call: string, groups: readonly Extract<Grouping, { groups: unknown }>["groups"][number][], asked: boolean): Promise<void> {
     const ids = groups.flatMap((one) => one.boxes.map(({ id }) => id));
     if (ids.some((id) => !this.items.get(id) || this.items.get(id)!.removed)) throw new UserError("One of these boxes was removed just now, so nothing was moved.");
-    const [again, tab] = [await this.toGroup(me, groups.map(({ title, colour, boxes }) => ({ title, colour, ids: boxes.map(({ id }) => id) }))), this.items.get(ids[0]!)!.tab];
+    const [again, tab] = [await this.toGroup(me, groups.map(({ title, colour, list, boxes }) => ({ title, colour, list, ids: boxes.map(({ id }) => id) }))), (ids.length ? this.items.get(ids[0]!) : this.groupsLike(me, groups[0]!.title)[0])!.tab];
     if ("refuse" in again) throw new UserError(again.refuse);
     if (again.ask && !asked) throw new UserError("The user changed something here just now, so nothing was moved. Try again, and the user is asked.");
     const canvas = this.canvas(me);
-    const here = this.spotsOn(tab, canvas.conversations, canvas.items);
-    const there = [...this.frames.values()].filter((one) => one.tab === tab && !one.removed && one.boxes);
-    const columns = groups.map(({ title, colour, boxes }, at) => {
+    const spotsNow = (moved?: ReadonlyMap<string, NodeLayout>) => this.spotsOn(tab, canvas.conversations, canvas.items, moved);
+    const here = spotsNow();
+    const there = new Map([...this.frames.values()].filter((one) => one.tab === tab && !one.removed).map((one) => [one.id, one]));
+    const had = new Map(framed(here).map((one) => [one.id, one.boxes]));
+    const wanted = groups.map(({ title, colour, list, boxes }, at) => {
+      const known = there.get(this.groupsLike(me, title)[0]?.id ?? "");
       const mine = boxes.map(({ id }) => id);
-      const known = there.find((one) => one.title.toLowerCase() === title.toLowerCase());
-      return { id: known?.id ?? idFrom(`${me} ${call} group ${at}`), known, title: known?.title ?? title, colour, boxes: [...(known?.boxes?.filter((id) => !mine.includes(id)) ?? []), ...mine] };
+      const before = (known && had.get(known.id)) ?? [];
+      return { id: known?.id ?? idFrom(`${me} ${call} group ${at}`), known, title: known?.title ?? title, colour, column: list ?? !!known?.boxes, anew: !known || (list !== undefined && list !== !!known.boxes) || list === false, mine, all: [...before.filter((id) => this.items.has(id) && !mine.includes(id)), ...mine] };
     });
-    const fresh = columns.filter((one) => this.layout.get(one.id)?.x === undefined);
-    const places = fresh.length ? roomFor(fresh, here, this.leastHigh) : [];
-    const were = [...new Map([...columns.map((one) => [one.id, { id: one.id, tab, title: one.title, removed: true, boxes: one.boxes }] as const), ...there.map((one) => [one.id, one] as const)]).values()];
-    for (const { id, title, colour, boxes } of columns) await this.setFrame({ id, tab, title, removed: false, colour, boxes }, me);
-    if (places.length) await this.setLayout(places, "");
+    const moved = new Map<string, NodeLayout>();
+    const size = (id: string) => ({ id, w: this.layout.get(id)?.[here.rects.get(id) && this.layout.get(id)?.open === false ? "lowW" : "w"] ?? ITEM_WIDTH, h: Math.max(here.rects.get(id)!.h, this.leastHigh(id)) });
+    const lay = ({ rects }: { rects: ReadonlyMap<string, Rect> }, x: number, y: number) => { for (const [id, rect] of rects) moved.set(id, { ...this.layout.get(id), id, x: x + rect.x, y: y + rect.y, z: undefined }); };
+    // Which boxes the columns hold comes first: a box that leaves one gets a place of its own.
+    const leaves = new Set(wanted.flatMap((one) => (one.column ? [] : one.mine)));
+    for (const one of there.values()) if (one.boxes?.some((id) => leaves.has(id)) && !wanted.some((it) => it.id === one.id)) await this.setFrame({ ...one, boxes: one.boxes.filter((id) => !leaves.has(id)) }, me);
+    for (const { id, title, colour, column, all } of wanted) await this.setFrame({ id, tab, title, removed: false, colour, boxes: column ? all : null }, me);
+    const blocks = new Map(wanted.filter((one) => one.anew).map((one) => {
+      const sizes = one.all.map(size);
+      return [one.id, one.column ? stack({ x: 0, y: 0, w: COLUMN.w }, one.all, (id) => sizes.find((it) => it.id === id)!.h) : grouped(sizes)] as const;
+    }));
+    const put = (id: string, at: { x: number; y: number }, column: boolean) => {
+      const block = blocks.get(id)!;
+      moved.set(id, { ...this.layout.get(id), id, ...at, w: block.area.w, h: column ? COLUMN.h : block.area.h });
+      if (!column) lay(block, at.x, at.y);
+    };
+    // What there is already stays at its corner, or goes as far as it has to when it is bigger now.
+    for (const one of wanted.filter((it) => it.known)) {
+      const spots = spotsNow(moved);
+      const { x, y, w, h } = here.areas.find((area) => area.id === one.id)!;
+      const but = new Set([one.id, ...one.all, ...inside(one.id, here).areas, ...wanted.filter((it) => !it.known).flatMap((it) => [it.id, ...it.all])]);
+      const free = (area: Rect) => { const by = shift([{ ...area, y: area.y - GRID * 2, h: area.h + GRID * 2 }], othersOf(spots, but)); return { x: area.x + by.x, y: area.y + by.y }; };
+      if (one.anew) {
+        const { area } = blocks.get(one.id)!;
+        put(one.id, free({ x, y, w: area.w, h: area.h }), one.column);
+      } else if (!one.column) {
+        const fresh = one.mine.filter((id) => !had.get(one.id)!.includes(id));
+        if (!fresh.length) continue;
+        // Under what is there, which stays as it lies.
+        const block = grouped(fresh.map(size));
+        const area = { x, y, w: Math.max(w, block.area.w), h: h + block.area.h - GRID };
+        const at = free(area);
+        const { boxes, areas } = inside(one.id, here);
+        for (const id of [...boxes, ...areas]) if (!moved.has(id) && !this.isHeld(id)) { const from = here.rects.get(id) ?? here.areas.find((it) => it.id === id)!; moved.set(id, { ...this.layout.get(id), id, x: from.x + at.x - x, y: from.y + at.y - y }); }
+        moved.set(one.id, { ...this.layout.get(one.id), id: one.id, ...at, w: area.w, h: area.h });
+        lay(block, at.x, at.y + h - GRID);
+      }
+    }
+    const fresh = wanted.filter((one) => !one.known);
+    const places = roomFor(fresh.map(({ id }) => ({ id, w: blocks.get(id)!.area.w, h: blocks.get(id)!.area.h })), fresh.flatMap((one) => one.mine.map((id) => here.rects.get(id)!)), spotsNow(moved), new Set(fresh.flatMap((one) => [one.id, ...one.all])));
+    for (const { id, column } of fresh) put(id, places.get(id)!, column);
+    const were = [...moved.keys()].filter((id) => !fresh.some((one) => one.id === id)).map(this.stands);
+    if (moved.size) await this.setLayout([...moved.values()], "");
     // Nothing is left in it, and nobody else made it.
-    for (const one of there) if (this.grouped.get(one.id) === me && one.boxes!.length && !this.frames.get(one.id)!.boxes!.length) await this.setFrame({ ...this.frames.get(one.id)!, removed: true }, me);
-    const back = were.filter((one) => this.frames.get(one.id) !== one);
+    const left = new Map(framed(spotsNow()).map((one) => [one.id, one.boxes]));
+    for (const { id } of there.values()) if (this.grouped.get(id) === me && had.get(id)?.length && !left.get(id)?.length) await this.setFrame({ ...this.frames.get(id)!, removed: true }, me);
+    const gone = (one: Frame) => Number(one.removed);
+    const back = [...there.values(), ...fresh.map(({ id }): Frame => ({ ...this.frames.get(id)!, removed: true }))].filter((one) => this.frames.get(one.id) !== one);
     // One that is taken away comes first: it would keep what another one gets back.
-    this.did(me, "arranged", tab, { frames: back.sort((a, b) => Number(b.removed) - Number(a.removed)) }, { frames: back.map(({ id }) => this.frames.get(id)!).sort((a, b) => Number(b.removed) - Number(a.removed)), ...(places.length && { layout: places }) });
+    this.did(me, "arranged", tab, { frames: [...back].sort((a, b) => gone(b) - gone(a)), layout: were }, { frames: back.map(({ id }) => this.frames.get(id)!).sort((a, b) => gone(b) - gone(a)), layout: [...moved.keys()].map(this.stands) });
   }
+  /** Whether a column holds a box, so that its own place does not count. */
+  private isHeld = (id: string) => [...this.frames.values()].some((one) => !one.removed && one.boxes?.includes(id));
 
   /** As high as a box may well be, where the guess knows less: a card, a video, a drawn file or a small canvas. */
   private leastHigh = (id: string): number => {
     const item = this.items.get(id);
-    if (!item || this.layout.get(id)?.open === false) return 0;
+    if (!item || this.sizes.has(id) || this.layout.get(id)?.open === false) return 0;
     return item.kind === "link" ? (isOnlyAddress(item) ? 0 : 380) : item.kind === "file" || item.kind === "ref" ? 280 : 0;
   };
   /** What an agent means: a frame or a group by its title, everything else by the start of its id. */
   private named(me: string, words: string): { id: string; tab: string; name: string }[] {
     const wanted = words.trim().toLowerCase();
-    const areas = [...this.frames.values()].filter((one) => !one.removed && one.title.toLowerCase() === wanted && this.layout.get(one.id)?.x !== undefined).map(({ id, tab, title }) => ({ id, tab, name: title }));
-    // The same title can be on several canvases.
-    const near = areas.filter((one) => one.tab === this.get(me).tab);
-    if (areas.length) return near.length ? near : areas;
+    const areas = this.groupsLike(me, words).map(({ id, tab, title }) => ({ id, tab, name: title }));
+    if (areas.length) return areas;
     const canvas = this.canvas(me);
     return wanted.length < 4 ? [] : [...canvas.conversations.map(({ id, tab, name }) => ({ id, tab, name })), ...canvas.items.map(({ id, tab, title }) => ({ id, tab, name: title }))].filter((one) => one.id.toLowerCase().startsWith(wanted));
   }
@@ -2295,11 +2357,12 @@ export class Project {
       if (this.layout.get(one.id)?.locked) return refuse(`The user locked ${what}, so it stays.`);
       const [item, frame] = [this.items.get(one.id), this.frames.get(one.id)];
       if (!item && !frame) return refuse(`${what} is a conversation, and those stay where they are.`);
-      if (frame && !frame.boxes) return refuse(`${what} is a frame of the user, and those stay where they are.`);
-      const inside = framed(this.spotsOn(one.tab, canvas.conversations, canvas.items)).filter((area) => area.boxes.includes(one.id));
-      const column = inside.find((area) => area.column);
+      const all = framed(this.spotsOn(one.tab, canvas.conversations, canvas.items));
+      if (frame && all.find((area) => area.id === one.id)?.boxes.some((id) => this.layout.get(id)?.locked)) return refuse(`The user locked a box in ${what}, so it stays.`);
+      const holders = all.filter((area) => area.boxes.includes(one.id));
+      const column = holders.find((area) => area.column);
       if (item && column) return refuse(`${what} is in the group "${column.title}". Move that group, or put the box into another one with canvas_group.`);
-      if (item ? !this.mayChange(me, item) || inside.length : this.grouped.get(one.id) !== me) ask = true;
+      if (item ? !this.mayChange(me, item) || holders.some((area) => this.grouped.get(area.id) !== me) : this.grouped.get(one.id) !== me) ask = true;
       steps.push({ id: one.id, name: one.name, side: side as Side, of: other.id, to: other.name });
     }
     return { steps, ask };
@@ -2312,8 +2375,19 @@ export class Project {
     const places = new Map<string, NodeLayout>();
     for (const { id, side, of } of again.steps) {
       const on = (this.items.get(id) ?? this.frames.get(id))!.tab;
-      const at = beside(id, side, of, this.spotsOn(on, canvas.conversations, canvas.items, places), this.leastHigh);
-      places.set(id, { ...this.layout.get(id), id, ...at });
+      const spots = this.spotsOn(on, canvas.conversations, canvas.items, places);
+      const at = beside(id, side, of, spots, this.leastHigh);
+      const area = spots.areas.find((one) => one.id === id);
+      const put = (one: string, to: { x: number; y: number }) => places.set(one, { ...this.layout.get(one), ...places.get(one), id: one, ...to });
+      if (area) {
+        const along = inside(id, spots);
+        for (const one of [...along.boxes, ...along.areas]) if (!this.isHeld(one)) { const from = spots.rects.get(one) ?? spots.areas.find((it) => it.id === one)!; put(one, { x: from.x + at.x - area.x, y: from.y + at.y - area.y }); }
+      } else {
+        // A frame of the agent that it goes to stand in grows with it.
+        const mine = spots.rects.get(id)!;
+        for (const one of spots.areas) if (!one.boxes && this.grouped.get(one.id) === me && inside(one.id, spots).boxes.includes(of)) { const { x, y, w, h } = around([{ ...mine, ...at }]); const [left, top] = [Math.min(x, one.x), Math.min(y, one.y)]; places.set(one.id, { ...this.layout.get(one.id), id: one.id, x: left, y: top, w: Math.max(x + w, one.x + one.w) - left, h: Math.max(y + h, one.y + one.h) - top }); }
+      }
+      put(id, at);
     }
     const were = new Map([...places.keys()].map((id) => [id, this.stands(id)]));
     await this.setLayout([...places.values()], "");

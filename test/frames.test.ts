@@ -100,7 +100,12 @@ test("a column keeps which boxes it holds and their order, and a box is in one c
   // What is in the bin keeps its place.
   await p.project.removeItem("a", true);
   await column("frame");
-  await column("frame", ["b"]);
+  // A column becomes a frame and, when that is taken back, a column again.
+  await p.project.setFrame({ id: "three", tab, title: "three", removed: false, boxes: null });
+  expect(held().three).toBeUndefined();
+  await column("three", ["b"]);
+  expect(held()).toEqual({ one: [], two: ["a", "c"], three: ["b"], frame: undefined });
+  await column("one", ["b"]);
   await p.project.close();
   p = await openProject(base);
   expect(held()).toEqual({ one: ["b"], two: ["a", "c"], three: [], frame: undefined });

@@ -266,9 +266,10 @@ export function serve({ port, secret, page, projects, access, db, services, jobs
         if (path[4] === "name") return project.renameTab(item, text(body, "name"));
         if (path[4] === "remove" || path[4] === "restore") return project.removeTab(item, path[4] === "remove");
       }
-      if (what === "frame" && item && method === "POST") return project.setFrame({ id: item, tab: text(body, "tab"), title: text(body, "title"), removed: body.removed === true, colour: colourOf(body), boxes: body.boxes === undefined ? undefined : all(body.boxes) });
+      if (what === "frame" && item && method === "POST") return project.setFrame({ id: item, tab: text(body, "tab"), title: text(body, "title"), removed: body.removed === true, colour: colourOf(body), boxes: body.boxes === undefined || body.boxes === null ? body.boxes : all(body.boxes) });
       if (what === "relations" && method === "POST") return project.setRelations(relationsOf(body));
       if (what === "marks" && method === "POST") return project.setMarks(Array.isArray(body.marks) ? body.marks : []);
+      if (what === "sizes" && method === "POST") return project.setSizes(nodes(body));
       if (what === "layout" && method === "POST") return project.setLayout(nodes(body), text(body, "by"));
       if (what === "move" && method === "POST") return project.moveBoxes({ items: all(body.items), frames: all(body.frames), to: text(body, "to"), nodes: nodes(body), by: text(body, "by"), attach: pairs(body.attach) });
       if (what === "duplicate" && method === "POST") return project.duplicate({ items: pairs(body.items), frames: pairs(body.frames), to: optional(body, "to"), nodes: nodes(body), by: text(body, "by") });

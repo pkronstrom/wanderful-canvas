@@ -1,6 +1,6 @@
 import { middleOf, sideAt } from "../src/page/edge-dot.tsx";
 import { expect, test } from "bun:test";
-import { type Area, belongs, COLUMN, landing, stack, align, allOnGrid, around, atCorner, spread, holds, within, type Box, inBand, nearest, organize, place, type Rect, settle, shift, route, snapped } from "../src/page/layout.ts";
+import { type Area, belongs, COLUMN, landing, stack, align, allOnGrid, apart, around, grouped, atCorner, spread, holds, within, type Box, inBand, nearest, organize, place, type Rect, settle, shift, route, snapped } from "../src/page/layout.ts";
 
 const overlaps = (rects: Map<string, Rect>) => {
   const all = [...rects.values()];
@@ -155,7 +155,7 @@ test("a small blocker between tall boxes only needs a local detour", () => {
 test("parallel lines use separate lanes, and moving a distant box does not reroute them", () => {
   const box = (x: number, y: number) => ({ x, y, w: 240, h: 160 });
   const rects = new Map([["a", box(0, 0)], ["b", box(800, 0)], ["wall", { ...box(400, 0), h: 500 }], ["c", box(0, 600)], ["d", box(800, 600)]]);
-  const lines = [{ from: "c", to: "d" }, { from: "a", to: "b" }, { from: "a", to: "b", drawn: true }];
+  const lines = [{ from: "c", to: "d" }, { from: "a", to: "b" }, { from: "a", to: "b" }];
   const ways = route(lines, rects);
   const [p, q] = ways.slice(1).map((way) => way!.path);
   expect(touches(p!, q!)).toBe(false);
@@ -180,8 +180,9 @@ test("frames and columns are endpoints but do not obstruct lines to their boxes"
   const rects = new Map([["pin", { x: 0, y: 40, w: 20, h: 20 }], ["in", { x: 400, y: 0, w: 240, h: 100 }]]);
   const areas = new Map([["frame", { x: 360, y: -40, w: 320, h: 180 }]]);
   const way = (to: string) => route([{ from: "pin", to, drawn: true }], rects, areas)[0]!.path;
-  expect(way("in")).toBe("M20 50L400 50");
-  expect(way("frame")).toBe("M20 50L360 50");
+  expect(way("in")).toStartWith("M20 50C");
+  expect(way("in")).toEndWith(" 400 50");
+  expect(way("frame")).toEndWith(" 360 50");
 });
 
 test("two row connections fit side by side in a 40px gap", () => {
@@ -393,7 +394,7 @@ test("branches that go up from one conversation do not cross, in whichever order
 });
 
 test("a label moves along its line to where no box covers it, and stays in the middle when that is free", () => {
-  const rects = new Map([["a", { x: 0, y: 0, w: 300, h: 150 }], ["b", { x: 900, y: 700, w: 300, h: 150 }], ["wall", { x: 350, y: 300, w: 200, h: 300 }]]);
+  const rects = new Map([["a", { x: 0, y: 0, w: 300, h: 150 }], ["b", { x: 900, y: 700, w: 300, h: 150 }], ["wall", { x: 520, y: 330, w: 160, h: 190 }]]);
   const way = (wide?: number) => route([{ from: "a", to: "b", drawn: true, wide }], rects)[0]!;
   const covered = ({ mid }: ReturnType<typeof way>, wide: number) => [...rects.values()].some((box) => mid.x + wide / 2 > box.x && mid.x - wide / 2 < box.x + box.w && mid.y + 10 > box.y && mid.y - 10 < box.y + box.h);
   expect(covered(way(), 90)).toBe(true);
@@ -477,15 +478,42 @@ test("a column that grows pushes what is no part of it, and stays itself", () =>
   expect([settled.get("in")!.y, settled.get("under")!.y, settled.get("beside")!.y]).toEqual([12, 336, 0]);
 });
 
-test("a drawn line goes round what stands between, and does not lie on one that gives a box to a conversation", () => {
-  const rects = new Map([["a", { x: 0, y: 600, w: 200, h: 100 }], ["talk", { x: 400, y: 300, w: 300, h: 150 }], ["b", { x: 450, y: 0, w: 200, h: 100 }]]);
-  const [given, drawn] = route([{ from: "a", to: "talk" }, { from: "a", to: "b", drawn: true }], rects);
-  const points = (path: string) => [...path.matchAll(/-?[\d.]+ -?[\d.]+/g)].map(([one]) => one.split(" ").map(Number) as [number, number]);
-  expect(points(drawn!.path)[0]).not.toEqual(points(given!.path)[0]);
-  const all = points(drawn!.path);
-  // No straight part of it crosses the box in between.
-  for (let at = 1; at < all.length; at++) {
-    const [[x, y], [X, Y]] = [all[at - 1]!, all[at]!];
-    expect(Math.min(x, X) < 700 && Math.max(x, X) > 400 && Math.min(y, Y) < 450 && Math.max(y, Y) > 300).toBe(false);
+test("a drawn line goes straight to its box behind what stands between, and several on one side stand apart", () => {
+  const rects = new Map([["a", { x: 0, y: 0, w: 200, h: 300 }], ["wall", { x: 300, y: 0, w: 200, h: 300 }], ["b", { x: 600, y: 0, w: 200, h: 300 }], ["c", { x: 600, y: 500, w: 200, h: 300 }], ["under", { x: 0, y: 900, w: 200, h: 100 }]]);
+  const [b, c, under] = route(["b", "c", "under"].map((to) => ({ from: "a", to, drawn: true })), rects).map((one) => one!);
+  const ends = (path: string) => path.match(/-?[\d.]+/g)!.map(Number);
+  expect([ends(b!.path)[0], ends(b!.path).at(-2)]).toEqual([200, 600]);
+  // It never leaves the room between its two boxes.
+  expect(ends(b!.path).filter((_, i) => i % 2 === 0).every((x) => x >= 200 && x <= 600)).toBe(true);
+  expect(b!.y).toBeLessThan(c!.y);
+  expect([ends(under!.path)[1], ends(under!.path).at(-1)]).toEqual([300, 900]);
+});
+
+test("groups that got wider make way for each other, and close ranks when they are organized", () => {
+  // A compass: north over the middle, west and east beside it, south below.
+  const tall = { w: 288, h: 800 };
+  const was = { north: { x: 1000, y: 0, ...tall }, west: { x: 0, y: 1500, ...tall }, middle: { x: 1000, y: 1500, ...tall }, east: { x: 1340, y: 1500, ...tall }, south: { x: 1000, y: 4000, ...tall } };
+  const blocks = Object.entries(was).map(([id, was]) => ({ id, was, w: 800, h: 500 }));
+  for (const close of [false, true]) {
+    const to = apart(blocks, close);
+    const at = (id: string) => ({ ...to.get(id)!, w: 800, h: 500 });
+    expect([at("north").x, at("south").x, at("west").y, at("east").y]).toEqual([at("middle").x, at("middle").x, at("middle").y, at("middle").y]);
+    expect(at("west").x + 800).toBeLessThan(at("middle").x);
+    expect(at("middle").x + 800).toBeLessThan(at("east").x);
+    expect(at("north").y + 500).toBeLessThan(at("middle").y);
+    expect(at("middle").y + 500).toBeLessThan(at("south").y);
+    if (close) {
+      expect(at("south").y - at("middle").y).toBeLessThan(700);
+      // Doing it again changes nothing.
+      expect(apart(blocks.map((one) => ({ ...one, was: at(one.id) })), true)).toEqual(to);
+    } else expect(to.get("west")).toEqual({ x: 0, y: 1500 });
   }
+});
+
+test("the boxes of a group stand beside and below each other in a frame that holds them", () => {
+  const { area, rects } = grouped(Array.from({ length: 6 }, (_, i) => ({ id: String(i), w: 264, h: 200 + i * 30 })));
+  expect([...rects.values()].every((rect) => holds(area, rect))).toBe(true);
+  expect(new Set([...rects.values()].map((rect) => rect.x)).size).toBeGreaterThan(1);
+  expect(area.w / area.h).toBeGreaterThan(0.8);
+  expect(rects.get("0")!.x).toBeLessThan(rects.get("1")!.x);
 });

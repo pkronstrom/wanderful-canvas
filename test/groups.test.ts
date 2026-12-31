@@ -25,20 +25,51 @@ const made = async (...titles: string[]) => {
   return ids;
 };
 const columns = () => p.map().frames.filter((one) => !one.removed);
+/** The boxes whose corner is in a frame, or that a column holds. */
+const inside = (title: string) => {
+  const frame = columns().find((one) => one.title === title)!;
+  const area = at(frame.id)!;
+  return frame.boxes ?? p.map().items.filter((one) => { const spot = at(one.id); return spot?.x !== undefined && spot.x >= area.x! && spot.x < area.x! + area.w! && spot.y! >= area.y! && spot.y! < area.y! + area.h!; }).map((one) => one.id);
+};
 const at = (id: string) => p.map().layout.find((one) => one.id === id);
 
-test("an agent sorts its own boxes into columns beside each other, and moves one to another later", async () => {
-  const [a, b, c] = await made("Fern", "Moss", "Spade");
-  expect((await call("canvas_group", { groups: [{ title: "Plants", ids: [b, a!.slice(0, 8)], colour: "green" }, { title: "Tools", ids: [c] }] })).state).toBe("done");
+test("an agent sorts its own boxes into frames, and moves one to another later", async () => {
+  const [a, b, c] = await made("Fern", "Moss", "Spade") as [string, string, string];
+  expect((await call("canvas_group", { groups: [{ title: "Plants", ids: [b, a.slice(0, 8)], colour: "green" }, { title: "Tools", ids: [c] }] })).state).toBe("done");
   const [plants, tools] = [columns().find((one) => one.title === "Plants")!, columns().find((one) => one.title === "Tools")!];
-  expect(plants).toMatchObject({ tab, colour: "green", boxes: [b, a] });
-  expect(at(tools.id)!.x! - at(plants.id)!.x!).toBeGreaterThan(at(plants.id)!.w!);
-  expect(at(tools.id)!.y).toBe(at(plants.id)!.y);
-  const before = at(plants.id);
-  // The title says which one, and a column that is empty now goes.
+  expect(plants).toMatchObject({ tab, colour: "green" });
+  expect(plants.boxes).toBeUndefined();
+  expect([inside("Plants").toSorted(), inside("Tools")]).toEqual([[a, b].toSorted(), [c]]);
+  expect(apart(plants.id, tools.id)).toBe(true);
+  const [frame, first] = [at(plants.id)!, at(a)!];
+  // The title says which one, what is in it stays as it lies, and a frame that is empty now goes.
   expect((await call("canvas_group", { groups: [{ title: "plants", ids: [c] }] })).state).toBe("done");
-  expect(columns()).toMatchObject([{ id: plants.id, title: "Plants", colour: "green", boxes: [b, a, c] }]);
-  expect(at(plants.id)).toEqual(before!);
+  expect(columns()).toMatchObject([{ id: plants.id, title: "Plants", colour: "green" }]);
+  expect(inside("Plants").toSorted()).toEqual([a, b, c].toSorted());
+  const [frame2, first2] = [at(plants.id)!, at(a)!];
+  expect([first2.x! - frame2.x!, first2.y! - frame2.y!]).toEqual([first.x! - frame.x!, first.y! - frame.y!]);
+  expect(at(c)!.y).toBeGreaterThan(first2.y!);
+});
+
+test("a group is a column when its order matters, and is laid out anew as a frame when an agent says so", async () => {
+  const [a, b, c] = await made("One", "Two", "Three") as [string, string, string];
+  await call("canvas_group", { groups: [{ title: "Steps", ids: [b, a], list: true }] });
+  expect(columns()).toMatchObject([{ title: "Steps", boxes: [b, a] }]);
+  // Without a word about it, it stays a column.
+  await call("canvas_group", { groups: [{ title: "Steps", ids: [c] }] });
+  expect(columns()).toMatchObject([{ title: "Steps", boxes: [b, a, c] }]);
+  expect((await call("canvas_group", { groups: [{ title: "Steps", ids: [], list: false }] })).state).toBe("done");
+  expect(columns()[0]!.boxes).toBeUndefined();
+  expect(inside("Steps").toSorted()).toEqual([a, b, c].toSorted());
+  expect(JSON.stringify(await call("canvas_group", { groups: [{ title: "Nothing", ids: [], list: false }] }))).toContain("Say which boxes");
+});
+
+test("an agent uses the sizes that a page showed", async () => {
+  const [a, b] = await made("Fern", "Moss") as [string, string];
+  p.project.setSizes([{ id: a, w: 250, h: 900 }, { id: b, w: 250, h: 700 }]);
+  await call("canvas_group", { groups: [{ title: "Plants", ids: [a, b] }] });
+  expect(at(columns()[0]!.id)!.h).toBeGreaterThan(900);
+  expect(at(columns()[0]!.id)!.h).toBeLessThan(1100); // beside each other
 });
 
 test("new columns keep clear of what is there", async () => {
@@ -48,7 +79,7 @@ test("new columns keep clear of what is there", async () => {
   await p.project.setLayout([{ id: a!, x: 1000, y: 0, w: 300, h: 100 }, { id: wall, x: 1100, y: 40, w: 300, h: 300 }], "page");
   await call("canvas_group", { groups: [{ title: "Plants", ids: [a] }] });
   const [box, mine] = [at(columns()[0]!.id)!, at(wall)!];
-  expect(box.x! + box.w! <= mine.x! || box.x! >= mine.x! + 300 || box.y! >= mine.y! + 300 || box.y! + 96 <= mine.y!).toBe(true);
+  expect(box.x! + box.w! <= mine.x! || box.x! >= mine.x! + 300 || box.y! >= mine.y! + 300 || box.y! + box.h! <= mine.y!).toBe(true);
   expect(mine).toMatchObject({ x: 1100, y: 40 });
 });
 
@@ -75,7 +106,7 @@ test("what the user made or put together is only moved after a yes", async () =>
   await p.until("the question", () => tool()?.ask);
   await p.project.decide(p.id, tool().ask!.action, tool().ask!.key, true, false);
   await p.ended();
-  expect(columns().find((one) => one.title === "Other")).toMatchObject({ boxes: [b] });
+  expect(inside("Other")).toEqual([b!]);
   expect(columns().some((one) => one.id === sorted.id)).toBe(true);
 });
 
@@ -85,9 +116,15 @@ test("nothing moves when a group is not clear", async () => {
   await p.project.setLayout([{ id: "f", x: 3000, y: 0, w: 300, h: 300 }], "page");
   for (const [groups, why] of [
     [[{ title: "A", ids: [a] }, { title: "B", ids: [a] }], "two groups"], [[{ title: "A", ids: [a] }, { title: "a", ids: [a] }], "Two groups are called"], [[{ title: " ", ids: [a] }], "needs a title"],
-    [[{ title: "A", ids: [a], colour: "pink" }], "no colour pink"], [[{ title: "A", ids: ["abcd1234"] }], "no single box"], [[{ title: "by hand", ids: [a] }], "Take another title"], [[{ title: "A", ids: [p.id] }], "no single box"],
+    [[{ title: "A", ids: [a], colour: "pink" }], "no colour pink"], [[{ title: "A", ids: ["abcd1234"] }], "no single box"], [[{ title: "A", ids: [p.id] }], "no single box"],
   ] as const) expect(JSON.stringify(await call("canvas_group", { groups }))).toContain(why);
   expect(columns()).toMatchObject([{ id: "f" }]);
+  // Into a frame of the user only after a yes.
+  await p.do(["canvas_group", { groups: [{ title: "by hand", ids: [a] }] }]);
+  await p.until("the question", () => tool()?.ask);
+  await p.project.decide(p.id, tool().ask!.action, tool().ask!.key, true, false);
+  await p.ended();
+  expect(inside("By hand")).toEqual([a!]);
 });
 
 test("an agent sees where everything lies when it asks", async () => {
@@ -115,9 +152,8 @@ test("an agent lays its groups out like a compass", async () => {
   expect(at(east)!.x!).toBeGreaterThan(at(mid)!.x!);
   const all = [mid, north, south, west, east, wild];
   expect(all.every((a, i) => all.slice(i + 1).every((b) => apart(a, b)))).toBe(true);
-  // Its boxes and its size stay.
-  expect(columns().find((one) => one.id === west)).toMatchObject({ boxes: [ids[3]] });
-  expect(at(west)).toMatchObject({ w: 288, h: 96 });
+  // Its box went along.
+  expect(["Overview", "North", "South", "West", "East", "Wild West"].map(inside)).toEqual(ids.map((id) => [id]));
 });
 
 test("a single box goes beside another, and what is the user's only after a yes", async () => {
@@ -147,12 +183,12 @@ test("a single box goes beside another, and what is the user's only after a yes"
 
 test("nothing moves when a place is not clear", async () => {
   const [a, b] = await made("Fern", "Moss");
-  await call("canvas_group", { groups: [{ title: "Plants", ids: [a] }] });
+  await call("canvas_group", { groups: [{ title: "Plants", ids: [a], list: true }] });
   await p.project.setFrame({ id: "f", tab, title: "By hand", removed: false });
   await p.project.setLayout([{ id: "f", x: 3000, y: 0, w: 300, h: 300 }], "page");
   const before = JSON.stringify(p.map().layout);
   for (const [what, side, of, why] of [
-    [b, "north", "Plants", "no side north"], [b, "left", b, "beside itself"], ["Nobody", "left", b, "no group or box Nobody"], [a, "left", b, "in the group"], [p.id, "left", b, "a conversation"], ["By hand", "left", b, "a frame of the user"],
+    [b, "north", "Plants", "no side north"], [b, "left", b, "beside itself"], ["Nobody", "left", b, "no group or box Nobody"], [a, "left", b, "in the group"], [p.id, "left", b, "a conversation"],
   ] as const) expect(JSON.stringify(await call("canvas_place", { moves: [{ what: b, side: "below", of: "Plants" }, { what, side, of }] }))).toContain(why);
   expect(JSON.stringify(p.map().layout)).toBe(before);
   await p.project.setLayout([{ ...at(b!)!, id: b!, locked: true }], "page");
@@ -167,7 +203,7 @@ test("an agent colours its notes and groups, and takes a colour off", async () =
   await call("canvas_group", { groups: [{ title: "Plants", ids: [a] }] });
   expect((await call("canvas_colour", { colours: [{ what: [a, "plants"], colour: "green" }, { what: [b!.slice(0, 8)], colour: "red" }] })).state).toBe("done");
   expect([colourOf(a!), colourOf(b!)]).toEqual(["green", "red"]);
-  expect(columns()).toMatchObject([{ title: "Plants", colour: "green", boxes: [a] }]);
+  expect(columns()).toMatchObject([{ title: "Plants", colour: "green" }]);
   expect((await call("canvas_colour", { colours: [{ what: [b, "Plants"], colour: "none" }] })).state).toBe("done");
   expect([colourOf(b!), columns()[0]!.colour]).toEqual([undefined, undefined]);
   // The group is still the agent's.

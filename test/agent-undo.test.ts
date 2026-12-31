@@ -80,6 +80,9 @@ test("the user takes back how an agent arranged the canvas", async () => {
   const [a, b, c] = [await note("Fern"), await note("Moss"), await note("Spade")];
   await p.project.setLayout([a, b, c].map((id, at) => ({ id, x: at * 400, y: 0, w: 300, h: 100 })), "page");
   await both("arranged", () => call("canvas_group", { groups: [{ title: "Plants", ids: [a, b] }, { title: "Tools", ids: [c], colour: "red" }] }));
+  await both("arranged", () => call("canvas_group", { groups: [{ title: "Steps", ids: [b, a], list: true }] }));
+  await both("arranged", () => call("canvas_group", { groups: [{ title: "Steps", ids: [], list: false }] }));
+  await both("arranged", () => call("canvas_group", { groups: [{ title: "Plants", ids: [a, b] }] }));
   // Boxes that change their group, one that is empty then and goes, and another that keeps some.
   await both("arranged", () => call("canvas_group", { groups: [{ title: "Tools", ids: [b] }, { title: "Rest", ids: [c] }] }));
   await both("arranged", () => call("canvas_group", { groups: [{ title: "Tools", ids: [a] }] }));

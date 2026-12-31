@@ -366,6 +366,7 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
         if (!swipe) setPast(({ done, undone }) => ({ done: done.filter((one) => one !== step), undone }));
         return false;
       },
+      measured: (nodes) => void send("sizes", { nodes }),
       setFrame: (frame, place) => act.setFrames([frame], place ? [place] : []),
       setFrames: (frames, places = []) => {
         const { frames: all, layout } = now.current.state ?? { frames: [], layout: [] };
@@ -374,7 +375,7 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
         const set = async (frames: Frame[], places: NodeLayout[]) => {
           setState((old) => old && { ...old, frames: put(old.frames, frames), layout: put(old.layout, places.map((node) => withLock(old.layout.find((one) => one.id === node.id), node))) });
           // A new one has to be there before its place.
-          for (const frame of frames) if (!(await send(`frame/${frame.id}`, { ...frame, colour: frame.colour ?? null }))) return;
+          for (const frame of frames) if (!(await send(`frame/${frame.id}`, { ...frame, colour: frame.colour ?? null, boxes: frame.boxes ?? null }))) return;
           if (places.length) await send("layout", { by: PAGE, nodes: places });
         };
         void set(frames, places);

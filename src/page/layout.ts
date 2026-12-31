@@ -397,6 +397,44 @@ export function organize(boxes: readonly Loose[], ties: readonly (readonly [from
   return done;
 }
 
+/** Boxes of a group beside and below each other, in their order and about as wide as a screen, with the frame around them. From 0, 0. */
+export function grouped(boxes: readonly { id: string; w: number; h: number }[]): { area: Rect; rects: Map<string, Rect> } {
+  if (!boxes.length) return { area: { x: 0, y: 0, ...COLUMN }, rects: new Map() };
+  const rects = organize(boxes.map(({ id, w, h }) => ({ id, w, h })));
+  const { x, y, w, h } = around([...rects.values()]);
+  return { area: { x: 0, y: 0, w, h }, rects: new Map([...rects].map(([id, rect]) => [id, { ...rect, x: rect.x - x, y: rect.y - y }])) };
+}
+/** Between groups, where their lines and titles go. */
+const ROOM = GRID * 3;
+/**
+ * New corners for things that got another size, or that lie too far apart. What was left of, right of, above or below another stays so,
+ * and what began at the same line still does. `close`: takes out the empty room between them. Otherwise they only make way.
+ */
+export function apart(blocks: readonly { id: string; was: Rect; w: number; h: number }[], close: boolean): Map<string, { x: number; y: number }> {
+  const gapOf = (a: Rect, b: Rect, side: Side) => Math.max(b[side] - a[side] - a[sizeOf[side]], a[side] - b[side] - b[sizeOf[side]]);
+  const done = new Map(blocks.map(({ id, was }) => [id, { x: was.x, y: was.y }]));
+  for (const side of ["x", "y"] as const) {
+    const order = [...blocks].sort((a, b) => a.was[side] - b.was[side]);
+    let [from, start, at] = [-Infinity, 0, order[0]?.was[side] ?? 0];
+    for (let i = 0; i < order.length; ) {
+      from = order[i]!.was[side];
+      const line = order.slice(i).filter((one) => one.was[side] - from < GRID * 2);
+      const next = i ? at + (close ? Math.min(from - start, GRID * 2) : from - start) : from;
+      /** Past everything before it that it has to stay clear of on this side. */
+      const past = (one: (typeof blocks)[number], others: typeof blocks) => Math.max(-Infinity, ...others.flatMap((other) => {
+        const [gap, across] = [gapOf(other.was, one.was, side), gapOf(other.was, one.was, side === "x" ? "y" : "x")];
+        if (gap < across || (gap === across && side === "y")) return [];
+        return [onGrid(done.get(other.id)![side] + other[side === "x" ? "w" : "h"] + (close ? ROOM : Math.min(ROOM, Math.max(LEAST, gap))))];
+      }));
+      const before = order.slice(0, i);
+      at = Math.max(next, ...line.map((one) => past(one, before)));
+      line.forEach((one, j) => { done.get(one.id)![side] = Math.max(at, past(one, line.slice(0, j))); });
+      [start, i] = [from, i + line.length];
+    }
+  }
+  return done;
+}
+
 const EDGE = 16;
 type Point = [x: number, y: number];
 /** A line through these points, with round corners. */
@@ -553,10 +591,66 @@ function bands<T>(size: number) {
   };
 }
 
+/** Boxes that stand in the way of a label. */
+const isFree = (at: { x: number; y: number }, wide: number, boxes: Iterable<Rect>) => {
+  const label = { x: at.x - wide / 2, X: at.x + wide / 2, y: at.y - LABEL / 2, Y: at.y + LABEL / 2 };
+  for (const box of boxes) if (isUnder(label, box, 2)) return false;
+  return true;
+};
+type Arc = { path: string; x: number; y: number; mid: { x: number; y: number } };
+/**
+ * Lines that somebody drew: a curve straight from one box to the other, behind what lies between. A way around many boxes is long,
+ * and hides which two belong together. Those that end on the same side of a box spread along it.
+ */
+function arcs(lines: readonly { from: string; to: string; drawn?: boolean; wide?: number }[], rects: ReadonlyMap<string, Rect>, areas: ReadonlyMap<string, Rect>): (Arc | undefined)[] {
+  type Tip = { box: Rect; side: Side; out: 1 | -1; order: number; at: number };
+  const sides = new Map<string, Tip[]>();
+  const pairs = lines.map(({ from, to, drawn }): [Tip, Tip] | undefined => {
+    const [a, b] = [rects.get(from) ?? areas.get(from), rects.get(to) ?? areas.get(to)];
+    if (!drawn || !a || !b) return undefined;
+    const [dx, dy] = [b.x + b.w / 2 - a.x - a.w / 2, b.y + b.h / 2 - a.y - a.h / 2];
+    const side = Math.abs(dx) - (a.w + b.w) / 2 >= Math.abs(dy) - (a.h + b.h) / 2 ? "x" : "y";
+    const forth = (side === "x" ? dx : dy) >= 0 ? 1 : -1;
+    const tip = (id: string, box: Rect, out: 1 | -1, order: number): Tip => {
+      const one = { box, side, out, order, at: 0 } as Tip;
+      const key = `${id} ${side} ${out}`;
+      sides.set(key, [...(sides.get(key) ?? []), one]);
+      return one;
+    };
+    const across = side === "x" ? dy : dx;
+    return [tip(from, a, forth, across), tip(to, b, -forth as 1 | -1, -across)];
+  });
+  for (const tips of sides.values()) {
+    tips.sort((a, b) => a.order - b.order);
+    tips.forEach((tip, i) => {
+      const [start, size] = tip.side === "x" ? [tip.box.y, tip.box.h] : [tip.box.x, tip.box.w];
+      tip.at = middle(start, size, (i - (tips.length - 1) / 2) * Math.min(EDGE * 1.5, Math.max(0, size - EDGE * 2) / tips.length));
+    });
+  }
+  const pointOf = ({ box, side, out, at }: Tip): Point => (side === "x" ? [out > 0 ? box.x + box.w : box.x, at] : [at, out > 0 ? box.y + box.h : box.y]);
+  return pairs.map((pair, i) => {
+    if (!pair) return undefined;
+    const [p, q] = pair.map(pointOf) as [Point, Point];
+    const { side, out } = pair[0];
+    // Nearly level ones are straight, and the longer the way, the wider the bend.
+    const bend = Math.min(220, Math.max(24, Math.abs(side === "x" ? q[0] - p[0] : q[1] - p[1]) * 0.45)) * out;
+    const [c, d]: [Point, Point] = side === "x" ? [[p[0] + bend, p[1]], [q[0] - bend, q[1]]] : [[p[0], p[1] + bend], [q[0], q[1] - bend]];
+    const on = (t: number) => {
+      const v = (at: 0 | 1) => (1 - t) ** 3 * p[at] + 3 * (1 - t) ** 2 * t * c[at] + 3 * (1 - t) * t ** 2 * d[at] + t ** 3 * q[at];
+      return { x: v(0), y: v(1) };
+    };
+    const wide = lines[i]!.wide ?? 0;
+    // The label stands in the middle, or as near to it as no box covers it.
+    const spots = Array.from({ length: 33 }, (_, n) => 0.5 + (n % 2 ? 1 : -1) * Math.ceil(n / 2) * 0.025);
+    return { path: `M${p[0]} ${p[1]}C${c[0]} ${c[1]} ${d[0]} ${d[1]} ${q[0]} ${q[1]}`, x: p[0], y: p[1], mid: (wide ? spots.map(on).find((at) => isFree(at, wide, rects.values())) : undefined) ?? on(0.5) };
+  });
+}
+
 const flipped = ({ x, y, w, h }: Rect): Rect => ({ x: y, y: x, w: h, h: w });
 
-/** Frames can be ends, but do not obstruct lines to their contents. Row offsets stay fixed. `wide`: the width of its label, which is kept clear of boxes where it can be. */
+/** Frames can be ends, but do not obstruct lines to their contents. Row offsets stay fixed. `drawn`: by somebody, see `arcs`. `wide`: the width of its label. */
 export function route(lines: { from: string; to: string; y?: number; drawn?: boolean; wide?: number }[], rects: ReadonlyMap<string, Rect>, areas: ReadonlyMap<string, Rect> = new Map(), radius = 14): ({ path: string; x: number; y: number; mid: { x: number; y: number } } | undefined)[] {
+  const drawn = arcs(lines, rects, areas);
   // Bound the number of bands even for very widely scattered boxes.
   let size = 256;
   for (const { x, y, w, h } of [...rects.values(), ...areas.values()]) size = Math.max(size, Math.abs(x) / 64, Math.abs(y) / 64, w / 64, h / 64);
@@ -578,11 +672,13 @@ export function route(lines: { from: string; to: string; y?: number; drawn?: boo
   // Fan out from the busier box, even for incoming lines. Restore the arrow
   // direction after routing. A line from a particular row always starts there.
   const degree = new Map<string, number>();
-  for (const { from, to } of lines) {
+  for (const { from, to, drawn } of lines) {
+    if (drawn) continue;
     degree.set(from, (degree.get(from) ?? 0) + 1);
     degree.set(to, (degree.get(to) ?? 0) + 1);
   }
-  const pairs = lines.map(({ from, to, y }) => {
+  const pairs = lines.map(({ from, to, y, drawn }) => {
+    if (drawn) return;
     const reverse = y === undefined && degree.get(from)! < degree.get(to)!;
     if (reverse) [from, to] = [to, from];
     const a = rects.get(from) ?? areas.get(from), b = rects.get(to) ?? areas.get(to);
@@ -638,7 +734,7 @@ export function route(lines: { from: string; to: string; y?: number; drawn?: boo
         if (isUnder(one, a) || isUnder(one, b)) cost += 10000;
         for (const box of boxes.near(one)) {
           if (box === a || box === b || !isUnder(one, box, 5)) continue;
-          if (box !== wall) cost += line.drawn ? 2000 : 1250;
+          if (box !== wall) cost += 1250;
           wall = box;
           if (parts.length === 1) directWall = box;
         }
@@ -676,22 +772,11 @@ export function route(lines: { from: string; to: string; y?: number; drawn?: boo
     return best;
   }
   return all.map((one, index) => {
-    if (!one) return undefined;
+    if (!one) return drawn[index];
     // The middle of its longest part that is its own and in sight, where something can be put on it.
     const open = one.parts.flatMap((part) => seen(part, boxes.near(part).filter((box) => isUnder(part, box))));
     const own = open.filter((part) => !placed.near(part).some((other) => part !== other && nearPart(part, other) && together(part, other)));
     const { x, y, X, Y } = (own.some((part) => lengthOf(part) > 20) ? own : open.length ? open : one.parts).reduce((long, part) => (lengthOf(part) > lengthOf(long) ? part : long));
-    let mid = { x: (x + X) / 2, y: (y + Y) / 2 };
-    const wide = lines[index]!.wide ?? 0;
-    const clear = (at: typeof mid) => {
-      const label = { x: at.x - wide / 2, X: at.x + wide / 2, y: at.y - LABEL / 2, Y: at.y + LABEL / 2 };
-      return !boxes.near(label).some((box) => isUnder(label, box, 2));
-    };
-    if (wide && !clear(mid)) {
-      const far = (at: typeof mid) => Math.abs(at.x - mid.x) + Math.abs(at.y - mid.y);
-      const spots = (own.length ? own : open).flatMap((part) => Array.from({ length: Math.floor(lengthOf(part) / LABEL) + 1 }, (_, i) => (isFlat(part) ? { x: part.x + i * LABEL, y: part.y } : { x: part.x, y: part.y + i * LABEL })));
-      mid = spots.sort((a, b) => far(a) - far(b)).find(clear) ?? mid;
-    }
-    return { path: through(one.points, radius), x: one.points[0]![0], y: one.points[0]![1], mid };
+    return { path: through(one.points, radius), x: one.points[0]![0], y: one.points[0]![1], mid: { x: (x + X) / 2, y: (y + Y) / 2 } };
   });
 }

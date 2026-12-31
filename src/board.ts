@@ -1,5 +1,5 @@
 import { startsOpen } from "./page/links.ts";
-import { type Area, belongs, COLUMN, fits, GRID, ITEM_WIDTH, place, type Rect, shift, stack, USUAL, WIDTH, widthIn } from "./page/layout.ts";
+import { type Area, begins, belongs, fits, GRID, holds, ITEM_WIDTH, organize, place, type Rect, shift, stack, USUAL, WIDTH, widthIn, within } from "./page/layout.ts";
 import { lasts } from "./path.ts";
 import type { Board, BoardBox, BoardLine } from "./plugin-api.ts";
 import { targetOf } from "./ref-link.ts";
@@ -34,20 +34,20 @@ function guess(kind: string, text = "", open: boolean, w: number): number {
 }
 
 /** A box as far as its place depends on it. `parent`: the conversation that it stands beside while it has no place. */
-type Placed = { id: string; kind: string; text?: string; open: boolean; parent?: string; usual: number };
+type Placed = { id: string; kind: string; text?: string; open: boolean; parent?: string; usual: number; size?: { w: number; h: number } };
 type Titled = Area & Pick<Frame, "id" | "title" | "colour">;
 /** Where boxes and frames are, more or less: the page draws a box to find its height, and that is not stored. `known`: it is. Columns are as high as their boxes. */
 function spotsOf(boxes: readonly Placed[], frames: OnBoard["frames"], layout: ReadonlyMap<string, NodeLayout>): { rects: Map<string, Rect>; known: Set<string>; areas: Titled[] } {
   const areas = areasOf(frames, layout);
   const widths = new Map(areas.flatMap((area) => (area.boxes ?? []).map((id) => [id, widthIn(area.w)] as const)));
   const known = new Set<string>();
-  const places = boxes.map(({ id, kind, text, open, parent, usual }) => {
+  const places = boxes.map(({ id, kind, text, open, parent, usual, size }) => {
     const { x, y, z, ...node }: Partial<NodeLayout> = layout.get(id) ?? {};
     const [mineW, mineH] = open ? [node.w, node.h] : [node.lowW, node.lowH];
     const w = widths.get(id) ?? mineW ?? usual;
     const at = x !== undefined && y !== undefined ? { x, y } : undefined;
     if (at && mineW !== undefined && mineH !== undefined && !widths.has(id)) known.add(id);
-    return { id, parent, w, h: mineH ?? guess(kind, text, open, w), at, z };
+    return { id, parent, w, h: size && Math.abs(size.w - w) <= GRID ? size.h : (mineH ?? guess(kind, text, open, w)), at, z };
   });
   const rects = place(places);
   const stacked = areas.map((area) => {
@@ -65,13 +65,13 @@ const areasOf = (frames: OnBoard["frames"], layout: ReadonlyMap<string, NodeLayo
 });
 
 /** What is on one canvas, as far as its place depends on it. `text`: of a conversation, only for its height. */
-export type OnCanvas = { frames: OnBoard["frames"]; conversations: readonly { id: string; text: string; parent?: string }[]; items: readonly (Pick<Item, "id" | "kind" | "text" | "file"> & { parent?: string })[] };
+export type OnCanvas = { frames: OnBoard["frames"]; conversations: readonly { id: string; text: string; parent?: string }[]; items: readonly (Pick<Item, "id" | "kind" | "text" | "file"> & { parent?: string })[]; /** As a page showed them last. */ sizes?: ReadonlyMap<string, { w: number; h: number }> };
 export type Spots = { rects: ReadonlyMap<string, Rect>; areas: readonly Titled[] };
 /** Where everything on a canvas is, more or less, because heights are a guess. */
-export function spots({ frames, conversations, items }: OnCanvas, layout: ReadonlyMap<string, NodeLayout>): Spots {
+export function spots({ frames, conversations, items, sizes }: OnCanvas, layout: ReadonlyMap<string, NodeLayout>): Spots {
   return spotsOf([
-    ...conversations.map((one) => ({ ...one, kind: "conversation", open: layout.get(one.id)?.open ?? true, usual: WIDTH })),
-    ...items.map((one) => ({ id: one.id, kind: one.kind, text: one.kind === "note" ? one.text : undefined, parent: one.parent, open: openOf(one, layout), usual: ITEM_WIDTH })),
+    ...conversations.map((one) => ({ ...one, kind: "conversation", open: layout.get(one.id)?.open ?? true, usual: WIDTH, size: sizes?.get(one.id) })),
+    ...items.map((one) => ({ id: one.id, kind: one.kind, text: one.kind === "note" ? one.text : undefined, parent: one.parent, open: openOf(one, layout), usual: ITEM_WIDTH, size: sizes?.get(one.id) })),
   ], frames, layout);
 }
 /** What stands in each frame, for agents. A box near an edge can be told wrong. */
@@ -80,25 +80,26 @@ export function framed({ rects, areas }: Spots): { id: string; title: string; co
   return areas.map((area) => ({ id: area.id, title: area.title, colour: area.colour, column: !!area.boxes, boxes: belongs(area.id, all, rects) }));
 }
 
-/** How many new columns stand beside each other before the next row. */
-const IN_A_ROW = 8;
-/** Places for new columns: beside each other, where their boxes were, or as near to that as there is room. `least`: what a box may well turn out to be, when that is more than the guess. */
-export function roomFor(columns: readonly { id: string; boxes: readonly string[] }[], { rects, areas }: Spots, least: (id: string) => number): NodeLayout[] {
-  const moving = new Set(columns.flatMap((one) => one.boxes));
-  const from = [...moving].flatMap((id) => rects.get(id) ?? []);
-  const start = { x: Math.floor(Math.min(...from.map((one) => one.x)) / GRID) * GRID, y: Math.floor(Math.min(...from.map((one) => one.y)) / GRID) * GRID };
-  const wanted: Rect[] = [];
-  let y = start.y;
-  for (let at = 0; at < columns.length; at += IN_A_ROW) {
-    const row = columns.slice(at, at + IN_A_ROW).map(({ boxes }, index) => stack({ x: start.x + index * (COLUMN.w + GRID * 2), y, w: COLUMN.w }, boxes, (id) => Math.max(rects.get(id)!.h, least(id))).area);
-    wanted.push(...row);
-    y = Math.ceil(Math.max(...row.map((one) => one.y + one.h)) / GRID + 4) * GRID;
-  }
+/** What goes along with a frame or a column: its boxes, and the frames and columns in it. */
+export function inside(id: string, { rects, areas }: Spots): { boxes: string[]; areas: string[] } {
+  const all = new Map(areas.map((area) => [area.id, area]));
+  const mine = all.get(id)!;
+  return { boxes: belongs(id, all, rects), areas: mine.boxes ? [] : areas.flatMap((one) => (one.id !== id && (one.boxes ? begins(mine, one) : holds(mine, one)) ? [one.id] : [])) };
+}
+/** Places for new groups: together in the shape of a screen, as near as there is room to where their boxes were. `but`: what moves anyway. */
+export function roomFor(groups: readonly { id: string; w: number; h: number }[], from: readonly Rect[], { rects, areas }: Spots, but: ReadonlySet<string>): Map<string, { x: number; y: number }> {
+  const start = (side: "x" | "y") => (from.length ? Math.floor(Math.min(...from.map((one) => one[side])) / GRID) * GRID : 0);
+  const [x, y] = [start("x"), start("y")];
+  // With the title that stands above each, and room for lines.
+  const packed = organize(groups.map(({ id, w, h }) => ({ id, w: w + GRID * 2, h: h + GRID * 4 })));
+  const wanted = [...packed].map(([id, one]) => ({ id, x: x + one.x, y: y + one.y, w: one.w - GRID * 2, h: one.h - GRID * 2 }));
+  const by = shift(wanted, othersOf({ rects, areas }, but));
+  return new Map(wanted.map((one) => [one.id, { x: one.x + by.x, y: one.y + by.y + GRID * 2 }]));
+}
+/** What something that moves has to keep clear of. Frames and columns with the title above them. */
+export function othersOf({ rects, areas }: Spots, but: ReadonlySet<string>): Rect[] {
   const held = new Set(areas.flatMap((area) => area.boxes ?? []));
-  const others = [...[...rects].filter(([id]) => !moving.has(id) && !held.has(id)).map(([, rect]) => rect), ...areas];
-  // The title of a column stands above it.
-  const by = shift(wanted.map((one) => ({ ...one, y: one.y - GRID * 2, h: one.h + GRID * 2 })), others);
-  return columns.map(({ id }, at) => ({ id, x: wanted[at]!.x + by.x, y: wanted[at]!.y + by.y, ...COLUMN }));
+  return [...[...rects].filter(([id]) => !but.has(id) && !held.has(id)).map(([, rect]) => rect), ...areas.filter((one) => !but.has(one.id)).map((one) => ({ x: one.x, y: one.y - GRID * 2, w: one.w, h: one.h + GRID * 2 }))];
 }
 
 export const SIDES = ["left", "right", "above", "below"] as const;
@@ -114,7 +115,11 @@ export function beside(id: string, side: Side, of: string, { rects, areas }: Spo
     return { ...area, y: area.y - GRID * 2, h: area.h + more + GRID * 2 };
   };
   const held = new Set(areas.flatMap((area) => area.boxes ?? []));
-  const others = [...byId.keys(), ...[...rects.keys()].filter((one) => !held.has(one))].filter((one) => one !== id).map(whole);
+  // What moves along is not in the way, and neither is a frame that both of them are to stand in.
+  const mine = byId.has(id) ? inside(id, { rects, areas }) : { boxes: [], areas: [] };
+  const around = byId.has(id) || byId.has(of) ? [] : areas.filter((one) => !one.boxes && within(one, new Map([[of, rects.get(of)!]])).length).map((one) => one.id);
+  const but = new Set([id, ...mine.boxes, ...mine.areas, ...around]);
+  const others = [...byId.keys(), ...[...rects.keys()].filter((one) => !held.has(one))].filter((one) => !but.has(one)).map(whole);
   const [me, to, gap] = [whole(id), whole(of), GRID * 2];
   const past = (it: Rect) => side === "left" ? { x: Math.floor((it.x - me.w - gap) / GRID) * GRID } : side === "right" ? { x: Math.ceil((it.x + it.w + gap) / GRID) * GRID }
     : side === "above" ? { y: Math.floor((it.y - me.h - gap) / GRID) * GRID } : { y: Math.ceil((it.y + it.h + gap) / GRID) * GRID };

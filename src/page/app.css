@@ -204,7 +204,7 @@ mark{background:color-mix(in srgb,var(--bc,var(--mag)) 9%,transparent);color:var
 .edges .loose{stroke:var(--mag);stroke-dasharray:6 4}
 .edges .next path{stroke-dasharray:calc(9px*var(--far,1)) calc(6px*var(--far,1))}
 .edges .made path{stroke-dasharray:calc(2px*var(--far,1)) calc(5px*var(--far,1))}
-.edges .relation{--weight:2.4px}
+.edges .relation{--weight:1.5px;--bc:var(--rel)!important}.edges,.frame{--rel:color-mix(in srgb,var(--ink) 58%,var(--sea))}
 :is([data-theme=minimal],[data-theme=technical],[data-theme=folio],[data-theme=sprout]) .edges .made{--weight:1.45px}
 :is([data-theme=minimal],[data-theme=technical],[data-theme=folio]) .edges .made.lit path{stroke:color-mix(in srgb,var(--wire) 80%,var(--deep))}
 [data-theme=minimal] .edges .branch{--weight:2.7px}
@@ -695,7 +695,9 @@ details.fold{margin:14px 0 0}details.fold>summary{display:flex;align-items:cente
 .frame.column{background:color-mix(in srgb,var(--tc,var(--mut)) 12%,var(--sea))}.frame.column>p{margin:0;height:100%;display:grid;place-items:center;color:var(--mut);font-size:calc(12px*var(--text))}.frame.column .rz{cursor:ew-resize}
 .landing{position:absolute;z-index:1000002;height:3px;margin-top:-1.5px;border-radius:2px;background:var(--deep);pointer-events:none;transform:scaleY(var(--far,1))}
 /* A line that somebody drew, to say how two boxes relate. */
-.edges .tip.tip{fill:var(--ink);stroke:none}
+.edges .tip.tip{fill:var(--rel);stroke:none}
+/* Chosen with its boxes. */
+.frame.chosen{border-color:var(--deep);box-shadow:0 0 0 calc(1.5px*var(--far,1)) var(--deep)}
 .said{position:absolute;transform:translate(-50%,-50%);max-width:180px;padding:1px 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:0;border-radius:4px;background:var(--sea);color:var(--ink);font:inherit;font-size:calc(12px*var(--text)*min(var(--far,1),1.6));line-height:1.4;cursor:pointer}.said:disabled{cursor:inherit;color:var(--ink);opacity:1}.said.dim{color:var(--mut)}
 .said.none:not(:focus-visible){opacity:0;pointer-events:none}.said.none{width:14px;height:14px;padding:0;border-radius:50%;background:var(--mut)}
 input.said{z-index:9;width:180px;text-align:center;border:1px solid var(--deep);background:var(--paper);cursor:text}.bare .said{z-index:7}

@@ -29,6 +29,8 @@ export type Commands = {
   /** Can be undone, unless `silent`. A locked box stays where it is. `said`: tells the user, with a button to undo it. `back`: what else happens when it is undone. */
   arrange(nodes: NodeLayout[], options?: { silent?: boolean; said?: string; back?: () => void }): void;
   /** Adds a frame at a place, or changes its title, its colour or whether it is there. Can be undone. */
+  /** Tells the server how big boxes are here, for agents that arrange them. */
+  measured(nodes: NodeLayout[]): void;
   setFrame(frame: Frame, place?: NodeLayout): void;
   /** Changes several of them, and where boxes are, in one step to undo. */
   setFrames(frames: Frame[], places?: NodeLayout[]): void;

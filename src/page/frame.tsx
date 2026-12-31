@@ -3,9 +3,9 @@ import type { Frame } from "../shared.ts";
 import type { Rect } from "./layout.ts";
 
 /** A titled area behind the boxes. The map is moved through it, so only its title, its edges and its corner take the pointer. */
-export function FrameArea({ frame, at, empty, naming, name, done, give, gives }: { frame: Frame; at: Rect; /** A column with nothing in it. */ empty: boolean; /** Asks an agent about what is in it. */ give?: () => void; /** How many boxes that would be. */ gives: number; naming: boolean; /** Begins to change the title. */ name: () => void; /** Without a title, it stays as it was. */ done: (title?: string) => void }) {
+export function FrameArea({ frame, at, empty, chosen, naming, name, done, give, gives }: { frame: Frame; at: Rect; chosen: boolean; /** A column with nothing in it. */ empty: boolean; /** Asks an agent about what is in it. */ give?: () => void; /** How many boxes that would be. */ gives: number; naming: boolean; /** Begins to change the title. */ name: () => void; /** Without a title, it stays as it was. */ done: (title?: string) => void }) {
   return (
-    <section className={`frame ${frame.boxes ? "column" : ""}`} data-tint={frame.colour} aria-label={`${frame.boxes ? "Column" : "Frame"} ${frame.title}`} style={{ left: at.x, top: at.y, width: at.w, height: at.h }}>
+    <section className={`frame ${frame.boxes ? "column" : ""} ${chosen ? "chosen" : ""}`} data-tint={frame.colour} aria-label={`${frame.boxes ? "Column" : "Frame"} ${frame.title}`} style={{ left: at.x, top: at.y, width: at.w, height: at.h }}>
       {naming ? (
         <input className="fl" name="frame" autoFocus defaultValue={frame.title} aria-label={`Title of this ${frame.boxes ? "column" : "frame"}`} maxLength={80} onFocus={(event) => event.target.select()}
           onBlur={(event) => { const title = event.target.value.trim(); done(title && title !== frame.title ? title : undefined); }}

@@ -114,8 +114,9 @@ export type Removal = { refuse: string } | { boxes: { id: string; title: string;
 export type Relocation = { refuse: string } | { boxes: { id: string; title: string; on?: string }[]; to: { id: string; name: string }; ask: boolean };
 
 /** Boxes that belong together, under a title. */
-export type GroupWanted = { title: string; ids: string[]; colour?: string };
-type Group = { title: string; colour?: string; boxes: { id: string; title: string; /** Whose group it leaves. */ from?: string }[] };
+/** `list`: a column. False lays a group out anew, as a frame. */
+export type GroupWanted = { title: string; ids: string[]; colour?: string; list?: boolean };
+type Group = { title: string; colour?: string; list?: boolean; boxes: { id: string; title: string; /** Whose group it leaves. */ from?: string }[] };
 export type Grouping = { refuse: string } | { groups: Group[]; ask: boolean };
 type Grouped = { groups: Group[]; asked: boolean };
 export type PlaceWanted = { what: string; side: string; of: string };
@@ -457,12 +458,13 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
     }),
     defineTool({
       name: "canvas_group",
-      description: "Put boxes that belong together into a group: a column with a title, where they stand below each other in the order you give. The groups stand beside each other in their order. Use it when you made more than a few boxes, sorted by what they are about, and when the user asks you to arrange the canvas. A good group has two to six boxes and a title that says what they share. A group that has this title already gets the boxes at its end, so you can move boxes from one group to another later. canvas_place puts groups where they mean something. Give all groups in one call, and only boxes that change their place. Those that you made here move right away. The user is asked once for others, and for boxes that stand in a frame or column that you did not make: leave the user's own arrangement alone unless it is about that. Conversations cannot be in a group.",
+      description: "Put boxes that belong together into a group: a frame with a title, where they stand beside and below each other in the order you give. The user can move them in it. Use it when you made more than a few boxes, sorted by what they are about, and when the user asks you to arrange the canvas. A good group has two to nine boxes and a short title that says what they share. A group that has this title already gets the boxes under those that are there, so you can move boxes from one group to another later. With list true a group is a column: one narrow stack, only for few boxes with an order that matters, such as steps. With list false a group that is there, also a column, is laid out anew as a frame, and ids can be empty then. canvas_place puts groups where they mean something. Give all groups in one call, and only boxes that change their place. Those that you made here move right away. The user is asked once for others, and when a group is not yours or the boxes stand in one that is not: leave the user's own arrangement alone unless it is about that. Conversations cannot be in a group.",
       parameters: obj({
         groups: arr(obj({
           title: str({ description: "At most 80 characters" }),
           ids: arr(str(), { description: "Ids of notes, links, files and pictures, as canvas gives them, from one canvas" }),
           colour: opt(str({ description: "yellow, red, green, blue, violet or grey, only when it means something" })),
+          list: opt(bool({ description: "Leave out for a frame, or for a group that is to stay as it is" })),
         }), { description: "At most 30 groups, with 200 boxes in all" }),
       }),
       replay: "safe",
@@ -474,7 +476,7 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
     }),
     defineTool({
       name: "canvas_place",
-      description: "Move groups and single boxes on a canvas: each to one side of something else. Use it when the places mean something, such as a compass, a timeline from left to right, or what comes first at the top, and when the user asks you to move something. Look at canvas with places first. The moves are done in the order you give, so begin with those that others stand beside. When something is in the way, it goes further to the same side. A group moves with its boxes, and a box in a group cannot be placed alone. Conversations and frames stay, but things can be put beside them. What you made here moves right away. The user is asked once for the rest: leave the user's own arrangement alone unless it is about that.",
+      description: "Move groups and single boxes on a canvas: each to one side of something else. Use it when the places mean something, such as a compass, a timeline from left to right, or what comes first at the top, and when the user asks you to move something. Look at canvas with places first. The moves are done in the order you give, so begin with those that others stand beside. When something is in the way, it goes further to the same side. A group moves with its boxes, and a box in a column cannot be placed alone. Conversations stay, but things can be put beside them. What you made here moves right away. The user is asked once for the rest: leave the user's own arrangement alone unless it is about that.",
       parameters: obj({
         moves: arr(obj({
           what: str({ description: "Title of a group, or id of a box" }),
