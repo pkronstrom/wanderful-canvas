@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Frame, LiveEvent, MapState, Mark, NodeLayout, Relation, Place, Tint } from "../shared.ts";
+import type { AgentStep, Change, Frame, LiveEvent, MapState, Mark, NodeLayout, Relation, Place, Tint } from "../shared.ts";
 import { type Target, targetText } from "../ref-link.ts";
 import { lockedSays, withLock } from "../lock.ts";
 import { PEEK_KEY } from "./bare.ts";
+import { change } from "./change.ts";
 import { download, pngOf, printPage } from "./export.ts";
 import { bytesOf, Conflict, follow, messageOf, post, postAgain, postFor, SignedOut, upload } from "./api.ts";
 import { type Commands, CommandsContext, onlyViewing, ViewingContext } from "./commands.ts";
@@ -64,8 +65,16 @@ function onTab(whole: MapState, tab: string): MapState {
   return { ...whole, conversations, exchanges: whole.exchanges.filter((one) => here.has(one.conversationId)), items: whole.items.filter((one) => one.tab === tab), frames: whole.frames.filter((one) => one.tab === tab), relations: whole.relations.filter((one) => one.tab === tab), marks: whole.marks.filter((one) => one.tab === tab) };
 }
 
-/** A change to the map, and how to take it back. Never a question or anything an agent did. */
-type Step = { back: () => void; forth: () => void };
+/** A change to the map, and how to take it back. Never a question. `agent`: what an agent did, in the calls of one answer that came after each other. */
+type Step = { back: () => void; forth: () => void; agent?: AgentStep[] };
+/** What is said when that is taken back, because it may not be what the user meant. */
+const TOOK: Record<AgentStep["what"], (who: string, boxes: number) => string> = {
+  made: (who, boxes) => `Took back ${boxes === 1 ? "the box" : `the ${boxes} boxes`} that ${who} made`,
+  arranged: (who) => `Took back how ${who} arranged the canvas`,
+  removed: (who, boxes) => `Put back ${boxes === 1 ? "the box" : `the ${boxes} boxes`} that ${who} removed`,
+  moved: (who, boxes) => `Took back ${boxes === 1 ? "the box" : `the ${boxes} boxes`} that ${who} moved away`,
+  wrote: (who) => `Took back what ${who} changed in a note`,
+};
 /** Chosen on purpose: nothing. */
 const NOTHING = "-";
 type Past = { done: Step[]; undone: Step[] };
@@ -137,14 +146,38 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
   }, [menu]);
   const sound = useMemo(() => ({ services: preferences.services, choose: () => setSettings("sound") }), [preferences.services]);
   useSettingsShortcut(openSettings);
+  /** One after the other, also when Undo is pressed again before the last one is through. */
+  const changing = useRef<Promise<void>>(Promise.resolve());
+  const took = useCallback((event: AgentStep) => {
+    const send = (path: string, body?: unknown) => post(`projects/${id}/${path}`, body);
+    const run = (all: Change[]) => {
+      setError(undefined);
+      for (const one of all) changing.current = changing.current.then(() => change(one, send)).catch((error) => fail(error instanceof Conflict ? new Error("This was changed again since then, so that step was left out.") : error));
+    };
+    const { what, by } = event;
+    setPast(({ done }) => {
+      const last = done.at(-1)?.agent;
+      const joins = last?.[0]!.by === by && last[0]!.what === what;
+      const agent = joins ? [...last, event] : [event];
+      return { done: [...(joins ? done.slice(0, -1) : done.slice(-99)), {
+        agent,
+        back: () => {
+          run(agent.map((one) => one.back).reverse());
+          const who = now.current.state?.conversations.find((one) => one.id === event.conversation);
+          setToast({ text: TOOK[what](who ? `“${nameOf(who)}”` : "an agent", agent.reduce((sum, { back }) => sum + (back.remove ?? back.restore ?? back.move?.items ?? []).length, 0)) });
+        },
+        forth: () => { run(agent.map((one) => one.forth)); setToast(undefined); },
+      }], undone: [] };
+    }, event.tab);
+  }, [id, fail, setPast]);
   useEffect(() => {
     const stop = new AbortController();
     postAgain(`projects/${id}/open`).then(
-      () => follow(`projects/${id}/live`, (event) => setState((old) => apply(old, event)), setLink, stop.signal),
+      () => follow(`projects/${id}/live`, (event) => (event.type === "step" ? took(event) : setState((old) => apply(old, event))), setLink, stop.signal),
       fail,
     );
     return () => stop.abort();
-  }, [id, fail]);
+  }, [id, fail, took]);
 
   const visible = state?.conversations.filter((item) => !item.removed) ?? [];
   const items = useMemo(() => new Map(whole?.items.map((item) => [item.id, item])), [whole?.items]);

@@ -31,7 +31,7 @@ import { markOf, MAX_GONE, MAX_MARKS } from "./marks.ts";
 import { AGENTS, BESIDE, noteId, type NotesChange, type PdfNotes, readNotes, withNotes } from "./pdf-notes.ts";
 import { compose, Files, fit, formsOf, give, giveLines, giveName, type Given, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf, isHtml, pageWidth, shortId } from "./items.ts";
 import { lockedSays, withLock } from "./lock.ts";
-import { type UserAnswer, isPdf, isTextFile, MAX_DATA, wordsRef, type ConversationInfo, type Exchange, type FileRef, type Frame, type Item, type LiveEvent, type MapState, type Mark, type Mode, type ModelRef, type NewItem, type NodeLayout, type Place, type ProjectInfo, type Relation, type RunningCommand, type SeenItem, type Helpers, type Tab, type SkillsState, type Hearing, isSound, type Tint, TINTS } from "./shared.ts";
+import { type AgentStep, type Change, type UserAnswer, isPdf, isTextFile, MAX_DATA, wordsRef, type ConversationInfo, type Exchange, type FileRef, type Frame, type Item, type LiveEvent, type MapState, type Mark, type Mode, type ModelRef, type NewItem, type NodeLayout, type Place, type ProjectInfo, type Relation, type RunningCommand, type SeenItem, type Helpers, type Tab, type SkillsState, type Hearing, isSound, type Tint, TINTS } from "./shared.ts";
 import { amountOf } from "./amount.ts";
 import { type Canvas, type Doc, followed, type How, open as openBox, originalOf, overview, search, type Seen, titleNow } from "./overview.ts";
 import { targetOf, targetText } from "./ref-link.ts";
@@ -261,7 +261,7 @@ export class Project {
           toUnline: (id, wanted) => project!.toUnline(byEngine(id)!.id, wanted),
           drawLines: (id, call, wanted, gone, asked) => project!.drawFor(byEngine(id)!.id, call, wanted, gone, asked),
           mark: (id, call, wanted) => project!.mark(byEngine(id)!.id, call, wanted),
-          put: (id, call, wanted, passed) => project!.put(byEngine(id)!.id, call, wanted, passed),
+          put: (id, call, wanted, passed) => project!.putFor(byEngine(id)!.id, call, wanted, passed),
           mode: (id) => byEngine(id)?.mode ?? "ask",
           check: async (id, command, signal) => {
             const row = byEngine(id);
@@ -2135,7 +2135,12 @@ export class Project {
     });
     // Run again after a restart, those that were drawn are there, and the user may have changed them since.
     const fresh = lines.filter((one) => !this.relations.has(one.id));
+    const were = [...gone.map((id) => this.relations.get(id)!), ...fresh.map((one) => ({ ...one, removed: true }))];
     await this.setRelations([...gone.map((id) => ({ ...this.relations.get(id)!, removed: true })), ...fresh], this.exchanges.get(me)!.at(-1)!.id);
+    for (const tab of new Set(were.map((one) => one.tab))) {
+      const back = were.filter((one) => one.tab === tab);
+      this.did(me, "arranged", tab, { relations: back }, { relations: back.map(({ id }) => this.relations.get(id)!) });
+    }
     return lines.map((one) => one.id);
   }
 
@@ -2212,10 +2217,14 @@ export class Project {
     });
     const fresh = columns.filter((one) => this.layout.get(one.id)?.x === undefined);
     const places = fresh.length ? roomFor(fresh, here, this.leastHigh) : [];
+    const were = [...new Map([...columns.map((one) => [one.id, { id: one.id, tab, title: one.title, removed: true, boxes: one.boxes }] as const), ...there.map((one) => [one.id, one] as const)]).values()];
     for (const { id, title, colour, boxes } of columns) await this.setFrame({ id, tab, title, removed: false, colour, boxes }, me);
     if (places.length) await this.setLayout(places, "");
     // Nothing is left in it, and nobody else made it.
     for (const one of there) if (this.grouped.get(one.id) === me && one.boxes!.length && !this.frames.get(one.id)!.boxes!.length) await this.setFrame({ ...this.frames.get(one.id)!, removed: true }, me);
+    const back = were.filter((one) => this.frames.get(one.id) !== one);
+    // One that is taken away comes first: it would keep what another one gets back.
+    this.did(me, "arranged", tab, { frames: back.sort((a, b) => Number(b.removed) - Number(a.removed)) }, { frames: back.map(({ id }) => this.frames.get(id)!).sort((a, b) => Number(b.removed) - Number(a.removed)), ...(places.length && { layout: places }) });
   }
 
   /** As high as a box may well be, where the guess knows less: a card, a video, a drawn file or a small canvas. */
@@ -2258,9 +2267,14 @@ export class Project {
     const gone = all.find(({ id }) => (this.items.get(id) ?? this.frames.get(id))?.removed !== false);
     if (gone) throw new UserError(`"${gone.name}" was removed just now, so nothing was coloured.`);
     if (!asked && all.some(({ id }) => { const item = this.items.get(id); return item ? !this.mayChange(me, item) : this.grouped.get(id) !== me; })) throw new UserError("The user changed something here just now, so nothing was coloured. Try again, and the user is asked.");
+    const were = new Map(all.map(({ id }) => [id, this.frames.get(id) ?? this.items.get(id)!.colour ?? null]));
     for (const { id, colour } of all) {
       const frame = this.frames.get(id);
       await (frame ? this.setFrame({ ...frame, colour: colour ?? null }, me) : this.setColour(id, colour ?? null));
+    }
+    for (const [tab, ids] of this.byTab(all.map((one) => one.id))) {
+      const [frames, notes] = [ids.filter((id) => this.frames.has(id)), ids.filter((id) => this.items.has(id))];
+      this.did(me, "arranged", tab, { frames: frames.map((id) => were.get(id) as Frame), colours: notes.map((id) => [id, were.get(id) as Tint | null]) }, { frames: frames.map((id) => this.frames.get(id)!), colours: notes.map((id) => [id, this.items.get(id)!.colour ?? null]) });
     }
   }
 
@@ -2301,12 +2315,16 @@ export class Project {
       const at = beside(id, side, of, this.spotsOn(on, canvas.conversations, canvas.items, places), this.leastHigh);
       places.set(id, { ...this.layout.get(id), id, ...at });
     }
+    const were = new Map([...places.keys()].map((id) => [id, this.stands(id)]));
     await this.setLayout([...places.values()], "");
+    for (const [tab, ids] of this.byTab([...places.keys()])) this.did(me, "arranged", tab, { layout: ids.map((id) => were.get(id)!) }, { layout: ids.map(this.stands) });
   }
 
   private async removeFor(me: string, boxes: readonly { id: string }[], asked: boolean): Promise<void> {
     if (!asked && boxes.some(({ id }) => !this.items.get(id)!.removed && !this.mayChange(me, this.items.get(id)!))) throw new UserError("The user pinned one of these just now, so nothing was done. Try again, and the user is asked.");
-    for (const { id } of boxes) await this.removeItem(id, true);
+    const gone = boxes.map((one) => one.id).filter((id) => !this.items.get(id)!.removed);
+    for (const id of gone) await this.removeItem(id, true);
+    for (const [tab, ids] of this.byTab(gone)) this.did(me, "removed", tab, { restore: ids }, { remove: ids });
   }
 
   private async toMove(me: string, ids: readonly string[], canvas: string, copy: boolean): Promise<Relocation> {
@@ -2333,11 +2351,15 @@ export class Project {
     if (copy) {
       const pairs = ids.map((id, at): [string, string] => [id, idFrom(`${me} ${call} copy ${at}`)]);
       await this.duplicate({ items: pairs, to, nodes: pairs.map(([from, id]) => placeless(from, id)) }, { madeBy: this.running(me)?.id, private: this.get(me).private });
-      return { made: named(pairs.map(([, id]) => id)), cut: 0, stayed: [], parted: 0 };
+      const copies = pairs.map(([, id]) => id);
+      this.did(me, "made", to, { remove: copies }, { restore: copies });
+      return { made: named(copies), cut: 0, stayed: [], parted: 0 };
     }
     const left = ids.filter((id) => this.items.get(id)!.tab !== to);
     if (!asked && left.some((id) => !this.mayChange(me, this.items.get(id)!))) throw new UserError("The user pinned one of these just now, so nothing was done. Try again, and the user is asked.");
+    const from = this.byTab(left).map(([tab, items]) => ({ tab, items, nodes: items.map(this.stands), frames: [...this.frames.values()].filter((one) => !one.removed && one.boxes?.some((id) => items.includes(id))) }));
     const { cut, stayed, parted } = await this.moveBoxes({ items: left, to, nodes: left.map((id) => placeless(id)) });
+    for (const { tab, items, nodes, frames } of from) this.did(me, "moved", tab, { move: { items, to: tab, nodes, attach: cut.filter(([item]) => items.includes(item)) }, frames }, { move: { items, to, nodes: items.map((id) => placeless(id)), attach: [] } });
     return { made: named(ids), cut: cut.length, stayed, parted };
   }
 
@@ -2352,7 +2374,11 @@ export class Project {
           const text = merge(before, after, item.text);
           if (text === undefined) throw new UserError("Somebody changed the same lines just now, so nothing was done. Open it again first.");
           try {
-            if (text !== item.text) await this.write(item, text, item.stamp ?? "", true);
+            if (text !== item.text) {
+              await this.write(item, text, item.stamp ?? "", true);
+              const now = this.items.get(item.id)!;
+              this.did(me, "wrote", item.tab, { text: { id: item.id, text: item.text, stamp: now.stamp ?? "" } }, { text: { id: item.id, text: now.text, stamp: item.stamp ?? "" } });
+            }
           } catch (error) {
             // Another program wrote in the file, and its words are now in the box.
             if (error instanceof Changed && again) continue;
@@ -2368,6 +2394,29 @@ export class Project {
   }
 
   /** What an agent puts on the canvas. The id follows from the call, so running it again after a crash makes nothing twice. */
+  /** Lets the user take back what an agent did, with the same button as their own changes. */
+  private did(me: string, what: AgentStep["what"], tab: string, back: Change, forth: Change): void {
+    const by = this.running(me)?.id;
+    // A step that changed nothing would make Undo look broken.
+    if (by && JSON.stringify(back) !== JSON.stringify(forth)) this.tell({ type: "step", tab, conversation: me, by, what, back, forth });
+  }
+  /** Where something stands, for putting it back. A lock that comes later stays. */
+  private stands = (id: string): NodeLayout => ({ ...(this.layout.get(id) ?? { id }), locked: undefined });
+  /** Ids by the canvas that they are on. */
+  private byTab(ids: readonly string[]): [string, string[]][] {
+    const tabs = new Map<string, string[]>();
+    for (const id of ids) {
+      const { tab } = (this.items.get(id) ?? this.frames.get(id))!;
+      tabs.set(tab, [...(tabs.get(tab) ?? []), id]);
+    }
+    return [...tabs];
+  }
+  private async putFor(me: string, call: string, wanted: Put, passed?: Passed): Promise<PutDone> {
+    const had = this.items.has(idFrom(`${me} ${call}`));
+    const done = await this.put(me, call, wanted, passed);
+    if (wanted.id === undefined && !had && !done.there) this.did(me, "made", this.items.get(done.id)!.tab, { remove: [done.id] }, { restore: [done.id] });
+    return done;
+  }
   private async put(me: string, call: string, wanted: Put, passed?: Passed): Promise<PutDone> {
     if (wanted.id !== undefined) return this.change(me, wanted.id, passed!);
     const { text, link, path, pictures, page, file } = wanted;
@@ -2961,7 +3010,7 @@ export class Project {
     if (event.type === "conversation") for (const id of [event.conversation.id, ...this.naming(event.conversation.id)]) this.unwritten.add(id);
     if (event.type === "snapshot" || event.type === "tabs") for (const id of this.conversations.keys()) this.unwritten.add(id);
     this.changed ||= event.type === "item" || event.type === "tabs" || event.type === "conversation" || event.type === "snapshot" || (event.type === "exchange" && event.exchange.closed);
-    if (event.type !== "ping" && event.type !== "commands" && event.type !== "marks" && (event.type !== "exchange" || event.exchange.closed)) this.fallBehind();
+    if (event.type !== "ping" && event.type !== "commands" && event.type !== "step" && event.type !== "marks" && (event.type !== "exchange" || event.exchange.closed)) this.fallBehind();
     for (const listener of this.listeners) listener.send(event);
   }
 

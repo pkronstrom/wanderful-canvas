@@ -417,6 +417,15 @@ export type MapState = {
   commands: RunningCommand[];
 };
 
+/** Something done to a canvas, in this order, so that the page can take back what an agent did or do it again. */
+export type Change = {
+  restore?: string[]; move?: { items: string[]; to: string; nodes: NodeLayout[]; attach: (readonly [string, string])[] };
+  frames?: Frame[]; layout?: NodeLayout[]; relations?: Relation[]; colours?: [item: string, colour: Tint | null][];
+  /** `stamp`: the content that it goes over. After any other one, it is left out. */
+  text?: { id: string; text: string; stamp: string }; remove?: string[];
+};
+/** What an agent did to a canvas in one call. `by`: its exchange. */
+export type AgentStep = { tab: string; conversation: string; by: string; what: "made" | "arranged" | "removed" | "moved" | "wrote"; back: Change; forth: Change };
 export type LiveEvent =
   | ({ type: "snapshot" } & MapState)
   | { type: "exchange"; exchange: Exchange }
@@ -427,6 +436,7 @@ export type LiveEvent =
   | { type: "relations"; relations: Relation[] }
   | { type: "marks"; marks: Mark[] }
   | { type: "commands"; commands: RunningCommand[] }
+  | ({ type: "step" } & AgentStep)
   /** `by` is the page that moved them, so it can skip its own echo. */
   | { type: "layout"; nodes: NodeLayout[]; by: string }
   | { type: "ping" };
