@@ -67,3 +67,5 @@ A file in `src/` that makes text of a `Board`, a line in `FORMATS` in `src/expor
 or a key is a plugin of its own.
 
 The plugin asks for nothing: no web, no files and no programs. `bun build.ts` makes `dist/`, and `bun test` checks everything.
+
+The web page is made with marked, which is under the MIT licence. Its notice is at the top of `dist/export.js`.
