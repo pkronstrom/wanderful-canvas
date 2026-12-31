@@ -76,7 +76,8 @@ Notable: something that users or agents can do now, cannot do any more, or do an
 - `skills/wanderful/SKILL.md`: how agents in other programs use canvases. Commands, their options, what they give and what they may do.
 - The plugins in `plugins/` that use what changed: code, `plugin.json`, README, `dist/`, and a higher `version`.
 - `plugins/README.md` and `plugins/AGENTS.md`: what a plugin can do, and its rules.
-- `README.md`: what users read first.
+- `GUIDE.md`: every feature in detail, where things are kept, and what protects the user.
+- `README.md`: what users read first, a short version of the website in `site/`.
 - The descriptions of the agents' own tools in `src/engine/tools.ts`.
 
 Say at the end which of them you changed, and that the others needed nothing.
