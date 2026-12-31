@@ -6,7 +6,7 @@ import { type PointerEvent as ReactPointer, useCallback, useContext, useEffect, 
 import { lasts, pathOf } from "../path.ts";
 import { addressOf, targetText } from "../ref-link.ts";
 import { type Frame, TINTS, type Tint } from "../shared.ts";
-import type { ConversationInfo, Exchange, MapState, Mark, NodeLayout, PluginInfo, Relation } from "../shared.ts";
+import type { Badges, ConversationInfo, Exchange, MapState, Mark, NodeLayout, PluginInfo, Relation } from "../shared.ts";
 import { messageOf, SignedOut } from "./api.ts";
 import { type Command, commandsOf } from "./find.ts";
 import { newName } from "./tabs.tsx";
@@ -17,7 +17,7 @@ import { useArrivals } from "./arrive.ts";
 import { keptNote, Marks, noteAt, NoteWindow, type OpenNote, Painter, type Pins } from "./marks.tsx";
 import { type Paint, PEN } from "./paint-bar.tsx";
 import { COLOURS } from "./strokes.ts";
-import { align, apart, type Area, around, atCorner, begins, belongs, besidePin, type Box, clear, COLUMN, covers, fits, GRID, grouped, holds, inBand, isBackground, isOn, ITEM_WIDTH, landing, nearest, organize, piled, place, putDown, type Rect, restack, route, settle, shift, snapped, spread, stack, toGrid, WIDTH, widthIn, wire } from "./layout.ts";
+import { align, apart, type Area, around, atCorner, begins, belongs, besidePin, type Box, clear, COLUMN, covers, fits, GRID, grouped, holds, inBand, isBackground, isOn, ITEM_WIDTH, landing, nearest, organize, piled, place, putDown, type Rect, restack, route, settle, shift, snapped, spread, stack, toGrid, WIDTH, widthIn, wire, zIndexOf } from "./layout.ts";
 import { ON_A_MAC, ownLines, usePeek } from "./bare.ts";
 import { pastedRef, RefsContext, shortly } from "./refs.ts";
 import { huesOf, nameOf, parentOf, useByConversation, useStable } from "./model.ts";
@@ -82,7 +82,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
   /** Shows an error, or without one takes the last one away. */
   fail: (error?: unknown) => void;
   /** A conversation to bring into view. A new object asks again. */
-  goal?: { id: string; calm?: boolean; /** One answer of it to show. */ answer?: string };
+  goal?: { id: string; calm?: boolean; /** Comes near enough to read it. Also for frames and lines. */ near?: boolean; /** One answer of it to show. */ answer?: string };
   covered: boolean;
   showContext: boolean;
   colours: boolean;
@@ -381,7 +381,15 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
   }, [measured, fit, move]);
   const reached = useRef<object>(undefined);
   useEffect(() => {
-    if (!goal || !measured || reached.current === goal || !latest.current.has(goal.id)) return;
+    if (!goal || !measured || reached.current === goal) return;
+    if (goal.near) {
+      const line = state.relations.find((one) => one.id === goal.id);
+      const rects = (line ? [line.from, line.to] : [goal.id]).flatMap((id) => latest.current.get(id) ?? latestAreas.current.get(id) ?? []);
+      if (!rects.length) return;
+      reached.current = goal;
+      return fit(rects);
+    }
+    if (!latest.current.has(goal.id)) return;
     reached.current = goal;
     if (goal.calm) {
       const [{ x, y, z }, rect, { clientWidth: W, clientHeight: H }] = [cam.current, latest.current.get(goal.id)!, stage.current!];
@@ -1005,7 +1013,8 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     if (target.closest("input, textarea, select, a:not(.nt a), iframe, .tools, .port, .draft")) return false;
     const shownOf = (groups: (Choice | false | undefined)[][]) => groups.map((group) => group.filter((choice) => !!choice).filter((choice) => !viewing || choice.reads)).filter((group) => group.length);
     const choose = (title: string, ...groups: (false | (Choice | false | undefined)[])[]) => {
-      const shown = shownOf(groups.filter((group) => !!group));
+      const badged = [target.closest<HTMLElement>("[data-frame]")?.dataset.frame, target.closest<SVGElement | HTMLElement>("[data-line]")?.dataset.line, group.size > 1 ? undefined : id].find((one) => one && state.badges[one]);
+      const shown = shownOf([...groups.filter((group) => !!group), badged ? [{ label: `Take off the mark “${state.badges[badged]}”`, icon: "close", run: () => act.unmark(badged) }] : []]);
       if (!shown.length) return false;
       open({ x: from.clientX, y: from.clientY, title, groups: shown });
       return true;
@@ -1785,11 +1794,11 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
       <div className="world" ref={world} onScrollCapture={() => setScrolled((n) => n + 1)}>
         <div ref={leaving} aria-hidden="true" />
         {frames.map((frame) => shownAreas.has(frame.id) && (
-          <FrameArea key={frame.id} frame={frame} chosen={chosenAreas.includes(frame.id)} at={shownAreas.get(frame.id)!} empty={!viewing && columns.get(frame.id)?.rects.size === 0} naming={naming === frame.id && !viewing} name={() => !viewing && setNaming(frame.id)}
+          <FrameArea key={frame.id} frame={frame} badge={state.badges[frame.id]} chosen={chosenAreas.includes(frame.id)} at={shownAreas.get(frame.id)!} empty={!viewing && columns.get(frame.id)?.rects.size === 0} naming={naming === frame.id && !viewing} name={() => !viewing && setNaming(frame.id)}
             give={viewing || painting ? undefined : () => askFrame(frame.id)} gives={(shownAreas.get(frame.id) && inFrame(frame.id).length) || 0}
             done={(title) => { setNaming(undefined); if (title) act.setFrame({ ...frame, title }); }} />
         ))}
-        <Edges theme={theme} rects={ends} areas={shownAreas} world={world} tick={scrolled} zoom={() => cam.current.z}
+        <Edges theme={theme} badges={state.badges} rects={ends} areas={shownAreas} world={world} tick={scrolled} zoom={() => cam.current.z}
           lines={fromPins((bare && !peek ? (all: Line[]) => ownLines(all, active, wayNodes) : (all: Line[]) => all)(pinLines([
             // One from another canvas says where it is from in its head.
             ...branchList.filter((item) => parentOf(item, state.exchanges)).map((item) => ({ from: parentOf(item, state.exchanges)!, exchange: item.from!.exchange, to: item.id, hue: hues.get(item.id), lit: litNodes.has(item.id) && known.has(item.from!.exchange) })),
@@ -1819,6 +1828,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
               hidden={!sizes.has(item.id)} active={item.id === active} lit={litItems.has(item.id) || kin.has(item.id)} z={layers.get(item.id)} focus={item.id === focusItem && !covered} />
           );
         })}
+        {[...conversations, ...items].map(({ id }) => { const [badge, rect] = [state.badges[id], shown.get(id)]; return badge && rect && sizes.has(id) && <span key={`badge ${id}`} className="badge" style={{ left: rect.x + rect.w, top: rect.y, zIndex: zIndexOf(layers.get(id)) ?? 9 }}>{badge}</span>; })}
         {/* Boxes chosen together are taken hold of anywhere, also over a page or a map. A click chooses only that box again. */}
         {chosen.map((id) => { const { x, y, w, h } = shown.get(id)!; return <div key={id} className={`picked ${isLocked(id) ? "" : "held"}`} {...(!isLocked(id) && { "data-node": id, "data-drag": id })} style={{ left: x, top: y, width: w, height: h }} />; })}
         {drag?.type === "band" && <div className="band" style={{ left: Math.min(drag.from.x, drag.to.x), top: Math.min(drag.from.y, drag.to.y), width: Math.abs(drag.to.x - drag.from.x), height: Math.abs(drag.to.y - drag.from.y), borderWidth: 1 / cam.current.z }} />}
@@ -1906,8 +1916,9 @@ const ANSWER = { w: WIDTH, h: 280 };
 
 const middleOnScreen = (element: Element) => { const { x, y, width, height } = element.getBoundingClientRect(); return { clientX: x + width / 2, clientY: y + height / 2 }; };
 /** Lines from the question or passage a branch is about to the branch, and those that somebody drew. */
-function Edges({ theme, rects, areas, lines, world, tick, zoom, near, dim, loose, open, labelling, label }: {
+function Edges({ theme, badges, rects, areas, lines, world, tick, zoom, near, dim, loose, open, labelling, label }: {
   theme: Look["theme"];
+  badges: Badges;
   rects: Map<string, Rect>;
   /** Frames, where drawn lines can end. */
   areas: ReadonlyMap<string, Rect>;
@@ -1994,7 +2005,7 @@ function Edges({ theme, rects, areas, lines, world, tick, zoom, near, dim, loose
           onKeyDown={(event) => { event.stopPropagation(); if (event.key === "Escape") event.currentTarget.value = one.label; if (event.key === "Enter" || event.key === "Escape") event.currentTarget.blur(); }} />
       );
       // Without a label it is only for the keyboard: the line itself takes the pointer.
-      return <button key={one.id} className={`said ${one.label ? "" : "none"} ${dim && !line.lit ? "dim" : ""}`} data-line={one.id} disabled={!open} onClick={open} style={at} aria-label={one.label ? `Line: ${one.label}` : "Line without a label"} title={one.label || undefined}>{one.label}</button>;
+      return <button key={one.id} className={`said ${one.label || badges[one.id] ? "" : "none"} ${dim && !line.lit ? "dim" : ""}`} data-line={one.id} disabled={!open} onClick={open} style={at} aria-label={one.label ? `Line: ${one.label}` : "Line without a label"} title={one.label || undefined}>{[badges[one.id], one.label].filter(Boolean).join(" ")}</button>;
     })}
     {hotAt >= 0 && ways[hotAt] && (
       <button className="cut" style={{ left: ways[hotAt]!.mid.x, top: ways[hotAt]!.mid.y }} onPointerEnter={() => point(hot!)} onPointerLeave={leave} onPointerDown={(event) => event.stopPropagation()}

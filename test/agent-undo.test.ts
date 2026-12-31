@@ -34,6 +34,7 @@ const send = async (path: string, body?: any) => {
   const [what, id, then] = path.split("/") as [string, string, string];
   if (what === "move") return p.project.moveBoxes(body);
   if (what === "layout") return p.project.setLayout(body.nodes, body.by);
+  if (what === "badges") return p.project.setBadges(body.badges);
   if (what === "relations") return p.project.setRelations(body.relations);
   if (what === "frame") return p.project.setFrame({ ...body, id });
   if (then === "colour") return p.project.setColour(id, body.colour);
@@ -44,9 +45,10 @@ const back = async (all = steps) => { for (const one of [...all].reverse()) awai
 const forth = async (all = steps) => { for (const one of all) await change(one.forth, send); };
 /** What the user sees of the canvas. */
 const seen = () => {
-  const { items, frames, layout, relations } = p.map();
+  const { items, frames, layout, relations, badges } = p.map();
   const there = new Set([...items, ...frames].filter((one) => !one.removed).map((one) => one.id));
   return JSON.parse(JSON.stringify({
+    badges,
     items: items.filter((one) => !one.removed).map(({ id, tab, text, colour }) => ({ id, tab, text, colour })),
     frames: frames.filter((one) => !one.removed),
     layout: layout.filter((one) => there.has(one.id) && one.x !== undefined).map(({ id, x, y }) => ({ id, x, y })),
@@ -83,6 +85,9 @@ test("the user takes back how an agent arranged the canvas", async () => {
   await both("arranged", () => call("canvas_group", { groups: [{ title: "Steps", ids: [b, a], list: true }] }));
   await both("arranged", () => call("canvas_group", { groups: [{ title: "Steps", ids: [], list: false }] }));
   await both("arranged", () => call("canvas_group", { groups: [{ title: "Plants", ids: [a, b] }] }));
+  await both("removed", () => call("canvas_remove", { ids: ["Plants"] }));
+  await back();
+  await both("arranged", () => call("canvas_badge", { badges: [{ what: [a, "Plants"], badge: "✅" }] }));
   // Boxes that change their group, one that is empty then and goes, and another that keeps some.
   await both("arranged", () => call("canvas_group", { groups: [{ title: "Tools", ids: [b] }, { title: "Rest", ids: [c] }] }));
   await both("arranged", () => call("canvas_group", { groups: [{ title: "Tools", ids: [a] }] }));

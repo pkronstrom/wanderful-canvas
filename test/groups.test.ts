@@ -233,3 +233,33 @@ test("nothing is coloured when something is not clear", async () => {
     expect(JSON.stringify(await call("canvas_colour", { colours: [{ what: [a], colour: "green" }, { what, colour }] }))).toContain(why);
   expect(colourOf(a!)).toBe("green"); // only from the last one, which had nothing wrong
 });
+
+test("an agent takes groups away by their title, and what is in them stays", async () => {
+  const [a, b, c] = await made("Fern", "Moss", "Spade") as [string, string, string];
+  await call("canvas_group", { groups: [{ title: "Plants", ids: [a, b], list: true }, { title: "Shell", ids: [c] }] });
+  await call("canvas_remove", { ids: [c] });
+  // Its own, also with a box beside it in one call.
+  expect(await call("canvas_remove", { ids: ["shell"] })).toMatchObject({ state: "done", output: 'Took away the group "Shell".' });
+  expect(columns().map((one) => one.title)).toEqual(["Plants"]);
+  expect(await call("canvas_remove", { ids: ["Plants", b] })).toMatchObject({ state: "done" });
+  expect(columns()).toEqual([]);
+  expect(p.map().items.filter((one) => !one.removed).map((one) => one.id)).toEqual([a]);
+  expect(at(a)!.x).toBeNumber();
+  expect(JSON.stringify(await call("canvas_remove", { ids: ["Nothing here"] }))).toContain("There is no single box");
+});
+
+test("the user is asked before a group of theirs goes, and of several with one title the empty ones are meant", async () => {
+  const [a] = await made("Fern") as [string];
+  await call("canvas_group", { groups: [{ title: "Plants", ids: [a] }] });
+  const full = columns()[0]!.id;
+  for (const id of ["e1", "e2"]) {
+    await p.project.setFrame({ id, tab, title: "Plants", removed: false });
+    await p.project.setLayout([{ id, x: 9000, y: id === "e1" ? 0 : 900, w: 240, h: 240 }], "page");
+  }
+  await p.do(["canvas_remove", { ids: ["Plants"] }]);
+  await p.until("the question", () => tool()?.ask);
+  expect(tool()).toMatchObject({ ask: { reason: "Take away 2 groups" } });
+  await p.project.decide(p.id, tool().ask!.action, tool().ask!.key, true, false);
+  await p.ended();
+  expect(columns().map((one) => one.id)).toEqual([full]);
+});

@@ -413,14 +413,20 @@ export type MapState = {
   frames: Frame[];
   relations: Relation[];
   marks: Mark[];
+  /** A sign or a word that agents put on boxes, frames and lines, by id. */
+  badges: Badges;
   layout: NodeLayout[];
   commands: RunningCommand[];
 };
 
+export type Badges = Record<string, string>;
+/** What an agent wants the user to look at: a box, a frame or a line. */
+export type Pointed = { id: string; tab: string; name: string; text: string; conversation: string };
+
 /** Something done to a canvas, in this order, so that the page can take back what an agent did or do it again. */
 export type Change = {
   restore?: string[]; move?: { items: string[]; to: string; nodes: NodeLayout[]; attach: (readonly [string, string])[] };
-  frames?: Frame[]; layout?: NodeLayout[]; relations?: Relation[]; colours?: [item: string, colour: Tint | null][];
+  frames?: Frame[]; layout?: NodeLayout[]; relations?: Relation[]; colours?: [item: string, colour: Tint | null][]; badges?: [id: string, text: string | null][];
   /** `stamp`: the content that it goes over. After any other one, it is left out. */
   text?: { id: string; text: string; stamp: string }; remove?: string[];
 };
@@ -436,7 +442,9 @@ export type LiveEvent =
   | { type: "relations"; relations: Relation[] }
   | { type: "marks"; marks: Mark[] }
   | { type: "commands"; commands: RunningCommand[] }
+  | { type: "badges"; badges: Badges }
   | ({ type: "step" } & AgentStep)
+  | ({ type: "point" } & Pointed)
   /** `by` is the page that moved them, so it can skip its own echo. */
   | { type: "layout"; nodes: NodeLayout[]; by: string }
   | { type: "ping" };

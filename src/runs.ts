@@ -26,7 +26,7 @@ import { summarise } from "./engine/summary.ts";
 import { searchesThrough, searchWeb } from "./engine/websearch.ts";
 import type { Models } from "./engine/models.ts";
 import { type Answers, isServed } from "./services/model-servers.ts";
-import { type BoxChange, type Colouring, type ColourWanted, type Grouping, type GroupWanted, type LineWanted, type Marking, type PlaceWanted, type Placing, type Passed, type Put, type PutDone, type Relocation, type Removal, type Unlining, type WebPicture, REFUSED, type Waiting } from "./engine/tools.ts";
+import { type BoxChange, type Colouring, type BadgeWanted, type ColourWanted, type Grouping, type GroupWanted, type LineWanted, type Marking, type PlaceWanted, type Placing, type Passed, type Put, type PutDone, type Relocation, type Removal, type RemovedGroup, type Unlining, type WebPicture, REFUSED, type Waiting } from "./engine/tools.ts";
 import { markOf, MAX_GONE, MAX_MARKS } from "./marks.ts";
 import { AGENTS, BESIDE, noteId, type NotesChange, type PdfNotes, readNotes, withNotes } from "./pdf-notes.ts";
 import { compose, Files, fit, formsOf, give, giveLines, giveName, type Given, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf, isHtml, pageWidth, shortId } from "./items.ts";
@@ -97,6 +97,9 @@ const LAST = 5000;
 const OUTSIDE = "outside";
 /** The columns that agents made and the user did not change since, each with its conversation. */
 const GROUPED = "grouped";
+/** The note with what agents marked boxes, frames and lines with, by id. */
+const BADGES = "badges";
+const MAX_BADGE = 24;
 /** Whether there may be text to fetch for a box. */
 const canRead = (item: Item) => item.kind === "link" || isPdf(item);
 /** What only Wanderful itself says about a new box. */
@@ -171,6 +174,7 @@ export class Project {
   private tabs: Tab[] = [];
   private frames = new Map<string, Frame>();
   private grouped = new Map<string, string>();
+  private badges = new Map<string, string>();
   private relations = new Map<string, Relation>();
   private marks = new Map<string, Mark>();
   private layout = new Map<string, NodeLayout>();
@@ -248,14 +252,16 @@ export class Project {
           },
           boxChange: (id, wanted) => project!.boxChange(byEngine(id)!.id, wanted),
           newCanvases: (id, call, names) => project!.newCanvases(byEngine(id)!.id, call, names),
-          toRemove: (id, wanted) => project!.toRemove(byEngine(id)!.id, wanted),
-          remove: (id, boxes, asked) => project!.removeFor(byEngine(id)!.id, boxes, asked),
+          toRemove: (id, wanted) => project!.toTakeOff(byEngine(id)!.id, wanted),
+          remove: (id, boxes, groups, asked) => project!.removeFor(byEngine(id)!.id, boxes, groups, asked),
           toMove: (id, wanted, canvas, copy) => project!.toMove(byEngine(id)!.id, wanted, canvas, copy),
           move: (id, call, boxes, to, copy, asked) => project!.moveFor(byEngine(id)!.id, call, boxes, to, copy, asked),
           toGroup: (id, groups) => project!.toGroup(byEngine(id)!.id, groups),
           group: (id, call, groups, asked) => project!.groupFor(byEngine(id)!.id, call, groups, asked),
           toPlace: (id, moves) => project!.toPlace(byEngine(id)!.id, moves),
           place: (id, steps, asked) => project!.placeFor(byEngine(id)!.id, steps, asked),
+          badge: (id, wanted) => project!.badgeFor(byEngine(id)!.id, wanted),
+          point: (id, what, text) => project!.pointFor(byEngine(id)!.id, what, text),
           toColour: (id, wanted) => project!.toColour(byEngine(id)!.id, wanted),
           colour: (id, all, asked) => project!.colourFor(byEngine(id)!.id, all, asked),
           toUnline: (id, wanted) => project!.toUnline(byEngine(id)!.id, wanted),
@@ -303,6 +309,7 @@ export class Project {
     project.texts = project.textsWith(hears);
     if (helpers) project.helpers = helpers;
     project.outside = new Map(Object.entries(JSON.parse((await db.note(OUTSIDE)) ?? "{}")));
+    project.badges = new Map(Object.entries(JSON.parse((await db.note(BADGES)) ?? "{}")));
     project.grouped = new Map(Object.entries(JSON.parse((await db.note(GROUPED)) ?? "{}")));
     try {
       await project.openFolder(dir);
@@ -1067,6 +1074,23 @@ export class Project {
       if (item.kind !== "note") throw new UserError("Only notes and frames can have a colour.");
       await this.db.setColour(id, wanted);
       this.setItem({ ...item, colour: wanted });
+    });
+  }
+
+  /** Marks boxes, frames and lines with a sign or a word. Null takes it off. */
+  setBadges(wanted: readonly (readonly [id: string, text: string | null])[]): Promise<void> {
+    return this.inLine(async () => {
+      const next = new Map(this.badges);
+      for (const [id, text] of wanted) {
+        const words = text?.replace(/\s+/g, " ").trim();
+        if (!words) next.delete(id);
+        else if ([...words].length > MAX_BADGE) throw new UserError(`A mark has at most ${MAX_BADGE} letters.`);
+        else if (![this.items, this.conversations, this.frames, this.relations].some((all) => all.has(id))) throw new UserError("This is not here.");
+        else next.set(id, words);
+      }
+      await this.db.setNote(BADGES, JSON.stringify(Object.fromEntries(next)));
+      this.badges = next;
+      this.tell({ type: "badges", badges: Object.fromEntries(next) });
     });
   }
 
@@ -1913,6 +1937,12 @@ export class Project {
         for (const line of lines) this.relations.set(line.id, line);
         this.tell({ type: "relations", relations: lines });
       }
+      const badges = [...twin].flatMap(([from, copy]) => (this.badges.has(from) ? [[copy, this.badges.get(from)!] as const] : []));
+      if (badges.length) {
+        for (const [copy, words] of badges) this.badges.set(copy, words);
+        await this.db.setNote(BADGES, JSON.stringify(Object.fromEntries(this.badges)));
+        this.tell({ type: "badges", badges: Object.fromEntries(this.badges) });
+      }
     });
   }
 
@@ -1975,6 +2005,7 @@ export class Project {
       framesOn: (tab) => {
         return [...this.frames.values()].some((one) => one.tab === tab && !one.removed) ? framed(this.spotsOn(tab, seen, open)) : [];
       },
+      badges: this.badges,
       linesOn: (tab) => this.relationsOn(tab, (id) => [...seen, ...open].some((one) => one.id === id && one.tab === tab)),
       textOf: async (item) => {
         if (item.kind === "note") return item.text;
@@ -2340,6 +2371,33 @@ export class Project {
     }
   }
 
+  /** One thing on the canvas that an agent means, also a line, by the start of its id. */
+  private oneNamed(me: string, words: string): { id: string; tab: string; name: string } {
+    const [canvas, start] = [this.canvas(me), words.trim().toLowerCase()];
+    const lines = start.length < 4 ? [] : canvas.tabs.flatMap((tab) => canvas.linesOn!(tab.id)).filter((one) => one.id.toLowerCase().startsWith(start));
+    const found = [...this.named(me, words), ...lines.map(({ id, tab, label }) => ({ id, tab, name: label || "a line" }))];
+    if (found.length !== 1) throw new UserError(found.length ? `Several things are called ${words}. Nothing was changed.` : `There is no ${words} on the canvas. Look at the canvas for titles and ids. Nothing was changed.`);
+    return found[0]!;
+  }
+  /** Nobody is asked: it changes nothing of what is marked, and the user can take it off or back. */
+  private async badgeFor(me: string, wanted: readonly BadgeWanted[]): Promise<{ name: string; badge: string }[]> {
+    const all = new Map(wanted.flatMap(({ what, badge }) => what.map((words) => { const one = this.oneNamed(me, words); return [one.id, { ...one, badge: badge.replace(/\s+/g, " ").trim() }] as const; })));
+    if (!all.size || all.size > 200) throw new UserError("Give 1 to 200 things. Nothing was changed.");
+    const were = new Map([...all.keys()].map((id) => [id, this.badges.get(id) ?? null]));
+    await this.setBadges([...all.values()].map(({ id, badge }) => [id, badge || null]));
+    for (const tab of new Set([...all.values()].map((one) => one.tab))) {
+      const ids = [...all.values()].filter((one) => one.tab === tab).map((one) => one.id);
+      this.did(me, "arranged", tab, { badges: ids.map((id) => [id, were.get(id)!]) }, { badges: ids.map((id) => [id, this.badges.get(id) ?? null]) });
+    }
+    return [...all.values()].map(({ name, badge }) => ({ name, badge }));
+  }
+  /** Offers the user a way to something. The view never moves by itself. */
+  private pointFor(me: string, what: string, text: string): { id: string; name: string; box: boolean } {
+    const { id, tab, name } = this.oneNamed(me, what);
+    this.tell({ type: "point", id, tab, name, text: text.replace(/\s+/g, " ").trim().slice(0, 160), conversation: me });
+    return { id, name, box: this.items.has(id) || this.conversations.has(id) };
+  }
+
   /** What an agent wants to put beside something else. A group goes by its title, everything else by its id. */
   private toPlace(me: string, moves: readonly PlaceWanted[]): Placing {
     const refuse = (why: string) => ({ refuse: `${why} Nothing was moved.` });
@@ -2394,10 +2452,38 @@ export class Project {
     for (const [tab, ids] of this.byTab([...places.keys()])) this.did(me, "arranged", tab, { layout: ids.map((id) => were.get(id)!) }, { layout: ids.map(this.stands) });
   }
 
-  private async removeFor(me: string, boxes: readonly { id: string }[], asked: boolean): Promise<void> {
+  /** Everything that is on a canvas, also what this conversation does not see. */
+  private allSpots = (tab: string) => this.spotsOn(tab, [...this.conversations.values()].filter((one) => !one.removed), [...this.items.values()].filter((one) => !one.removed));
+  /** Boxes by their ids, and groups and frames by their title. */
+  private async toTakeOff(me: string, wanted: readonly string[]): Promise<Removal> {
+    const [ids, groups] = [[] as string[], new Map<string, RemovedGroup>()];
+    for (const words of wanted) {
+      const like = this.groupsLike(me, words).map((one): RemovedGroup => ({ id: one.id, title: one.title, keeps: inside(one.id, this.allSpots(one.tab)).boxes.length }));
+      if (!like.length) { ids.push(words); continue; }
+      // Of several with one title, those that are empty are meant.
+      const meant = like.length === 1 ? like : like.filter((one) => !one.keeps);
+      if (!meant.length) return { refuse: `Several groups are called "${words}", and none of them is empty. Nothing was removed.` };
+      for (const one of meant) groups.set(one.id, one);
+    }
+    const found: Removal = ids.length || !groups.size ? await this.toRemove(me, ids) : { boxes: [], ask: false };
+    if ("refuse" in found) return found;
+    return { boxes: found.boxes, groups: [...groups.values()], ask: found.ask || [...groups.keys()].some((id) => this.grouped.get(id) !== me) };
+  }
+  private async removeFor(me: string, boxes: readonly { id: string }[], groups: readonly { id: string }[], asked: boolean): Promise<void> {
+    const areas = groups.map(({ id }) => this.frames.get(id)!).filter((one) => !one.removed);
+    if (!asked && areas.some(({ id }) => this.grouped.get(id) !== me)) throw new UserError("The user changed one of these groups just now, so nothing was done. Try again, and the user is asked.");
     if (!asked && boxes.some(({ id }) => !this.items.get(id)!.removed && !this.mayChange(me, this.items.get(id)!))) throw new UserError("The user pinned one of these just now, so nothing was done. Try again, and the user is asked.");
     const gone = boxes.map((one) => one.id).filter((id) => !this.items.get(id)!.removed);
     for (const id of gone) await this.removeItem(id, true);
+    for (const frame of areas) {
+      // The boxes of a column stay where it showed them.
+      const spots = this.allSpots(frame.tab);
+      const held = frame.boxes ? inside(frame.id, spots).boxes : [];
+      const were = held.map(this.stands);
+      await this.setLayout(held.map((id) => { const { x, y } = spots.rects.get(id)!; return { ...this.layout.get(id), id, x, y }; }), me);
+      await this.setFrame({ ...frame, colour: frame.colour ?? null, removed: true }, me);
+      this.did(me, "removed", frame.tab, { frames: [frame], layout: were }, { frames: [this.frames.get(frame.id)!], layout: held.map(this.stands) });
+    }
     for (const [tab, ids] of this.byTab(gone)) this.did(me, "removed", tab, { restore: ids }, { remove: ids });
   }
 
@@ -3044,6 +3130,7 @@ export class Project {
       frames: [...this.frames.values()],
       relations: [...this.relations.values()],
       marks: [...this.marks.values()].filter((mark) => !mark.removed),
+      badges: Object.fromEntries(this.badges),
       layout: [...this.layout.values()],
       commands: this.commands(),
     };

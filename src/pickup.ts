@@ -1,6 +1,6 @@
 import { shortId } from "./items.ts";
 import { nameFor } from "./names.ts";
-import { type Canvas, endIn, leadsTo, relationLine } from "./overview.ts";
+import { badgesOf, type Canvas, endIn, leadsTo, relationLine } from "./overview.ts";
 import type { Exchange, Item } from "./shared.ts";
 
 /** The note a scratch canvas starts with. Its id follows from the canvas, so it is known later what was there at the start. */
@@ -76,6 +76,7 @@ export function treeOf(canvas: Canvas, tab: string, all: boolean): string {
     ...(top.length ? draw(top) : ["(Nothing yet.)"]),
     ...(frames.length ? ["Frames and columns around boxes that belong together:", ...frames.map(({ title, colour, column, boxes }) => `* "${line(nameFor(title), 80)}"${column ? " [column, in this order]" : ""}${colour ? ` [coloured ${colour}]` : ""}: ${boxes.map(shortId).join(", ") || "no listed boxes"}`)] : []),
     ...(relations.length ? ["Lines that say how these relate:", ...relations.map((one) => `* ${relationLine(one, endIn(canvas, tab))}`)] : []),
+    ...(all ? badgesOf(canvas, tab) : []),
     ...(hidden ? [`${hidden} more ${hidden === 1 ? "is" : "are"} hidden from agents by the user.`] : []),
   ].join("\n");
 }

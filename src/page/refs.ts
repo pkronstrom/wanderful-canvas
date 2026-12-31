@@ -109,12 +109,19 @@ export const useUses = (id: string): readonly Use[] => useContext(UsesContext).g
 const NONE: readonly Use[] = [];
 
 /** What links in notes can lead to: every box and conversation of the project. */
-export type Linked = { boxes: (Linkable & { kind: ItemKind | "conversation" })[]; tabs: Named[] };
+export type Linked = { boxes: (Linkable & { kind: ItemKind | "conversation" })[]; tabs: Named[]; frames: { id: string; title: string }[] };
+/** What a link in an answer leads to: agents know boxes by the start of their id, and frames by their title. */
+export function meant(words: string, { boxes, tabs, frames }: Linked): { id: string; title: string } | undefined {
+  const start = words.trim().toLowerCase();
+  const byId = /^[\da-f-]{8,}$/.test(start) ? boxes.filter((one) => one.id.toLowerCase().startsWith(start)) : [];
+  return byId.length === 1 ? byId[0] : leadsTo(words, "", boxes, tabs) ?? frames.find((one) => one.title.toLowerCase() === start);
+}
 export function linkable(state: MapState): Linked {
   const tabs = state.tabs.filter((one) => !one.removed).map(({ id, name }) => ({ id, name }));
   const here = new Set(tabs.map((one) => one.id));
   return {
     tabs,
+    frames: state.frames.filter((one) => !one.removed && here.has(one.tab)).map(({ id, title }) => ({ id, title })),
     boxes: [
       ...state.items.filter((one) => !one.removed && one.kind !== "ref" && here.has(one.tab)).map(({ id, tab, title, path, kind }) => ({ id, tab, title, path, kind })),
       ...state.conversations.filter((one) => !one.removed && one.name && here.has(one.tab)).map(({ id, tab, name }) => ({ id, tab, title: name, kind: "conversation" as const })),
@@ -136,5 +143,5 @@ export function mentions(state: MapState, tab: string, { boxes, tabs }: Linked):
   }
   return [...all];
 }
-export const LinkedContext = createContext<Linked & { mentions: ReadonlyMap<string, { id: string; title: string }[]> }>({ boxes: [], tabs: [], mentions: new Map() });
+export const LinkedContext = createContext<Linked & { mentions: ReadonlyMap<string, { id: string; title: string }[]> }>({ boxes: [], tabs: [], frames: [], mentions: new Map() });
 export const useLinked = () => useContext(LinkedContext);

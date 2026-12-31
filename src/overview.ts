@@ -21,6 +21,8 @@ export type Canvas = {
   framesOn?(tab: string): { id: string; title: string; colour?: Tint; /** Its boxes are in the order that the user gave them. */ column?: boolean; boxes: string[] }[];
   /** The lines that say how boxes and frames on a canvas relate. Only between those that are listed here. */
   linesOn?(tab: string): Relation[];
+  /** What agents marked things with, by id. */
+  badges?: ReadonlyMap<string, string>;
   /** The text of a file, when it is text. */
   textOf(item: Item): Promise<string | undefined>;
   /** The path of a box that is a file, for the tools that change files. */
@@ -177,6 +179,13 @@ function relationsOf(canvas: Canvas, tab: string | undefined): string[] {
     ...(all.length > MAX_LINES ? [`* and ${all.length - MAX_LINES} more. Opening a box gives all of its own`] : []),
   ];
 }
+/** What stands on boxes, frames and lines of a canvas. */
+export function badgesOf(canvas: Canvas, tab: string | undefined): string[] {
+  if (tab === undefined || !canvas.badges?.size) return [];
+  const names = new Map([...[...canvas.conversations, ...canvas.items].filter((one) => one.tab === tab).map(({ id }) => [id, shortId(id)] as const), ...(canvas.framesOn?.(tab) ?? []).map(({ id, title }) => [id, `the frame "${oneLine(nameFor(title), 80)}"`] as const), ...(canvas.linesOn?.(tab) ?? []).map(({ id }) => [id, `the line ${shortId(id)}`] as const)]);
+  const all = [...canvas.badges].flatMap(([id, words]) => (names.has(id) ? [`* ${names.get(id)}: "${oneLine(nameFor(words), 40)}"`] : []));
+  return all.length ? ["", "Marks on them:", ...all.slice(0, MAX_LINES), ...(all.length > MAX_LINES ? [`* and ${all.length - MAX_LINES} more`] : [])] : [];
+}
 function glance(whole: Canvas, mine: string | undefined, me?: string, say: "answers" | "questions" | "names" = "answers"): string[] {
   const canvas: Canvas = { ...whole, conversations: whole.conversations.filter((one) => one.tab === mine), items: whole.items.filter((one) => one.tab === mine) };
   const hidden = whole.private.get(mine ?? "") ?? 0;
@@ -185,6 +194,7 @@ function glance(whole: Canvas, mine: string | undefined, me?: string, say: "answ
     ...(hidden ? [`${hidden} more are private and not listed.`] : []),
     ...framesOf(canvas, mine),
     ...relationsOf(canvas, mine),
+    ...badgesOf(canvas, mine),
     "", "Conversations:",
   ];
   const children = new Map<string | undefined, Canvas["conversations"]>();

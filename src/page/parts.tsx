@@ -1,10 +1,11 @@
 import DOMPurify from "dompurify";
 import { Marked, marked } from "marked";
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useCommands, useViewing } from "./commands.ts";
 import { type AlwaysOffer, BY_RULE, type Part } from "../shared.ts";
 import { Answered, AskUser, type Reply } from "./question.tsx";
 import { linksOf } from "../note-links.ts";
+import { meant, useLinked } from "./refs.ts";
 import { DRAWN, dropPictures, type Pictures, showPictures } from "./pictures.ts";
 
 const ICONS = {
@@ -127,6 +128,32 @@ const notes = new Marked(DRAWN, { extensions: [{
   renderer: ({ raw, link }) => (link ? `<span data-wiki="${escaped(link.name)}" role="link" tabindex="0">${escaped(link.says)}</span>` : escaped(raw)),
 }] });
 const escaped = (text: string) => text.replace(/[&<>"]/g, (one) => `&#${one.charCodeAt(0)};`);
+/** The same in answers, where only what is really there becomes a link. The rest, such as code, stays as it was written. */
+const answers = new Marked(DRAWN, { extensions: [{
+  name: "box", level: "inline",
+  start: (src) => src.search(/\[\[/),
+  tokenizer: (src) => {
+    const raw = /^\[\[[^[\]\n]*\]\]/.exec(src)?.[0];
+    return raw && linksOf(raw)[0] ? { type: "box", raw } : undefined;
+  },
+  renderer: ({ raw }) => `<span data-wiki="${escaped(raw)}">${escaped(raw)}</span>`,
+}] });
+function withBoxes(html: string, names: Names): string {
+  const page = document.createElement("template");
+  page.innerHTML = html;
+  for (const one of page.content.querySelectorAll<HTMLElement>("[data-wiki]")) {
+    const link = linksOf(one.dataset.wiki!)[0];
+    const to = link && names(link.name);
+    if (!to) { one.replaceWith(one.textContent!); continue; }
+    delete one.dataset.wiki;
+    Object.assign(one.dataset, { box: to.id });
+    one.textContent = link.as?.trim() || to.title;
+    for (const [name, value] of [["role", "link"], ["tabindex", "0"], ["title", `Go to “${to.title}”`]] as const) one.setAttribute(name, value);
+  }
+  page.content.normalize();
+  return page.innerHTML;
+}
+type Names = (words: string) => { id: string; title: string } | undefined;
 /** Marks the links that lead to nothing yet. */
 function withNew(html: string, known: (name: string) => boolean): string {
   const page = document.createElement("template");
@@ -139,24 +166,29 @@ function withNew(html: string, known: (name: string) => boolean): string {
 }
 
 const NO_MARKS: Mark[] = [];
-/** `breaks`: a new line in the text is a new line on the page, as in a note. `known`: it is a note, and this says which names its links can lead to. */
-export const Markdown = memo(({ text, marks = NO_MARKS, breaks = false, known }: { text: string; marks?: Mark[]; breaks?: boolean; known?: (name: string) => boolean }) => {
+/** `breaks`: a new line in the text is a new line on the page, as in a note. `known`: it is a note, and this says which names its links can lead to. `names`: it is an answer, and this finds the boxes that it links to. */
+export const Markdown = memo(({ text, marks = NO_MARKS, breaks = false, known, names }: { text: string; marks?: Mark[]; breaks?: boolean; known?: (name: string) => boolean; names?: Names }) => {
+  const act = useCommands();
   const html = useMemo(() => {
-    const clean = DOMPurify.sanitize(known ? notes.parse(text, { async: false, gfm: true, breaks }) : marked.parse(text, { async: false, gfm: true, breaks }), { FORBID_TAGS: ["style", "form", "input", "button", "svg", "math", "img", "video", "audio", "picture"], FORBID_ATTR: ["style", "id", "class"], ALLOW_DATA_ATTR: false, ADD_ATTR: ["data-picture", "data-name", "data-check", "data-wiki"] });
-    const linked = known && clean.includes("data-wiki") ? withNew(clean, known) : clean;
+    const clean = DOMPurify.sanitize(known || names ? (known ? notes : answers).parse(text, { async: false, gfm: true, breaks }) : marked.parse(text, { async: false, gfm: true, breaks }), { FORBID_TAGS: ["style", "form", "input", "button", "svg", "math", "img", "video", "audio", "picture"], FORBID_ATTR: ["style", "id", "class"], ALLOW_DATA_ATTR: false, ADD_ATTR: ["data-picture", "data-name", "data-check", "data-wiki"] });
+    const linked = known && clean.includes("data-wiki") ? withNew(clean, known) : names ? withBoxes(clean, names) : clean;
     return marks.length ? withMarks(linked, marks) : linked;
-  }, [text, marks, breaks, known]);
+  }, [text, marks, breaks, known, names]);
   const root = useRef<HTMLDivElement>(null);
   const own = useRef<Pictures>(new Map());
   useLayoutEffect(() => showPictures(root.current!, own.current), [html]);
   useEffect(() => () => dropPictures(own.current), []);
-  return <div className="ans" ref={root} dangerouslySetInnerHTML={{ __html: html }} />;
+  const follow = names && ((event: { target: EventTarget; preventDefault(): void }) => {
+    const box = (event.target as Element).closest<HTMLElement>("[data-box]")?.dataset.box;
+    if (box) event.preventDefault(), act.showAt(box);
+  });
+  return <div className="ans" ref={root} onClick={follow} onKeyDown={follow && ((event) => event.key === "Enter" && follow(event))} dangerouslySetInnerHTML={{ __html: html }} />;
 });
 
 type Tool = Extract<Part, { type: "tool" }>;
 export type Decide = (tool: Tool, allow: boolean, forConversation: boolean, always?: AlwaysOffer["id"]) => void;
 
-const VERBS: Record<string, string> = { bash: "Run", read: "Read", find: "Find", grep: "Search", web_search: "Search the web:", ask_user: "Ask you:", canvas: "Look at", canvas_open: "Read", skill: "Read the skill", canvas_new: "New canvas:", canvas_put: "Put on the canvas", canvas_remove: "Take off the canvas", canvas_move: "Move", canvas_group: "Group:", canvas_place: "Place:", canvas_colour: "Colour:", canvas_line: "Lines:", canvas_mark: "Mark in", write: "Write", edit: "Edit" };
+const VERBS: Record<string, string> = { bash: "Run", read: "Read", find: "Find", grep: "Search", web_search: "Search the web:", ask_user: "Ask you:", canvas: "Look at", canvas_open: "Read", skill: "Read the skill", canvas_new: "New canvas:", canvas_put: "Put on the canvas", canvas_remove: "Take off the canvas", canvas_move: "Move", canvas_group: "Group:", canvas_place: "Place:", canvas_colour: "Colour:", canvas_badge: "Mark with", canvas_show: "Show you:", canvas_line: "Lines:", canvas_mark: "Mark in", write: "Write", edit: "Edit" };
 const STATES: Record<Tool["state"], string> = {
   waiting: "Waiting", running: "Working", done: "Done", failed: "Failed", refused: "Not done", interrupted: "Cut off", stopped: "Stopped",
 };
@@ -245,6 +277,8 @@ function Thought({ text }: { text: string }) {
 }
 
 export const Parts = ({ parts, marks, ...rest }: { parts: Part[]; marks?: Mark[]; decide: Decide; reply: Reply; busy: boolean }) => {
+  const linked = useLinked();
+  const names = useCallback((words: string) => meant(words, linked), [linked]);
   const shown: ReactNode[] = [];
   let quiet: { part: Exclude<Part, { type: "text" }>; view: ReactNode }[] = [];
   const flush = (key: number) => {
@@ -257,7 +291,7 @@ export const Parts = ({ parts, marks, ...rest }: { parts: Part[]; marks?: Mark[]
   parts.forEach((part, index) => {
     if (part.type === "text") {
       flush(first);
-      shown.push(<Markdown key={index} text={part.text} marks={marks} />);
+      shown.push(<Markdown key={index} text={part.text} marks={marks} names={part.text.includes("[[") ? names : undefined} />);
     } else if (part.type === "thinking") {
       if (!quiet.length) first = index;
       quiet.push({ part, view: <Thought key={index} text={part.text} /> });

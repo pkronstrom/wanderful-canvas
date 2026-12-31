@@ -26,6 +26,8 @@ export function subject(name: string, args: Record<string, unknown>): string {
   if (name === "canvas_group") return Array.isArray(args.groups) ? args.groups.map((one) => text((one as { title?: unknown } | null)?.title)).join(", ").slice(0, 120) : "";
   if (name === "canvas_place") return Array.isArray(args.moves) ? args.moves.map((one) => text((one as { what?: unknown } | null)?.what)).join(", ").slice(0, 120) : "";
   if (name === "canvas_colour") return Array.isArray(args.colours) ? args.colours.map((one) => text((one as { colour?: unknown } | null)?.colour)).join(", ").slice(0, 120) : "";
+  if (name === "canvas_badge") return Array.isArray(args.badges) ? args.badges.map((one) => text((one as { badge?: unknown } | null)?.badge)).join(", ").slice(0, 120) : "";
+  if (name === "canvas_show") return text(args.text) || text(args.what);
   if (name === "canvas_line") {
     const [lines, gone] = [args.lines, args.remove].map((one) => (Array.isArray(one) ? one : []));
     return [lines!.length && (lines!.map((one) => text((one as { label?: unknown } | null)?.label)).filter(Boolean).join(", ") || `${lines!.length} on the canvas`), gone!.length && `${gone!.length} to remove`].filter(Boolean).join(" · ").slice(0, 120);

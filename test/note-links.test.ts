@@ -76,7 +76,7 @@ test("agents hear where the links of a note lead and which notes link to a box, 
 });
 
 test("a box says which notes mention it, each once, and not itself", () => {
-  const state = { tabs: tabs.map((one) => ({ ...one, removed: false })), conversations: [], exchanges: [], items: [note("a", "one", "Soil", "[[Soil]] [[Ferns]] [[Ferns|f]]"), note("b", "two", "Ferns"), note("c", "one", "Gone", "[[Ferns]]", { removed: true })] } as unknown as MapState;
+  const state = { tabs: tabs.map((one) => ({ ...one, removed: false })), conversations: [], exchanges: [], frames: [], items: [note("a", "one", "Soil", "[[Soil]] [[Ferns]] [[Ferns|f]]"), note("b", "two", "Ferns"), note("c", "one", "Gone", "[[Ferns]]", { removed: true })] } as unknown as MapState;
   expect(mentions(state, "two", linkable(state))).toEqual([["b", [{ id: "a", title: "Soil" }]]]);
   expect(mentions(state, "one", linkable(state))).toEqual([]);
 });
@@ -86,5 +86,5 @@ test("a name is offered while it is typed after two brackets, and picking it clo
   expect(withLink("a [[So b", 6, "Soil")).toEqual({ text: "a [[Soil]] b", caret: 10 });
   expect(withLink("a [[Sand]] b", 6, "Soil")).toEqual({ text: "a [[Soil]] b", caret: 10 });
   const all = [["1", "two", "Soil far"], ["2", "one", "Wet soil"], ["3", "one", "Soil"], ["4", "one", "Sand"], ["me", "one", "Soil too"]].map(([id, tab, title]) => ({ id: id!, tab: tab!, title: title!, kind: "note" as const }));
-  expect(offered("soil", { id: "me", tab: "one" }, { boxes: all, tabs }).map((one) => one.id)).toEqual(["3", "2", "1"]);
+  expect(offered("soil", { id: "me", tab: "one" }, { boxes: all, tabs, frames: [] }).map((one) => one.id)).toEqual(["3", "2", "1"]);
 });

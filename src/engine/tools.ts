@@ -39,7 +39,7 @@ import { ABOUT, FETCHED, type Fetched, fetchText, type Started, type TextHost, w
 
 type Relocating = { boxes: { id: string; title: string; on?: string }[]; to: { id: string; name: string }; asked: boolean };
 type Unlined = { gone: string[]; asked: boolean };
-type Removing = { boxes: { id: string; title: string; on?: string }[]; asked: boolean };
+type Removing = { boxes: { id: string; title: string; on?: string }[]; groups?: RemovedGroup[]; asked: boolean };
 /** Tools whose effects cannot be repeated safely. Commands count, because nobody can tell in advance. */
 const CHANGES = new Set(["write", "edit", "bash"]);
 
@@ -109,7 +109,9 @@ export type PutDone = { path?: string; id: string; title: string; unfetched?: bo
 export type BoxChange = { refuse: string } | { id: string; title: string; before: string; after: string; ask: boolean; whole: boolean };
 /** Boxes that an agent wants to take off the canvas. `ask`: some of them are not its own. */
 /** `on`: the name of the canvas, when that is another one. */
-export type Removal = { refuse: string } | { boxes: { id: string; title: string; on?: string }[]; ask: boolean };
+export type Removal = { refuse: string } | { boxes: { id: string; title: string; on?: string }[]; groups?: RemovedGroup[]; ask: boolean };
+/** A group or a frame that goes. `keeps`: how many boxes in it stay on the canvas. */
+export type RemovedGroup = { id: string; title: string; keeps: number };
 
 export type Relocation = { refuse: string } | { boxes: { id: string; title: string; on?: string }[]; to: { id: string; name: string }; ask: boolean };
 
@@ -124,6 +126,7 @@ export type PlaceWanted = { what: string; side: string; of: string };
 type Step = { id: string; name: string; side: Side; of: string; to: string };
 export type Placing = { refuse: string } | { steps: Step[]; ask: boolean };
 type PlacedAt = { steps: Step[]; asked: boolean };
+export type BadgeWanted = { what: string[]; badge: string };
 export type ColourWanted = { what: string[]; colour: string };
 /** `colour`: nothing takes it off. */
 type Coloured = { id: string; name: string; colour?: Tint };
@@ -168,8 +171,8 @@ export type ToolHost = {
   /** The same for boxes that an agent wants on another canvas. A copy is never asked about. */
   toMove(conversationId: number, ids: readonly string[], canvas: string, copy: boolean): Promise<Relocation>;
   move(conversationId: number, call: string, boxes: readonly { id: string }[], to: string, copy: boolean, asked: boolean): Promise<{ made: { id: string; title: string }[]; cut: number; stayed: string[]; parted: number }>;
-  /** Puts these boxes in the bin. `asked`: the user said yes. */
-  remove(conversationId: number, boxes: readonly { id: string }[], asked: boolean): Promise<void>;
+  /** Puts these boxes in the bin, and takes these groups away. `asked`: the user said yes. */
+  remove(conversationId: number, boxes: readonly { id: string }[], groups: readonly { id: string }[], asked: boolean): Promise<void>;
   /** Which boxes an agent wants to put into groups, and whether the user has to be asked. */
   toGroup(conversationId: number, groups: readonly GroupWanted[]): Promise<Grouping>;
   /** Puts boxes into columns with a title. `asked`: the user said yes. `call` is the same when a call is run again. */
@@ -178,6 +181,10 @@ export type ToolHost = {
   toPlace(conversationId: number, moves: readonly PlaceWanted[]): Placing;
   /** Puts columns and boxes beside others. `asked`: the user said yes. */
   place(conversationId: number, steps: readonly Step[], asked: boolean): Promise<void>;
+  /** Puts a sign or a word on boxes, frames and lines. An empty one takes it off. */
+  badge(conversationId: number, wanted: readonly BadgeWanted[]): Promise<{ name: string; badge: string }[]>;
+  /** Offers the user a way to a box, a frame or a line. `box`: it is one, and can be opened. */
+  point(conversationId: number, what: string, text: string): { id: string; name: string; box: boolean };
   /** Which notes and groups an agent wants to colour, and whether the user has to be asked. */
   toColour(conversationId: number, wanted: readonly ColourWanted[]): Colouring;
   /** Colours notes and groups. `asked`: the user said yes. */
@@ -221,6 +228,7 @@ const PREAMBLE = `You are an agent in Wanderful, an app where conversations live
   - Look first at the real screens and styles when it is for this project. Make three alternatives, or as many as the user says, each in its own box, with the same realistic content and controls that work where that helps to judge. They differ in the idea, such as structure, density or what comes first, not only in colour.
   - A later version is a new box, named after what is different. The earlier one stays.
   - Say in a line each what a page tries and gives up, and which one you would pick. You cannot see it drawn, so do not claim that you checked it.
+- In an answer, [[id]] is a link to a box, conversation or group on the canvas, shown with its title, and [[id|words]] one with your words. Groups and frames go by their title. Use it whenever you name something that is there, so the user can go to it.
 - Answers and notes show Markdown tables, a <table> written straight in the text and not as code, and pictures. Use pictures where seeing helps: ![what it shows](charts/growth.png) for a PNG, JPEG, GIF or WebP file, by its path in the project, or with an https address, which the user opens with a click. Use only addresses you have seen, never guessed ones, and put nothing from the project in them. Other HTML, SVG and players are drawn only in a page box.`;
 
 /** About folders outside the project, for the tools that search. */
@@ -426,13 +434,13 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
     }),
     defineTool({
       name: "canvas_remove",
-      description: "Take boxes off the user's canvas: notes, links, files and pictures, not conversations. They go to the bin, and the user can restore them. Also from another canvas of the project. Only when the user asks for it, or when you replaced a box of your own by a better one. Those that you made here go right away. For others the user is asked once, so give all of them in one call. A box that shows a file of the project only stops showing it.",
-      parameters: obj({ ids: arr(str(), { description: "Their ids, as canvas gives them" }) }),
+      description: "Take boxes off the user's canvas: notes, links, files and pictures, not conversations. They go to the bin, and the user can restore them. Also from another canvas of the project. Only when the user asks for it, or when you replaced a box of your own by a better one. Those that you made here go right away. For others the user is asked once, so give all of them in one call. A box that shows a file of the project only stops showing it. The title of a group or a frame takes only the group away, and boxes in it stay where they are. Take away groups of yours that are empty now.",
+      parameters: obj({ ids: arr(str(), { description: "Ids of boxes, as canvas gives them, and titles of groups or frames" }) }),
       replay: "safe",
       execute: async (_args, api, context) => {
-        const { boxes, asked } = (await api.memo<Removing>("wanderful.remove", context))!;
-        await host.remove(api.conversationId, boxes, asked);
-        return { output: [{ type: "text", text: `Now in the bin: ${boxes.map(({ id, title }) => `${shortId(id)} "${nameFor(title)}"`).join(", ")}.` }] };
+        const { boxes, groups = [], asked } = (await api.memo<Removing>("wanderful.remove", context))!;
+        await host.remove(api.conversationId, boxes, groups, asked);
+        return { output: [{ type: "text", text: [boxes.length && `Now in the bin: ${boxes.map(({ id, title }) => `${shortId(id)} "${nameFor(title)}"`).join(", ")}.`, groups.length && `Took away ${groups.length === 1 ? "the group" : "the groups"} ${groups.map(({ title, keeps }) => `"${nameFor(title)}"${keeps ? ", its boxes stay" : ""}`).join(", ")}.`].filter(Boolean).join(" ") }] };
       },
     }),
     defineTool({
@@ -505,6 +513,34 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
         const { all, asked } = (await api.memo<ColouredAt>("wanderful.colours", context))!;
         await host.colour(api.conversationId, all, asked);
         return { output: [{ type: "text", text: `Coloured: ${all.map(({ name, colour }) => `"${nameFor(name)}" ${colour ?? "none"}`).join(", ")}.` }] };
+      },
+    }),
+    defineTool({
+      name: "canvas_badge",
+      description: "Mark things on the canvas with an emoji or a word or two, such as ✅, ⚠️ or \"Start here\": boxes of every kind, conversations, groups, frames and lines. It stands on their corner, or on the line, and can be read from far away. Use it for a state or a judgement that the user would look for across many boxes, not as decoration, keep to a few signs, and say what they mean. Each thing has one mark, and a new one takes its place. It changes nothing in the box, so nobody is asked.",
+      parameters: obj({
+        badges: arr(obj({
+          what: arr(str(), { description: "Ids of boxes, conversations and lines, and titles of groups or frames" }),
+          badge: str({ description: "One or two emojis, or at most 24 letters. Empty takes the mark off" }),
+        }), { description: "One entry for each mark, with at most 200 things in all" }),
+      }),
+      replay: "safe",
+      execute: async (args, api) => {
+        const all = await host.badge(api.conversationId, args.badges);
+        return { output: [{ type: "text", text: `Marked: ${all.map(({ name, badge }) => `"${nameFor(name)}" ${badge || "nothing"}`).join(", ")}.` }] };
+      },
+    }),
+    defineTool({
+      name: "canvas_show",
+      description: "Point the user to one place on the canvas: a line at the bottom of the screen says why, with a button that goes there. The view does not move by itself. Use it when the user asks where something is, or when there is one thing to look at next, such as a box that needs a decision. At most once in an answer, since a new one takes the place of the last. For everything else, link to it in the answer with [[id]].",
+      parameters: obj({
+        what: str({ description: "Id of a box, conversation or line, or the title of a group or frame" }),
+        text: str({ description: "What to look at there and why, in at most 100 letters" }),
+      }),
+      replay: "safe",
+      execute: async (args, api) => {
+        const { id, name, box } = host.point(api.conversationId, args.what, args.text);
+        return { output: [{ type: "text", text: `The user can go to "${nameFor(name)}" with a click now.` }], ...(box && { details: { [BOX]: { id, title: name } } }) };
       },
     }),
     defineTool({
@@ -583,7 +619,7 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
     }
     if (["find", "grep", "canvas", "canvas_open", "canvas_new", "skill"].includes(name)) return { kind: "allow" as const };
     if (name === "bash") return { kind: "ask" as const, reason: "Run a command", canAllowAll: false };
-    if ((name === "canvas_put" && path === undefined) || name === "canvas_remove" || name === "canvas_move" || name === "canvas_group" || name === "canvas_place" || name === "canvas_colour" || name === "canvas_line" || name === "canvas_mark") return { kind: "allow" as const };
+    if ((name === "canvas_put" && path === undefined) || name === "canvas_remove" || name === "canvas_move" || name === "canvas_group" || name === "canvas_place" || name === "canvas_colour" || name === "canvas_badge" || name === "canvas_show" || name === "canvas_line" || name === "canvas_mark") return { kind: "allow" as const };
     if (path === undefined) return { kind: "refuse" as const, why: "This tool needs a path." };
     if (host.hidden(conversationId).has(path)) return { kind: "refuse" as const, why: "The user hid this from agents." };
     const verdict = reading(root, path);
@@ -724,12 +760,13 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
         const looked = await host.toRemove(conversationId, args.ids as string[]);
         // Known from before a restart: some may be in the bin already, and the call does the rest.
         if ("refuse" in looked && !known) return { block: looked.refuse };
-        const { boxes, asked } = known ?? (await api.memo<Removing>("wanderful.remove", { boxes: (looked as Exclude<Removal, { refuse: string }>).boxes, asked: (looked as Exclude<Removal, { refuse: string }>).ask }, context));
-        const count = boxes.length === 1 ? `“${boxes[0]!.title}”` : `${boxes.length} boxes`;
-        shows.subject = count;
+        const { boxes, groups = [], asked } = known ?? (await api.memo<Removing>("wanderful.remove", { boxes: (looked as Exclude<Removal, { refuse: string }>).boxes, groups: (looked as Exclude<Removal, { refuse: string }>).groups, asked: (looked as Exclude<Removal, { refuse: string }>).ask }, context));
+        const say = (all: readonly { title: string }[], many: string) => all.length > 0 && (all.length === 1 ? `“${all[0]!.title}”` : `${all.length} ${many}`);
+        const [some, areas] = [say(boxes, "boxes"), say(groups, "groups")];
+        shows.subject = [some, areas].filter(Boolean).join(" and ");
         if (asked) {
-          shows.change = [{ after: boxes.map(({ title, on }) => (on === undefined ? title : `${title} · on the canvas “${on}”`)).join("\n") }];
-          verdict = { kind: "ask", reason: `Put ${count} in the bin`, canAllowAll: false };
+          shows.change = [{ after: [...boxes.map(({ title, on }) => (on === undefined ? title : `${title} · on the canvas “${on}”`)), ...groups.map(({ title, keeps }) => `The group “${title}”${keeps ? `, its ${keeps === 1 ? "box stays" : `${keeps} boxes stay`}` : ", which is empty"}`)].join("\n") }];
+          verdict = { kind: "ask", reason: [some && `Put ${some} in the bin`, areas && `${some ? "take" : "Take"} away ${groups.length === 1 ? "the group " : ""}${areas}`].filter(Boolean).join(" and "), canAllowAll: false };
         }
       }
       if (call.name === "canvas_move") {

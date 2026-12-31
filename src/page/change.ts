@@ -8,6 +8,7 @@ export async function change(one: Change, send: (path: string, body?: unknown) =
   if (one.layout?.length) await send("layout", { by: "undo", nodes: one.layout });
   if (one.relations?.length) await send("relations", { relations: one.relations });
   await Promise.all((one.colours ?? []).map(([item, colour]) => send(`item/${item}/colour`, { colour })));
+  if (one.badges?.length) await send("badges", { badges: one.badges });
   if (one.text) await send(`item/${one.text.id}/text`, { text: one.text.text, stamp: one.text.stamp });
   await Promise.all((one.remove ?? []).map((item) => send(`item/${item}/remove`)));
 }

@@ -74,6 +74,14 @@ const pairs = (value: unknown): [string, string][] => (Array.isArray(value) ? va
   if (!Array.isArray(one) || one.length !== 2 || one.some((id) => typeof id !== "string" || !id || id.length > 100)) throw new UserError("These are not pairs of boxes.");
   return one as [string, string];
 });
+/** Null takes one off. */
+const badgesOf = (body: Body) => {
+  if (!Array.isArray(body.badges) || body.badges.length > 1000) throw new UserError("No marks to set.");
+  return body.badges.map((one: unknown): [string, string | null] => {
+    if (!Array.isArray(one) || typeof one[0] !== "string" || !(one[1] === null || typeof one[1] === "string")) throw new UserError("This is not a mark.");
+    return [one[0], one[1]];
+  });
+};
 const relationsOf = (body: Body) => {
   if (!Array.isArray(body.relations) || body.relations.length > 1000) throw new UserError("No lines to draw.");
   return body.relations.map((one: Body) => ({ id: text(one, "id"), tab: text(one, "tab"), from: text(one, "from"), to: text(one, "to"), label: optional(one, "label") ?? "", plain: one.plain === true, removed: one.removed === true }));
@@ -268,6 +276,7 @@ export function serve({ port, secret, page, projects, access, db, services, jobs
       }
       if (what === "frame" && item && method === "POST") return project.setFrame({ id: item, tab: text(body, "tab"), title: text(body, "title"), removed: body.removed === true, colour: colourOf(body), boxes: body.boxes === undefined || body.boxes === null ? body.boxes : all(body.boxes) });
       if (what === "relations" && method === "POST") return project.setRelations(relationsOf(body));
+      if (what === "badges" && method === "POST") return project.setBadges(badgesOf(body));
       if (what === "marks" && method === "POST") return project.setMarks(Array.isArray(body.marks) ? body.marks : []);
       if (what === "sizes" && method === "POST") return project.setSizes(nodes(body));
       if (what === "layout" && method === "POST") return project.setLayout(nodes(body), text(body, "by"));

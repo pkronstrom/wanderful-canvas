@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { AgentStep, Change, Frame, LiveEvent, MapState, Mark, NodeLayout, Relation, Place, Tint } from "../shared.ts";
+import type { AgentStep, Change, Frame, LiveEvent, MapState, Mark, NodeLayout, Pointed, Relation, Place, Tint } from "../shared.ts";
 import { type Target, targetText } from "../ref-link.ts";
 import { lockedSays, withLock } from "../lock.ts";
 import { PEEK_KEY } from "./bare.ts";
@@ -49,6 +49,7 @@ function apply(state: MapState | undefined, event: LiveEvent): MapState | undefi
     case "exchange": return { ...state, exchanges: put(state.exchanges, [event.exchange]) };
     case "tabs": return { ...state, tabs: event.tabs };
     case "marks": return { ...state, marks: put(state.marks, event.marks) };
+    case "badges": return { ...state, badges: event.badges };
     case "relations": return { ...state, relations: put(state.relations, event.relations) };
     case "frame": return { ...state, frames: put(state.frames, [event.frame]) };
     case "item": return { ...state, items: put(state.items, [event.item]) };
@@ -99,6 +100,8 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
   const menuBox = useRef<HTMLDivElement>(null);
   const cog = useRef<HTMLButtonElement>(null);
   const [toast, setToast] = useState<Toast>();
+  /** What an agent wants the user to look at, until they went there or closed it. */
+  const [pointed, setPointed] = useState<Pointed>();
   const [reader, setReader] = useState<{ id: string; exchange?: string }>();
   /** Where the keys were when full screen opened. */
   const cameFrom = useRef<HTMLElement>(undefined);
@@ -107,7 +110,7 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
   const chosen = chosens[tab] ?? localStorage.getItem(`active:${tab}`) ?? (tab === whole?.tabs[0]?.id ? localStorage.getItem(`active:${id}`) : undefined) ?? "";
   const setChosen = useCallback((value: string, on = now.current.tab) => setChosens((old) => ({ ...old, [on]: value })), []);
   /** `calm`: only when it cannot be seen at all, so the view stays as it was. */
-  const [goal, setGoal] = useState<{ id: string; calm?: boolean; answer?: string }>();
+  const [goal, setGoal] = useState<{ id: string; calm?: boolean; near?: boolean; answer?: string }>();
   const [jump, setJump] = useState(false);
   const offers = useRef<() => Command[]>(() => []);
   const [bin, setBin] = useState(false);
@@ -173,7 +176,7 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
   useEffect(() => {
     const stop = new AbortController();
     postAgain(`projects/${id}/open`).then(
-      () => follow(`projects/${id}/live`, (event) => (event.type === "step" ? took(event) : setState((old) => apply(old, event))), setLink, stop.signal),
+      () => follow(`projects/${id}/live`, (event) => (event.type === "step" ? took(event) : event.type === "point" ? setPointed(event) : setState((old) => apply(old, event))), setLink, stop.signal),
       fail,
     );
     return () => stop.abort();
@@ -195,11 +198,11 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
   const used = whole ? usedOn(whole, tab) : [];
   const uses = useStable(new Map(used), JSON.stringify(used));
   // A note is saved while it is written, and only new names and links matter here.
-  const could = useMemo(() => whole && linkable(whole), [whole?.items, whole?.conversations, whole?.tabs]);
+  const could = useMemo(() => whole && linkable(whole), [whole?.items, whole?.conversations, whole?.frames, whole?.tabs]);
   const names = useStable(could, JSON.stringify(could));
   const said = useMemo(() => (whole && names ? mentions(whole, tab, names) : []), [whole?.items, names, tab]);
   const mentioned = useStable(said, JSON.stringify(said));
-  const linked = useMemo(() => ({ boxes: names?.boxes ?? [], tabs: names?.tabs ?? [], mentions: new Map(mentioned) }), [names, mentioned]);
+  const linked = useMemo(() => ({ boxes: names?.boxes ?? [], tabs: names?.tabs ?? [], frames: names?.frames ?? [], mentions: new Map(mentioned) }), [names, mentioned]);
   const chosenItem = items.get(chosen)?.tab === tab ? items.get(chosen) : undefined;
   const none = chosen === NOTHING || !!chosenItem;
   const current = none ? undefined : (visible.find((item) => item.id === chosen) ?? visible[0]);
@@ -271,6 +274,17 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
       setError(undefined);
       if ("canvas" in to) goTab(found.id);
       else select(found.id, found.answer);
+    };
+    const showAt = (id: string) => {
+      const { state, tab } = now.current;
+      const box = [...(state?.items ?? []), ...(state?.conversations ?? [])].find((one) => one.id === id);
+      const to = box ?? [...(state?.frames ?? []), ...(state?.relations ?? [])].find((one) => one.id === id);
+      if (!to || to.removed || !state!.tabs.some((one) => one.id === to.tab && !one.removed)) return fail(new Error("What this points to is not here any more."));
+      setError(undefined);
+      if (box) setChosen(id, to.tab);
+      if (to.tab !== tab) goTab(to.tab);
+      setReader(undefined);
+      setGoal({ id, near: true });
     };
     const followLink: Commands["followLink"] = (name, note, only) => {
       const { state } = now.current;
@@ -391,6 +405,13 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
         };
         set(relations);
         if (!quiet) remember({ back: () => set(before), forth: () => set(relations) });
+      },
+      showAt,
+      unmark: (id) => {
+        const was = now.current.state?.badges[id];
+        const set = (text: string | null) => void send("badges", { badges: [[id, text]] });
+        set(null);
+        if (was) remember({ back: () => set(was), forth: () => set(null) });
       },
       setColour: (ids, colour) => {
         const before = (now.current.state?.items ?? []).filter((one) => ids.includes(one.id) && one.colour !== colour).map((one) => [one.id, one.colour] as const);
@@ -850,6 +871,7 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
           {shownReader && <Reader key={shownReader.id} state={whole} id={shownReader.id} exchange={shownReader.exchange} close={closeReader} />}
           {shownNote && <NoteReader key={shownNote.id} item={shownNote} exchanges={state.exchanges} conversations={visible} close={closeReader} />}
           <div className="toasts" role="status">
+            {pointed && <div className="toast point"><span>{pointed.text || pointed.name}</span><button onClick={() => { setPointed(undefined); act.showAt(pointed.id); }} title={`Go to “${pointed.name}”`}>Go there</button><button className="shut" onClick={() => setPointed(undefined)} aria-label="Close" title="Close"><Icon name="close" /></button></div>}
             {toast && <div className="toast"><span>{toast.text}</span>{toast.run && !(viewing && toast.label === "Undo") && <button onClick={() => { toast.run!(); setToast(undefined); }}>{toast.label}</button>}</div>}
           </div>
         </main>
