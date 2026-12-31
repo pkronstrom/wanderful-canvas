@@ -1,7 +1,8 @@
 import { Boxes, MAX_KEPT, readNote } from "./canvas/boxes.ts";
 import type { Rect } from "./page/layout.ts";
+import { isOnlyAddress } from "./page/links.ts";
 import { nameFor } from "./names.ts";
-import { boardOf, framed, roomFor, type Spots, spots } from "./board.ts";
+import { beside, boardOf, framed, roomFor, type Side, SIDES, type Spots, spots } from "./board.ts";
 import type { Board } from "./plugin-api.ts";
 import { inGit, rootOf } from "./canvas/folder.ts";
 import { briefOf, byWhom, treeOf } from "./pickup.ts";
@@ -25,7 +26,7 @@ import { summarise } from "./engine/summary.ts";
 import { searchesThrough, searchWeb } from "./engine/websearch.ts";
 import type { Models } from "./engine/models.ts";
 import { type Answers, isServed } from "./services/model-servers.ts";
-import { type BoxChange, type Grouping, type GroupWanted, type LineWanted, type Marking, type Passed, type Put, type PutDone, type Relocation, type Removal, type Unlining, type WebPicture, REFUSED, type Waiting } from "./engine/tools.ts";
+import { type BoxChange, type Colouring, type ColourWanted, type Grouping, type GroupWanted, type LineWanted, type Marking, type PlaceWanted, type Placing, type Passed, type Put, type PutDone, type Relocation, type Removal, type Unlining, type WebPicture, REFUSED, type Waiting } from "./engine/tools.ts";
 import { markOf, MAX_GONE, MAX_MARKS } from "./marks.ts";
 import { AGENTS, BESIDE, noteId, type NotesChange, type PdfNotes, readNotes, withNotes } from "./pdf-notes.ts";
 import { compose, Files, fit, formsOf, give, giveLines, giveName, type Given, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf, isHtml, pageWidth, shortId } from "./items.ts";
@@ -253,6 +254,10 @@ export class Project {
           move: (id, call, boxes, to, copy, asked) => project!.moveFor(byEngine(id)!.id, call, boxes, to, copy, asked),
           toGroup: (id, groups) => project!.toGroup(byEngine(id)!.id, groups),
           group: (id, call, groups, asked) => project!.groupFor(byEngine(id)!.id, call, groups, asked),
+          toPlace: (id, moves) => project!.toPlace(byEngine(id)!.id, moves),
+          place: (id, steps, asked) => project!.placeFor(byEngine(id)!.id, steps, asked),
+          toColour: (id, wanted) => project!.toColour(byEngine(id)!.id, wanted),
+          colour: (id, all, asked) => project!.colourFor(byEngine(id)!.id, all, asked),
           toUnline: (id, wanted) => project!.toUnline(byEngine(id)!.id, wanted),
           drawLines: (id, call, wanted, gone, asked) => project!.drawFor(byEngine(id)!.id, call, wanted, gone, asked),
           mark: (id, call, wanted) => project!.mark(byEngine(id)!.id, call, wanted),
@@ -2134,14 +2139,14 @@ export class Project {
     return lines.map((one) => one.id);
   }
 
-  /** Where things are on a canvas, of those that whoever looks may know of. */
-  private spotsOn(tab: string, conversations: readonly { id: string }[], items: readonly Item[]): Spots {
+  /** Where things are on a canvas, of those that whoever looks may know of. `moved`: places that are not stored yet. */
+  private spotsOn(tab: string, conversations: readonly { id: string }[], items: readonly Item[], moved: ReadonlyMap<string, NodeLayout> = new Map()): Spots {
     const maker = (exchange: string | undefined) => (exchange && this.find(exchange)?.conversationId) || undefined;
     return spots({
       frames: [...this.frames.values()].filter((one) => one.tab === tab && !one.removed),
       conversations: conversations.map(({ id }) => this.conversations.get(id)!).filter((row) => row.tab === tab).map((row) => ({ id: row.id, parent: maker(row.from?.exchange), text: this.exchanges.get(row.id)!.map((one) => `${one.question}\n${one.parts.map((part) => (part.type === "text" ? part.text : "")).join("\n")}`).join("\n") })),
       items: items.filter((item) => item.tab === tab).map((item) => ({ ...item, parent: maker(item.madeBy) })),
-    }, this.layout);
+    }, moved.size ? new Map([...this.layout, ...moved]) : this.layout);
   }
   /** Where everything lies on the canvas of a conversation, in words. From the top, and in each row from the left. */
   private placesFor(me: string): string {
@@ -2206,12 +2211,97 @@ export class Project {
       return { id: known?.id ?? idFrom(`${me} ${call} group ${at}`), known, title: known?.title ?? title, colour, boxes: [...(known?.boxes?.filter((id) => !mine.includes(id)) ?? []), ...mine] };
     });
     const fresh = columns.filter((one) => this.layout.get(one.id)?.x === undefined);
-    // A card is higher than the words of its link say.
-    const places = fresh.length ? roomFor(fresh, here, (id) => (this.items.get(id)!.card ? 380 : 0)) : [];
+    const places = fresh.length ? roomFor(fresh, here, this.leastHigh) : [];
     for (const { id, title, colour, boxes } of columns) await this.setFrame({ id, tab, title, removed: false, colour, boxes }, me);
     if (places.length) await this.setLayout(places, "");
     // Nothing is left in it, and nobody else made it.
     for (const one of there) if (this.grouped.get(one.id) === me && one.boxes!.length && !this.frames.get(one.id)!.boxes!.length) await this.setFrame({ ...this.frames.get(one.id)!, removed: true }, me);
+  }
+
+  /** As high as a box may well be, where the guess knows less: a card, a video, a drawn file or a small canvas. */
+  private leastHigh = (id: string): number => {
+    const item = this.items.get(id);
+    if (!item || this.layout.get(id)?.open === false) return 0;
+    return item.kind === "link" ? (isOnlyAddress(item) ? 0 : 380) : item.kind === "file" || item.kind === "ref" ? 280 : 0;
+  };
+  /** What an agent means: a frame or a group by its title, everything else by the start of its id. */
+  private named(me: string, words: string): { id: string; tab: string; name: string }[] {
+    const wanted = words.trim().toLowerCase();
+    const areas = [...this.frames.values()].filter((one) => !one.removed && one.title.toLowerCase() === wanted && this.layout.get(one.id)?.x !== undefined).map(({ id, tab, title }) => ({ id, tab, name: title }));
+    // The same title can be on several canvases.
+    const near = areas.filter((one) => one.tab === this.get(me).tab);
+    if (areas.length) return near.length ? near : areas;
+    const canvas = this.canvas(me);
+    return wanted.length < 4 ? [] : [...canvas.conversations.map(({ id, tab, name }) => ({ id, tab, name })), ...canvas.items.map(({ id, tab, title }) => ({ id, tab, name: title }))].filter((one) => one.id.toLowerCase().startsWith(wanted));
+  }
+  private toColour(me: string, wanted: readonly ColourWanted[]): Colouring {
+    const refuse = (why: string) => ({ refuse: `${why} Nothing was coloured.` });
+    const all = new Map<string, Extract<Colouring, { all: unknown }>["all"][number]>();
+    let ask = false;
+    for (const { what, colour } of wanted) {
+      if (colour !== "none" && !TINTS.includes(colour as Tint)) return refuse(`There is no colour ${colour}: use ${TINTS.join(", ")}, or none.`);
+      for (const words of what) {
+        const found = this.named(me, words);
+        const one = found[0];
+        if (!one || found.length > 1) return refuse(one ? `Several things are called ${words}.` : `There is no note or group ${words} on the canvas. Look at the canvas for titles and ids.`);
+        if (all.has(one.id)) return refuse(`${words} is there twice.`);
+        const item = this.items.get(one.id);
+        if (item ? item.kind !== "note" : !this.frames.has(one.id)) return refuse(`${words} cannot have a colour, only notes, groups and frames can.`);
+        ask ||= item ? !this.mayChange(me, item) : this.grouped.get(one.id) !== me;
+        all.set(one.id, { id: one.id, name: one.name, ...(colour !== "none" && { colour: colour as Tint }) });
+      }
+    }
+    if (!all.size || all.size > 200) return refuse("Give 1 to 200 notes or groups.");
+    return { all: [...all.values()], ask };
+  }
+  private async colourFor(me: string, all: readonly Extract<Colouring, { all: unknown }>["all"][number][], asked: boolean): Promise<void> {
+    const gone = all.find(({ id }) => (this.items.get(id) ?? this.frames.get(id))?.removed !== false);
+    if (gone) throw new UserError(`"${gone.name}" was removed just now, so nothing was coloured.`);
+    if (!asked && all.some(({ id }) => { const item = this.items.get(id); return item ? !this.mayChange(me, item) : this.grouped.get(id) !== me; })) throw new UserError("The user changed something here just now, so nothing was coloured. Try again, and the user is asked.");
+    for (const { id, colour } of all) {
+      const frame = this.frames.get(id);
+      await (frame ? this.setFrame({ ...frame, colour: colour ?? null }, me) : this.setColour(id, colour ?? null));
+    }
+  }
+
+  /** What an agent wants to put beside something else. A group goes by its title, everything else by its id. */
+  private toPlace(me: string, moves: readonly PlaceWanted[]): Placing {
+    const refuse = (why: string) => ({ refuse: `${why} Nothing was moved.` });
+    if (!moves.length || moves.length > 50) return refuse("Give 1 to 50 moves.");
+    const canvas = this.canvas(me);
+    const steps: Extract<Placing, { steps: unknown }>["steps"] = [];
+    let ask = false;
+    for (const { what, side, of } of moves) {
+      if (!SIDES.includes(side as Side)) return refuse(`There is no side ${side}: use ${SIDES.join(", ")}.`);
+      const [mine, to] = [this.named(me, what), this.named(me, of)];
+      for (const [found, words] of [[mine, what], [to, of]] as const) if (found.length !== 1) return refuse(found.length ? `Several things are called ${words}.` : `There is no group or box ${words} on the canvas. Look at the canvas for titles and ids.`);
+      const [one, other] = [mine[0]!, to[0]!];
+      if (one.id === other.id) return refuse(`${what} cannot be put beside itself.`);
+      if (one.tab !== other.tab) return refuse(`${what} and ${of} are on different canvases.`);
+      if (this.layout.get(one.id)?.locked) return refuse(`The user locked ${what}, so it stays.`);
+      const [item, frame] = [this.items.get(one.id), this.frames.get(one.id)];
+      if (!item && !frame) return refuse(`${what} is a conversation, and those stay where they are.`);
+      if (frame && !frame.boxes) return refuse(`${what} is a frame of the user, and those stay where they are.`);
+      const inside = framed(this.spotsOn(one.tab, canvas.conversations, canvas.items)).filter((area) => area.boxes.includes(one.id));
+      const column = inside.find((area) => area.column);
+      if (item && column) return refuse(`${what} is in the group "${column.title}". Move that group, or put the box into another one with canvas_group.`);
+      if (item ? !this.mayChange(me, item) || inside.length : this.grouped.get(one.id) !== me) ask = true;
+      steps.push({ id: one.id, name: one.name, side: side as Side, of: other.id, to: other.name });
+    }
+    return { steps, ask };
+  }
+  private async placeFor(me: string, steps: readonly Extract<Placing, { steps: unknown }>["steps"][number][], asked: boolean): Promise<void> {
+    const again = this.toPlace(me, steps.map(({ id, name, side, of, to }) => ({ what: this.items.has(id) ? id : name, side, of: this.frames.has(of) ? to : of })));
+    if ("refuse" in again) throw new UserError(again.refuse);
+    if (again.ask && !asked) throw new UserError("The user changed something here just now, so nothing was moved. Try again, and the user is asked.");
+    const canvas = this.canvas(me);
+    const places = new Map<string, NodeLayout>();
+    for (const { id, side, of } of again.steps) {
+      const on = (this.items.get(id) ?? this.frames.get(id))!.tab;
+      const at = beside(id, side, of, this.spotsOn(on, canvas.conversations, canvas.items, places), this.leastHigh);
+      places.set(id, { ...this.layout.get(id), id, ...at });
+    }
+    await this.setLayout([...places.values()], "");
   }
 
   private async removeFor(me: string, boxes: readonly { id: string }[], asked: boolean): Promise<void> {

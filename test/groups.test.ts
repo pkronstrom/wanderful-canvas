@@ -96,3 +96,104 @@ test("an agent sees where everything lies when it asks", async () => {
   expect((await call("canvas", {})).output).not.toContain("Where they lie");
   expect((await call("canvas", { places: true })).output).toContain(`1200, 100 · 300×200 · ${a!.slice(0, 8)} "Fern"`);
 });
+
+/** Whether two things are clear of each other. */
+const apart = (a: string, b: string) => { const [one, two] = [at(a)!, at(b)!]; return one.x! + one.w! <= two.x! || two.x! + two.w! <= one.x! || one.y! + one.h! <= two.y! || two.y! + two.h! <= one.y!; };
+
+test("an agent lays its groups out like a compass", async () => {
+  const ids = await made("Middle", "Up", "Down", "Left", "Right", "Far left");
+  await call("canvas_group", { groups: ["Overview", "North", "South", "West", "East", "Wild West"].map((title, index) => ({ title, ids: [ids[index]] })) });
+  const moves = [["North", "above"], ["South", "below"], ["West", "left"], ["East", "right"], ["Wild West", "left"]].map(([what, side]) => ({ what, side, of: "overview" }));
+  expect((await call("canvas_place", { moves })).state).toBe("done");
+  const [mid, north, south, west, east, wild] = ["Overview", "North", "South", "West", "East", "Wild West"].map((title) => columns().find((one) => one.title === title)!.id) as [string, string, string, string, string, string];
+  expect([at(north)!.x, at(south)!.x, at(west)!.y, at(east)!.y]).toEqual([at(mid)!.x, at(mid)!.x, at(mid)!.y, at(mid)!.y]);
+  expect(at(north)!.y!).toBeLessThan(at(mid)!.y!);
+  expect(at(south)!.y!).toBeGreaterThan(at(mid)!.y!);
+  // The second one to the left goes past the first.
+  expect(at(wild)!.x!).toBeLessThan(at(west)!.x!);
+  expect(at(west)!.x!).toBeLessThan(at(mid)!.x!);
+  expect(at(east)!.x!).toBeGreaterThan(at(mid)!.x!);
+  const all = [mid, north, south, west, east, wild];
+  expect(all.every((a, i) => all.slice(i + 1).every((b) => apart(a, b)))).toBe(true);
+  // Its boxes and its size stay.
+  expect(columns().find((one) => one.id === west)).toMatchObject({ boxes: [ids[3]] });
+  expect(at(west)).toMatchObject({ w: 288, h: 96 });
+});
+
+test("a single box goes beside another, and what is the user's only after a yes", async () => {
+  const [a, b] = await made("Fern", "Moss");
+  const mine = crypto.randomUUID();
+  await p.project.addItem({ id: mine, tab, kind: "note", text: "# Mine" });
+  await p.project.setLayout([{ id: a!, x: 0, y: 1000, w: 300, h: 100 }, { id: b!, x: 900, y: 1000, w: 300, h: 100 }, { id: mine, x: 2000, y: 1000, w: 300, h: 100 }], "page");
+  expect((await call("canvas_place", { moves: [{ what: a, side: "right", of: b }] })).state).toBe("done");
+  expect(at(a!)).toMatchObject({ x: 1248, y: 1000, w: 300, h: 100 });
+  for (const yes of [false, true]) {
+    await p.do(["canvas_place", { moves: [{ what: mine, side: "below", of: b }] }]);
+    await p.until("the question", () => tool()?.ask);
+    expect(tool()).toMatchObject({ ask: { reason: "Move “Mine” on the canvas" }, change: [{ after: "Mine below Moss" }] });
+    await p.project.decide(p.id, tool().ask!.action, tool().ask!.key, yes, false);
+    await p.ended();
+    expect(at(mine)!.x).toBe(yes ? 900 : 2000);
+  }
+  // Its own box, but in a frame that the user drew around it.
+  await p.project.setFrame({ id: "f", tab, title: "By hand", removed: false });
+  await p.project.setLayout([{ id: "f", x: 1200, y: 900, w: 400, h: 400 }], "page");
+  await p.do(["canvas_place", { moves: [{ what: a, side: "left", of: b }] }]);
+  await p.until("the question", () => tool()?.ask);
+  await p.project.decide(p.id, tool().ask!.action, tool().ask!.key, false, false);
+  await p.ended();
+  expect(at(a!)!.x).toBe(1248);
+});
+
+test("nothing moves when a place is not clear", async () => {
+  const [a, b] = await made("Fern", "Moss");
+  await call("canvas_group", { groups: [{ title: "Plants", ids: [a] }] });
+  await p.project.setFrame({ id: "f", tab, title: "By hand", removed: false });
+  await p.project.setLayout([{ id: "f", x: 3000, y: 0, w: 300, h: 300 }], "page");
+  const before = JSON.stringify(p.map().layout);
+  for (const [what, side, of, why] of [
+    [b, "north", "Plants", "no side north"], [b, "left", b, "beside itself"], ["Nobody", "left", b, "no group or box Nobody"], [a, "left", b, "in the group"], [p.id, "left", b, "a conversation"], ["By hand", "left", b, "a frame of the user"],
+  ] as const) expect(JSON.stringify(await call("canvas_place", { moves: [{ what: b, side: "below", of: "Plants" }, { what, side, of }] }))).toContain(why);
+  expect(JSON.stringify(p.map().layout)).toBe(before);
+  await p.project.setLayout([{ ...at(b!)!, id: b!, locked: true }], "page");
+  expect(JSON.stringify(await call("canvas_place", { moves: [{ what: b, side: "left", of: "Plants" }] }))).toContain("locked");
+  expect(at(b!)).toEqual({ id: b!, locked: true });
+});
+
+const colourOf = (id: string) => p.map().items.find((one) => one.id === id)!.colour;
+
+test("an agent colours its notes and groups, and takes a colour off", async () => {
+  const [a, b] = await made("Fern", "Moss");
+  await call("canvas_group", { groups: [{ title: "Plants", ids: [a] }] });
+  expect((await call("canvas_colour", { colours: [{ what: [a, "plants"], colour: "green" }, { what: [b!.slice(0, 8)], colour: "red" }] })).state).toBe("done");
+  expect([colourOf(a!), colourOf(b!)]).toEqual(["green", "red"]);
+  expect(columns()).toMatchObject([{ title: "Plants", colour: "green", boxes: [a] }]);
+  expect((await call("canvas_colour", { colours: [{ what: [b, "Plants"], colour: "none" }] })).state).toBe("done");
+  expect([colourOf(b!), columns()[0]!.colour]).toEqual([undefined, undefined]);
+  // The group is still the agent's.
+  expect((await call("canvas_colour", { colours: [{ what: ["Plants"], colour: "blue" }] })).state).toBe("done");
+});
+
+test("what the user made is only coloured after a yes", async () => {
+  const mine = crypto.randomUUID();
+  await p.project.addItem({ id: mine, tab, kind: "note", text: "# Mine" });
+  await p.project.setFrame({ id: "f", tab, title: "By hand", removed: false });
+  await p.project.setLayout([{ id: "f", x: 3000, y: 0, w: 300, h: 300 }], "page");
+  for (const yes of [false, true]) {
+    await p.do(["canvas_colour", { colours: [{ what: [mine, "By hand"], colour: "violet" }] }]);
+    await p.until("the question", () => tool()?.ask);
+    expect(tool()).toMatchObject({ ask: { reason: "Colour 2 things on the canvas" }, change: [{ after: "Mine: violet\nBy hand: violet" }] });
+    await p.project.decide(p.id, tool().ask!.action, tool().ask!.key, yes, false);
+    await p.ended();
+    expect([colourOf(mine), columns()[0]!.colour]).toEqual(yes ? ["violet", "violet"] : [undefined, undefined]);
+  }
+});
+
+test("nothing is coloured when something is not clear", async () => {
+  const [a] = await made("Fern");
+  const link = crypto.randomUUID();
+  await p.project.addItem({ id: link, tab, kind: "link", text: "https://example.invalid/" });
+  for (const [what, colour, why] of [[[a], "pink", "no colour pink"], [["Nobody"], "red", "no note or group Nobody"], [[link], "red", "cannot have a colour"], [[p.id], "red", "cannot have a colour"], [[a], "red", "there twice"], [[], "red", ""]] as const)
+    expect(JSON.stringify(await call("canvas_colour", { colours: [{ what: [a], colour: "green" }, { what, colour }] }))).toContain(why);
+  expect(colourOf(a!)).toBe("green"); // only from the last one, which had nothing wrong
+});

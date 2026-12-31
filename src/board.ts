@@ -1,5 +1,5 @@
 import { startsOpen } from "./page/links.ts";
-import { type Area, belongs, COLUMN, GRID, ITEM_WIDTH, place, type Rect, shift, stack, USUAL, WIDTH, widthIn } from "./page/layout.ts";
+import { type Area, belongs, COLUMN, fits, GRID, ITEM_WIDTH, place, type Rect, shift, stack, USUAL, WIDTH, widthIn } from "./page/layout.ts";
 import { lasts } from "./path.ts";
 import type { Board, BoardBox, BoardLine } from "./plugin-api.ts";
 import { targetOf } from "./ref-link.ts";
@@ -99,6 +99,35 @@ export function roomFor(columns: readonly { id: string; boxes: readonly string[]
   // The title of a column stands above it.
   const by = shift(wanted.map((one) => ({ ...one, y: one.y - GRID * 2, h: one.h + GRID * 2 })), others);
   return columns.map(({ id }, at) => ({ id, x: wanted[at]!.x + by.x, y: wanted[at]!.y + by.y, ...COLUMN }));
+}
+
+export const SIDES = ["left", "right", "above", "below"] as const;
+export type Side = (typeof SIDES)[number];
+/** Where a column or a box stands at a side of another thing. Past whatever is in the way, but always on that side. `least`: as for `roomFor`. */
+export function beside(id: string, side: Side, of: string, { rects, areas }: Spots, least: (id: string) => number): { x: number; y: number } {
+  const byId = new Map(areas.map((area) => [area.id, area]));
+  // With the title that stands above a column or a frame.
+  const whole = (one: string): Rect => {
+    const area = byId.get(one);
+    if (!area) { const rect = rects.get(one)!; return { ...rect, h: Math.max(rect.h, least(one)) }; }
+    const more = (area.boxes ?? []).reduce((sum, box) => sum + Math.max(0, least(box) - (rects.get(box)?.h ?? 0)), 0);
+    return { ...area, y: area.y - GRID * 2, h: area.h + more + GRID * 2 };
+  };
+  const held = new Set(areas.flatMap((area) => area.boxes ?? []));
+  const others = [...byId.keys(), ...[...rects.keys()].filter((one) => !held.has(one))].filter((one) => one !== id).map(whole);
+  const [me, to, gap] = [whole(id), whole(of), GRID * 2];
+  const past = (it: Rect) => side === "left" ? { x: Math.floor((it.x - me.w - gap) / GRID) * GRID } : side === "right" ? { x: Math.ceil((it.x + it.w + gap) / GRID) * GRID }
+    : side === "above" ? { y: Math.floor((it.y - me.h - gap) / GRID) * GRID } : { y: Math.ceil((it.y + it.h + gap) / GRID) * GRID };
+  // The tops of the boxes line up, and not the titles.
+  const own = rects.get(id) ?? byId.get(id)!;
+  const top = (rects.get(of) ?? byId.get(of)!).y - (own.y - me.y);
+  let at: Rect = { ...me, x: to.x, y: top, ...past(to) };
+  for (let tries = 0; tries <= others.length; tries++) {
+    const inTheWay = others.find((one) => !fits([at], [one], 0, 0));
+    if (!inTheWay) break;
+    at = { ...at, ...past(inTheWay) };
+  }
+  return { x: at.x, y: at.y + own.y - me.y };
 }
 
 /** One canvas in plain data, for whatever wants to show it elsewhere. No kind of box has to do anything for this. */
