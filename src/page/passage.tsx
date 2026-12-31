@@ -50,7 +50,7 @@ function pagesOf(range: Range): string | undefined {
 }
 
 /** Marks these words in the PDF that is open. `text`: what is written on them. `words`: to write something on them now. */
-export type MarkPassage = { range: Range; colour: string; text?: string; words: boolean };
+export type MarkPassage = { range: Range; colour: string; text?: string; words: boolean; /** The conversation where they were asked about. */ asked?: string };
 /** Where a new conversation about a box goes. */
 export function besideBox(id: string | undefined): { x: number; y: number } | undefined {
   const node = id && document.querySelector<HTMLElement>(`[data-node="${CSS.escape(id)}"]`);
@@ -221,8 +221,8 @@ export function PassageAsk({ conversations, current, conversationOf }: { convers
     act.select(to);
     setPick(undefined);
   };
-  const mark = (colour: string, words = false) => {
-    dispatchEvent(new CustomEvent<MarkPassage>("mark-passage", { detail: { range: pick.range!, colour, text: text.trim() || undefined, words } }));
+  const mark = (colour: string, words = false, asked?: string) => {
+    dispatchEvent(new CustomEvent<MarkPassage>("mark-passage", { detail: { range: pick.range!, colour, text: text.trim() || undefined, words, asked } }));
     getSelection()?.removeAllRanges();
     setPick(undefined);
   };
@@ -236,7 +236,10 @@ export function PassageAsk({ conversations, current, conversationOf }: { convers
       !!pick.page,
     );
     setBusy(false);
-    if (done) setPick(undefined);
+    if (!done) return;
+    // The words stay marked in the PDF, so that the way to the answer can be seen there.
+    if (pick.range) mark(HIGHLIGHTS[0]![0], false, pick.id);
+    setPick(undefined);
   };
   return (
     <QuickBox key={pick.id} box={pop} {...pick.place} label="Selected words" hint={pick.range ? "Ask or comment" : "Ask about this"} about={pick.range ? "Question or comment about the words" : "Question about the words"}

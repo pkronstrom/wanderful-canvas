@@ -1,7 +1,9 @@
 import { createContext, useContext } from "react";
 import { type Target, targetInAddress, targetOf, targetText } from "../ref-link.ts";
 import type { Item, ItemKind, MapState } from "../shared.ts";
+import { leadsTo, type Linkable, linksOf, type Named } from "../note-links.ts";
 import { nameOf } from "./model.ts";
+import { type Shape, smallOf } from "./small.ts";
 
 /** Where a target is now. Nothing when it was removed, or its canvas was. After an earlier question was asked again, an answer can be in another conversation. */
 export function placeOf(state: MapState, to: Target): { id: string; tab: string; answer?: string } | undefined {
@@ -54,6 +56,8 @@ export type RefInfo = {
   gone?: boolean;
   /** Agents get nothing of it. */
   private?: boolean;
+  /** Of a canvas: what is on it, for a small picture. */
+  shapes?: Shape[];
   /** How long it is all together. */
   chars: number;
   /** The answer that a conversation here can go on from. `busy`: a newer one is on its way. */
@@ -64,7 +68,7 @@ export function refInfo(state: MapState, item: Item): RefInfo | undefined {
   if (!to) return undefined;
   const place = placeOf(state, to);
   const canvas = state.tabs.find((one) => one.id === place?.tab)?.name;
-  if ("canvas" in to) return { what: "canvas", gone: !place, chars: 0 };
+  if ("canvas" in to) return { what: "canvas", gone: !place, chars: 0, shapes: place && smallOf(state, place.id) };
   const there = place && state.items.find((one) => one.id === place.id);
   if (there) return { what: there.kind, canvas, private: there.private, chars: 0 };
   const talk = place && state.conversations.find((one) => one.id === place.id);
@@ -80,13 +84,13 @@ export function refInfo(state: MapState, item: Item): RefInfo | undefined {
 export const RefsContext = createContext<ReadonlyMap<string, RefInfo>>(new Map());
 export const useRefInfo = (id: string) => useContext(RefsContext).get(id);
 
-/** Where a box is used on another canvas: the reference or the branch there. */
+/** Where a box or a whole canvas is used on another canvas: the reference or the branch there. */
 export type Use = { id: string; canvas: string };
-/** What is on one canvas and used on others, by its id. One place for each other canvas. */
+/** What is on one canvas and used on others, by its id, and the canvas itself. One place for each other canvas. */
 export function usedOn(state: MapState, tab: string): [string, Use[]][] {
   const all = new Map<string, Use[]>();
   const ownerOf = (exchange: string) => state.exchanges.find((one) => one.id === exchange)?.conversationId;
-  const here = new Set([...state.conversations, ...state.items].flatMap((one) => (one.tab === tab && !one.removed ? [one.id] : [])));
+  const here = new Set([tab, ...[...state.conversations, ...state.items].flatMap((one) => (one.tab === tab && !one.removed ? [one.id] : []))]);
   const add = (of: string | undefined, id: string, on: string) => {
     const canvas = state.tabs.find((one) => one.id === on && !one.removed)?.name;
     if (of === undefined || canvas === undefined || on === tab || !here.has(of)) return;
@@ -96,10 +100,41 @@ export function usedOn(state: MapState, tab: string): [string, Use[]][] {
   for (const one of state.conversations) if (one.from && !one.removed && one.tab !== tab) add(ownerOf(one.from.exchange), one.id, one.tab);
   for (const one of state.items) {
     const to = one.kind === "ref" && !one.removed && one.tab !== tab ? targetOf(one.text) : undefined;
-    if (to && "box" in to) add(to.answer ? ownerOf(to.answer) : to.box, one.id, one.tab);
+    if (to) add("canvas" in to ? to.canvas : to.answer ? ownerOf(to.answer) : to.box, one.id, one.tab);
   }
   return [...all];
 }
 export const UsesContext = createContext<ReadonlyMap<string, Use[]>>(new Map());
 export const useUses = (id: string): readonly Use[] => useContext(UsesContext).get(id) ?? NONE;
 const NONE: readonly Use[] = [];
+
+/** What links in notes can lead to: every box and conversation of the project. */
+export type Linked = { boxes: (Linkable & { kind: ItemKind | "conversation" })[]; tabs: Named[] };
+export function linkable(state: MapState): Linked {
+  const tabs = state.tabs.filter((one) => !one.removed).map(({ id, name }) => ({ id, name }));
+  const here = new Set(tabs.map((one) => one.id));
+  return {
+    tabs,
+    boxes: [
+      ...state.items.filter((one) => !one.removed && one.kind !== "ref" && here.has(one.tab)).map(({ id, tab, title, path, kind }) => ({ id, tab, title, path, kind })),
+      ...state.conversations.filter((one) => !one.removed && one.name && here.has(one.tab)).map(({ id, tab, name }) => ({ id, tab, title: name, kind: "conversation" as const })),
+    ],
+  };
+}
+/** The notes that link to what is on one canvas, by its id. */
+export function mentions(state: MapState, tab: string, { boxes, tabs }: Linked): [string, { id: string; title: string }[]][] {
+  const all = new Map<string, { id: string; title: string }[]>();
+  const here = new Set(tabs.map((one) => one.id));
+  for (const note of state.items) {
+    if (note.kind !== "note" || note.removed || !here.has(note.tab)) continue;
+    for (const { name } of linksOf(note.text)) {
+      const to = leadsTo(name, note.tab, boxes, tabs);
+      if (!to || to.tab !== tab || to.id === note.id) continue;
+      const known = all.get(to.id) ?? [];
+      if (!known.some((one) => one.id === note.id)) all.set(to.id, [...known, { id: note.id, title: note.title }]);
+    }
+  }
+  return [...all];
+}
+export const LinkedContext = createContext<Linked & { mentions: ReadonlyMap<string, { id: string; title: string }[]> }>({ boxes: [], tabs: [], mentions: new Map() });
+export const useLinked = () => useContext(LinkedContext);

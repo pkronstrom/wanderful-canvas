@@ -33,7 +33,7 @@ export type Commands = {
   /** Changes several of them, and where boxes are, in one step to undo. */
   setFrames(frames: Frame[], places?: NodeLayout[]): void;
   /** Adds lines between boxes, changes them, or takes them away. One step to undo. */
-  setRelations(relations: Relation[]): void;
+  setRelations(relations: Relation[], /** It belongs to a step that is there already. */ quiet?: boolean): void;
   /** Gives notes a colour, or takes it off. One step to undo. */
   setColour(ids: string[], colour: Tint | undefined): void;
   /** Adds marks, changes them, or takes them away. One step to undo, also together with those before it of the same `swipe`. When they are not taken, all is as before. */
@@ -63,8 +63,10 @@ export type Commands = {
   trashItem(id: string): void;
   /** Takes several boxes off the map, as one step to undo. */
   removeAll(conversations: string[], items: string[]): void;
-  /** Puts boxes and frames on another canvas, as one step to undo. `nodes`: where they go there. `fresh`: that canvas is made for them. */
-  moveTo(to: { id: string; name: string; fresh?: boolean }, items: string[], frames: string[], nodes: NodeLayout[]): void;
+  /** Puts boxes and frames on another canvas, as one step to undo. `nodes`: where they go there. `fresh`: that canvas is made for them. `box`: where a box of that new canvas stays in their place. Gives whether they went. */
+  moveTo(to: { id: string; name: string; fresh?: boolean }, items: string[], frames: string[], nodes: NodeLayout[], box?: NodeLayout): Promise<boolean>;
+  /** Makes an empty canvas and a box of it on this one, as one step to undo. Gives whether it was made. */
+  addCanvas(to: { id: string; name: string }, box: NodeLayout): Promise<boolean>;
   /** Makes copies on this canvas. `nodes`: where they go, by the ids of the copies. Gives whether they were made. */
   duplicate(items: [from: string, id: string][], frames: [from: string, id: string][], nodes: NodeLayout[]): Promise<boolean>;
   /** Whether agents see it when they look over the canvas. */
@@ -84,6 +86,8 @@ export type Commands = {
   select(id: string): void;
   /** Goes to a box, an answer or a canvas anywhere in the project, or says that it is gone. */
   goTo(to: Target): void;
+  /** Goes to where a link in a note leads. When there is no such box yet, it offers to make that note, unless `only`. */
+  followLink(name: string, note: Item, only?: boolean): void;
   /** Full screen: a conversation, or a note. */
   openReader(conversation: string, exchange?: string): void;
 };
@@ -95,7 +99,7 @@ export const useCommands = () => useContext(CommandsContext)!;
 export const ViewingContext = createContext(false);
 export const useViewing = () => useContext(ViewingContext);
 /** What view mode leaves: reading, answering an agent that waits or stopping it, and saving words that were written before it was turned on. */
-const STAYS = new Set<keyof Commands>(["select", "goTo", "openReader", "copy", "saveFile", "exportTo", "decide", "answer", "goOn", "stop", "editItem", "setMarks", "saveSketch", "saveData", "keepCopy"]);
+const STAYS = new Set<keyof Commands>(["select", "goTo", "followLink", "openReader", "copy", "saveFile", "exportTo", "decide", "answer", "goOn", "stop", "editItem", "setMarks", "saveSketch", "saveData", "keepCopy"]);
 /** The controls are not shown in view mode. This refuses what comes another way, such as with a key. */
 export function onlyViewing(act: Commands): Commands {
   /** Yes or no, but not what is allowed from now on. */
@@ -104,6 +108,7 @@ export function onlyViewing(act: Commands): Commands {
   return {
     ...refuse,
     decide,
+    followLink: (name, note) => act.followLink(name, note, true),
     // A place that was worked out for a new box is kept, so that it stays there.
     arrange: (nodes, options) => { if (options?.silent) act.arrange(nodes, options); },
     addItem: async () => { throw new Error("This is view mode. Switch to edit mode to add something."); },

@@ -4,7 +4,7 @@ import { useCommands } from "./commands.ts";
 import { Icon } from "./parts.tsx";
 import type { ConversationInfo, Mode, ModelInfo, ModelRef, ModelsState, Thinking } from "../shared.ts";
 
-const LEVELS: Record<Thinking, string> = { off: "No thinking", minimal: "Thinking: minimal", low: "Thinking: low", medium: "Thinking: medium", high: "Thinking: high", xhigh: "Thinking: extra high", max: "Thinking: max" };
+const LEVELS: Record<Thinking, string> = { off: "No thinking", minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
 export const keyOf = (model: { provider: string; modelId: string }) => `${model.provider}/${model.modelId}`;
 
 /** Opens a list again after it changed. Browsers that refuse leave it to the next click. */

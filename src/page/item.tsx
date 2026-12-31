@@ -2,20 +2,24 @@ import { isSketch, Sketch } from "./sketch.tsx";
 import { isPage, pageWidth, WebPage } from "./web.tsx";
 import { tick } from "./tick.ts";
 import { useFirstModel } from "./picker.tsx";
-import { createContext, memo, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type Exchange, type FileRef, isPdf, type Item, type NodeLayout, type SeenItem, type Told, type UsedItem, wordsRef } from "../shared.ts";
 import { type Amount, amountOf, MAX_SENT, partOf, readOf, SHORT } from "../amount.ts";
 import { follow, merge } from "../merge.ts";
 import { type Due, lasts } from "../path.ts";
 import { targetOf } from "../ref-link.ts";
-import { type RefInfo, RefsContext, type Use, useRefInfo, useUses } from "./refs.ts";
+import { type RefInfo, RefsContext, type Use, useLinked, useRefInfo, useUses } from "./refs.ts";
+import { leadsTo } from "../note-links.ts";
+import { useNames } from "./names.tsx";
+import { PULLED, pulledFrom } from "./pulled.ts";
 import { hostOf, plainChoice, PluginCard, PluginsContext, usePlugin } from "./plugin.tsx";
 import { isTable } from "./table.tsx";
 import { useFile } from "./item-file.ts";
 import { Address, LinkCard, PreviewButton, PreviewLook } from "./link-card.tsx";
 import { isBareLink, isOnlyAddress, startsOpen } from "./links.ts";
 import { useCommands, useViewing } from "./commands.ts";
-import { ITEM_WIDTH, zIndexOf } from "./layout.ts";
+import { around, ITEM_WIDTH, zIndexOf } from "./layout.ts";
+import type { Shape } from "./small.ts";
 import { LockMark, MoreButton, RemoveButton } from "./menu.tsx";
 import { useSlash } from "./skills.tsx";
 import { TallHandle, whole } from "./tall.tsx";
@@ -128,6 +132,17 @@ function LinkBody({ item }: { item: Item }) {
 
 const WHAT = { conversation: "Conversation", answer: "Answer", canvas: "Canvas", note: "Note", link: "Link", image: "Picture", file: "File", ref: "Reference" } as const;
 /** What a reference points to, and where that is. */
+/** A canvas as it is now, without the words. */
+function SmallCanvas({ shapes, open }: { shapes: Shape[]; open(): void }) {
+  if (!shapes.length) return <p className="what small" onDoubleClick={open}>Nothing on it yet.</p>;
+  const { x, y, w, h } = around(shapes);
+  return (
+    <svg className="small" viewBox={`${x} ${y} ${w} ${h}`} style={{ aspectRatio: `${w}/${h}` }} role="img" aria-label="A small picture of this canvas" onDoubleClick={open}>
+      {shapes.map(({ id, what, tint, ...rect }) => <rect key={id} className={`is-${what}`} data-tint={tint} x={rect.x} y={rect.y} width={rect.w} height={rect.h} rx={8} />)}
+    </svg>
+  );
+}
+
 function RefBody({ item }: { item: Item }) {
   const act = useCommands();
   const info = useRefInfo(item.id);
@@ -139,10 +154,37 @@ function RefBody({ item }: { item: Item }) {
     <>
       <p className="what">{WHAT[info.what]}{info.canvas && <>, on “{info.canvas}”</>} <button className="lk" onClick={() => act.goTo(to)}>Go there</button>
         {info.from && !viewing && <> <button className="lk" title="A conversation on this canvas that knows all that was said there" onClick={() => document.dispatchEvent(new CustomEvent("wanderful:go-on", { detail: item.id }))}>Continue here</button></>}</p>
+      {info.shapes && <SmallCanvas shapes={info.shapes} open={() => act.goTo(to)} />}
       {info.private && <p className="what">Hidden from other agents, so they only hear that something private is here.</p>}
       {info.summary && <div className="nv still"><Markdown text={info.summary} /></div>}
     </>
   );
+}
+
+/** Which names the links in a note lead to, and what a press on one does. */
+function useLinks(item: Item) {
+  const act = useCommands();
+  const linked = useLinked();
+  const { boxes, tabs } = linked;
+  const known = useCallback((name: string) => !!leadsTo(name, item.tab, boxes, tabs), [boxes, tabs, item.tab]);
+  /** Whether there was one. */
+  const follow = (event: { target: EventTarget; preventDefault(): void }) => {
+    const name = (event.target as Element).closest<HTMLElement>("[data-wiki]")?.dataset.wiki;
+    if (name === undefined) return false;
+    event.preventDefault();
+    act.followLink(name, item);
+    return true;
+  };
+  const keys = (event: React.KeyboardEvent) => event.key === "Enter" && follow(event);
+  /** The browser drags the link, and this says which note it is from. */
+  const drag = (event: React.DragEvent) => {
+    const pulled = event.target instanceof Element && pulledFrom(event.target, item, linked);
+    if (!pulled) return;
+    event.dataTransfer.effectAllowed = "all";
+    event.dataTransfer.setData(PULLED, JSON.stringify(pulled));
+    if (pulled.box) event.dataTransfer.setData("text/plain", `[[${(event.target as Element).closest<HTMLElement>("[data-wiki]")!.dataset.wiki}]]`);
+  };
+  return { known, follow, keys, drag };
 }
 
 /** A note shows its Markdown until it is clicked. It is edited in place, and stored when the user pauses or leaves it. Until then the words are kept in this browser. */
@@ -160,6 +202,7 @@ function NoteBody({ item, focus, active, large = false }: { item: Item; focus: b
   const viewing = useViewing();
   const [editing, setEditing] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
+  const links = useLinks(item);
   useLayoutEffect(() => {
     if (viewing) setEditing(false);
   }, [viewing]);
@@ -294,6 +337,8 @@ function NoteBody({ item, focus, active, large = false }: { item: Item; focus: b
     setTheirs(undefined);
     void save();
   };
+  const write = (words: string) => { change(words); keepDraft(words); clearTimeout(timer.current); if (!theirs) timer.current = setTimeout(() => void last.current(), 800); };
+  const names = useNames(text, write, field, item);
   /** Whether it could be changed. */
   const check = (box: Element): boolean => {
     const all = [...page.current!.querySelectorAll("[data-check]")];
@@ -315,9 +360,10 @@ function NoteBody({ item, focus, active, large = false }: { item: Item; focus: b
   return (
     <>
       {theirs && <p className="what" role="alert">The same lines were changed somewhere else while you were writing. <button className="lk" onClick={() => choose(theirs, "one")}>Keep mine</button> <button className="lk" onClick={() => choose(theirs, "other")}>Use the other</button></p>}
-      {viewing ? <div key="view" className="nv" {...whole()}>{text.trim() ? <Markdown text={text} breaks /> : <p className="empty">An empty note.</p>}</div> : !editing && text.trim() ? (
-        <div ref={page} className="nv" {...whole()} data-passage={item.id} tabIndex={0} aria-label="Note. Press Enter to edit" title={active ? "Click to edit" : undefined} onPointerDown={() => { pressed.current = active; }}
+      {viewing ? <div key="view" className="nv" {...whole()} onClick={links.follow} onKeyDown={links.keys}>{text.trim() ? <Markdown text={text} breaks known={links.known} /> : <p className="empty">An empty note.</p>}</div> : !editing && text.trim() ? (
+        <div ref={page} className="nv" {...whole()} data-passage={item.id} onDragStart={links.drag} tabIndex={0} aria-label="Note. Press Enter to edit" title={active ? "Click to edit" : undefined} onPointerDown={() => { pressed.current = active; }}
           onClick={(event) => {
+            if (links.follow(event)) return;
             const box = (event.target as Element).closest("[data-check]");
             if (box && check(box)) return;
             if (pressed.current && !(event.target as Element).closest("a, button") && getSelection()?.isCollapsed !== false) {
@@ -327,6 +373,7 @@ function NoteBody({ item, focus, active, large = false }: { item: Item; focus: b
               setEditing(true);
             } }}
           onKeyDown={(event) => {
+            if (links.keys(event)) return;
             const box = (event.target as Element).closest("[data-check]");
             if (box && event.key === " ") {
               event.preventDefault();
@@ -334,10 +381,11 @@ function NoteBody({ item, focus, active, large = false }: { item: Item; focus: b
               if (!event.repeat) check(box);
             }
             if (event.key === "Enter" && event.target === event.currentTarget) { event.preventDefault(); setEditing(true); }
-          }}><Markdown text={text} breaks /></div>
-      ) : <textarea ref={field} className="nb" data-passage={item.id} name="note" placeholder="Write a note" aria-label="Note" value={text} spellCheck={false} rows={Math.min(large ? 1000 : 12, Math.max(large ? 12 : 2, text.split("\n").length + Math.floor(text.length / (large ? 85 : 45))))} onFocus={() => setEditing(true)} onBlur={shut}
-        onKeyDown={(event) => { if (event.key === "Escape") { if (!large) event.stopPropagation(); event.currentTarget.blur(); } }}
-        onChange={(event) => { change(event.target.value); keepDraft(event.target.value); clearTimeout(timer.current); if (!theirs) timer.current = setTimeout(() => void last.current(), 800); }} />}
+          }}><Markdown text={text} breaks known={links.known} /></div>
+      ) : <textarea ref={field} className="nb" data-passage={item.id} name="note" placeholder="Write a note" aria-label="Note" value={text} spellCheck={false} rows={Math.min(large ? 1000 : 12, Math.max(large ? 12 : 2, text.split("\n").length + Math.floor(text.length / (large ? 85 : 45))))} onFocus={() => setEditing(true)} {...names.field} onBlur={() => { names.field.onBlur(); shut(); }}
+        onKeyDown={(event) => { if (names.keys(event)) return; if (event.key === "Escape") { if (!large) event.stopPropagation(); event.currentTarget.blur(); } }}
+        onChange={(event) => write(event.target.value)} />}
+      {names.list}
       {failed && <p className="what" role="alert">Not saved, so agents get the earlier words. <button className="lk" onClick={() => void save()}>Save</button></p>}
     </>
   );
@@ -455,7 +503,7 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, z, hidden, 
   return (
     <section className={`node item is-${isSketch(item) ? "sketch" : isPage(item) ? "page" : item.kind} ${open && !slim ? "" : "low"} ${active ? "on" : ""} ${lit ? "lit" : ""} ${layout?.locked ? "locked" : ""}`} data-node={id} data-tint={item.colour} data-words={words ? "" : undefined} tabIndex={-1} aria-label={title} aria-current={active || undefined}
       style={{ left: x, top: y, zIndex: zIndexOf(z), width: (open ? layout?.w : layout?.lowW) ?? (open && isPage(item) ? pageWidth(item) : ITEM_WIDTH), [words && !layout?.roomy ? "maxHeight" : "height"]: open && !slim ? layout?.h : undefined, visibility: hidden ? "hidden" : undefined }}>
-      <header className="hd" data-drag={id} onDoubleClick={() => opens && act.openReader(id)}>
+      <header className="hd" data-drag={id} onDoubleClick={() => (points && "canvas" in points ? act.goTo(points) : opens && act.openReader(id))}>
         <Icon name={videoOf(item.text) && item.kind === "link" ? "play" : isSketch(item) ? "sketch" : isPage(item) ? "page" : ICON[item.kind]} />
         {isOnlyAddress(item) ? <span className="nt"><a data-node-title={id} href={item.text} target="_blank" rel="noopener noreferrer" title={item.text} draggable={false}>{title}</a></span> : <button className="nt" data-node-title={id} title={points ? `Go to “${title}”` : (item.path ?? title)} onClick={() => (points ? act.goTo(points) : act.select(id))}>{!open && (item.card || item.file?.plain) ? <><span>{title}</span><small>{hostOf(item.text)}</small></> : title}</button>}
         {item.outside && <Outside how={item.outside} />}
@@ -479,7 +527,7 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, z, hidden, 
           {slim && active && item.reading?.problem && <p className="what" role="alert">{item.reading.problem}</p>}
           {item.suggested && !viewing && <p className="what sug">Every conversation should know this? <button className="lk" onClick={() => act.setPinned(id, true)}>Pin</button> <button className="lk" onClick={() => act.setPinned(id, false)}>No</button></p>}
           {!slim && <div className="ibody" {...(plugin || isSketch(item) || isPage(item) || item.kind === "image" ? {} : whole())}>
-            {uses.length > 0 && <p className="what"><UsedOn uses={uses} /></p>}
+            <UsedOn id={id} uses={uses} />
             {item.problem ? <Trouble item={item} /> : item.kind === "note" && !plugin ? (reading ? <div className="nv" {...whole()} data-passage={item.id}><Markdown text={item.text} breaks /></div> : <NoteBody item={item} active={active} focus={focus && !hidden && !item.text} />) : isSketch(item) && !reading ? <Sketch item={item} active={active} /> : item.kind === "image" ? <Picture item={item} /> : item.kind === "link" ? <LinkBody item={item} /> : item.kind === "ref" ? <RefBody item={item} /> : isPage(item) ? <WebPage item={item} /> : plugin ? <PluginCard key={plugin.id} item={item} plugin={plugin} active={active} covered={reading} /> : <FileBody item={item} />}
           </div>}
           {open && !slim && <TallHandle id={id} title={title} layout={layout} />}
@@ -604,10 +652,21 @@ export function Used({ used = [], told = [], seen = [] }: { used?: UsedItem[]; t
     </div>
   );
 }
-/** The way to where something is used on other canvases. */
-export function UsedOn({ uses }: { uses: readonly Use[] }) {
+const MAX_MENTIONS = 4;
+/** The way to where something is used on other canvases, and to the notes that link to it. */
+export function UsedOn({ id, uses, className = "what" }: { id: string; uses: readonly Use[]; className?: string }) {
   const act = useCommands();
-  return uses.map(({ id, canvas }) => <button className="chip br" key={id} title={`Go to where this is used on “${canvas}”`} onClick={() => act.select(id)}><span>Used on {canvas}</span></button>);
+  const notes = useLinked().mentions.get(id) ?? [];
+  const [all, setAll] = useState(false);
+  if (!uses.length && !notes.length) return null;
+  const shown = all ? notes : notes.slice(0, MAX_MENTIONS);
+  return (
+    <div className={className}>
+      {uses.map(({ id, canvas }) => <button className="chip br" key={id} title={`Go to where this is used on “${canvas}”`} onClick={() => act.select(id)}><span>Used on {canvas}</span></button>)}
+      {shown.map(({ id, title }) => <button className="chip br" key={id} title={`Go to the note “${title}”, which links to this`} onClick={() => act.select(id)}><span>Mentioned in {title}</span></button>)}
+      {notes.length > shown.length && <button className="chip br" onClick={() => setAll(true)}><span>{notes.length - shown.length} more</span></button>}
+    </div>
+  );
 }
 
 /** A button that opens the system's file window. */

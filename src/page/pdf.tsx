@@ -1,8 +1,8 @@
 import type { PDFDocumentProxy } from "unpdf/pdfjs";
 import { memo, type MouseEvent as ReactMouse, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { Comment, Highlight, PdfNote } from "../pdf-notes.ts";
+import type { Comment, Highlight, PdfNote, PdfNotes } from "../pdf-notes.ts";
 import type { Item } from "../shared.ts";
-import { bytesOf } from "./api.ts";
+import { bytesOf, pdfNotes } from "./api.ts";
 import { useCommands, useViewing } from "./commands.ts";
 import { Found, Reading, textRef, WholeText } from "./found.tsx";
 import { type Paint, PaintBar, PEN } from "./paint-bar.tsx";
@@ -12,14 +12,15 @@ import { joined, nearest, type PageText as Text, type Piece, placeOf, rectsOf, w
 import { download } from "./export.ts";
 import { drawnAt, openPdf } from "./pdf.ts";
 import { baked } from "./pdf-bake.ts";
-import { Drawings, type Layer, NoteList, NoteWords, Over, TOOLS, topOf, usePdfNotes, type Writing } from "./pdf-notes.tsx";
+import { Drawings, type Layer, NoteList, NoteWords, OnFirst, Over, TOOLS, topOf, usePdfNotes, type Writing } from "./pdf-notes.tsx";
 
 // ---- the first page, in the box
 
-const firsts = new Map<string, Promise<string>>();
+type First = { address: string; size: Size };
+const firsts = new Map<string, Promise<First>>();
 /** One after the other: a canvas can have many. */
 let line: Promise<unknown> = Promise.resolve();
-async function drawFirst(hash: string): Promise<string> {
+async function drawFirst(hash: string): Promise<First> {
   const { doc, close } = await openPdf(await bytesOf(hash));
   try {
     const page = await doc.getPage(1);
@@ -30,12 +31,12 @@ async function drawFirst(hash: string): Promise<string> {
     await page.render({ canvas, viewport }).promise;
     const picture = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/png"));
     if (!picture) throw new Error("This PDF could not be shown.");
-    return URL.createObjectURL(picture);
+    return { address: URL.createObjectURL(picture), size: { w: width, h: height } };
   } finally {
     close();
   }
 }
-function firstOf(hash: string): Promise<string> {
+function firstOf(hash: string): Promise<First> {
   const known = firsts.get(hash);
   if (known) return known;
   const made = line.then(() => drawFirst(hash));
@@ -45,13 +46,13 @@ function firstOf(hash: string): Promise<string> {
 }
 const sizeOf = (bytes: number) => (bytes < 1e6 ? `${Math.max(1, Math.round(bytes / 1000))} kB` : `${(bytes / 1e6).toFixed(1)} MB`);
 
-/** A PDF in its box: its first page. When that cannot be drawn, its text. */
+/** A PDF in its box: its first page with the notes on it. When that cannot be drawn, its text. */
 export function PdfCard({ item }: { item: Item }) {
   const act = useCommands();
   const hash = item.file!.hash;
   const root = useRef<HTMLDivElement>(null);
   const [seen, setSeen] = useState(false);
-  const [first, setFirst] = useState<{ hash: string; got?: string; problem?: string }>();
+  const [first, setFirst] = useState<{ hash: string; got?: First; problem?: string }>();
   useEffect(() => {
     const watch = new IntersectionObserver((all) => all.some((one) => one.isIntersecting) && setSeen(true));
     watch.observe(root.current!);
@@ -63,10 +64,22 @@ export function PdfCard({ item }: { item: Item }) {
     firstOf(hash).then((got) => !gone && setFirst({ hash, got }), (error) => !gone && setFirst({ hash, problem: error instanceof Error ? error.message : String(error) }));
     return () => void (gone = true);
   }, [hash, seen]);
+  const [layer, setLayer] = useState<PdfNotes>();
+  useEffect(() => {
+    if (!seen) return;
+    if (!item.layer) return setLayer(undefined);
+    let gone = false;
+    pdfNotes(item.id).then((found) => !gone && setLayer(found), () => {}); // the full view says what is wrong
+    return () => void (gone = true);
+  }, [item.id, item.layer, seen]);
   const { got, problem } = first?.hash === hash ? first : {};
+  // Marked words get their new places when a changed PDF is opened in full. Until then they would be on other words.
+  const notes = useMemo(() => layer?.notes.filter((one) => one.page === 1 && !(one.kind === "highlight" && (one.lost || (layer.pdf && layer.pdf !== hash)))), [layer, hash]);
+  // Lines start at the words, so they are measured again, as after a scroll.
+  useEffect(() => void root.current!.dispatchEvent(new Event("scroll")), [notes, got]);
   return (
     <div className="pdb" ref={root}>
-      {got ? <img src={got} alt={`The first page of ${item.title}`} draggable={false} onDoubleClick={() => act.openReader(item.id)} /> : <p className="what">{problem ?? "Loading the PDF…"}</p>}
+      {got ? <><img src={got.address} alt={`The first page of ${item.title}`} draggable={false} onDoubleClick={() => act.openReader(item.id)} />{!!notes?.length && <OnFirst notes={notes} size={got.size} open={() => act.openReader(item.id)} />}</> : <p className="what">{problem ?? "Loading the PDF…"}</p>}
       {problem ? <Found item={item} /> : <Reading item={item} />}
     </div>
   );
@@ -414,12 +427,13 @@ function Pages({ item, doc, first, text }: { item: Item; doc: PDFDocumentProxy; 
   useEffect(() => {
     if (!ready) return;
     const mark = async (event: Event) => {
-      const { range, colour, text, words } = (event as CustomEvent<MarkPassage>).detail;
+      const { range, colour, text, words, asked } = (event as CustomEvent<MarkPassage>).detail;
       const box = range.getBoundingClientRect();
       const made = await Promise.all(placesOf(range, root.current!).map((one) => highlightOf(doc, one.page, one.from, one.to)));
       const put = made.flatMap((one): Highlight[] => (one ? [{ ...one, id: crypto.randomUUID(), kind: "highlight", colour, at: new Date().toISOString() }] : []));
       if (!put.length) return;
       if (text) put[0]!.text = text;
+      if (asked) put[0]!.asked = asked;
       change({ put });
       if (words && !text) open(put[0]!, box.left, box.bottom + 8);
     };

@@ -4,7 +4,7 @@ import { answerOf, type Copy, copiesOf, referenceTo, referenceToItem, wholeOf } 
 import { wordsHeight } from "./tall.tsx";
 import { type PointerEvent as ReactPointer, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { lasts, pathOf } from "../path.ts";
-import { targetText } from "../ref-link.ts";
+import { addressOf, targetText } from "../ref-link.ts";
 import { type Frame, TINTS, type Tint } from "../shared.ts";
 import type { ConversationInfo, Exchange, MapState, Mark, NodeLayout, PluginInfo, Relation } from "../shared.ts";
 import { messageOf, SignedOut } from "./api.ts";
@@ -24,6 +24,8 @@ import { huesOf, nameOf, parentOf, useByConversation, useStable } from "./model.
 import { type Look, TOUCH } from "./look.ts";
 import { type Blank, BlankNode, BlankReader, Node } from "./node.tsx";
 import { Icon } from "./parts.tsx";
+import { type Pulled, pulledFrom, pulledIn } from "./pulled.ts";
+import { useLinked, useUses } from "./refs.ts";
 import { linksIn, makeOf, type Piece, piecesOf } from "./incoming.ts";
 import { videoOf } from "../video.ts";
 import { isSketch, newSketch } from "./sketch.tsx";
@@ -67,7 +69,7 @@ const stored = <T,>(key: string): T | undefined => {
 };
 const escape = (id: string) => CSS.escape(id);
 
-export function MapView({ tab, first, state, whole, active, setActive, fail, goal, covered: reading, showContext, colours, snap, history, theme, plain, bare, offers }: {
+export function MapView({ tab, first, state, whole, active, setActive, fail, goal, covered: reading, showContext, colours, snap, grid, history, theme, plain, bare, offers }: {
   tab: string;
   /** The canvas from before there were tabs. Its view and drafts were kept for the project. */
   first: boolean;
@@ -91,11 +93,16 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
   bare: boolean;
   /** Boxes that are moved, sized or added line up with the grid. */
   snap: boolean;
+  /** How large the squares of the grid are. */
+  grid: number;
   history: { undo?: () => void; redo?: () => void };
   /** Gives what can be done with the chosen box and the canvas, for the search field. */
   offers: React.RefObject<() => Command[]>;
 }) {
   const act = useCommands();
+  const named = useLinked();
+  /** The boxes of this canvas on others. */
+  const above = useUses(tab);
   const { service } = useService();
   const due = useContext(DueContext);
   const project = state.project.id;
@@ -286,13 +293,13 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     if (world.current!.style.getPropertyValue("--far") !== far) world.current!.style.setProperty("--far", far);
     world.current!.style.transform = `translate(${next.x}px,${next.y}px) scale(${next.z})`;
     // The squares that boxes line up with. Zoomed out, only every second or fourth line, and so on.
-    let size = GRID * next.z;
-    while (size > 0 && size < 14) size *= 2;
+    let size = grid * next.z;
+    while (size > 0 && size < (grid < GRID ? 9 : 14)) size *= 2;
     stage.current!.style.backgroundSize = `${size}px ${size}px`;
     stage.current!.style.backgroundPosition = `${next.x}px ${next.y}px`;
     clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(() => localStorage.setItem(`camera:${tab}`, JSON.stringify(next)), 300);
-  }, [tab]);
+  }, [tab, grid]);
   const zoom = useCallback((by: number, cx = stage.current!.clientWidth / 2, cy = stage.current!.clientHeight / 2) => {
     const { x, y, z } = cam.current;
     const next = Math.max(0.04, Math.min(2, z * by));
@@ -441,10 +448,10 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     if (viewing) return;
     const exchange = from && whole.exchanges.find((item) => item.id === from);
     const id = crypto.randomUUID();
-    setBlanks((all) => [...all, { id, from, at: at && snap ? { x: toGrid(at.x), y: toGrid(at.y) } : at, items, label: exchange ? exchange.question.slice(0, 80) : "", ...more }]);
+    setBlanks((all) => [...all, { id, from, at: at && snap ? { x: toGrid(at.x, grid), y: toGrid(at.y, grid) } : at, items, label: exchange ? exchange.question.slice(0, 80) : "", ...more }]);
     setPort(undefined);
     setTimeout(() => show(id), 60);
-  }, [whole.exchanges, show, snap, viewing]);
+  }, [whole.exchanges, show, snap, grid, viewing]);
   const latestAdd = useRef(addBlank);
   latestAdd.current = addBlank;
   /** A new conversation on the side where the dot was clicked, with room for the line between them. */
@@ -543,8 +550,8 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
   const stepOf = (size: number) => Math.ceil((size + GRID) / GRID) * GRID;
   /** Many boxes stand in rows, so they can be seen together. */
   const inRows = (i: number, n: number) => { const wide = n > 3 ? Math.min(5, Math.ceil(Math.sqrt(n))) : 1; return { column: i % wide, row: Math.floor(i / wide), wide }; };
-  /** `list`: links from one list. Each gets a box, but not every conversation has to hear about all of them. */
-  const take = async (pieces: Piece[], to: string | undefined, from?: { clientX: number; clientY: number }, list = false): Promise<void> => {
+  /** `list`: links from one list, or from a note. Each gets a box, but not every conversation has to hear about all of them. `source`: the note, which gets a line to it. */
+  const take = async (pieces: Piece[], to: string | undefined, from?: { clientX: number; clientY: number }, list = false, source?: string): Promise<void> => {
     if (viewing) return;
     const links = pieces.length === 1 && !pieces[0]!.plain && !covered ? linksIn(pieces[0]!.text ?? "") : [];
     if (links.length) {
@@ -587,6 +594,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
         errors.push(error);
       }
     }
+    if (source) act.setRelations(made.map((id) => ({ id: crypto.randomUUID(), tab, from: source, to: id, label: "", plain: false, removed: false })), true);
     if (from && !to) putAt(made, from);
     if (errors.length) fail(errors.find((error) => error instanceof SignedOut) ?? new Error(errors.map(messageOf).join(" ")));
     if (!made.length) return;
@@ -596,6 +604,11 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
       setFocusItem(made.at(-1));
     }
     if (!covered) setTimeout(() => show(made.at(-1)!), 80);
+  };
+  /** Makes a box of a link in a note, with a line from that note. One that leads to a box on this canvas only goes there. */
+  const pull = ({ from, box, piece }: Pulled, to?: string, at?: { clientX: number; clientY: number }) => {
+    if (box && latest.current.has(box)) return act.goTo({ box });
+    void take([box ? { text: addressOf(location.origin, whole.project.id, { box }) } : piece!], to, at, true, to ? undefined : from);
   };
   const latestTake = useRef({ take, active, covered });
   latestTake.current = { take, active, covered };
@@ -617,8 +630,9 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
       void take(pieces, question ?? (target.closest?.(".node.item") ? undefined : active), mouse.current);
     };
     const add = (event: Event) => {
-      const { pieces, to } = (event as CustomEvent<{ pieces: Piece[]; to: string }>).detail;
-      void latestTake.current.take(pieces, to);
+      const { pieces, to, near } = (event as CustomEvent<{ pieces: Piece[]; to?: string; /** The box that it goes beside. */ near?: string }>).detail;
+      const box = near && stage.current!.querySelector(`[data-node="${near}"]`)?.getBoundingClientRect();
+      void latestTake.current.take(pieces, to, box ? { clientX: box.right + 40, clientY: box.top } : undefined, !!near);
     };
     // Without this, a file that misses the map would replace the app in this tab.
     const stop = (event: DragEvent) => { if (event.dataTransfer?.types.includes("Files")) event.preventDefault(); };
@@ -891,14 +905,28 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
   /** Where boxes and frames are now, as if put down there by hand. */
   const whereNow = (ids: string[], areaIds: string[]) => [...ids.map((one) => [one, still.current.get(one)!] as const), ...areaIds.map((one) => [one, areas.get(one)!] as const)];
   /** Puts them on another canvas as they lie, beside what is there. */
-  const moveTo = (to: { id: string; name: string; fresh?: boolean }, ids: string[], areaIds: string[] = []) => {
+  const moveTo = async (to: { id: string; name: string; fresh?: boolean }, ids: string[], areaIds: string[] = [], boxed = false) => {
     const mine = whereNow(ids, areaIds);
     if (!mine.length) return;
     const there = placesOn(to.id);
     const [x, y] = [Math.min(...mine.map(([, one]) => one.x)), Math.min(...mine.map(([, one]) => one.y))];
     const by = there ? { x: toGrid(there.x + there.w - x) + GRID * 4, y: toGrid(there.y - y) } : { x: 0, y: 0 };
-    act.moveTo(to, ids, areaIds, mine.map(([one, rect]) => ({ ...layouts.get(one), id: one, ...(areaIds.includes(one) && { w: rect.w, h: rect.h }), ...spotFor({ ...rect, x: rect.x + by.x, y: rect.y + by.y }), locked: undefined })));
+    // Its box stands where they were, beside what stays there.
+    const gone = new Set(ids);
+    const others = [...[...latest.current].flatMap(([one, rect]) => (gone.has(one) || isBackground(layers.get(one)) ? [] : [rect])), ...[...columns].flatMap(([one, { area }]) => (areaIds.includes(one) ? [] : [area]))];
+    const box = boxed ? { id: crypto.randomUUID(), ...spotFor(clear({ x, y, w: ITEM_WIDTH, h: 220 }, others)), open: true } : undefined;
+    const going = act.moveTo(to, ids, areaIds, mine.map(([one, rect]) => ({ ...layouts.get(one), id: one, ...(areaIds.includes(one) && { w: rect.w, h: rect.h }), ...spotFor({ ...rect, x: rect.x + by.x, y: rect.y + by.y }), locked: undefined })), box);
     setGroup(new Set());
+    if ((await going) && box) setActive(box.id);
+  };
+  /** An empty canvas, with its box here. */
+  const addCanvas = async (from: { clientX: number; clientY: number }) => {
+    const id = crypto.randomUUID();
+    const rect = clear({ ...at(from), w: ITEM_WIDTH, h: 110 }, inTheWay());
+    if (!(await act.addCanvas({ id: crypto.randomUUID(), name: newName(whole.tabs) }, { id, ...spotFor(snap ? snapped(rect, inTheWay()) : rect), open: true }))) return;
+    putAt([id], from);
+    setActive(id);
+    setTimeout(() => show(id), 80);
   };
   /** Copies them beside the first ones, as they lie, and chooses the copies. */
   const duplicate = async (ids: string[], areaIds: string[] = []) => {
@@ -914,8 +942,21 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     else setGroup(new Set(ids.map((one) => copies.get(one)!)));
   };
   const openMenu = (target: Element, from: { clientX: number; clientY: number }, mouse = false, open: (menu: MenuAt) => void = setMenu): boolean => {
-    if (target.closest("input, textarea, select, a:not(.nt a), iframe, .tools, .port, .draft")) return false;
     const id = target.closest<HTMLElement>("[data-node]")?.dataset.node;
+    // A computer's own menu for web links stays. A finger cannot drag a link out, so it gets this one.
+    const link = target.closest<HTMLElement>(mouse ? ".nv[data-passage] [data-wiki]" : ".nv[data-passage] :is(a[href], [data-wiki])");
+    const note = link && items.find((one) => one.id === id && one.kind === "note");
+    const pulled = note && pulledFrom(link, note, named);
+    if (pulled) {
+      const go = link.dataset.wiki ? () => act.followLink(link.dataset.wiki!, note) : pulled.piece?.text ? () => void window.open(pulled.piece!.text, "_blank", "noopener,noreferrer") : undefined;
+      const here = !!pulled.box && latest.current.has(pulled.box);
+      open({ x: from.clientX, y: from.clientY, title: link.innerText.slice(0, 80), groups: [[
+        ...(go ? [{ label: link.dataset.wiki ? "Go there" : "Open", icon: "out" as const, reads: true as const, run: go }] : []),
+        ...(!here && !viewing ? [{ label: "Put on the canvas", icon: "plus" as const, run: () => pull(pulled!) }] : []),
+      ]] });
+      return true;
+    }
+    if (target.closest("input, textarea, select, a:not(.nt a), iframe, .tools, .port, .draft")) return false;
     const shownOf = (groups: (Choice | false | undefined)[][]) => groups.map((group) => group.filter((choice) => !!choice).filter((choice) => !viewing || choice.reads)).filter((group) => group.length);
     const choose = (title: string, ...groups: (false | (Choice | false | undefined)[])[]) => {
       const shown = shownOf(groups.filter((group) => !!group));
@@ -945,9 +986,13 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
       ]) };
     };
     const moving = (ids: string[], areaIds: string[] = []): Choice | false => ids.length + areaIds.length > 0 && more("Move to…", "out", "Move to another canvas", [
-      ...tabs.filter((one) => one.id !== tab).map((one): Choice => ({ label: one.name, run: () => moveTo(one, ids, areaIds) })),
-      { label: "A new canvas", icon: "plus", run: () => moveTo({ id: crypto.randomUUID(), name: newName(whole.tabs), fresh: true }, ids, areaIds) },
+      ...tabs.filter((one) => one.id !== tab).map((one): Choice => ({ label: one.name, run: () => void moveTo(one, ids, areaIds) })),
+      { label: "A new canvas", icon: "plus", run: () => void moveTo({ id: crypto.randomUUID(), name: newName(whole.tabs), fresh: true }, ids, areaIds) },
     ]);
+    /** `all`: how many were chosen, when some of them stay. */
+    const turning = (ids: string[], name: string, areaIds: string[] = [], all = ids.length): Choice | false => ids.length + areaIds.length > 0 && {
+      label: ids.length < all ? `Turn ${ids.length} into a canvas, not the ${chosen.some(isLocked) ? "others" : "conversations"}` : "Turn into a canvas", icon: "frame", run: () => void moveTo({ id: crypto.randomUUID(), name, fresh: true }, ids, areaIds, true),
+    };
     const frame = frames.find((one) => one.id === target.closest<HTMLElement>("[data-frame]")?.dataset.frame);
     if (frame) {
       const inside = belongs(frame.id, areas, latest.current);
@@ -964,6 +1009,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
         more("Colour…", "paint", `Colour of ${frame.title}`, colours6(frame.colour, (colour) => act.setFrame({ ...frame, colour }))),
         { label: "Duplicate", icon: "copy", run: () => void duplicate(loose(inside, true), [frame.id, ...innerOf(frame.id)]) },
         moving(loose(inside), [frame.id, ...innerOf(frame.id)]),
+        turning(loose(inside), frame.title, [frame.id, ...innerOf(frame.id)]),
       ], [
         { label: `Remove the ${frame.boxes ? "column" : "frame"}, keep its boxes`, icon: "trash", run: () => removeFrame(frame) },
       ]);
@@ -981,6 +1027,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
       ...makers.map((one) => ({ label: `${one.create!.label} here`, icon: one.create!.icon ? { path: one.create!.icon } : "page" as const, run: () => void addOwn(one, from) })),
       { label: "New frame here", icon: "frame", run: () => { const { x, y } = at(from); addFrame({ x: toGrid(x), y: toGrid(y), w: GRID * 30, h: GRID * 20 }); } },
       { label: "New column here", icon: "column", run: () => addColumn(at(from)) },
+      { label: "New canvas here", icon: "plus", run: () => void addCanvas(from) },
       comment(from),
     ], [
       { label: "Paste", icon: "file", run: () => void pasteAt(from) },
@@ -1022,6 +1069,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
       notes.length > 0 && more("Colour…", "paint", notes.length < chosen.length ? "Colour of the notes" : "Colour", colours6(sameOf(notes.map((one) => one.colour)), (colour) => act.setColour(notes.map((one) => one.id), colour))),
       loose(chosen, true).length > 0 && { label: loose(chosen, true).length < chosen.length ? `Duplicate ${loose(chosen, true).length}, not the conversations` : "Duplicate", icon: "copy", run: () => void duplicate(loose(chosen, true)) },
       moving(loose(chosen)),
+      turning(loose(chosen), newName(whole.tabs), [], chosen.length),
       real.length > 0 && exporting(real),
       real.length > 0 && locks(real),
     ], [
@@ -1245,7 +1293,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     }
     else if (now.type === "pan") move({ ...now.from, x: now.from.x + dx, y: now.from.y + dy });
     else if (now.type === "node") {
-      const line = snap && !event.altKey ? toGrid : (at: number) => at;
+      const line = snap && !event.altKey ? (at: number) => toGrid(at, grid) : (at: number) => at;
       setDrag({ ...now, to: { ...now.from, x: line(now.from.x + dx / z), y: line(now.from.y + dy / z) } });
       tabUnder(event);
       const all = [now.id, ...now.along];
@@ -1254,14 +1302,14 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
       setLand(onto || !inOrder(all).length ? undefined : landAt(all, event));
     }
     else if (now.type === "area") {
-      const line = snap && !event.altKey ? toGrid : (at: number) => at;
+      const line = snap && !event.altKey ? (at: number) => toGrid(at, grid) : (at: number) => at;
       const { x, y, w, h } = now.from;
       if (!now.size) tabUnder(event);
       setDrag({ ...now, to: now.size ? { x, y, w: Math.max(GRID * (columns.has(now.id) ? 8 : 6), line(x + w + dx / z) - x), h: Math.max(GRID * 4, line(y + h + dy / z) - y) } : { ...now.from, x: line(x + dx / z), y: line(y + dy / z) } });
     }
     else if (now.type === "size") {
       // Its far edges go to the grid.
-      const line = (from: number, size: number) => (snap && !event.altKey ? toGrid(from + size) - from : size);
+      const line = (from: number, size: number) => (snap && !event.altKey ? toGrid(from + size, grid) - from : size);
       const { x, y, w, h } = now.from;
       setDrag({ ...now, to: { ...now.from, w: inColumn.has(now.id) ? w : Math.max(200, line(x, w + dx / z)), h: tall(now.id) ? Math.max(isOpen(now.id) ? Math.min(140, wordsHeight(nodeOf(now.id))) : 100, line(y, h + dy / z)) : h } });
     }
@@ -1334,10 +1382,10 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     }
     if (!moved.current || event.type === "pointercancel") return;
     setTimeout(() => (moved.current = false)); // after the click that may follow
-    if (onTab && now.type === "area") return moveTo(onTab, loose(now.along), [now.id, ...now.inner]);
+    if (onTab && now.type === "area") return void moveTo(onTab, loose(now.along), [now.id, ...now.inner]);
     if (onTab && now.type === "node") {
       const mine = loose([now.id, ...now.along]);
-      return mine.length ? moveTo(onTab, mine) : fail(new Error("Conversations stay on their canvas."));
+      return mine.length ? void moveTo(onTab, mine) : fail(new Error("Conversations stay on their canvas."));
     }
     if (now.type === "link") {
       const about = linked(now.id);
@@ -1380,7 +1428,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
       // Where it was dropped, also right on another box. Only one that lies a little over an edge goes beside it, and with Alt not even that.
       const others = event.altKey ? [] : past([now.id], [now.to]);
       const free = nearest(now.to, others);
-      const rect = snap && !event.altKey ? snapped(free, others) : free;
+      const rect = snap && !event.altKey ? snapped(free, others, grid) : free;
       keep(still.current, [{ ...layouts.get(now.id), id: now.id, ...spotFor(rect), z: layerAt(rect) }], [now.id]);
     }
   };
@@ -1493,7 +1541,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     // The question field of a chosen box, before anything was written in it.
     const id = (event.target as HTMLElement).dataset.nodeTitle ?? boxOfFresh(event.target as Element);
     const frame = frames.find((one) => one.id === (event.target as HTMLElement).dataset.frame);
-    const step = { ArrowLeft: [-24, 0], ArrowRight: [24, 0], ArrowUp: [0, -24], ArrowDown: [0, 24] }[event.key];
+    const step = { ArrowLeft: [-grid, 0], ArrowRight: [grid, 0], ArrowUp: [0, -grid], ArrowDown: [0, grid] }[event.key];
     const rect = frame ? areas.get(frame.id) : id && latest.current.get(id);
     if (!rect) return;
     if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) {
@@ -1553,7 +1601,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
     if (!mine.length) return;
     const [before, places] = [mine.map((box) => still.current.get(box.id)!), tidied(mine)];
     const corner = (side: "x" | "y", all: Iterable<Rect>) => Math.min(...[...all].map((rect) => rect[side]));
-    const [dx, dy] = (["x", "y"] as const).map((side) => (snap ? toGrid : Math.round)(corner(side, before) - corner(side, places.values()))) as [number, number];
+    const [dx, dy] = (["x", "y"] as const).map((side) => (snap ? (at: number) => toGrid(at, grid) : Math.round)(corner(side, before) - corner(side, places.values()))) as [number, number];
     together(new Map([...places].map(([id, at]) => [id, { ...at, x: at.x + dx, y: at.y + dy }])));
   };
   const tidy = () => {
@@ -1632,14 +1680,28 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
       onDrop={(event) => {
         setOver(undefined);
         setLand(undefined);
+        const pulled = pulledIn(event.dataTransfer);
+        // Dropped where it was picked up, it was not meant to leave.
+        if (pulled && !(event.target as Element).closest("input, textarea")) {
+          event.preventDefault();
+          if (!viewing && nodeAt(event) !== pulled.from) pull(pulled, targetAt(event), event);
+          return;
+        }
         const pieces = piecesOf(event.dataTransfer, event.shiftKey);
         // Text dropped in a field goes into the field.
         if (!pieces.some((piece) => piece.file) && (event.target as Element).closest("input, textarea")) return;
         event.preventDefault();
         void take(pieces, targetAt(event), event);
       }}
-      onClickCapture={click} onDragStart={(event) => { if (dragging.current) event.preventDefault(); }}
+      onClickCapture={click} onDragStart={(event) => { if (dragging.current || byFinger.current) event.preventDefault(); }}
       onContextMenu={(event) => {
+        // A held link would get the browser's menu, and that ends the press before ours opens.
+        const link = byFinger.current && (event.target as Element).closest(".nv[data-passage] :is(a[href], [data-wiki])");
+        if (link) {
+          event.preventDefault();
+          if (!press.current.fired && openMenu(link, event)) endPress(), (press.current.fired = true), setDrag(undefined);
+          return;
+        }
         // Marked words keep the browser's menu, with Copy in it. Some phones send this after the long press.
         if (press.current.fired || (event.button === 2 || event.ctrlKey ? getSelection()?.isCollapsed !== false && openMenu(event.target as Element, event, true) : (event.target as Element).closest(".hd, .is-image") || !(event.target as Element).closest("[data-node]"))) event.preventDefault();
       }} onKeyDown={keys} onCopy={copyBox} onScroll={() => { stage.current!.scrollLeft = 0; stage.current!.scrollTop = 0; }}
@@ -1706,6 +1768,9 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
       {folder && <FromFolder project={project} close={() => setFolder(undefined)} add={(paths) => void take(paths.map((path) => ({ path })), undefined, folder.from)} />}
       <input ref={picker} type="file" name="files" multiple hidden onChange={(event) => { const { to, from } = pickFor.current; void take([...event.target.files!].map((file) => ({ file })), to, from); event.target.value = ""; }} />
       {!viewing && !painting && !shown.size && !areas.size && !marks.length && <p className="start">Nothing here yet. Press + to ask an agent, or paste, drop or write something.</p>}
+      {above.length > 0 && <nav className="tools above" aria-label="Canvases that this one is on">
+        {above.map(({ id, canvas }) => <button key={id} onClick={() => act.select(id)} title={`This canvas is on “${canvas}”. Click to go there`}><Icon name="out" /><b>{canvas}</b></button>)}
+      </nav>}
       {!viewing && <div className="tools left">
         <button onClick={() => addBlank(undefined)} title="New conversation"><Icon name="plus" /><span>New conversation</span></button>
         <button onClick={() => { const box = stage.current!.getBoundingClientRect(); void newNote({ clientX: box.left + box.width / 2 - 125, clientY: box.top + box.height / 3 }); }} title="New note"><Icon name="note" /><span>New note</span></button>
@@ -1750,7 +1815,7 @@ type Start = { y: number; left?: number; right?: number };
 /** The last underline of a passage, measured in its node. Nothing when it is scrolled out of view. */
 function underline(node: HTMLElement, mark: HTMLElement, z: number): Start | undefined {
   const line = [...mark.getClientRects()].at(-1);
-  const view = mark.closest(".sc")?.getBoundingClientRect();
+  const view = mark.closest(".sc, .ibody")?.getBoundingClientRect();
   if (!line || !view || line.bottom > view.bottom || line.bottom < view.top + 4) return undefined;
   const box = node.getBoundingClientRect();
   const round = (value: number) => Math.round(value * 2) / 2;
@@ -1760,6 +1825,9 @@ function underline(node: HTMLElement, mark: HTMLElement, z: number): Start | und
 /** `next`: it goes with the next question and was not sent yet. Without an exchange it starts at an item. */
 type Line = { from: string; exchange?: string; to: string; hue?: string; lit: boolean; next?: boolean; /** The answer at its start made this box. */ made?: boolean; /** Ends the connection it shows. */ cut?: () => void; /** Somebody drew it to say how the two relate. */ drawn?: Relation };
 const keyOf = (line: Line) => (line.drawn ? line.drawn.id : line.exchange ? line.to : `${line.from} ${line.to} ${line.next ?? ""}`);
+
+/** Under which its start is kept. A conversation can have lines from many boxes. */
+const startOf = (line: Line) => (line.exchange ? line.to : `${line.from} ${line.to}`);
 
 /** About as large as a short answer gets. It has its place before it is written, and should not grow over what is below. */
 const ANSWER = { w: WIDTH, h: 280 };
@@ -1791,8 +1859,14 @@ function Edges({ theme, rects, areas, lines, world, tick, zoom, near, dim, loose
     if (!zoom()) return;
     const next: Record<string, Start> = {};
     for (const line of lines) {
-      if (!line.exchange) continue;
+      if (line.drawn) continue;
       const node = world.current?.querySelector<HTMLElement>(`[data-node="${escape(line.from)}"]`);
+      if (!line.exchange) {
+        const words = node && [...node.querySelectorAll<HTMLElement>(`[data-asked="${escape(line.to)}"]`)].at(-1);
+        const start = words && underline(node, words, zoom());
+        if (start) next[startOf(line)] = start;
+        continue;
+      }
       const row = node?.querySelector(`[data-ex="${escape(line.exchange)}"]`);
       if (!node || !row) continue;
       const marks = [...row.querySelectorAll<HTMLElement>(`mark[data-goto="${escape(line.to)}"]`)];
@@ -1800,7 +1874,7 @@ function Edges({ theme, rects, areas, lines, world, tick, zoom, near, dim, loose
         mark.style.setProperty("--bc", line.hue ?? "");
         mark.classList.toggle("lit", near.includes(line.to));
       }
-      next[line.to] = (marks.length > 0 && underline(node, marks.at(-1)!, zoom())) || { y: Math.round(offsetIn(node, marks[0] ?? endOf(row), zoom())) };
+      next[startOf(line)] = (marks.length > 0 && underline(node, marks.at(-1)!, zoom())) || { y: Math.round(offsetIn(node, marks[0] ?? endOf(row), zoom())) };
     }
     setStarts((before) => (JSON.stringify(before) === JSON.stringify(next) ? before : next));
   });
@@ -1811,7 +1885,7 @@ function Edges({ theme, rects, areas, lines, world, tick, zoom, near, dim, loose
   const leave = () => { clearTimeout(cooling.current); cooling.current = setTimeout(() => setHot(undefined), 500); };
   const hotAt = lines.findIndex((line) => line.cut && keyOf(line) === hot);
   void tick;
-  const wanted = lines.map((line) => ({ from: line.from, to: line.to, y: starts[line.to]?.left !== undefined && line.exchange && !line.made ? starts[line.to]!.y : undefined, drawn: !!line.drawn, wide: line.drawn?.label ? Math.min(180, line.drawn.label.length * 6.6 + 12) : undefined }));
+  const wanted = lines.map((line) => ({ from: line.from, to: line.to, y: starts[startOf(line)]?.left !== undefined && !line.drawn && !line.made ? starts[startOf(line)]!.y : undefined, drawn: !!line.drawn, wide: line.drawn?.label ? Math.min(180, line.drawn.label.length * 6.6 + 12) : undefined }));
   const radius = theme === "sprout" ? 18 : 14;
   const dot = theme === "hidden" ? "url(#line-dot)" : undefined;
   // Reuse the paths while an answer is streaming and the boxes stay put.
@@ -1856,11 +1930,11 @@ function Edges({ theme, rects, areas, lines, world, tick, zoom, near, dim, loose
     )}
     <svg className="edges inner" aria-hidden="true">
       {lines.map((line, index) => {
-        const [a, b, start] = [rects.get(line.from), rects.get(line.to), line.exchange ? starts[line.to] : undefined];
+        const [a, b, start] = [rects.get(line.from), rects.get(line.to), line.drawn ? undefined : starts[startOf(line)]];
         if (!a || !b || start?.left === undefined || start.right === undefined || !(near.includes(line.from) || near.includes(line.to))) return null;
         const right = (ways[index]?.x ?? b.x) > a.x + a.w / 2;
         return (
-          <g key={line.to} className={line.lit ? "lit" : ""} style={{ ["--bc" as string]: line.hue }}>
+          <g key={keyOf(line)} className={line.lit ? "lit" : ""} style={{ ["--bc" as string]: line.hue }}>
             <path d={`M${right ? a.x + a.w : a.x} ${ways[index]?.y ?? a.y + start.y}H${a.x + (right ? start.right : start.left)}`} />
           </g>
         );

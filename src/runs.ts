@@ -7,6 +7,7 @@ import { stampOf } from "./outside.ts";
 import { indexOf } from "./canvas/index-file.ts";
 import { fileOf, type Names, safe, target, transcriptOf, unheaded } from "./canvas/transcript.ts";
 import { Changed, UserError } from "./errors.ts";
+import { leadsTo, type Linkable, nameTo, relinked } from "./note-links.ts";
 import { changedLines, merge } from "./merge.ts";
 import { stillOf, webPicture } from "./pictures.ts";
 import { NO_VIDEO, videoOf } from "./video.ts";
@@ -316,7 +317,32 @@ export class Project {
         if (store) await this.db.setItem(item);
         this.setItem(item);
       },
+      renamed: (item, before) => this.relink(item.id, { title: item.title, path: before }),
     });
+  }
+  /** Gives the links in notes that led to a box its new name. `before`: what it was called. In the project's line. */
+  private async relink(id: string, before: { title: string; path?: string }): Promise<void> {
+    const { boxes, tabs } = this.linkable();
+    const old = boxes.map((one) => (one.id === id ? { ...one, ...before } : one));
+    const box = boxes.find((one) => one.id === id);
+    if (!box) return;
+    for (const note of [...this.items.values()]) {
+      if (note.kind !== "note" || note.removed || note.problem) continue;
+      const text = relinked(note.text, ({ name }) => (leadsTo(name, note.tab, old, tabs)?.id === id && leadsTo(name, note.tab, boxes, tabs)?.id !== id ? nameTo(box, note.tab, boxes, tabs) : undefined));
+      if (text === note.text) continue;
+      try {
+        await this.write(note, text, note.stamp, this.isKnown(note) || this.boxes.wroteElsewhere(note));
+      } catch (error) {
+        // Another program is writing it, or its file is gone. The link then leads nowhere, and says so.
+        if (!(error instanceof UserError) && !(error instanceof Changed)) throw error;
+      }
+    }
+  }
+  /** What links in notes can lead to. */
+  private linkable(): { boxes: Linkable[]; tabs: { id: string; name: string }[] } {
+    const tabs = this.tabs.filter((one) => !one.removed);
+    const on = (one: { removed: boolean; tab: string }) => !one.removed && tabs.some(({ id }) => id === one.tab);
+    return { tabs, boxes: [...[...this.items.values()].filter((one) => on(one) && one.kind !== "ref"), ...[...this.conversations.values()].filter((one) => on(one) && one.name).map(({ id, tab, name }) => ({ id, tab, title: name }))] };
   }
 
   /** The user was told that the canvas is in a repository. */
@@ -845,9 +871,11 @@ export class Project {
     const row = this.get(conversationId);
     const clean = name.trim().replace(/\s+/g, " ").slice(0, 120);
     if (!clean) throw new UserError("Give it a name.");
+    const before = row.name;
     await this.db.setName(row.id, clean);
     row.name = clean;
     this.tellInfo(row);
+    if (before) await this.inLine(() => this.relink(row.id, { title: before }));
   }
 
   async seen(conversationId: string): Promise<void> {
@@ -954,8 +982,10 @@ export class Project {
         row.summary = summary;
         // Until now it was called after its first question. A name that the user gave stays, and so does this one from now on.
         if (summary.title && row.name === shortName(list![0]!.question)) {
+          const before = row.name;
           await this.db.setName(id, summary.title);
           row.name = summary.title;
+          await this.relink(id, { title: before });
         }
         this.tellInfo(row);
       });

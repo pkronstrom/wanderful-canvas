@@ -86,13 +86,15 @@ export function piled(boxes: ReadonlyMap<string, Rect>): Set<string> {
 }
 
 /** The free place closest to where `rect` was dropped, in any direction, so that nothing else has to move. */
-/** The size of the squares that boxes line up with. */
+/** The size of the squares that boxes line up with. What is placed by itself always uses these. */
 export const GRID = 24;
-export const toGrid = (at: number) => Math.round(at / GRID) * GRID;
+/** `step`: smaller squares, when the user chose them. */
+export const toGrid = (at: number, step = GRID) => Math.round(at / step) * step;
 /** The closest corner of the grid where a box is not in the way of another. Where it is, when there is none close by. */
-export function snapped(rect: Rect, others: Rect[]): Rect {
-  const steps = [0, 1, -1, 2, -2].map((step) => step * GRID);
-  const spots = steps.flatMap((dx) => steps.map((dy) => ({ ...rect, x: toGrid(rect.x) + dx, y: toGrid(rect.y) + dy })));
+export function snapped(rect: Rect, others: Rect[], step = GRID): Rect {
+  const far = (2 * GRID) / step;
+  const steps = Array.from({ length: 2 * far + 1 }, (_, i) => (i - far) * step);
+  const spots = steps.flatMap((dx) => steps.map((dy) => ({ ...rect, x: toGrid(rect.x, step) + dx, y: toGrid(rect.y, step) + dy })));
   const away = (at: Rect) => Math.hypot(at.x - rect.x, at.y - rect.y);
   return spots.sort((a, b) => away(a) - away(b)).find((at) => !others.some((item) => touches(at, item))) ?? rect;
 }

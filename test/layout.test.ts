@@ -326,6 +326,7 @@ test("routing 200 lines while dragging one of 150 boxes stays interactive", () =
 
 test("a box goes to the closest corner of the grid that is free", () => {
   expect(snapped({ x: 35, y: -10, w: 100, h: 50 }, [])).toMatchObject({ x: 24, y: 0 });
+  expect(snapped({ x: 35, y: -10, w: 100, h: 50 }, [], 12)).toMatchObject({ x: 36, y: -12 });
   const wall = { x: 0, y: 0, w: 130, h: 200 };
   const at = snapped({ x: 131, y: 50, w: 100, h: 50 }, [wall]);
   expect([at.x % 24, at.y % 24, at.x >= 130]).toEqual([0, 0, true]);

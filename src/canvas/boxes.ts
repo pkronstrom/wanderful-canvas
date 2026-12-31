@@ -38,6 +38,8 @@ export type Host = {
   items: ReadonlyMap<string, Item>;
   /** Stores the version when it is new, and shows the box as it is now. */
   put(item: Item, store: boolean): Promise<void>;
+  /** The file of a note goes by its new name now. `before`: its path until then. */
+  renamed?(item: Item, before: string): Promise<void>;
 };
 
 /**
@@ -586,6 +588,7 @@ export class Boxes {
       }
       await this.set({ ...row, path });
       await this.show(item);
+      await this.host.renamed?.(this.host.items.get(id)!, row.path);
     }
   }
 
