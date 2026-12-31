@@ -1,5 +1,7 @@
 import { Boxes, MAX_KEPT, readNote } from "./canvas/boxes.ts";
-import { boardOf, framed } from "./board.ts";
+import type { Rect } from "./page/layout.ts";
+import { nameFor } from "./names.ts";
+import { boardOf, framed, roomFor, type Spots, spots } from "./board.ts";
 import type { Board } from "./plugin-api.ts";
 import { inGit, rootOf } from "./canvas/folder.ts";
 import { briefOf, byWhom, treeOf } from "./pickup.ts";
@@ -23,7 +25,7 @@ import { summarise } from "./engine/summary.ts";
 import { searchesThrough, searchWeb } from "./engine/websearch.ts";
 import type { Models } from "./engine/models.ts";
 import { type Answers, isServed } from "./services/model-servers.ts";
-import { type BoxChange, type LineWanted, type Marking, type Passed, type Put, type PutDone, type Relocation, type Removal, type Unlining, type WebPicture, REFUSED, type Waiting } from "./engine/tools.ts";
+import { type BoxChange, type Grouping, type GroupWanted, type LineWanted, type Marking, type Passed, type Put, type PutDone, type Relocation, type Removal, type Unlining, type WebPicture, REFUSED, type Waiting } from "./engine/tools.ts";
 import { markOf, MAX_GONE, MAX_MARKS } from "./marks.ts";
 import { AGENTS, BESIDE, noteId, type NotesChange, type PdfNotes, readNotes, withNotes } from "./pdf-notes.ts";
 import { compose, Files, fit, formsOf, give, giveLines, giveName, type Given, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf, isHtml, pageWidth, shortId } from "./items.ts";
@@ -92,6 +94,8 @@ const [QUIET, AT_LEAST] = [10_000, 60_000];
 /** A canvas that closes waits no longer for them. The next start goes on. */
 const LAST = 5000;
 const OUTSIDE = "outside";
+/** The columns that agents made and the user did not change since, each with its conversation. */
+const GROUPED = "grouped";
 /** Whether there may be text to fetch for a box. */
 const canRead = (item: Item) => item.kind === "link" || isPdf(item);
 /** What only Wanderful itself says about a new box. */
@@ -120,6 +124,9 @@ const MAX_PAGE = 400_000;
 const MAX_BOARD = 4_000_000;
 const MAX_TABS = 200;
 const MAX_FRAMES = 2000;
+/** Of those that an agent is told the place of. */
+const MAX_PLACES = 300;
+const titleOfGroup = (title: string) => title.replace(/\s+/g, " ").trim().slice(0, 80);
 /** In one step. */
 const MAX_MOVED = 500;
 /** `nodes`: where they are on that canvas. `attach`: what they are connected to there. */
@@ -162,6 +169,7 @@ export class Project {
   private items = new Map<string, Item>();
   private tabs: Tab[] = [];
   private frames = new Map<string, Frame>();
+  private grouped = new Map<string, string>();
   private relations = new Map<string, Relation>();
   private marks = new Map<string, Mark>();
   private layout = new Map<string, NodeLayout>();
@@ -243,6 +251,8 @@ export class Project {
           remove: (id, boxes, asked) => project!.removeFor(byEngine(id)!.id, boxes, asked),
           toMove: (id, wanted, canvas, copy) => project!.toMove(byEngine(id)!.id, wanted, canvas, copy),
           move: (id, call, boxes, to, copy, asked) => project!.moveFor(byEngine(id)!.id, call, boxes, to, copy, asked),
+          toGroup: (id, groups) => project!.toGroup(byEngine(id)!.id, groups),
+          group: (id, call, groups, asked) => project!.groupFor(byEngine(id)!.id, call, groups, asked),
           toUnline: (id, wanted) => project!.toUnline(byEngine(id)!.id, wanted),
           drawLines: (id, call, wanted, gone, asked) => project!.drawFor(byEngine(id)!.id, call, wanted, gone, asked),
           mark: (id, call, wanted) => project!.mark(byEngine(id)!.id, call, wanted),
@@ -288,6 +298,7 @@ export class Project {
     project.texts = project.textsWith(hears);
     if (helpers) project.helpers = helpers;
     project.outside = new Map(Object.entries(JSON.parse((await db.note(OUTSIDE)) ?? "{}")));
+    project.grouped = new Map(Object.entries(JSON.parse((await db.note(GROUPED)) ?? "{}")));
     try {
       await project.openFolder(dir);
       await project.recover(onProblem);
@@ -996,8 +1007,8 @@ export class Project {
     }
   }
 
-  /** Adds a frame, or changes its title, its colour or whether it is there. It never goes to another canvas. `colour`: null takes it off, and left out, as from a page of before there were colours, it stays. `boxes`: makes it a column when it is new. A frame never becomes one. */
-  async setFrame({ id, tab, title, removed, colour, boxes }: Omit<Frame, "colour"> & { colour?: string | null }): Promise<void> {
+  /** Adds a frame, or changes its title, its colour or whether it is there. It never goes to another canvas. `colour`: null takes it off, and left out, as from a page of before there were colours, it stays. `boxes`: makes it a column when it is new. A frame never becomes one. `maker`: the conversation whose agent does it. */
+  async setFrame({ id, tab, title, removed, colour, boxes }: Omit<Frame, "colour"> & { colour?: string | null }, maker?: string): Promise<void> {
     const wanted = tintOf(colour);
     await this.inLine(async () => {
       const known = this.frames.get(id);
@@ -1012,6 +1023,11 @@ export class Project {
         this.frames.set(one.id, one);
         this.tell({ type: "frame", frame: one });
       }
+      // What the user changes is the user's from then on.
+      if (maker ? known : !this.grouped.has(id)) return;
+      if (maker) this.grouped.set(id, maker);
+      else this.grouped.delete(id);
+      await this.db.setNote(GROUPED, JSON.stringify(Object.fromEntries(this.grouped)));
     });
   }
 
@@ -1947,14 +1963,7 @@ export class Project {
       items: open,
       private: hidden,
       framesOn: (tab) => {
-        const frames = [...this.frames.values()].filter((one) => one.tab === tab && !one.removed);
-        if (!frames.length) return [];
-        const maker = (exchange: string | undefined) => exchange && this.find(exchange)?.conversationId;
-        return framed(
-          frames,
-          seen.filter((row) => row.tab === tab).map((row) => ({ id: row.id, parent: maker(row.from?.exchange) || undefined, text: this.exchanges.get(row.id)!.map((one) => `${one.question}\n${one.parts.map((part) => (part.type === "text" ? part.text : "")).join("\n")}`).join("\n") })),
-          open.filter((item) => item.tab === tab).map((item) => ({ ...item, parent: maker(item.madeBy) || undefined })), this.layout,
-        );
+        return [...this.frames.values()].some((one) => one.tab === tab && !one.removed) ? framed(this.spotsOn(tab, seen, open)) : [];
       },
       linesOn: (tab) => this.relationsOn(tab, (id) => [...seen, ...open].some((one) => one.id === id && one.tab === tab)),
       textOf: async (item) => {
@@ -1976,7 +1985,7 @@ export class Project {
   }
 
   /** What an agent sees when it looks over the canvas. It can only read. */
-  async look(engineId: number, what: { search?: string } | ({ open: string } & How)): Promise<Seen> {
+  async look(engineId: number, what: { search?: string; places?: boolean } | ({ open: string } & How)): Promise<Seen> {
     const me = [...this.conversations.values()].find((row) => row.engineId === engineId)!.id;
     if ("open" in what)
       // In line, so that nobody changes a note between giving its words and remembering which they were.
@@ -1995,7 +2004,7 @@ export class Project {
         return seen;
       });
     const canvas = this.canvas(me);
-    return { text: what.search ? await search(canvas, me, what.search) : overview(canvas, me) };
+    return { text: what.search ? await search(canvas, me, what.search) : overview(canvas, me) + (what.places ? `\n${this.placesFor(me)}` : "") };
   }
 
   /** The conversation whose agent made a box. */
@@ -2123,6 +2132,86 @@ export class Project {
     const fresh = lines.filter((one) => !this.relations.has(one.id));
     await this.setRelations([...gone.map((id) => ({ ...this.relations.get(id)!, removed: true })), ...fresh], this.exchanges.get(me)!.at(-1)!.id);
     return lines.map((one) => one.id);
+  }
+
+  /** Where things are on a canvas, of those that whoever looks may know of. */
+  private spotsOn(tab: string, conversations: readonly { id: string }[], items: readonly Item[]): Spots {
+    const maker = (exchange: string | undefined) => (exchange && this.find(exchange)?.conversationId) || undefined;
+    return spots({
+      frames: [...this.frames.values()].filter((one) => one.tab === tab && !one.removed),
+      conversations: conversations.map(({ id }) => this.conversations.get(id)!).filter((row) => row.tab === tab).map((row) => ({ id: row.id, parent: maker(row.from?.exchange), text: this.exchanges.get(row.id)!.map((one) => `${one.question}\n${one.parts.map((part) => (part.type === "text" ? part.text : "")).join("\n")}`).join("\n") })),
+      items: items.filter((item) => item.tab === tab).map((item) => ({ ...item, parent: maker(item.madeBy) })),
+    }, this.layout);
+  }
+  /** Where everything lies on the canvas of a conversation, in words. From the top, and in each row from the left. */
+  private placesFor(me: string): string {
+    const canvas = this.canvas(me);
+    const { rects, areas } = this.spotsOn(this.get(me).tab, canvas.conversations, canvas.items);
+    const name = new Map([...canvas.conversations.map((one) => [one.id, one.name] as const), ...canvas.items.map((one) => [one.id, one.title] as const)]);
+    const round = (rect: Rect) => [rect.x, rect.y, rect.w, rect.h].map((one) => Math.round(one / 10) * 10);
+    const says = (rect: Rect, what: string) => { const [x, y, w, h] = round(rect); return `${x}, ${y} · ${w}×${h} · ${what}`; };
+    const all = [...areas.map((area) => ({ rect: area as Rect, what: `${area.boxes ? "column" : "frame"} "${nameFor(area.title)}"` })), ...[...rects].map(([id, rect]) => ({ rect, what: `${shortId(id)} "${nameFor(name.get(id) ?? "")}"` }))]
+      .sort((a, b) => a.rect.y - b.rect.y || a.rect.x - b.rect.x);
+    return ["", "Where they lie: from the left, from the top · width×height, in pixels. Heights are a guess. Boxes that are near each other or in a line may be so on purpose.", ...all.slice(0, MAX_PLACES).map(({ rect, what }) => says(rect, what)), ...(all.length > MAX_PLACES ? [`and ${all.length - MAX_PLACES} more`] : [])].join("\n");
+  }
+
+  /** Which boxes an agent may put into groups. Those of others, and those that stand where the user put them together, are asked about. */
+  private async toGroup(me: string, wanted: readonly GroupWanted[]): Promise<Grouping> {
+    const refuse = (why: string) => ({ refuse: `${why} Nothing was moved.` });
+    if (!wanted.length || wanted.length > 30 || wanted.reduce((sum, one) => sum + one.ids.length, 0) > 200) return refuse("Give 1 to 30 groups, with at most 200 boxes in all.");
+    const seen = new Set<string>();
+    const titles = new Set<string>();
+    const canvas = this.canvas(me);
+    const groups: Extract<Grouping, { groups: unknown }>["groups"] = [];
+    let [tab, ask]: [string | undefined, boolean] = [undefined, false];
+    for (const { title, ids, colour } of wanted) {
+      const name = titleOfGroup(title);
+      if (!name || titles.has(name.toLowerCase())) return refuse(name ? `Two groups are called "${name}".` : "Each group needs a title.");
+      titles.add(name.toLowerCase());
+      if (colour !== undefined && !TINTS.includes(colour as Tint)) return refuse(`There is no colour ${colour}: use ${TINTS.join(", ")}.`);
+      const found = await this.toRemove(me, ids);
+      if ("refuse" in found) return { refuse: found.refuse.replace("Nothing was removed.", "Nothing was moved.") };
+      ask ||= found.ask;
+      for (const { id } of found.boxes) {
+        if (seen.has(id)) return refuse(`${shortId(id)} is in two groups.`);
+        seen.add(id);
+        tab ??= this.items.get(id)!.tab;
+        if (this.items.get(id)!.tab !== tab) return refuse("These boxes are on different canvases. Group those of one canvas in one call.");
+      }
+      groups.push({ title: name, ...(colour && { colour }), boxes: found.boxes.map(({ id, title }) => ({ id, title })) });
+    }
+    const inside = framed(this.spotsOn(tab!, canvas.conversations, canvas.items));
+    for (const { title, boxes } of groups) {
+      const same = inside.filter((one) => one.title.toLowerCase() === title.toLowerCase());
+      if (same.some((one) => !one.column)) return refuse(`The user has a frame called "${title}", and what is in it depends on where the boxes stand. Take another title.`);
+      for (const box of boxes) {
+        const from = inside.find((one) => one.boxes.includes(box.id) && this.grouped.get(one.id) !== me && one.title.toLowerCase() !== title.toLowerCase());
+        if (from) [box.from, ask] = [from.title, true];
+      }
+    }
+    return { groups, ask };
+  }
+  private async groupFor(me: string, call: string, groups: readonly Extract<Grouping, { groups: unknown }>["groups"][number][], asked: boolean): Promise<void> {
+    const ids = groups.flatMap((one) => one.boxes.map(({ id }) => id));
+    if (ids.some((id) => !this.items.get(id) || this.items.get(id)!.removed)) throw new UserError("One of these boxes was removed just now, so nothing was moved.");
+    const [again, tab] = [await this.toGroup(me, groups.map(({ title, colour, boxes }) => ({ title, colour, ids: boxes.map(({ id }) => id) }))), this.items.get(ids[0]!)!.tab];
+    if ("refuse" in again) throw new UserError(again.refuse);
+    if (again.ask && !asked) throw new UserError("The user changed something here just now, so nothing was moved. Try again, and the user is asked.");
+    const canvas = this.canvas(me);
+    const here = this.spotsOn(tab, canvas.conversations, canvas.items);
+    const there = [...this.frames.values()].filter((one) => one.tab === tab && !one.removed && one.boxes);
+    const columns = groups.map(({ title, colour, boxes }, at) => {
+      const mine = boxes.map(({ id }) => id);
+      const known = there.find((one) => one.title.toLowerCase() === title.toLowerCase());
+      return { id: known?.id ?? idFrom(`${me} ${call} group ${at}`), known, title: known?.title ?? title, colour, boxes: [...(known?.boxes?.filter((id) => !mine.includes(id)) ?? []), ...mine] };
+    });
+    const fresh = columns.filter((one) => this.layout.get(one.id)?.x === undefined);
+    // A card is higher than the words of its link say.
+    const places = fresh.length ? roomFor(fresh, here, (id) => (this.items.get(id)!.card ? 380 : 0)) : [];
+    for (const { id, title, colour, boxes } of columns) await this.setFrame({ id, tab, title, removed: false, colour, boxes }, me);
+    if (places.length) await this.setLayout(places, "");
+    // Nothing is left in it, and nobody else made it.
+    for (const one of there) if (this.grouped.get(one.id) === me && one.boxes!.length && !this.frames.get(one.id)!.boxes!.length) await this.setFrame({ ...this.frames.get(one.id)!, removed: true }, me);
   }
 
   private async removeFor(me: string, boxes: readonly { id: string }[], asked: boolean): Promise<void> {

@@ -1,5 +1,5 @@
 import { startsOpen } from "./page/links.ts";
-import { type Area, belongs, ITEM_WIDTH, place, type Rect, stack, USUAL, WIDTH, widthIn } from "./page/layout.ts";
+import { type Area, belongs, COLUMN, GRID, ITEM_WIDTH, place, type Rect, shift, stack, USUAL, WIDTH, widthIn } from "./page/layout.ts";
 import { lasts } from "./path.ts";
 import type { Board, BoardBox, BoardLine } from "./plugin-api.ts";
 import { targetOf } from "./ref-link.ts";
@@ -64,16 +64,41 @@ const areasOf = (frames: OnBoard["frames"], layout: ReadonlyMap<string, NodeLayo
   return x === undefined || y === undefined || w === undefined || h === undefined ? [] : [{ id, title, ...(colour && { colour }), ...(boxes && { boxes }), x, y, w, h }];
 });
 
-/** What stands in each frame, for agents. A box near an edge can be told wrong, because heights are a guess. `text`: of a conversation, only for its height. */
-export function framed(
-  frames: OnBoard["frames"], conversations: readonly { id: string; text: string; parent?: string }[], items: readonly (Pick<Item, "id" | "kind" | "text" | "file"> & { parent?: string })[], layout: ReadonlyMap<string, NodeLayout>,
-): { id: string; title: string; colour?: Tint; column?: boolean; boxes: string[] }[] {
-  const { rects, areas } = spotsOf([
+/** What is on one canvas, as far as its place depends on it. `text`: of a conversation, only for its height. */
+export type OnCanvas = { frames: OnBoard["frames"]; conversations: readonly { id: string; text: string; parent?: string }[]; items: readonly (Pick<Item, "id" | "kind" | "text" | "file"> & { parent?: string })[] };
+export type Spots = { rects: ReadonlyMap<string, Rect>; areas: readonly Titled[] };
+/** Where everything on a canvas is, more or less, because heights are a guess. */
+export function spots({ frames, conversations, items }: OnCanvas, layout: ReadonlyMap<string, NodeLayout>): Spots {
+  return spotsOf([
     ...conversations.map((one) => ({ ...one, kind: "conversation", open: layout.get(one.id)?.open ?? true, usual: WIDTH })),
     ...items.map((one) => ({ id: one.id, kind: one.kind, text: one.kind === "note" ? one.text : undefined, parent: one.parent, open: openOf(one, layout), usual: ITEM_WIDTH })),
   ], frames, layout);
+}
+/** What stands in each frame, for agents. A box near an edge can be told wrong. */
+export function framed({ rects, areas }: Spots): { id: string; title: string; colour?: Tint; column?: boolean; boxes: string[] }[] {
   const all = new Map(areas.map((area) => [area.id, area]));
   return areas.map((area) => ({ id: area.id, title: area.title, colour: area.colour, column: !!area.boxes, boxes: belongs(area.id, all, rects) }));
+}
+
+/** How many new columns stand beside each other before the next row. */
+const IN_A_ROW = 8;
+/** Places for new columns: beside each other, where their boxes were, or as near to that as there is room. `least`: what a box may well turn out to be, when that is more than the guess. */
+export function roomFor(columns: readonly { id: string; boxes: readonly string[] }[], { rects, areas }: Spots, least: (id: string) => number): NodeLayout[] {
+  const moving = new Set(columns.flatMap((one) => one.boxes));
+  const from = [...moving].flatMap((id) => rects.get(id) ?? []);
+  const start = { x: Math.floor(Math.min(...from.map((one) => one.x)) / GRID) * GRID, y: Math.floor(Math.min(...from.map((one) => one.y)) / GRID) * GRID };
+  const wanted: Rect[] = [];
+  let y = start.y;
+  for (let at = 0; at < columns.length; at += IN_A_ROW) {
+    const row = columns.slice(at, at + IN_A_ROW).map(({ boxes }, index) => stack({ x: start.x + index * (COLUMN.w + GRID * 2), y, w: COLUMN.w }, boxes, (id) => Math.max(rects.get(id)!.h, least(id))).area);
+    wanted.push(...row);
+    y = Math.ceil(Math.max(...row.map((one) => one.y + one.h)) / GRID + 4) * GRID;
+  }
+  const held = new Set(areas.flatMap((area) => area.boxes ?? []));
+  const others = [...[...rects].filter(([id]) => !moving.has(id) && !held.has(id)).map(([, rect]) => rect), ...areas];
+  // The title of a column stands above it.
+  const by = shift(wanted.map((one) => ({ ...one, y: one.y - GRID * 2, h: one.h + GRID * 2 })), others);
+  return columns.map(({ id }, at) => ({ id, x: wanted[at]!.x + by.x, y: wanted[at]!.y + by.y, ...COLUMN }));
 }
 
 /** One canvas in plain data, for whatever wants to show it elsewhere. No kind of box has to do anything for this. */

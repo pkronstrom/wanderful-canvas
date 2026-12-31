@@ -111,6 +111,11 @@ export type Removal = { refuse: string } | { boxes: { id: string; title: string;
 
 export type Relocation = { refuse: string } | { boxes: { id: string; title: string; on?: string }[]; to: { id: string; name: string }; ask: boolean };
 
+/** Boxes that belong together, under a title. */
+export type GroupWanted = { title: string; ids: string[]; colour?: string };
+type Group = { title: string; colour?: string; boxes: { id: string; title: string; /** Whose group it leaves. */ from?: string }[] };
+export type Grouping = { refuse: string } | { groups: Group[]; ask: boolean };
+type Grouped = { groups: Group[]; asked: boolean };
 export type LineWanted = { from: string; to: string; label?: string; plain?: boolean };
 /** `says`: the line in words, for the user. */
 export type Unlining = { refuse: string } | { lines: { id: string; says: string }[]; ask: boolean };
@@ -130,7 +135,7 @@ export type ToolHost = {
   /** Takes the turn to change files, or says why it must wait. `command` is the action about to run one. */
   takeTurn(conversationId: number, command?: string): Promise<string | undefined>;
   /** Looks over the canvas, or opens one thing on it. */
-  look(conversationId: number, what: { search?: string } | ({ open: string } & How)): Promise<Seen>;
+  look(conversationId: number, what: { search?: string; places?: boolean } | ({ open: string } & How)): Promise<Seen>;
   /** Gets the text of a box or an address that has none here yet. */
   texts: TextHost;
   /** Files behind boxes that are hidden from this conversation. */
@@ -152,6 +157,10 @@ export type ToolHost = {
   move(conversationId: number, call: string, boxes: readonly { id: string }[], to: string, copy: boolean, asked: boolean): Promise<{ made: { id: string; title: string }[]; cut: number; stayed: string[]; parted: number }>;
   /** Puts these boxes in the bin. `asked`: the user said yes. */
   remove(conversationId: number, boxes: readonly { id: string }[], asked: boolean): Promise<void>;
+  /** Which boxes an agent wants to put into groups, and whether the user has to be asked. */
+  toGroup(conversationId: number, groups: readonly GroupWanted[]): Promise<Grouping>;
+  /** Puts boxes into columns with a title. `asked`: the user said yes. `call` is the same when a call is run again. */
+  group(conversationId: number, call: string, groups: readonly Group[], asked: boolean): Promise<void>;
   /** Which lines an agent wants to take away, and whether the user has to be asked. */
   toUnline(conversationId: number, ids: readonly string[]): Promise<Unlining>;
   /** Draws lines between boxes and takes the lines `gone` away. `asked`: the user said yes. Gives the ids of the drawn ones. `call` is the same when a call is run again. */
@@ -327,10 +336,10 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
     defineTool({
       name: "canvas",
       description:
-        "Look over the user's canvas, for work and decisions that are already there: every conversation with where it branched off, its last question and answer, and every note, file, link and picture, with the frames and columns that the user put them in and the colours of notes. With search, finds where some words are instead, also in the other canvases and in what this conversation said before.",
-      parameters: obj({ search: opt(str({ description: "Words to find in conversations and boxes. Leave out for the overview." })) }),
+        "Look over the user's canvas, for work and decisions that are already there: every conversation with where it branched off, its last question and answer, and every note, file, link and picture, with the frames and columns that they are in and the colours of notes. With places, also where everything lies: look at that before you arrange anything, because the user may have put boxes together without a frame. With search, finds where some words are instead, also in the other canvases and in what this conversation said before.",
+      parameters: obj({ search: opt(str({ description: "Words to find in conversations and boxes. Leave out for the overview." })), places: opt(bool({ description: "Also give the place and size of each box on this canvas" })) }),
       replay: "safe",
-      execute: async (args, api) => ({ output: [{ type: "text", text: (await host.look(api.conversationId, { search: args.search })).text }] }),
+      execute: async (args, api) => ({ output: [{ type: "text", text: (await host.look(api.conversationId, { search: args.search, places: args.places })).text }] }),
     }),
     defineTool({
       name: "canvas_open",
@@ -364,7 +373,7 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
     defineTool({
       name: "canvas_put",
       description:
-        "Put a box on the user's canvas, linked to this answer: a Markdown document, a page written in HTML that is drawn live (a layout, a mockup, or a diagram that no plugin draws), a text file of a kind that is drawn here, a web link, a gallery of pictures from the web, or a picture or other file that is in the project. With id, changes a note that is there: give replace for some passages, or text for all of it. Change your own note instead of making a second one. The user may be writing in the same note; changes in other places are kept. The user is asked first when it is pinned or not made in this conversation. Then say in a sentence what you made, and do not repeat its content.",
+        "Put a box on the user's canvas, linked to this answer: a Markdown document, a page written in HTML that is drawn live (a layout, a mockup, or a diagram that no plugin draws), a text file of a kind that is drawn here, a web link, a gallery of pictures from the web, or a picture or other file that is in the project. With id, changes a note that is there: give replace for some passages, or text for all of it. Change your own note instead of making a second one. The user may be writing in the same note; changes in other places are kept. The user is asked first when it is pinned or not made in this conversation. Then say in a sentence what you made, and do not repeat its content. When you made more than about five boxes, sort them with canvas_group at the end.",
       parameters: obj({
         text: opt(str({ description: "Markdown. Begin with a # heading, which becomes its name. [[Name]] links to another box or conversation by its name, and [[Canvas/Name]] to one on another canvas" })),
         replace: opt(arr(obj({ old: str({ description: "Exact words that are in the note once" }), new: str() }), { description: "With id: passages to change. Better than text when most of the note stays" })),
@@ -424,6 +433,23 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
           stayed.length > 0 && `These files could not be moved and are still in the folder of the canvas before: ${stayed.map((title) => `"${nameFor(title)}"`).join(", ")}.`,
         ];
         return { output: [{ type: "text", text: said.filter(Boolean).join(" ") }] };
+      },
+    }),
+    defineTool({
+      name: "canvas_group",
+      description: "Put boxes that belong together into a group: a column with a title, where they stand below each other in the order you give. The groups stand beside each other in their order. Use it when you made more than a few boxes, sorted by what they are about, and when the user asks you to arrange the canvas. A good group has two to six boxes and a title that says what they share. A group that has this title already gets the boxes at its end, so you can move boxes from one group to another later. Give all groups in one call, and only boxes that change their place. Those that you made here move right away. The user is asked once for others, and for boxes that stand in a frame or column that you did not make: leave the user's own arrangement alone unless it is about that. Conversations cannot be in a group.",
+      parameters: obj({
+        groups: arr(obj({
+          title: str({ description: "At most 80 characters" }),
+          ids: arr(str(), { description: "Ids of notes, links, files and pictures, as canvas gives them, from one canvas" }),
+          colour: opt(str({ description: "yellow, red, green, blue, violet or grey, only when it means something" })),
+        }), { description: "At most 30 groups, with 200 boxes in all" }),
+      }),
+      replay: "safe",
+      execute: async (_args, api, context) => {
+        const { groups, asked } = (await api.memo<Grouped>("wanderful.groups", context))!;
+        await host.group(api.conversationId, String(api.taskId), groups, asked);
+        return { output: [{ type: "text", text: `Grouped: ${groups.map(({ title, boxes }) => `"${nameFor(title)}" got ${boxes.length}`).join(", ")}.` }] };
       },
     }),
     defineTool({
@@ -502,7 +528,7 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
     }
     if (["find", "grep", "canvas", "canvas_open", "canvas_new", "skill"].includes(name)) return { kind: "allow" as const };
     if (name === "bash") return { kind: "ask" as const, reason: "Run a command", canAllowAll: false };
-    if ((name === "canvas_put" && path === undefined) || name === "canvas_remove" || name === "canvas_move" || name === "canvas_line" || name === "canvas_mark") return { kind: "allow" as const };
+    if ((name === "canvas_put" && path === undefined) || name === "canvas_remove" || name === "canvas_move" || name === "canvas_group" || name === "canvas_line" || name === "canvas_mark") return { kind: "allow" as const };
     if (path === undefined) return { kind: "refuse" as const, why: "This tool needs a path." };
     if (host.hidden(conversationId).has(path)) return { kind: "refuse" as const, why: "The user hid this from agents." };
     const verdict = reading(root, path);
@@ -661,6 +687,16 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
         if (asked) {
           shows.change = [{ after: boxes.map(({ title, on }) => (on === undefined ? title : `${title} · on the canvas “${on}”`)).join("\n") }];
           verdict = { kind: "ask", reason: `Move ${count} to the canvas “${to.name}”`, canAllowAll: false };
+        }
+      }
+      if (call.name === "canvas_group") {
+        const known = await api.memo<Grouped>("wanderful.groups", context);
+        const looked = known ? undefined : await host.toGroup(conversationId, args.groups as GroupWanted[]);
+        if (looked && "refuse" in looked) return { block: looked.refuse };
+        const { groups, asked } = known ?? (await api.memo<Grouped>("wanderful.groups", { groups: looked!.groups, asked: looked!.ask }, context));
+        if (asked) {
+          shows.change = [{ after: groups.map(({ title, boxes }) => `${title}\n${boxes.map((one) => `- ${one.title}${one.from === undefined ? "" : ` · now in “${one.from}”`}`).join("\n")}`).join("\n\n") }];
+          verdict = { kind: "ask", reason: `Arrange the boxes in ${groups.length === 1 ? "a group" : `${groups.length} groups`}`, canAllowAll: false };
         }
       }
       if (call.name === "canvas_line" && Array.isArray(args.remove) && args.remove.length) {

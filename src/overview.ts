@@ -154,7 +154,7 @@ function framesOf(canvas: Canvas, tab: string | undefined): string[] {
   const all = (tab !== undefined && canvas.framesOn?.(tab)) || [];
   if (!all.length) return [];
   return [
-    "", "Frames that the user drew around boxes, to say that they belong together:",
+    "", "Frames and columns around boxes that belong together:",
     ...all.slice(0, MAX_AREAS).map(({ title, colour, column, boxes }) => `* "${oneLine(nameFor(title), 80)}"${column ? " · column, in this order" : ""}${colour ? ` · coloured ${colour}` : ""} · ${boxes.length ? boxes.map(shortId).join(", ") : "no listed boxes"}`),
     ...(all.length > MAX_AREAS ? [`* and ${all.length - MAX_AREAS} more`] : []),
   ];

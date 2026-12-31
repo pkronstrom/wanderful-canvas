@@ -153,6 +153,10 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
   const litNodes = useStable(new Set(path.map((item) => item.conversationId)), path.map((item) => item.conversationId).join());
   const wayNodes = new Set(way.map((item) => item.conversationId));
   const litItems = new Set(path.length || showContext ? [...path.flatMap((item) => item.used?.map((one) => one.id) ?? []), ...items.filter((item) => item.attached.includes(active)).map((item) => item.id)] : []);
+  // What came from the same conversation: where that is selected, or one of the boxes that it made.
+  const from = talk ? active : madeIn?.conversationId;
+  const made = new Set(state.exchanges.filter((one) => one.conversationId === from).map((one) => one.id));
+  const kin = new Set(from === undefined ? [] : [from, ...items.filter((item) => item.madeBy && made.has(item.madeBy)).map((item) => item.id)]);
   const structure = state.conversations.map((item) => item.id).join();
   const hues = useMemo(() => (colours ? huesOf(state) : new Map<string, string>()), [colours, structure]);
 
@@ -1736,7 +1740,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
           return (
             <Node key={item.id} conversation={item} exchanges={own.get(item.id) ?? EMPTY} branches={branches} x={rect.x} y={rect.y}
               layout={sizing ? sized(item.id, rect) : layouts.get(item.id)}
-              hidden={!sizes.has(item.id)} calm={calm} z={layers.get(item.id)} active={item.id === active} lit={litNodes.has(item.id)} known={litNodes.has(item.id) ? known : undefined} hue={hues.get(item.id)}
+              hidden={!sizes.has(item.id)} calm={calm} z={layers.get(item.id)} active={item.id === active} lit={litNodes.has(item.id) || kin.has(item.id)} known={litNodes.has(item.id) ? known : undefined} hue={hues.get(item.id)}
               covered={covered} focus={item.id === active && sizes.has(item.id) && !live.length} onBranch={onBranch} origin={originOf(item)} originOn={originTab(item)} />
           );
         })}
@@ -1745,7 +1749,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
           const sizing = drag?.type === "size" && drag.id === item.id;
           return (
             <ItemNode key={item.id} item={item} x={rect.x} y={rect.y} layout={sizing ? fitted(item.id, sized(item.id, rect)) : fittedLayouts.get(item.id) ?? layouts.get(item.id)}
-              hidden={!sizes.has(item.id)} active={item.id === active} lit={litItems.has(item.id)} z={layers.get(item.id)} focus={item.id === focusItem && !covered} />
+              hidden={!sizes.has(item.id)} active={item.id === active} lit={litItems.has(item.id) || kin.has(item.id)} z={layers.get(item.id)} focus={item.id === focusItem && !covered} />
           );
         })}
         {/* Boxes chosen together are taken hold of anywhere, also over a page or a map. A click chooses only that box again. */}

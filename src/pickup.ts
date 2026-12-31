@@ -74,7 +74,7 @@ export function treeOf(canvas: Canvas, tab: string, all: boolean): string {
     `${line(canvas.tabs.find((one) => one.id === tab)?.name ?? "", 60)} — ${all ? "everything on it" : "changes since launch"}`,
     ...(!all && canvas.items.some((one) => one.id === briefOf(tab) && one.version === 1) ? [`The brief is as it was at launch: ${shortId(briefOf(tab))}`] : []),
     ...(top.length ? draw(top) : ["(Nothing yet.)"]),
-    ...(frames.length ? ["Frames that the user drew around boxes, to say that they belong together:", ...frames.map(({ title, colour, column, boxes }) => `* "${line(nameFor(title), 80)}"${column ? " [column, in this order]" : ""}${colour ? ` [coloured ${colour}]` : ""}: ${boxes.map(shortId).join(", ") || "no listed boxes"}`)] : []),
+    ...(frames.length ? ["Frames and columns around boxes that belong together:", ...frames.map(({ title, colour, column, boxes }) => `* "${line(nameFor(title), 80)}"${column ? " [column, in this order]" : ""}${colour ? ` [coloured ${colour}]` : ""}: ${boxes.map(shortId).join(", ") || "no listed boxes"}`)] : []),
     ...(relations.length ? ["Lines that say how these relate:", ...relations.map((one) => `* ${relationLine(one, endIn(canvas, tab))}`)] : []),
     ...(hidden ? [`${hidden} more ${hidden === 1 ? "is" : "are"} hidden from agents by the user.`] : []),
   ].join("\n");
