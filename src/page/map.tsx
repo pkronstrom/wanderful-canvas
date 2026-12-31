@@ -1723,7 +1723,8 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
             // One from another canvas says where it is from in its head.
             ...branchList.filter((item) => parentOf(item, state.exchanges)).map((item) => ({ from: parentOf(item, state.exchanges)!, exchange: item.from!.exchange, to: item.id, hue: hues.get(item.id), lit: litNodes.has(item.id) && known.has(item.from!.exchange) })),
             ...live.filter((blank) => blank.from && ownerOf(blank.from)).map((blank) => ({ from: ownerOf(blank.from!)!, exchange: blank.from!, to: blank.id, hue: undefined, lit: true })),
-            ...madeLines,
+            // An answer can make dozens of boxes, so where one is from shows only while it is selected.
+            ...madeLines.filter((line) => peek || line.to === active),
             ...itemLines,
           ]))).concat(relations.map((one) => ({ from: one.from, to: one.to, lit: one.from === active || one.to === active, drawn: one })))}
           open={viewing ? undefined : (event) => openMenu(event.currentTarget, "clientX" in event && event.detail ? event : middleOnScreen(event.currentTarget))}
