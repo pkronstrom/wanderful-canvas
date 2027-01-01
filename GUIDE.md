@@ -28,7 +28,7 @@ What Wanderful does in detail, where it keeps things, and what protects you. To 
   Commands that you allowed with "Always allow" run without asking in every mode, with the limits of *Auto*.
 - **One search field**, with ⌘K or Ctrl+K: finds boxes on every canvas, runs what the menus offer, and opens any page of Settings.
 - **Export** of a canvas, chosen boxes or one conversation, in the formats that plugins bring. Those that you choose are exported to the project folder automatically.
-- **Plugins** for maps, diagrams, patches, GitHub, podcasts, link cards, video transcripts and export to Markdown, a web page, PDF, a picture, Obsidian or Excalidraw. They are in `plugins/`, and off until you switch them on.
+- **Plugins** for maps, diagrams, patches, GitHub, podcasts, link cards, video transcripts and export to Markdown, a web page, PDF, a picture, Obsidian or Excalidraw. They are in `plugins/`, and off until you switch them on. When one needs a program that is not there, such as `yt-dlp`, its page in Settings can install it for Wanderful alone, and later update or remove it.
 
 ## Where things are kept
 
@@ -42,6 +42,7 @@ What you ask, and what you connect to a question, goes to the provider of the mo
 
 ## What protects you, and what does not
 
+- A program that you install from the page of a plugin comes from PyPI, the public library of Python programs, and runs with your own rights. Wanderful takes only ready-built packages, so nothing of it runs while it is installed, but it cannot know whether the program is honest. Only you can press that button, agents cannot.
 - A command that you allow runs with your own rights. It can read everything you can, also the keys in `~/.wanderful`.
 - In *Auto*, and with "Always allow", a command can write only in the project, in temporary folders and in the caches of build tools.
   It cannot read the usual places of keys and sign-ins, apart from `~/.npmrc`, and variables that are named like keys are taken out of its
@@ -82,7 +83,7 @@ bun run check                 # types, tests and plugins. CHECK_AT_ONCE=3 keeps 
 ```
 
 - `plugins/README.md`: how to write a plugin.
-- `skills/wanderful/SKILL.md`: lets agents in other programs start, read and change canvases.
+- `skills/wanderful/SKILL.md`: lets agents in other programs start, read and change canvases. It also says what the files of a canvas are, for agents that reach only those.
 
 What is about one site, service, file type or model server belongs in a plugin, not in the core. When a plugin needs something that
 the core lacks, the core gets a small general way to do it.

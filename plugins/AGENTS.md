@@ -36,6 +36,7 @@ service, the format or the company. If a plugin is deleted, nothing of it is lef
 - Switching it on is the yes to all that `wants` names. There are no permissions to tick, so name only what a user expects of such a plugin.
 - Something that a user would not expect does not belong in `wants`. If it is worth having, ask the user of the project first.
 - Give a working default. An address or key that the user has to find is the last way out.
+- A package in `from` is installed on the computer of the user and runs with their rights. Name only the official one of the program, and ask the user of the project before you add one.
 - It works as far as it can when a program or the web is not there, and says plainly what is missing.
 
 ## When a seam is missing

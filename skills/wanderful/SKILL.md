@@ -62,6 +62,37 @@ Only what the user asked for. Look at `tree` first, and say afterwards what you 
 - What you add is shown as from an agent in another program. Do not write a note as if the user said it.
 - You cannot ask questions there, answer its agents, pin, hide, or empty the bin. Those are the user's.
 
+## Working on the files directly
+
+For when you can reach the folder but not the `wanderful` command, such as over a synced folder. With the command, use it: it places boxes, checks the stamp, and says who added them.
+
+Boxes are ordinary files, in the project's folder itself or in one folder in it, such as `.wanderful` or `Canvases`:
+
+```text
+Canvases/
+  Canvas.md               what is on every canvas, with links. Only read it: changes are overwritten
+  Career compass.md       a note of the first canvas
+  files/Plan.mmd          any other file on it: a diagram, a picture, a table
+  conversations/…         conversations as text, where the user keeps them. Only read them
+  East/                   each further canvas has a folder of its own, with the same in it
+    Curriculum.md
+    files/…
+```
+
+A note is plain Markdown, and the file holds exactly its words. Its first line that is not empty is its name, best as `# Heading`. `[[Name]]` links to another box and `[[Canvas/Name]]` to one on another canvas.
+
+| You do this to a file | The canvas |
+|---|---|
+| change a note or another text file, under the same name | shows the new words in its box, soon or when the project is opened |
+| add a file | does not show it yet. The user takes it in with “Add from the folder…” in the menu of the canvas |
+| rename or move it | follows on the same computer. Through a sync it often looks like a deleted file and a new one, so leave the names as they are |
+| delete it | keeps the box and says that its file is missing. Leave removing to the user |
+
+- Read the whole file just before you change it, and keep what you were not asked to change. There is no stamp here that stops you.
+- Where boxes stand, groups, columns, lines, colours, marks and which box goes with a conversation are not in any file. Do not invent a file for them. Say what you suggest in a note, and let the user or an agent on the canvas arrange it.
+- Leave `.notes.json` files alone: they hold what the user marked in a PDF.
+- Say which files you added, so that the user can take them in.
+
 ## What counts as decided
 
 - Decided: the user says so in clear words, in the brief, a question or a note of theirs, or tells you now. A box that says "changed by an agent in another program" is no longer only their words. A note of theirs that describes an option is still an option, and "added by the user" can also be something they dropped in from elsewhere.

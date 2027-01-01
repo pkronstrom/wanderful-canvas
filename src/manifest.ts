@@ -1,6 +1,6 @@
 import { UserError } from "./errors.ts";
 import { isMarked, type Marker, MAX_READ_ONLY } from "./shared.ts";
-import type { Attach, Export, FileView, Format, LinkRead, LinkType, Manifest, ProgramWant, ProviderFile, Want } from "./plugin-api.ts";
+import type { Attach, Export, FileView, Format, FromPyPI, LinkRead, LinkType, Manifest, ProgramWant, ProviderFile, Want } from "./plugin-api.ts";
 import { checkProvider, lineFor, type Provider, type ProviderModel, type ProviderServer, readProvider } from "./services/provider.ts";
 
 /** One that was read and checked. */
@@ -152,7 +152,14 @@ function program(raw: Raw, about: { why: string; learns: string; gives?: "sound"
   if (line.some((one) => /(^|[^.])\.\.($|[^.])/.test(one))) throw new UserError("This plugin's program would leave its folder.");
   // What is left after the gaps are taken out has no brackets, so none is overlooked.
   if (line.some((one) => /[{}]/.test(one.replace(/\{\w+\}/g, "")))) throw new UserError("This plugin has a broken gap in the words for a program.");
-  return { program: name, words: line, ...about };
+  return { program: name, words: line, ...about, ...(raw.from !== undefined && { from: fromPyPI(raw.from) }) };
+}
+/** Only the name of a package: no address, no version and no option, so the user sees all of what will be installed. */
+function fromPyPI(raw: unknown): FromPyPI {
+  const wrong = new UserError("This plugin names a package for its program that cannot be used.");
+  if (!isObject(raw) || typeof raw.package !== "string" || raw.package.length > 80 || !/^[a-z0-9]+([._-][a-z0-9]+)*(\[[a-z0-9]+([,_-][a-z0-9]+)*\])?$/i.test(raw.package)) throw wrong;
+  if (typeof raw.megabytes !== "number" || !Number.isInteger(raw.megabytes) || raw.megabytes < 1 || raw.megabytes > 2000) throw wrong;
+  return { package: raw.package, megabytes: raw.megabytes };
 }
 
 function wants(raw: unknown): Record<string, Want> {

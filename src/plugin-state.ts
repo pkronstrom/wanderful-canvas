@@ -22,6 +22,9 @@ export const previewsBy = (plugin: Asking & Pick<PluginInfo, "enabled">): Plugin
 /** Programs that it needs and that are not on this computer. */
 export const missingOf = (plugin: Asking) => unique(usedOf(plugin).flatMap(({ program }) => (program && !program.found ? [program.name] : [])));
 
+/** Programs that can be installed from its page, or were. */
+export const programsOf = (plugin: Asking) => [...new Map(usedOf(plugin).flatMap(({ program }) => (program && (program.own !== undefined || (!program.found && program.from)) ? [[program.name, program] as const] : []))).values()];
+
 /** How it stands, in a few words. */
 export function stateOf(plugin: Asking & Pick<PluginInfo, "enabled">): string {
   if (!plugin.enabled) return "Off";

@@ -4,7 +4,7 @@ Puts what is said in a video in its box, as text that agents can read: from YouT
 TED, Vimeo and Dailymotion.
 Without this plugin, a video is shown as it is, with its name and its picture.
 
-It needs a program for each site, which you install yourself:
+It needs a program for each site. The page of the plugin in Settings has a button that installs them, or you install them yourself:
 
 - YouTube: `yt-dlp`. YouTube gives captions to an ordinary web request only empty, so there is no way without a program.
 - Yle Areena: `yle-dl`, which also needs `ffmpeg`. Subtitles there are often only for what is said in another language.

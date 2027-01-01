@@ -299,6 +299,15 @@ sound: { want: "sound", values: { address: "https://files.example.com/episode.mp
   The answer is `{ printed, files }`: what it printed, and the text files it left there.
 - Limits: 90 seconds, 20 MB, 20 files, one program at a time.
 - When a program is not there, Settings says so. Say in the README what works without it.
+- When it is a package on PyPI, name it, and the page of the plugin gets a button that installs it. Every want with that program names the same:
+
+```json
+"ytdlp": { "program": "yt-dlp", "from": { "package": "yt-dlp[default,deno]", "megabytes": 110 }, "words": ["…"], "why": "…", "learns": "…" }
+```
+
+  Only the name, with extras in brackets: no version, address or option. `megabytes` is about how large it is once installed, as a whole number.
+  Only the user can press the button. Packages that have to be built are refused. The program is in a folder of Wanderful's own, with a Python of
+  its own, and one that the user has anyway comes first. Update gets the newest, and Remove or deleting the last plugin that needs it takes it away.
 
 ## export: the script
 

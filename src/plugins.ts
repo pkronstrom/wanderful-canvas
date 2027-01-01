@@ -7,6 +7,7 @@ import { imageType } from "./items.ts";
 import type { Drawn } from "./drawn.ts";
 import { changesOf, type Checked, checkAddress, doesOf, filesOf, PLUGIN_ID as ID, readManifest, readsAny, seam, startName, typesOf } from "./manifest.ts";
 import type { Answer, Board, Format, Want, WebAnswer } from "./plugin-api.ts";
+import { canInstall, installOwn, ownProgram, removeOwn } from "./own-programs.ts";
 import { fillWords, findProgram, runForSound, runProgram } from "./programs.ts";
 import type { LinkFound, PageOf, Reader } from "./readable.ts";
 import { runExport, runSealed } from "./sealed.ts";
@@ -152,8 +153,11 @@ export class Plugins {
       const mine = choice?.wants[name];
       const about = { name, why: want.why, needsKey: false, hasKey: false, ...(want.gives === "sound" && { sound: true as const }) };
       if ("program" in want) {
-        const found = findProgram(want.program);
-        return { ...about, on: !!found, program: { name: want.program, found } };
+        // One that the user has anyway comes first.
+        const theirs = findProgram(want.program);
+        const own = theirs ? undefined : ownProgram(want.program);
+        const found = theirs ?? own?.at;
+        return { ...about, on: !!found, program: { name: want.program, found, ...(own && { own: own.version }), ...(want.from && canInstall() && { from: want.from }) } };
       }
       if (want.gives === "page-data") return { ...about, on: true, page: { ...(!readsAny(manifest) && { sites: seam(manifest, "link.read")!.for }), agents: mine?.agents === true } };
       if (want.web === "any") return { ...about, on: true };
@@ -319,8 +323,21 @@ export class Plugins {
   /** Also one that is broken. What it made stays on the canvases. */
   remove(id: string): void {
     if (!idsIn(this.dir).includes(id)) throw new UserError("This plugin is not installed.");
+    const had = this.list().find((one) => one.id === id)?.wants.flatMap(({ program }) => program?.name ?? []) ?? [];
     rmSync(join(this.dir, id), { recursive: true, force: true });
     this.keep(id, undefined);
+    const used = new Set(this.list().flatMap(({ wants }) => wants.flatMap(({ program }) => program?.name ?? [])));
+    for (const program of had) if (!used.has(program)) removeOwn(program);
+  }
+  /** Installs a program that the manifest names, or gets a newer one. Only the user asks for this, in Settings. */
+  async getProgram(id: string, name: string): Promise<void> {
+    const from = Object.values(this.manifest(id).wants).flatMap((want) => ("program" in want && want.program === name && want.from) || [])[0];
+    if (!from) throw new UserError("This plugin does not say where that program comes from.");
+    await installOwn(name, from);
+  }
+  dropProgram(id: string, name: string): void {
+    if (!Object.values(this.manifest(id).wants).some((want) => "program" in want && want.program === name)) throw new UserError("This plugin has no such program.");
+    removeOwn(name);
   }
 
   /** One choice. Switching on allows all that the manifest asks for. `key`: an empty one takes it away, none leaves it. */

@@ -182,8 +182,8 @@ export type PluginWant = {
   on: boolean;
   /** The address is for the user to give, or was changed by them. */
   yours?: true;
-  /** `found`: where it is, when it is installed. */
-  program?: { name: string; found?: string };
+  /** `found`: where it is, when it is installed. `own`: the version, when Wanderful installed it. `from`: what can be installed here. */
+  program?: { name: string; found?: string; own?: string; from?: { package: string; megabytes: number } };
   /** It is asked only when the user wants the text of the sound. Without a program, from any public address. */
   sound?: true;
   /** What the page of a link says about itself. `sites`: only of these, otherwise of any. `agents`: also links that agents add, without a click. */

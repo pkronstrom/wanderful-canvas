@@ -1,5 +1,5 @@
 import { createContext, type FormEvent, type ReactNode, useContext, useEffect, useRef, useState } from "react";
-import { missingOf, previewsBy, reachesOf, stateOf, usedOf } from "../plugin-state.ts";
+import { missingOf, previewsBy, programsOf, reachesOf, stateOf, usedOf } from "../plugin-state.ts";
 import type { PluginInfo, PluginOffer, PluginShelf, PluginWant } from "../shared.ts";
 import { Fold, Icon, Row } from "./parts.tsx";
 import { get, messageOf, post } from "./api.ts";
@@ -155,6 +155,7 @@ export function PluginPage({ plugin: one, manager, back }: { plugin: PluginInfo;
   useEffect(() => top.current!.focus({ preventScroll: true }), []);
   const previews = previewsBy(one);
   const missing = missingOf(one);
+  const programs = programsOf(one);
   const keeps = one.exports.filter(({ kept }) => kept !== undefined);
   const services = usedOf(one).filter(({ yours, needsKey }) => yours || needsKey);
   const leave = () => { back(); focusOn(rowOf(id)); };
@@ -165,6 +166,7 @@ export function PluginPage({ plugin: one, manager, back }: { plugin: PluginInfo;
       <p>{description}</p>
       {error && <p className="err" role="alert">{error}</p>}
       {missing.length > 0 && <p>Not installed on this computer: {missing.join(", ")}. What needs {missing.length > 1 ? "them" : "it"} does not work, all else does.</p>}
+      {programs.length > 0 && <section aria-label="Programs"><h3>Programs</h3>{programs.map((program) => <Program key={program.name} program={program} run={run} />)}</section>}
       {types.length > 0 ? <section aria-label="Kinds of links"><h3>Kinds of links</h3>
         {types.map(({ id: type, name, shows, on }) => <Tick key={type} on={on} set={(on) => void run("set", { type: { id: type, on } })} says={shows}>{name}</Tick>)}
         {previews && <Tick on={previews.page!.agents} set={(agents) => void run("set", { want: { name: previews.name, agents } })} says="An agent can put words of your project into an address, and its site gets them before you see it">Also load other links from agents</Tick>}
@@ -194,6 +196,23 @@ type Choosing = { on: boolean; set: (on: boolean) => void };
 const Tick = ({ on, set, says, children }: Choosing & { says?: ReactNode; children: ReactNode }) => (
   <label className="tick"><input type="checkbox" checked={on} onChange={() => set(!on)} /><span>{children}{says && <small>{says}</small>}</span></label>
 );
+
+/** A program that can be installed here, or was. Wanderful says where it comes from, in its own words. */
+function Program({ program: { name, own, from }, run }: { program: NonNullable<PluginWant["program"]>; run: (path: string, body: unknown) => Promise<boolean> }) {
+  const [busy, setBusy] = useState<string>();
+  const press = (path: string, says: string) => { setBusy(says); void run(`program/${path}`, { name }).finally(() => setBusy(undefined)); };
+  return (
+    <div className="prog">
+      <p><b>{name}</b>{own !== undefined ? ` ${own}, installed by Wanderful` : ""}
+        {from && <small>{own === undefined ? <>The package <code>{from.package}</code> from PyPI, the public library of Python programs. About {from.megabytes} MB, and 100 MB more the first time. It is only for Wanderful, and runs with your own rights, so install it only if you trust it.</> : <>From the package <code>{from.package}</code> on PyPI. When it stops working, a newer one often helps.</>}</small>}</p>
+      <div className="acts">
+        {from && <button className="chip" disabled={!!busy} aria-label={`${own === undefined ? "Install" : "Update"} ${name}`} onClick={() => press("install", own === undefined ? "Installing… This can take a minute" : "Updating…")}>{own === undefined ? "Install" : "Update"}</button>}
+        {own !== undefined && <button className="chip" disabled={!!busy} aria-label={`Remove ${name}`} onClick={() => press("remove", "Removing…")}>Remove</button>}
+        {busy && <span role="status"><i className="spin" />{busy}</span>}
+      </div>
+    </div>
+  );
+}
 
 function Service({ want: { name, why, address, needsKey, hasKey }, run }: { want: PluginWant; run: (path: string, body: unknown) => Promise<boolean> }) {
   const save = (event: FormEvent<HTMLFormElement>) => {

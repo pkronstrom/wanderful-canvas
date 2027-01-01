@@ -241,6 +241,12 @@ export function serve({ port, secret, page, projects, access, db, services, jobs
       if (what === "page" && method === "GET") return { html: plugins.page(id) };
       if (what === "ask" && item && method === "POST") return plugins.ask(id, item, (body.values ?? {}) as Body);
       if (what === "remove" && method === "POST") return plugins.remove(id), heard(plugins.list());
+      if (what === "program" && method === "POST") {
+        if (item === "install") await plugins.getProgram(id, text(body, "name"));
+        else if (item === "remove") plugins.dropProgram(id, text(body, "name"));
+        else return NOT_FOUND;
+        return heard(plugins.list());
+      }
       if (what === "set" && method === "POST") {
         const [want, type, keep] = [body.want, body.type, body.keep] as (Body | undefined)[];
         const yes = (value: unknown) => (typeof value === "boolean" ? value : undefined);
@@ -439,6 +445,7 @@ export function serve({ port, secret, page, projects, access, db, services, jobs
         }
         // A server may have to be started and load its model for this.
         if (path[0] === "services" && path[1] === "try") server.timeout(request, 0);
+        if (path[0] === "plugins" && path[2] === "program") server.timeout(request, 0);
         // The script of a plugin has its own limit, and may have to wait for others.
         if (path[0] === "projects" && path[2] === "export") server.timeout(request, 0);
         if (request.method !== "GET" && request.method !== "POST") return json({ error: "Not found" }, 404);

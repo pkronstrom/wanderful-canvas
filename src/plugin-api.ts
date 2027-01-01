@@ -101,7 +101,9 @@ export type SoundWant = { gives: "sound"; web: "any"; why: string; learns: strin
  * One program that is installed on this computer, with fixed words, and only for `link.read`. A {gap} is filled by the plugin with letters,
  * digits, `_`, `.` and `-`. {address} is the link that is being read, and only Wanderful fills it. With `gives`, it writes one file with sound.
  */
-export type ProgramWant = { program: string; words: string[]; why: string; learns: string; gives?: "sound" };
+export type ProgramWant = { program: string; words: string[]; why: string; learns: string; gives?: "sound"; from?: FromPyPI };
+/** Where the user can get a program that is not there, with one click in Settings: a `package` on PyPI, also with extras as in `name[one,two]`, and about how large it is. */
+export type FromPyPI = { package: string; megabytes: number };
 
 // ---- link.read
 
