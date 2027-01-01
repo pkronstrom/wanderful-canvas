@@ -1,3 +1,4 @@
+import { isFolderName } from "../src/canvas/names.ts";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { type App, start } from "../src/app.ts";
@@ -238,4 +239,9 @@ test("skills are switched on in one project or for the user, and nowhere else", 
   expect((await call(`skills/${id}`, { name: "ours", from: "project", on: false })).status).toBe(200);
   expect(await names(`skills/${id}`)).toEqual([["ours", false]]);
   for (const [path, body] of [["skills", { name: "ours", from: "project", on: true }], ["skills/none", { name: "ours", from: "project", on: true }], [`skills/${id}`, { name: "ours", from: "x", on: true }]] as const) expect((await call(path, body)).status).toBe(400);
+});
+
+test("the folder for the canvases takes a plain name only", () => {
+  expect(["Canvases", "My boards", ".wanderful", ".boards", "Ääni"].filter((name) => !isFolderName(name))).toEqual([]);
+  expect(["", "..", "a/b", "a:b", ".git", "files", "node_modules", " x", "x."].filter(isFolderName)).toEqual([]);
 });

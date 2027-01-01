@@ -31,7 +31,7 @@ import { markOf, MAX_GONE, MAX_MARKS } from "./marks.ts";
 import { AGENTS, BESIDE, noteId, type NotesChange, type PdfNotes, readNotes, withNotes } from "./pdf-notes.ts";
 import { compose, Files, fit, formsOf, give, giveLines, giveName, type Given, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf, isHtml, pageWidth, shortId } from "./items.ts";
 import { lockedSays, withLock } from "./lock.ts";
-import { type AgentStep, type Change, type UserAnswer, isPdf, isTextFile, MAX_DATA, wordsRef, type ConversationInfo, type Exchange, type FileRef, type Frame, type Item, type LiveEvent, type MapState, type Mark, type Mode, type ModelRef, type NewItem, type NodeLayout, type Place, type ProjectInfo, type Relation, type RunningCommand, type SeenItem, type Helpers, type Tab, type SkillsState, type Hearing, isSound, type Tint, TINTS } from "./shared.ts";
+import { type AgentStep, type Change, type UserAnswer, inTheOpen, isPdf, isTextFile, MAX_DATA, wordsRef, type ConversationInfo, type Exchange, type FileRef, type Frame, type Item, type LiveEvent, type MapState, type Mark, type Mode, type ModelRef, type NewItem, type NodeLayout, type Place, type ProjectInfo, type Relation, type RunningCommand, type SeenItem, type Helpers, type Tab, type SkillsState, type Hearing, isSound, type Tint, TINTS } from "./shared.ts";
 import { amountOf } from "./amount.ts";
 import { type Canvas, type Doc, followed, type How, open as openBox, originalOf, overview, search, type Seen, titleNow } from "./overview.ts";
 import { targetOf, targetText } from "./ref-link.ts";
@@ -397,7 +397,7 @@ export class Project {
   /** What the user chose, or else only where the files are in the open and Git does not take them. */
   private keepsTalks?: boolean;
   private get keeps(): boolean {
-    return this.keepsTalks ?? (this.info.place === "expanded" && !inGit(this.info.path));
+    return this.keepsTalks ?? (inTheOpen(this.info.place) && !inGit(this.info.path));
   }
   async keepConversations(on: boolean): Promise<void> {
     await this.inLine(async () => {
@@ -410,7 +410,7 @@ export class Project {
   private keepsExported?: boolean;
   /** Where the files are kept apart it is off at first: other programs seldom look there. */
   private get keepsExports(): boolean {
-    return this.keepsExported ?? this.info.place === "expanded";
+    return this.keepsExported ?? inTheOpen(this.info.place);
   }
   async keepExports(on: boolean): Promise<void> {
     await this.inLine(async () => {
@@ -3122,7 +3122,7 @@ export class Project {
     const git = inGit(this.info.path);
     return {
       project: this.info,
-      folder: { path: this.boxes.dir, problem: this.trouble, git, became: git && !this.knowsGit && this.info.place === "expanded", trash: Project.hasTrash, conversations: this.keeps, exports: { on: this.keepsExports, problem: this.exportProblem } },
+      folder: { path: this.boxes.dir, problem: this.trouble, git, became: git && !this.knowsGit && inTheOpen(this.info.place), trash: Project.hasTrash, conversations: this.keeps, exports: { on: this.keepsExports, problem: this.exportProblem } },
       tabs: this.tabs,
       conversations: [...this.conversations.values()].map((row) => this.describe(row, hash)),
       exchanges: [...this.exchanges.values()].flat().map(toExchange),

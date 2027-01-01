@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { folderName } from "../src/canvas/names.ts";
-import type { NewItem } from "../src/shared.ts";
+import type { NewItem, Place } from "../src/shared.ts";
 import { folders, openProject } from "./helpers.ts";
 
 let base: string, root: string, p: Awaited<ReturnType<typeof openProject>>;
@@ -31,7 +31,7 @@ const index = async (dir = root) => {
   await p.project.writeIndex();
   return readFileSync(join(dir, "Canvas.md"), "utf8");
 };
-const restart = async (between: () => void = () => {}, place: "expanded" | "contained" = "expanded") => {
+const restart = async (between: () => void = () => {}, place: Place = "expanded") => {
   await p.project.close();
   between();
   p = await openProject(base, undefined, undefined, place);
@@ -167,6 +167,55 @@ test("moving the canvas takes the folders along, and never into one of the proje
   await p.project.setPlace("contained", async () => {});
   expect(readdirSync(root).sort()).toEqual([".wanderful", "src"]);
   expect(paths(await note("Next", RESEARCH))).toEqual(["src 2/Next.md"]);
+});
+
+test("the canvases can stand together in a folder that the user named", async () => {
+  await p.project.addTab(RESEARCH, "Research");
+  const [one, two, top] = [await note("Plan", RESEARCH), await file("a.txt", RESEARCH), await note("Top")];
+  writeFileSync(join(root, "own.md"), "the user's");
+  await p.project.setPlace("in/Canvases", async () => {});
+  expect(paths(one, two, top)).toEqual(["Research/Plan.md", "Research/files/a.txt", "Top.md"]);
+  expect(readdirSync(root).sort()).toEqual(["Canvases", "own.md"]);
+  await p.until("the index", () => there("Canvases/Canvas.md"));
+  expect([there("Canvases/Research/Plan.md"), there("Canvases/.gitignore")]).toEqual([true, false]);
+  // Only what has no box is offered, also from in there.
+  writeFileSync(join(root, "Canvases/Research/found.md"), "from Obsidian");
+  expect(p.project.others()).toEqual(["Canvases/Research/found.md", "own.md"]);
+  rmSync(join(root, "Canvases/Research/found.md"));
+  await restart(() => {}, "in/Canvases");
+  expect(paths(await note("Next", RESEARCH), one)).toEqual(["Research/Next.md", "Research/Plan.md"]);
+  // From one named folder to another, and back in the open.
+  await p.project.setPlace("in/Boards", async () => {});
+  expect(readdirSync(root).sort()).toEqual(["Boards", "own.md"]);
+  await p.project.setPlace("expanded", async () => {});
+  expect(readdirSync(root).filter((name) => name !== "Canvas.md").sort()).toEqual(["Research", "Top.md", "own.md"]);
+  expect(paths(one, two, top)).toEqual(["Research/Plan.md", "Research/files/a.txt", "Top.md"]);
+});
+
+test("the folder is never one that a canvas has, and keeps what is in it already", async () => {
+  await p.project.addTab(RESEARCH, "Research");
+  const one = await note("Plan", RESEARCH);
+  await expect(p.project.setPlace("in/research", async () => {})).rejects.toThrow("A canvas has its files in");
+  expect([paths(one), p.map().project.place]).toEqual([["Research/Plan.md"], "expanded"]);
+  mkdirSync(join(root, "Canvases/Research"), { recursive: true });
+  writeFileSync(join(root, "Canvases/Research/Plan.md"), "the user's");
+  await p.project.setPlace("in/Canvases", async () => {});
+  expect(paths(one)).toEqual(["Research 2/Plan.md"]);
+  await p.project.setPlace("expanded", async () => {});
+  expect(readFileSync(join(root, "Canvases/Research/Plan.md"), "utf8")).toBe("the user's");
+});
+
+test("a move between two named folders that was cut off is finished at the next start", async () => {
+  await p.project.setPlace("in/One", async () => {});
+  const [a, b] = [await note("Plan"), await note("Other")];
+  await restart(() => {
+    const db = new Database(join(base, "home/projects/p/project.db"));
+    db.exec("INSERT OR REPLACE INTO meta VALUES ('moving', 'in/Two'), ('moved-from', 'in/One')");
+    db.close();
+    mkdirSync(join(root, "Two"));
+    renameSync(join(root, "One/Plan.md"), join(root, "Two/Plan.md"));
+  }, "in/Two");
+  expect([paths(a, b), there("One"), readdirSync(join(root, "Two")).includes("Other.md")]).toEqual([["Plan.md", "Other.md"], false, true]);
 });
 
 test("a gallery is beside its note, and its pictures are found after a rename and a move", async () => {

@@ -392,8 +392,14 @@ export type Relation = { id: string; tab: string; from: string; to: string; labe
  */
 export type NodeLayout = { id: string; x?: number; y?: number; w?: number; h?: number; open?: boolean; lowW?: number; lowH?: number; z?: number; roomy?: boolean; locked?: boolean };
 
-/** Where a canvas keeps its files: right in the project's folder, or apart in `.wanderful` inside it. */
-export type Place = "expanded" | "contained";
+/** Where a canvas keeps its files: right in the project's folder, or in one folder inside it: `.wanderful`, or another that the user named. */
+export type Place = "expanded" | "contained" | `in/${string}`;
+export const USUAL_FOLDER = ".wanderful";
+/** The name of that folder, or nothing when the files are right in the project's folder. */
+export const folderIn = (place: Place): string => (place === "expanded" ? "" : place === "contained" ? USUAL_FOLDER : place.slice(3));
+export const placeIn = (name: string): Place => (name.trim().toLowerCase() === USUAL_FOLDER ? "contained" : `in/${name}`);
+/** Whether other programs show the files. Folders with a dot in front are hidden, and Git is told to leave them out. */
+export const inTheOpen = (place: Place): boolean => !folderIn(place).startsWith(".");
 export type ProjectInfo = { id: string; name: string; path: string; openedAt: number; place: Place };
 /** A folder that was not opened before. The user decides about `place` first. */
 export type Choice = { choose: true; path: string; suggested: Place; git: boolean };

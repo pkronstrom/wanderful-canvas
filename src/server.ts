@@ -9,7 +9,8 @@ import type { Projects } from "./projects.ts";
 import { Changed, UserError } from "./errors.ts";
 import { CHANGES } from "./outside.ts";
 import { imageType } from "./items.ts";
-import { type AlwaysOffer, type ItemKind, type LiveEvent, type Mode, type ModelRef, type NodeLayout, type Place, THINKING, type Thinking } from "./shared.ts";
+import { isFolderName } from "./canvas/names.ts";
+import { type AlwaysOffer, type ItemKind, type LiveEvent, type Mode, type ModelRef, type NodeLayout, type Place, placeIn, THINKING, type Thinking } from "./shared.ts";
 import type { Jobs } from "./services/jobs.ts";
 import type { ModelServers } from "./services/model-servers.ts";
 import type { Services } from "./services/services.ts";
@@ -97,8 +98,11 @@ const nodes = (body: Body): NodeLayout[] => {
   }));
 };
 const placeOf = (value: string): Place => {
-  if (value !== "expanded" && value !== "contained") throw new UserError("Unknown place.");
-  return value;
+  if (value === "expanded" || value === "contained") return value;
+  if (!value.startsWith("in/")) throw new UserError("Unknown place.");
+  const name = value.slice(3).trim();
+  if (!isFolderName(name)) throw new UserError(name ? `“${name}” cannot be the name of the folder. Use a plain name without signs such as / or :.` : "Give the folder a name.");
+  return placeIn(name);
 };
 const provider = (value: string) => {
   if (value !== "local" && !providerOf(value)) throw new UserError("Unknown sign-in.");

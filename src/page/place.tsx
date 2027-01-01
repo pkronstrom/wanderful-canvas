@@ -1,5 +1,5 @@
 import { useContext, useEffect, useState } from "react";
-import type { Place } from "../shared.ts";
+import { folderIn, inTheOpen, type Place, placeIn, USUAL_FOLDER } from "../shared.ts";
 import { get, messageOf, post } from "./api.ts";
 import { HERE } from "./look.ts";
 import { Icon } from "./parts.tsx";
@@ -10,7 +10,9 @@ export const PlaceChoice = ({ place, git, pick }: { place: Place; git: boolean; 
   <fieldset className="where">
     <legend>Notes and files of the canvas</legend>
     <label><input type="radio" name="place" checked={place === "expanded"} onChange={() => pick("expanded")} /><span>Tidy in this folder<small>{git ? "This is a git repository, so notes and dropped files can end up in git." : "For research and notes. You see everything when you open the folder."}</small></span></label>
-    <label><input type="radio" name="place" checked={place === "contained"} onChange={() => pick("contained")} /><span>Kept apart in .wanderful<small>For code and folders with other things in them. Git leaves it out.</small></span></label>
+    <label><input type="radio" name="place" checked={place !== "expanded"} onChange={() => pick("contained")} /><span>In one folder inside it<small>For code and folders with other things in them.</small></span></label>
+    {place !== "expanded" && <label className="in"><span>Name</span><input name="folder" value={folderIn(place)} placeholder={USUAL_FOLDER} required spellCheck={false} autoCapitalize="off" maxLength={80} onChange={(event) => pick(placeIn(event.target.value))} />
+      <small>{!inTheOpen(place) ? "Hidden, because it begins with a dot. Git leaves it out, and many programs that sync files do too." : git ? "You see it like any other folder. This is a git repository, so what is in it can end up in git." : "You see it like any other folder, and it syncs like one."}</small></label>}
   </fieldset>
 );
 
@@ -82,7 +84,7 @@ export function ProjectSettings({ id, place, folder }: { id: string; place: Plac
       <PlaceChoice place={wanted} git={folder.git} pick={setWanted} />
       <p>They are now in <code>{folder.path}</code></p>
       {wanted !== place && <p>Only what Wanderful made or you dropped here is moved. Your other files stay where they are, and you can switch back.</p>}
-      {wanted !== place && <button className="chip pri" disabled={moving} onClick={move}>{moving ? "Moving…" : "Move the files"}</button>}
+      {wanted !== place && <button className="chip pri" disabled={moving || (wanted !== "expanded" && !folderIn(wanted).trim())} onClick={move}>{moving ? "Moving…" : "Move the files"}</button>}
       <fieldset className="where"><legend>Conversations</legend><label><input type="checkbox" name="conversations" checked={folder.conversations} onChange={() => { setError(undefined); post(`projects/${id}/conversation-files`, { on: !folder.conversations }).catch((error) => setError(messageOf(error))); }} /><span>Keep conversations there as text too<small>One Markdown file for each in <code>conversations</code>, new after every answer. For reading in other programs: changes made there do not come back. Hidden ones are left out, and switching this off takes the files away.{folder.git && " This is a git repository, so they can end up in git."}</small></span></label></fieldset>
       {kept.length > 0 && <fieldset className="where"><legend>Automatic export</legend><label><input type="checkbox" name="exports" checked={folder.exports.on} onChange={() => { setError(undefined); post(`projects/${id}/kept-exports`, { on: !folder.exports.on }).catch((error) => setError(messageOf(error))); }} /><span>Export there automatically<small>{kept.join(", ")}: one file for each canvas, written again soon after a change. Changes made there do not come back. Hidden boxes are left out, and switching this off takes the files away.{folder.git && " This is a git repository, so they can end up in git."}</small></span></label>{folder.exports.on && folder.exports.problem && <p className="err">{folder.exports.problem}</p>}</fieldset>}
       {error && <p className="err" role="alert">{error}</p>}

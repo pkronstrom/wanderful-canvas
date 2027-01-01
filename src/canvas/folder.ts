@@ -3,7 +3,7 @@ import { chmodSync, copyFileSync, createReadStream, existsSync, type Dirent, lst
 import { basename, dirname, join } from "node:path";
 import { UserError } from "../errors.ts";
 import { BESIDE } from "../pdf-notes.ts";
-import type { Place } from "../shared.ts";
+import { folderIn, inTheOpen, type Place } from "../shared.ts";
 import { appDir, privateDir } from "../store/paths.ts";
 import { isInside, realPath, sameFile as sameName } from "../tools/rules.ts";
 import { freeName } from "./names.ts";
@@ -12,7 +12,6 @@ import { freeName } from "./names.ts";
 export type Stamp = { hash: string; size: number; mtime: number; ino?: number };
 type Found = { path: string; size: number; ino: number };
 
-const HIDDEN = ".wanderful";
 const PART = /^\.[0-9a-f-]{36}\.part$/;
 /** What editors call the old file while they save the new one. */
 const BACKUP = /~$|\.(bak|orig|old|tmp)$/i;
@@ -66,7 +65,7 @@ export class CanvasFolder {
   /** Changes nothing yet: the folder is made when there is something to put in it. */
   static open(root: string, place: Place, bin: string): CanvasFolder {
     const real = realPath(root);
-    const dir = place === "contained" ? join(real, HIDDEN) : real;
+    const dir = join(real, folderIn(place));
     if (isInside(realPath(appDir()), dir)) throw new UserError("Wanderful keeps its own data here. Choose another folder.");
     const found = info(dir);
     // A repo that was cloned can hold a link here that leads anywhere.
@@ -156,8 +155,8 @@ export class CanvasFolder {
     trying(`“${basename(path)}”`, () => rmSync(this.full(path)));
     return true;
   }
-  dropEmpty(path: string): void {
-    const dir = this.full(path);
+  dropEmpty(path?: string): void {
+    const dir = path === undefined ? this.dir : this.full(path);
     if (info(dir)?.isDirectory() && !readdirSync(dir).length) rmdirSync(dir);
   }
   starts = (path: string, mark: string) => {
@@ -239,7 +238,9 @@ export class CanvasFolder {
     const only = (dir: string, ...names: string[]) => !!info(dir)?.isDirectory() && readdirSync(dir).every((name) => names.includes(name));
     const inside = (dir: string) => [join(dir, "files"), join(dir, "conversations")];
     for (const dir of [...tabs.flatMap((tab) => [...inside(join(this.dir, tab)), join(this.dir, tab)]), ...inside(this.dir)]) if (only(dir)) rmdirSync(dir);
-    if (this.place === "contained" && only(this.dir, ".gitignore")) rmSync(this.dir, { recursive: true });
+    if (this.place === "expanded") return;
+    if (inTheOpen(this.place)) this.dropEmpty();
+    else if (only(this.dir, ".gitignore")) rmSync(this.dir, { recursive: true });
   }
 
   /** Puts it back and says where, or nothing when it is not in the bin. */
@@ -310,7 +311,7 @@ export class CanvasFolder {
 
   private make(dir: string): void {
     mkdirSync(dir, { recursive: true });
-    if (this.place !== "contained") return;
+    if (inTheOpen(this.place)) return;
     const ignore = join(this.dir, ".gitignore");
     const found = info(ignore);
     if (found && !found.isFile()) throw new UserError(`${ignore} is not a plain file, so Wanderful will not write in this folder.`);

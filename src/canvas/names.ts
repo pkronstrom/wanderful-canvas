@@ -34,6 +34,8 @@ export function keptName(name: string): string {
 
 /** Has a meaning of its own on the canvas, or is not searched for files that were moved. */
 const NOT_A_TAB = /^(files|conversations|node_modules|dist|build|target|__pycache__)$/i;
+/** Whether the user can keep the canvas's files in a folder with this name. */
+export const isFolderName = (name: string) => name === keptName(name) && !/[\\:*?"<>|]|[. ]$/.test(name) && !/^\.git/i.test(name) && !NOT_A_TAB.test(name);
 /** A folder for a tab. A dot in its name is not an extension. */
 export function folderName(title: string, taken: (name: string) => boolean): string {
   const name = fileName(title, "");

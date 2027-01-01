@@ -2,9 +2,9 @@ import { basename, dirname, join, relative } from "node:path";
 import { Changed, UserError } from "../errors.ts";
 import { type Files, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf } from "../items.ts";
 import { BESIDE, isBeside, type NotesChange, writeNotes } from "../pdf-notes.ts";
-import { isPdf, type Item, type Place } from "../shared.ts";
+import { folderIn, isPdf, type Item, type Place } from "../shared.ts";
 import type { BoxFile, KeptFile, ProjectDb, TabFolder } from "../store/project-db.ts";
-import { sameFile as sameName } from "../tools/rules.ts";
+import { isInside, sameFile as sameName } from "../tools/rules.ts";
 import { CONVERSATIONS, KeptFiles, goesBy } from "./kept-files.ts";
 import { CanvasFolder, hashOf, type Stamp } from "./folder.ts";
 import { MARK } from "./index-file.ts";
@@ -15,12 +15,13 @@ export const MAX_KEPT = 5_000_000;
 /** Files above this are not read, only named. */
 const MAX_READ = 50_000_000;
 const RENAME_AFTER = 5000;
+/** Where a move goes, and where it began, until all files are there. */
 const MOVING = "moving";
+const MOVED_FROM = "moved-from";
 const INDEX = "index";
 
 type Glance = { size: number; mtime: number };
 const sameGlance = (a: Glance | undefined, b: Glance | undefined) => a?.size === b?.size && a?.mtime === b?.mtime;
-const other = (place: Place): Place => (place === "expanded" ? "contained" : "expanded");
 
 /** The words of a note's file, with plain line endings. */
 export function readNote(bytes: Uint8Array): string | undefined {
@@ -115,12 +116,14 @@ export class Boxes {
   }
   /** Every file of the canvas's own, as full paths. */
   ownFiles = () => [...this.live().filter((row) => row.mine).map((row) => join(this.at(row).dir, row.path)), ...[this.folder, this.old].flatMap((folder) => (folder && folder.dir !== this.project.dir ? [folder.dir] : []))];
+  /** Files of the project that have a box or are ours, also those in a folder for the canvas. */
+  private inUse = () => [...new Map([this.project, this.folder, ...(this.old ? [this.old] : [])].map((one) => [one.dir, one])).values()].flatMap((folder) => this.known(folder).map((path) => relative(this.project.dir, join(folder.dir, path)).replaceAll("\\", "/")));
   /** Whether a box shows a file that was in the project before. */
   isProjects = (id: string) => this.rows.get(id)?.mine === false;
   /** Whether a file of the project can get a box: it has none, and is not in Git's folder or a canvas folder. */
   isFree(path: string): boolean {
     const steps = path.toLowerCase().split("/");
-    return !steps.includes(".git") && steps[0] !== ".wanderful" && !this.known(this.project).some((one) => sameName(one) === sameName(path));
+    return !steps.includes(".git") && steps[0] !== ".wanderful" && !this.inUse().some((one) => sameName(one) === sameName(path));
   }
 
   /** Where a box's file is, from the canvas folder. */
@@ -336,7 +339,7 @@ export class Boxes {
     return stamp && { stamp };
   }
   /** Files in the project that no box shows. */
-  others = () => this.project.others(this.known(this.project)).filter((path) => !isBeside(path));
+  others = () => this.project.others(this.inUse()).filter((path) => !isBeside(path));
 
   /** Drops our own copy of a large file, once the one in the folder is certain. */
   private keepOnce(item: Item): void {
@@ -596,7 +599,7 @@ export class Boxes {
   async settle(): Promise<void> {
     if ((await this.db.note(MOVING)) !== undefined) {
       if ((await this.db.note(MOVING)) === this.place) await this.moveAll();
-      else await this.db.setNote(MOVING, undefined);
+      else await this.forgetMove();
     }
     for (const row of this.rows.values()) {
       const item = this.host.items.get(row.itemId);
@@ -647,8 +650,13 @@ export class Boxes {
     if (place === this.place) return;
     const next = CanvasFolder.open(this.root, place, this.bin); // or it says why not, before anything has changed
     await this.check(true); // what is in the files now is saved first
+    // Files that an earlier move left behind go first, unless they are where it goes now.
+    if (this.old && this.old.dir !== next.dir && (await this.moveAll()).length) throw new UserError("Some files could not be moved the last time and are still where they were. Close what uses them, and try again.");
+    const all = await this.db.tabFolders();
+    if (this.place === "expanded" && all.some(({ path }) => path !== undefined && sameName(path.split("/")[0]!) === sameName(folderIn(place)))) throw new UserError(`A canvas has its files in “${folderIn(place)}”. Choose another name.`);
     // Never into a folder of the project that has the same name.
-    if (place === "expanded") for (const { tab, name, path } of await this.db.tabFolders()) if (path !== undefined && next.taken(path)) await this.renameFolder(tab, name, next);
+    for (const { tab, name, path } of all) if (path !== undefined && next.taken(path)) await this.renameFolder(tab, name, next);
+    await this.db.setNote(MOVED_FROM, this.place);
     await this.db.setNote(MOVING, place);
     await store();
     this.place = place;
@@ -657,19 +665,27 @@ export class Boxes {
     if (left.length) throw new UserError(`The canvas was moved, but not ${left.map((path) => `“${basename(path)}”`).slice(0, 3).join(", ")}${left.length > 3 ? ` and ${left.length - 3} more` : ""}. Wanderful tries again when it starts the next time.`);
   }
 
+  private async forgetMove(): Promise<void> {
+    await this.db.setNote(MOVING, undefined);
+    await this.db.setNote(MOVED_FROM, undefined);
+  }
   /** Gives the files that could not be moved. Those stay in use where they are. */
   private async moveAll(): Promise<string[]> {
-    const from = CanvasFolder.open(this.root, other(this.place), this.bin);
+    // Before there were more than two places, only the other one could be meant.
+    const began = ((await this.db.note(MOVED_FROM)) as Place | undefined) ?? (this.place === "expanded" ? "contained" : "expanded");
+    const from = CanvasFolder.open(this.root, began, this.bin);
     this.stuck.clear();
     this.old = from;
     const left: string[] = [];
+    // The folder that they leave can be inside the one they go to, and what is still in there has not moved.
+    const here = () => this.folder.files().filter(({ path }) => !isInside(from.dir, join(this.folder.dir, path)) || isInside(from.dir, this.folder.dir));
     for (const row of this.live()) {
       if (!row.mine || !row.stamp) continue;
       try {
         const there = await this.folder.stamp(row.path);
         const same = there?.hash === row.stamp.hash && (row.stamp.ino === undefined ? !from.exists(row.path) : there.ino === row.stamp.ino);
         // Moved just before a crash, maybe under another name because this one was taken.
-        const path = same ? row.path : ((await this.folder.find(row.stamp, this.known(this.folder).filter((one) => one !== row.path))) ?? (from.exists(row.path) ? this.folder.take(from, row.path) : undefined));
+        const path = same ? row.path : ((await this.folder.find(row.stamp, this.known(this.folder).filter((one) => one !== row.path), here())) ?? (from.exists(row.path) ? this.folder.take(from, row.path) : undefined));
         if (!path) continue;
         await this.set({ ...row, path, stamp: { ...row.stamp, ino: this.folder.glance(path)?.ino } });
       } catch (error) {
@@ -698,7 +714,7 @@ export class Boxes {
     if (left.length) return left;
     from.leave(tabs.map((one) => one.path!));
     this.old = undefined;
-    await this.db.setNote(MOVING, undefined);
+    await this.forgetMove();
     return left;
   }
 }
