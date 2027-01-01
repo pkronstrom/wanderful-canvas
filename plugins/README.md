@@ -137,6 +137,7 @@ parent.postMessage("ready", "*");
 |---|---|
 | `save` `{ text, rev }` | Saves the file. `rev` is the one the change was made on. Only when `canSave`: open in full, or also in the small box with `small`, and never when `readOnly`. In view mode it is not saved, and `data` comes back with what there is |
 | `state` `{ text }` | Keeps how things are shown, such as the zoom, in this browser. Not for work. Only when `large` |
+| `shape` `{ width, height }` | How wide and high the content is, in any unit. The small box takes that shape, between half as wide as high and five times as wide, until the user gives it a size. Without it, the box is 4 to 3 |
 | `selection` `{ label, text }` | Words that go along with the user's next question. The user sees `label`, and a click on it opens the words. Empty takes them away |
 | `ask` `{ id, what, values }` | Asks for one of `wants` |
 | `done` `{ proposal }` | The user took or refused the proposal with this `id` |

@@ -62,6 +62,8 @@ function start({ large, title, text, rev, view, look, proposal: given }: Init, p
     Object.assign(drawn.style, { width: `${made.width}px`, height: `${made.height}px`, maxWidth: "none" });
     sheet.replaceChildren(drawn);
     moving.drawn(made);
+    // With the edge that is left around it, in a box of the usual width.
+    if (!large) { const k = Math.min(1.2, (pane.clientWidth - 20) / made.width); port.postMessage({ type: "shape", width: pane.clientWidth, height: made.height * k + 20 }); }
     if (large && !proposal) partsOf(drawn);
     tell();
   };

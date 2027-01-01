@@ -199,5 +199,7 @@ export type Said =
   | { type: "save"; text: string; rev: number }
   | { type: "state"; text: string }
   | { type: "selection"; label: string; text: string }
+  /** How wide and high the content is, in any unit. The small box starts in that shape, until the user gives it another. */
+  | { type: "shape"; width: number; height: number }
   | { type: "done"; proposal: string }
   | { type: "ask"; id: number; what: string; values: Record<string, unknown> };

@@ -36,3 +36,6 @@ export function reachesOf({ wants }: Pick<PluginInfo, "wants">): string | undefi
   const programs = unique(wants.flatMap(({ program }) => program?.name ?? []));
   return [...(sites.length ? [`Connects to ${joined(sites)}.`] : []), ...(programs.length ? [`Runs ${joined(programs)}.`] : [])].join(" ") || undefined;
 }
+
+/** Within limits, so that no plugin makes a box that is a line or has no end. */
+export const shapeOf = (width: unknown, height: unknown) => (typeof width === "number" && typeof height === "number" && width > 0 && height > 0 && Number.isFinite(width / height) ? Math.round(Math.min(5, Math.max(0.5, width / height)) * 100) / 100 : undefined);

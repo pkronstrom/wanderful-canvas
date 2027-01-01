@@ -1,6 +1,7 @@
-import { createContext, type FormEvent, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { createContext, type CSSProperties, type FormEvent, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { Init, Look, Said } from "../plugin-api.ts";
 import { type Exchange, isMarked, isTextFile, type Item, MAX_DATA, type PluginInfo, viewOf } from "../shared.ts";
+import { shapeOf } from "../plugin-state.ts";
 import { bytesOf, get, messageOf, post } from "./api.ts";
 import { useCommands, useViewing } from "./commands.ts";
 import { Keeper, type Told } from "./keeper.ts";
@@ -33,6 +34,9 @@ export const plainChoice = (item: Item, all: readonly PluginInfo[]) => {
 };
 /** The name of the content of a box: of its file, or of the words of a note. */
 const contentOf = (item: Item) => item.file?.hash ?? item.stamp ?? "";
+
+/** Width through height that a plugin told for its box, kept so that the box does not jump when it is drawn again. */
+const shapes = new Map<string, number>();
 
 const pages = new Map<string, Promise<string>>();
 const pageOf = ({ id, version }: PluginInfo) => {
@@ -101,6 +105,7 @@ function PluginFrame({ item, plugin, large, active, exchanges = [], place }: Sho
   const [html, setHtml] = useState<{ version: string; text: string }>();
   const [ready, setReady] = useState(false);
   const [{ problem, unsaved }, setTold] = useState<Told>({});
+  const [shape, setShape] = useState(() => shapes.get(item.id));
   const [selection, setSelection] = useState<{ label: string; text: string }>();
   const commands = useRef(act);
   commands.current = act;
@@ -145,6 +150,10 @@ function PluginFrame({ item, plugin, large, active, exchanges = [], place }: Sho
     else if (said.type === "save" && canSave && typeof said.text === "string") keeper.edited(said.text, said.rev);
     else if (said.type === "state" && large && typeof said.text === "string" && said.text.length <= MOST) { try { localStorage.setItem(`view:${item.id}`, said.text); } catch {} }
     else if (said.type === "selection" && typeof said.text === "string" && typeof said.label === "string") setSelection(said.text ? { label: said.label.slice(0, 200), text: tight(said.text.slice(0, MOST)) } : undefined);
+    else if (said.type === "shape") {
+      const now = large ? undefined : shapeOf(said.width, said.height);
+      if (now) { shapes.set(item.id, now); setShape(now); }
+    }
     else if (said.type === "done") { try { localStorage.setItem(`proposal:${item.id}`, String(said.proposal).slice(0, 100)); } catch {} }
     else if (said.type === "ask" && typeof said.what === "string") {
       const { id } = said;
@@ -176,7 +185,7 @@ function PluginFrame({ item, plugin, large, active, exchanges = [], place }: Sho
       {unsaved && <p className="what" role="alert">Your last change is not saved. <button className="lk" onClick={() => keeper.again()}>Try again</button></p>}
       {html === undefined || !ready ? !problem && (isBig(item) ? <div className="far"><p className="what">Loading…</p></div> : <p className="what">Loading…</p>)
         // What is allowed is told at the start, so a change starts it again. So does a newer version.
-        : <iframe key={`${html.version} ${JSON.stringify(plugin.wants)}`} ref={frame} src="/frame" title={`${item.title}, ${plugin.name}`} sandbox="allow-scripts" tabIndex={large || (canSave && active && !viewing) ? 0 : -1} onLoad={() => frame.current?.contentWindow?.postMessage(html.text, "*")} />}
+        : <iframe key={`${html.version} ${JSON.stringify(plugin.wants)}`} ref={frame} src="/frame" title={`${item.title}, ${plugin.name}`} sandbox="allow-scripts" style={{ "--shape": large ? undefined : shape } as CSSProperties} tabIndex={large || (canSave && active && !viewing) ? 0 : -1} onLoad={() => frame.current?.contentWindow?.postMessage(html.text, "*")} />}
       {large && <AskAgent item={item} plugin={plugin} selection={selection} />}
     </div>
   );
