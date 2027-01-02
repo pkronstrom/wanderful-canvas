@@ -1,6 +1,7 @@
 import { homedir } from "node:os";
 import { extname, resolve } from "node:path";
 import { createHash, timingSafeEqual } from "node:crypto";
+import { type Connections, programIn } from "./connections/connections.ts";
 import type { ModelAccess } from "./engine/models.ts";
 import { providerOf } from "./engine/providers.ts";
 import { Plugins } from "./plugins.ts";
@@ -18,7 +19,7 @@ import type { AppDb } from "./store/app-db.ts";
 import { allowByHand, listAllowed, offersByHand, removeAllowed } from "./tools/allowed.ts";
 
 export type Page = { html: string; js: string; /** What reads PDFs in the page. */ pdf: string; css: string };
-type Options = { port: number; secret: string; page: Page; projects: Projects; access: ModelAccess; db: AppDb; services: Services; jobs: Jobs; served: ModelServers; also?: string; /** The address of this computer to listen at. */ at?: string; door?: Door };
+type Options = { port: number; secret: string; page: Page; projects: Projects; access: ModelAccess; db: AppDb; services: Services; jobs: Jobs; served: ModelServers; connections?: Connections; also?: string; /** The address of this computer to listen at. */ at?: string; door?: Door };
 type Body = Record<string, unknown>;
 
 const SAFE = {
@@ -71,6 +72,12 @@ const optional = (body: Body, key: string) => (body[key] === undefined ? undefin
 const colourOf = (body: Body) => (body.colour === null ? null : optional(body, "colour"));
 /** Without leaving any out: the project says when these are too many. */
 const all = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : []);
+/** Words by their name. */
+const words = (value: unknown): Record<string, string> => {
+  const all = Object.entries((value ?? {}) as Body);
+  if (all.length > 1000 || all.some(([, one]) => typeof one !== "string")) throw new UserError("This does not fit.");
+  return Object.fromEntries(all) as Record<string, string>;
+};
 const pairs = (value: unknown): [string, string][] => (Array.isArray(value) ? value : []).map((one) => {
   if (!Array.isArray(one) || one.length !== 2 || one.some((id) => typeof id !== "string" || !id || id.length > 100)) throw new UserError("These are not pairs of boxes.");
   return one as [string, string];
@@ -113,7 +120,7 @@ const provider = (value: string) => {
  * `also`: one more address that is let in, for a private HTTPS proxy on this computer such as Tailscale Serve.
  * Listens on this computer only. Every call needs the secret of this copy, and other websites are refused.
  */
-export function serve({ port, secret, page, projects, access, db, services, jobs, served, also, at = "127.0.0.1", door }: Options) {
+export function serve({ port, secret, page, projects, access, db, services, jobs, served, connections, also, at = "127.0.0.1", door }: Options) {
   const fileOf = (text: string, type: string) => ({ text, type, zipped: Bun.gzipSync(text), version: createHash("sha256").update(text).digest("hex").slice(0, 16) });
   const [js, pdf, css] = [fileOf(page.js, "text/javascript; charset=utf-8"), fileOf(page.pdf, "text/javascript; charset=utf-8"), fileOf(page.css, "text/css; charset=utf-8")];
   // The page names the exact version of its large files, so a phone loads each of them only once.
@@ -226,6 +233,18 @@ export function serve({ port, secret, page, projects, access, db, services, jobs
       else if (id === "remove") await services.remove(which);
       else return NOT_FOUND;
       return services.state(true);
+    }
+    if (area === "connections" && connections) {
+      if (method === "POST") {
+        if (id === "find") return programIn(text(body, "line"));
+        if (id === "add") await connections.add({ name: text(body, "name"), line: text(body, "line"), shown: all(body.shown), keys: words(body.keys) });
+        else if (id === "keys") await connections.setKeys(text(body, "id"), words(body.keys));
+        else if (id === "switch") connections.switch(text(body, "id"), words(body.tools), body.on === true);
+        else if (id === "look") connections.look(text(body, "id"));
+        else if (id === "remove") await connections.remove(text(body, "id"));
+        else return NOT_FOUND;
+      }
+      return connections.state();
     }
     if (area === "served") {
       if (method === "POST" && id === "start") served.startNow(text(body, "key"));

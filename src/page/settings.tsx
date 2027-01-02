@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { ModelsState, PluginInfo, ServicesState } from "../shared.ts";
 import { AllowedList } from "./allowed.tsx";
 import { get, messageOf } from "./api.ts";
+import { ConnectionSettings } from "./connections.tsx";
 import { Jobs } from "./jobs.tsx";
 import { BOXES, GRIDS, THEMES, keepLook, type Look, nextSize, readLook } from "./look.ts";
 import { Icon } from "./parts.tsx";
@@ -152,7 +153,7 @@ function keys(event: React.KeyboardEvent<HTMLDialogElement>) {
 }
 
 /** `This project` is only there on a canvas. */
-export const SECTIONS = ["Look", "New canvases", "Providers", "Jobs", "Commands", "Skills", "Plugins", "This project"] as const;
+export const SECTIONS = ["Look", "New canvases", "Providers", "Jobs", "Commands", "Skills", "Connections", "Plugins", "This project"] as const;
 /** `project`: what is only about the open project. `sound`: opened to choose what turns sound into text. `section`: the one to begin with. `plugin`: the page of one, in the section of plugins. */
 export function Settings({ preferences, close, project, sound = false, section = sound ? "Jobs" : "Look", plugin }: { preferences: Preferences; close(): void; project?: React.ReactNode; sound?: boolean; section?: string; plugin?: string }) {
   const box = useRef<HTMLDialogElement>(null);
@@ -162,6 +163,7 @@ export function Settings({ preferences, close, project, sound = false, section =
     return () => dialog.close();
   }, []);
   const { look, setLook, plugins, setPlugins, pluginError } = preferences;
+  const [current, setCurrent] = useState(section);
   const manager = usePlugins(plugins, setPlugins, pluginError);
   const sections = [
     { name: "Look", content: <LookSettings look={look} setLook={setLook} /> },
@@ -170,10 +172,10 @@ export function Settings({ preferences, close, project, sound = false, section =
     { name: "Jobs", content: <Jobs plugins={plugins} state={preferences.models} set={preferences.setModels} services={preferences.services} setServices={preferences.setServices} sound={sound} /> },
     { name: "Commands", content: <AllowedList /> },
     { name: "Skills", content: <SkillSettings /> },
+    { name: "Connections", content: <ConnectionSettings shown={current === "Connections"} /> },
     { name: "Plugins", content: <PluginSettings manager={manager} /> },
     ...(project ? [{ name: "This project", content: project }] : []),
   ];
-  const [current, setCurrent] = useState(section);
   /** The plugin whose page is open, in the section of plugins. */
   const [page, setPage] = useState(plugin);
   const shown = current === "Plugins" ? plugins?.find(({ id }) => id === page) : undefined;

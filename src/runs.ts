@@ -2,6 +2,7 @@ import { Boxes, MAX_KEPT, readNote } from "./canvas/boxes.ts";
 import { around, COLUMN, GRID, grouped, ITEM_WIDTH, type Rect, shift, stack } from "./page/layout.ts";
 import { isOnlyAddress } from "./page/links.ts";
 import { nameFor } from "./names.ts";
+import type { Connections } from "./connections/connections.ts";
 import { beside, boardOf, framed, inside, othersOf, roomFor, type Side, SIDES, type Spots, spots } from "./board.ts";
 import type { Board } from "./plugin-api.ts";
 import { inGit, rootOf } from "./canvas/folder.ts";
@@ -215,7 +216,7 @@ export class Project {
     private skills: Skills,
   ) {}
 
-  static async open(info: ProjectInfo, dir: string, models: Models, onProblem: (message: string) => void, onFailed: () => void = () => {}, helpers?: () => Promise<Helpers | undefined>, skills = new Skills(), hears: Hears = hearsWith(() => undefined, info.id), answers: Answers = () => () => {}): Promise<Project> {
+  static async open(info: ProjectInfo, dir: string, models: Models, onProblem: (message: string) => void, onFailed: () => void = () => {}, helpers?: () => Promise<Helpers | undefined>, skills = new Skills(), hears: Hears = hearsWith(() => undefined, info.id), answers: Answers = () => () => {}, connections?: Connections): Promise<Project> {
     const db = await ProjectDb.open(dir, ENGINE_VERSION);
     const leftovers = new Leftovers(join(dir, "commands"));
     const waiting = new Map<number, Waiting>();
@@ -231,6 +232,7 @@ export class Project {
         tools: {
           root: realPath(info.path),
           leftovers,
+          connections,
           waiting,
           lockedBy: () => (stale.size ? leftovers.running().find((item) => stale.has(item.id))?.command : undefined),
           takeTurn: async (id, command) => {
@@ -2945,7 +2947,8 @@ export class Project {
     if (always !== undefined) {
       const offer = item.offers?.find((one) => one.id === always);
       if (!allow || !offer) throw new UserError("This cannot be allowed always.");
-      addAllowed(offer.rules);
+      if (offer.take) offer.take();
+      else addAllowed(offer.rules);
       await this.db.addApproval({ action, key, exchangeId: exchange.id, what: item.what, allowed: true, all: false, person: this.person });
       // Not a yes for this one time, which would run without limits: the gate looks again and finds the rule.
       return this.lookAgain(() => true);

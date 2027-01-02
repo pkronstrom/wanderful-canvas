@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { inGit } from "./canvas/folder.ts";
 import { fileName, freeName } from "./canvas/names.ts";
+import type { Connections } from "./connections/connections.ts";
 import type { Models } from "./engine/models.ts";
 import { Project, UserError } from "./runs.ts";
 import type { Choice, ModelRef, Place, ProjectInfo, ProjectListItem, Helpers, SkillsState, SwitchSkill } from "./shared.ts";
@@ -39,7 +40,7 @@ export class Projects {
   private jobs?: Jobs;
 
   /** `home`: where the user's own skills are looked for, if anywhere. `answers`: hears of every answer that is wanted. */
-  constructor(private dir: string, private db: AppDb, private models: Models, home?: string, private answers?: Answers) {
+  constructor(private dir: string, private db: AppDb, private models: Models, home?: string, private answers?: Answers, private connections?: Connections) {
     this.skills = new Skills(home, { read: () => db.setting("skills"), write: (chosen) => db.set("skills", chosen) });
   }
 
@@ -224,7 +225,7 @@ export class Projects {
     const project = await Project.open(info, this.folder(id), this.models, (message) => console.error(`${info.name}: ${message}`), () => {
       this.ready.delete(id);
       this.open.delete(id);
-    }, () => this.db.setting<Helpers>("summaries"), this.skills, hearsWith(() => this.jobs, id), this.answers);
+    }, () => this.db.setting<Helpers>("summaries"), this.skills, hearsWith(() => this.jobs, id), this.answers, this.connections);
     project.hearing = (item) => this.jobs?.hearing(id, item);
     for (const item of this.jobs?.itemsOf(id) ?? []) project.heard(item);
     return project;

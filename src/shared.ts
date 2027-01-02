@@ -19,9 +19,12 @@ export type Ask = {
 };
 
 /** `wider`: also with other words after it, or the whole site. `covers`: each program that is allowed by it. */
-export type AlwaysOffer = { id: "exact" | "wider"; says: string; covers: string[] };
+/** `here`: only in this conversation, until Wanderful closes. `tool`: a tool of a server under Connections, in the whole project. */
+export type AlwaysOffer = { id: "exact" | "wider" | "here" | "tool"; says: string; covers: string[] };
 /** The reason that a call shows when a rule of the user let it run. */
 export const BY_RULE = "You always allow this.";
+/** The same for what the user allowed in one conversation. */
+export const BY_CHAT = "You allow this in this conversation.";
 /** A command that the user always allows in one project. */
 export type AllowedCommand = { id: string; project: string; says: string; added: string; /** It is longer than what is possible, so it covers nothing. */ idle?: true };
 /** `trouble`: why none of them counts. */
@@ -481,3 +484,12 @@ export type SignIn = {
 export type Helpers = { on: boolean; all?: ModelRef; judge?: ModelRef; search?: string; levels?: { search?: Thinking }; words?: string };
 /** `small`: the ids of the small models that are known, by provider. `words`: the instructions for summaries when the user has none. */
 export type ModelsState = { helpers: Helpers; words: string; small: Record<string, string>; /** Those of plugins that only help along. */ here: ModelInfo[]; /** By provider with a long list: the ids that the user picked, also of those that are gone. */ picked: Record<string, string[]>; signIn: SignIn; models: ModelInfo[]; suggested?: ModelRef; /** What the user chose for all new conversations. Without it, they get the model of the one before. */ start?: ModelRef };
+
+/** A tool of a server that the user connected. `hash`: of all that it says. `changed`: it says something else than when it was switched on. `claims`: what the server says it does, which nobody checks. */
+export type ConnectedTool = { name: string; hash: string; on: boolean; changed?: true; title?: string; about: string; claims?: "reads" | "destroys"; takes: { name: string; about?: string; needed: boolean }[] };
+/** A server with tools for agents. `says`: what runs. `keys`: only their names. `left`: how many of its tools cannot be used. */
+export type Connection = { id: string; name: string; says: string; keys: string[]; now: "off" | "starting" | "running"; problem?: string; tools: ConnectedTool[]; left: number };
+/** `trouble`: why none of them counts. */
+export type ConnectionsState = { trouble?: string; connections: Connection[] };
+/** What would run, with the whole path of the program first. `says`: the same in one line. */
+export type FoundProgram = { words: string[]; says: string };

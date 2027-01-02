@@ -25,6 +25,7 @@ import { SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
 import type { ExchangeState, ModelRef, Part, Tokens } from "../shared.ts";
 import type { Content } from "../items.ts";
 import { reading, realPath } from "../tools/rules.ts";
+import { connectedTools } from "./connected.ts";
 import { toModel, toParts, toTokens } from "./parts.ts";
 import type { SqliteDatabase } from "./sqlite.ts";
 import { Answer, Decision, GoOn, HOLD, Look, type ToolHost, wanderfulTools } from "./tools.ts";
@@ -86,6 +87,7 @@ export class Engine {
   private holds = new Map<number, TaskId>();
   private queue = new Map<number, Promise<void>>();
   private closing = false;
+  private unwatch = () => {};
 
   private constructor(private options: Options) {}
 
@@ -94,6 +96,12 @@ export class Engine {
     const { root } = options.tools;
     const registry = createRegistry();
     registry.install(wanderfulTools(options.tools, (id) => engine.publish(id)));
+    const { connections } = options.tools;
+    if (connections) {
+      const install = () => registry.install(connectedTools(connections));
+      install();
+      engine.unwatch = connections.watch(install);
+    }
     engine.harness = await Harness.open(
       await SqliteStorage.open(options.db, { prefix: "pi_" }),
       {
@@ -277,6 +285,7 @@ export class Engine {
 
   async close(): Promise<void> {
     this.closing = true;
+    this.unwatch();
     await this.harness.close(context);
   }
 

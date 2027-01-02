@@ -35,6 +35,9 @@ import { shortId } from "../items.ts";
 import type { How, Seen } from "../overview.ts";
 import type { Checked } from "./checker.ts";
 import { MAX_QUERY, type Through } from "./websearch.ts";
+import { ALLOWED_TOOL, askConnected, saysArguments } from "./connected.ts";
+import type { Connections } from "../connections/connections.ts";
+import { isConnected } from "../connections/tools.ts";
 import { ABOUT, FETCHED, type Fetched, fetchText, type Started, type TextHost, wantsText } from "./fetch-text.ts";
 
 type Relocating = { boxes: { id: string; title: string; on?: string }[]; to: { id: string; name: string }; asked: boolean };
@@ -42,6 +45,7 @@ type Unlined = { gone: string[]; asked: boolean };
 type Removing = { boxes: { id: string; title: string; on?: string }[]; groups?: RemovedGroup[]; asked: boolean };
 /** Tools whose effects cannot be repeated safely. Commands count, because nobody can tell in advance. */
 const CHANGES = new Set(["write", "edit", "bash"]);
+const cannotRepeat = (name: string) => CHANGES.has(name) || isConnected(name);
 
 /** The permissions of a conversation were changed while its question waits. Each is sent once, so they are numbered. */
 export const Look = defineSignal({ name: "wanderful.look", version: 1, schema: obj({}) });
@@ -144,6 +148,8 @@ export type ToolHost = {
   /** The project folder, as a real path. */
   root: string;
   leftovers: Leftovers;
+  /** Servers with tools that the user connected. */
+  connections?: Connections;
   /** Calls that wait, by action id. Filled again after a restart, because the engine asks the gate again. */
   waiting: Map<number, Waiting>;
   /** A command from before a restart that is still running. Nothing may be changed until it is gone. */
@@ -651,6 +657,9 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
   const wasCutOff = (codes: readonly { code?: string }[] | undefined) =>
     codes?.some((item) => item.code === "interrupted" || item.code === "restart_limit") ?? false;
 
+  /** Tools of connected servers that the user allows in one conversation. */
+  const here = new Set<string>();
+
   const gate = hook(ToolTask, {
     beforeTool: async (call, api, context) => {
       const { waiting } = host;
@@ -660,7 +669,7 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
       const what = `${call.name} ${typeof args.command === "string" ? args.command : String(args.path ?? "")}`;
 
       const shows = { subject: subject(call.name, args), change: change(call.name, args) };
-      if (changes && cutOff.has(conversationId))
+      if (cannotRepeat(call.name) && cutOff.has(conversationId))
         return { block: "Not done, because a command before it was interrupted. Check what it did first." };
 
       const waitFor = (note: string, going?: Started) => {
@@ -699,6 +708,30 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
         waiting.set(api.taskId, { conversationId, what, shows, question: { ...question, action: String(api.taskId), key } });
         changed(conversationId);
         return { sleep: { signals: [Answer.key(key)] } };
+      }
+
+      // It only finds tools of connected servers. Each call of those is asked about.
+      if (call.name === "tool_search") return undefined;
+      if (isConnected(call.name)) {
+        const tool = host.connections?.offered().find(({ name }) => name === call.name);
+        if (!tool) return { block: "The user does not allow this tool any more." };
+        const key = digest([call.name, args, tool.hash]);
+        if ((await api.memo(ALLOWED_TOOL, tool.hash, context)) !== tool.hash) {
+          waiting.delete(api.taskId);
+          return { block: "This tool changed while this was waiting, so nothing was done." };
+        }
+        const answer = await api.readSignal(Decision, key, context);
+        if (answer) {
+          if (answer.kind === "value" && answer.value.allow) return go();
+          waiting.delete(api.taskId);
+          return { block: REFUSED };
+        }
+        const looked = askConnected(tool, args, { root, conversationId, here });
+        shows.subject = saysArguments(args) || "Without anything else";
+        if ("ask" in looked) return putQuestion({ ...looked.ask, action: String(api.taskId), key }, { offers: looked.offers, what: `${tool.from}: ${tool.tool} ${saysArguments(args)}` });
+        await api.memo(AUTO, looked.go, context);
+        host.autos.set(api.taskId, looked.go);
+        return go();
       }
 
       if (wantsText(call.name, args)) {
@@ -918,10 +951,10 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
     afterTool: async (call, result, api, context) => {
       host.waiting.delete(api.taskId);
       logged.delete(api.taskId);
-      const auto = host.autos.get(api.taskId) ?? (call.name === "bash" ? await api.memo<string>(AUTO, context) : undefined);
+      const auto = host.autos.get(api.taskId) ?? (call.name === "bash" || isConnected(call.name) ? await api.memo<string>(AUTO, context) : undefined);
       host.autos.delete(api.taskId);
       // Right away, not after the round: the next call of the same answer must not go ahead on an earlier yes.
-      if (CHANGES.has(call.name) && wasCutOff(result.diagnostics)) {
+      if (cannotRepeat(call.name) && wasCutOff(result.diagnostics)) {
         cutOff.add(api.conversationId);
         await host.interrupted(api.conversationId);
       }
@@ -931,7 +964,7 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
       if (auto === undefined || blocked || about) return about && { ...result, details: { [BOX]: about } as Record<string, JsonValue> };
       const said = result.output?.map((item) => (item.type === "text" ? item.text : "")).join("\n") ?? "";
       let { output } = result;
-      if (result.isError && confined(root, "") && wasLimited(said)) {
+      if (call.name === "bash" && result.isError && confined(root, "") && wasLimited(said)) {
         debug("auto-limited", { task: String(api.taskId), command: (call.arguments as Record<string, unknown>).command });
         limited.add(`${api.conversationId} ${String((call.arguments as Record<string, unknown>).command)}`);
         output = [...(output ?? []), { type: "text" as const, text: LIMITED }];
@@ -947,7 +980,7 @@ export function wanderfulTools(host: ToolHost, changed: (conversationId: number)
       for (const id of results) {
         const entry = await api.entry(ToolResultEntry, id, context);
         const message = entry?.model?.[0];
-        if (wasCutOff(entry?.data.diagnostics) && message?.role === "toolResult" && CHANGES.has(message.toolName)) {
+        if (wasCutOff(entry?.data.diagnostics) && message?.role === "toolResult" && cannotRepeat(message.toolName)) {
           await host.interrupted(api.conversationId);
           return { tasks: [hookTask(HoldTask, null)] };
         }

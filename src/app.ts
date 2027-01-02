@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import { chmodSync, closeSync, existsSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { Connections } from "./connections/connections.ts";
 import { ModelAccess } from "./engine/models.ts";
 import { Door } from "./password.ts";
 import { Projects } from "./projects.ts";
@@ -135,14 +136,15 @@ export async function start(page: Page, prepare?: (access: ModelAccess, db: AppD
   const services = new Services({ read: (host) => access.serviceKey(host), write: (host, key) => access.setServiceKey(host, key) }, undefined, served, () => plugins.sounds());
   await services.tidy();
   served.tidy();
-  const projects = new Projects(dir, db, access.models, personalHome(), served.answers);
+  const connections = new Connections({ read: (id) => access.connectionKeys(id), write: (id, keys) => access.setConnectionKeys(id, keys) });
+  const projects = new Projects(dir, db, access.models, personalHome(), served.answers, connections);
   const jobs = new Jobs(services, projects.sounds);
   projects.hearWith(jobs);
   const usual = Number(process.env.WANDERFUL_PORT ?? PORT);
   // One that listens on all addresses does not stop us from taking the port, and was told the key just the same.
   const taken = usual > 0 && (await answers(usual));
   let secret = keyOf(dir, undefined, taken);
-  const listen = (port: number) => serve({ port, secret, page, projects, access, db, services, jobs, served, also: process.env.WANDERFUL_ALSO, at: process.env.WANDERFUL_LISTEN, door: new Door(dir, secret) });
+  const listen = (port: number) => serve({ port, secret, page, projects, access, db, services, jobs, served, connections, also: process.env.WANDERFUL_ALSO, at: process.env.WANDERFUL_LISTEN, door: new Door(dir, secret) });
   let server: ReturnType<typeof serve>;
   try {
     server = listen(taken ? 0 : usual);
@@ -170,6 +172,7 @@ export async function start(page: Page, prepare?: (access: ModelAccess, db: AppD
       await server.stop(true);
       await jobs.close();
       await projects.close();
+      await connections.close();
       await served.close();
       await db.close();
       held.close();

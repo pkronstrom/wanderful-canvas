@@ -13,9 +13,9 @@ import { programs } from "./shell.ts";
  * One program that the user always allows in one project. Exactly these words, or with `more` also with others after them, where `LONGER` has it.
  * With `site` it is curl, reading from there.
  */
-export type AllowRule = { project: string; command: string[]; more?: true; site?: string; added: string };
+export type AllowRule = { project: string; command: string[]; more?: true; site?: string; /** It is no command: a server that the user connected, and its tool. This is the hash of what the tool said then. */ tool?: string; added: string };
 /** What the user can choose under "Always allow", and the rules it would add. The rules never go to the page. */
-export type Offer = AlwaysOffer & { rules: AllowRule[] };
+export type Offer = AlwaysOffer & { rules: AllowRule[]; /** Instead of a rule, for what counts only until Wanderful closes. */ take?(): void };
 export type Judged = { run: string } | { offers: Offer[]; /** Why no rule counts at the moment. */ trouble?: string };
 
 // ---- What the words of a command say ----
@@ -117,13 +117,14 @@ const fileName = () => allowedFile().replace(homedir(), "~");
 const trouble = (why: string) => new UserError(`${fileName()} ${why}, so nothing in it counts. Correct it, or delete it to start again.`);
 
 function ruleFrom(value: unknown): AllowRule {
-  const { project, command, more, site, added, ...others } = (value ?? {}) as Record<string, unknown>;
+  const { project, command, more, site, tool, added, ...others } = (value ?? {}) as Record<string, unknown>;
   const words = Array.isArray(command) && command.length && command.every((word) => typeof word === "string") ? (command as string[]) : undefined;
   if (Object.keys(others).length) throw trouble(`has “${Object.keys(others)[0]}”, which Wanderful does not know`);
   if (typeof project !== "string" || !project.startsWith("/") || !words || (added !== undefined && typeof added !== "string")) throw trouble("has a rule that is not complete");
   if (more !== undefined && typeof more !== "boolean") throw trouble("has a “more” that is neither true nor false");
   if (site !== undefined && (typeof site !== "string" || !SITE.test(site) || more || words.join() !== "curl")) throw trouble("has a site that is not right");
-  return { project, command: words, ...(more ? { more } : {}), ...(site === undefined ? {} : { site }), added: added ?? "" } as AllowRule;
+  if (tool !== undefined && (typeof tool !== "string" || !/^[0-9a-f]{64}$/.test(tool) || more || site || words.length !== 2)) throw trouble("has a tool that is not right");
+  return { project, command: words, ...(more ? { more } : {}), ...(site === undefined ? {} : { site }), ...(tool === undefined ? {} : { tool }), added: added ?? "" } as AllowRule;
 }
 
 function rulesIn(text: string): AllowRule[] {
@@ -170,9 +171,9 @@ function comesBack(text: string, rules: AllowRule[]): boolean {
 }
 
 function writeRules(rules: AllowRule[]): void {
-  const lines = rules.map(({ project, command, more, site, added }) =>
-    ["[[allow]]", `project = ${quoted(project)}`, `command = [${command.map(quoted).join(", ")}]`, ...(more ? ["more = true"] : []), ...(site ? [`site = ${quoted(site)}`] : []), `added = ${quoted(added)}`, ""].join("\n"));
-  const text = ["# Commands that Wanderful runs without asking. Each rule is for one program in one project.", "# more = true: other words may follow, for a few commands where Wanderful knows which are harmless. Comments that you add are lost when Wanderful changes this file.", "", ...lines].join("\n");
+  const lines = rules.map(({ project, command, more, site, tool, added }) =>
+    ["[[allow]]", `project = ${quoted(project)}`, `command = [${command.map(quoted).join(", ")}]`, ...(more ? ["more = true"] : []), ...(site ? [`site = ${quoted(site)}`] : []), ...(tool ? [`tool = ${quoted(tool)}`] : []), `added = ${quoted(added)}`, ""].join("\n"));
+  const text = ["# Commands that Wanderful runs without asking. Each rule is for one program in one project.", "# tool: not a command, but a tool of a server under Connections.", "# more = true: other words may follow, for a few commands where Wanderful knows which are harmless. Comments that you add are lost when Wanderful changes this file.", "", ...lines].join("\n");
   // Where a word cannot be written down exactly, there must be no rule instead of another one.
   if (!comesBack(text, rules)) throw new UserError("This command cannot be written down as a rule.");
   const fresh = join(privateDir(appDir()), "allowed.toml.new");
@@ -182,7 +183,7 @@ function writeRules(rules: AllowRule[]): void {
 }
 
 const same = (a: AllowRule, b: AllowRule) => idOf(a) === idOf(b);
-const idOf = ({ project, command, more, site }: AllowRule) => createHash("sha256").update(JSON.stringify([project, command, !!more, site ?? null])).digest("hex");
+const idOf = ({ project, command, more, site, tool }: AllowRule) => createHash("sha256").update(JSON.stringify([project, command, !!more, site ?? null, ...(tool ? [tool] : [])])).digest("hex");
 
 export function addAllowed(rules: AllowRule[]): void {
   const all = readRules();
@@ -207,13 +208,28 @@ export function listAllowed(): AllowedCommands {
   }
 }
 
+// ---- Tools of servers that the user connected ----
+
+/** Whether the user always allows this tool here, as it is now. */
+export const allowsTool = (root: string, tool: string): boolean => readRules().some((rule) => rule.project === root && rule.tool === tool);
+/** The server is gone, and with it what was allowed. `server`: its name in the rules. */
+export function dropTools(server: string): void {
+  const all = readRules();
+  const left = all.filter((rule) => !rule.tool || rule.command[0] !== server);
+  if (left.length < all.length) writeRules(left);
+}
+
 // ---- The decision ----
 
-/** A rule in words, with quotes where the borders between words would not be clear. */
-const inWords = ({ command, more, site }: AllowRule) =>
-  site ? `curl https://${site}/…` : command.map((word) => (/^[\w@%+=:,./^~-]+$/.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`)).join(" ") + (more ? " …" : "");
+/** With quotes where the borders between words would not be clear. */
+export const quotedWords = (words: readonly string[]) => words.map((word) => (/^[\w@%+=:,./^~-]+$/.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`)).join(" ");
+/** A rule in words. */
+const inWords = ({ command, more, site, tool }: AllowRule) =>
+  site ? `curl https://${site}/…` : tool ? `${command[0]}: ${command[1]}` : quotedWords(command) + (more ? " …" : "");
 
 function covers(root: string, rule: AllowRule, words: string[]): boolean {
+  // Its words are names that a server chose, and not those of a command.
+  if (rule.tool) return false;
   if (rule.site) return sitesOf(words)?.every((site) => site === rule.site) ?? false;
   if (!rule.command.every((word, at) => word === words[at])) return false;
   return rule.more ? canGrow(root, words) : rule.command.length === words.length;
