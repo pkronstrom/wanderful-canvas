@@ -1,4 +1,4 @@
-import { isPoint, kmText, straight, timeText } from "./plan.ts";
+import { grouped, isPoint, kmText, straight, timeText } from "./plan.ts";
 
 export type Point = { lat: number; lng: number; /** Metres above the sea. */ ele?: number; /** Seconds. */ time?: number };
 /** `parts`: a recording that was stopped and started again has more than one. A planned route has one. */
@@ -310,10 +310,10 @@ export function pathsOf(lines: readonly Line[], most = 20_000): [number, number]
 
 // ---- words
 
-export const metres = (ele: number) => `${Math.round(ele).toLocaleString("en")} m`;
+export const metres = (ele: number) => `${grouped(ele)} m`;
 /** Tracks say what was done and routes what was planned. Many files hold the same way as both, so they are never added up. */
 export const mainLines = ({ lines }: Gpx): Line[] => { const tracks = lines.filter((one) => one.kind === "track"); return tracks.length ? tracks : lines; };
-export const countText = (count: number, one: string) => `${count.toLocaleString("en")} ${one}${count === 1 ? "" : "s"}`;
+export const countText = (count: number, one: string) => `${grouped(count)} ${one}${count === 1 ? "" : "s"}`;
 /** In one line, under the small map. */
 export function sumOf({ km, climb }: Measure, gpx: Gpx): string {
   return [...(gpx.lines.length ? [kmText(km)] : []), ...(climb ? [`${metres(climb.up)} up`, `${metres(climb.down)} down`] : []), ...(gpx.lines.length ? [] : [countText(gpx.marks.length, "place")]), ...(gpx.cut ? ["ends in the middle"] : [])].join(" · ");

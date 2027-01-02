@@ -1,11 +1,10 @@
 import type { FileReader } from "../../../src/plugin-api.ts";
-import { type Line, mainLines, measure, readGpx, sumOf } from "./gpx.ts";
+import { countText as count, type Line, mainLines, measure, readGpx, sumOf } from "./gpx.ts";
 import { type Feature, kmText, type Place, type Plan, placeOf, readPlan, stepsOf, timeText, totalOf } from "./plan.ts";
 
 /** More names than this tell nobody more, and the file has them all. */
 const MOST = 300;
 const plain = (text: string) => text.replace(/\s+/g, " ").trim().replace(/([\\`*_[\]<>#|~])/g, "\\$1");
-const count = (many: number, one: string) => `${many.toLocaleString("en")} ${one}${many === 1 ? "" : "s"}`;
 const list = (all: readonly string[], mark: (at: number) => string) => [...all.slice(0, MOST).map((one, at) => `${mark(at)} ${one}`), ...(all.length > MOST ? [`\n${all.length - MOST} more.`] : [])].join("\n");
 const bullets = (all: readonly string[]) => list(all, () => "-");
 const section = (title: string, words: string) => (words ? `## ${title}\n\n${words}` : "");

@@ -16,6 +16,9 @@ services learn what you search for, which area you look at, and where your stops
 
 Agents can put a map on the canvas and change it, as the GeoJSON file that it is. `agents` in `plugin.json` tells them the form.
 
+Agents also get both kinds of files in words: the stops in their order, how far apart they are, the other places, and for a recording its distance,
+climb and time. Coordinates are left out there. An agent that needs them, or wants to change the map, reads the file itself. `src/read.ts` does this.
+
 ## GPX files
 
 Tracks from watches, bike computers and hiking apps, planned routes and marked places, with distance, climb, descent, highest and

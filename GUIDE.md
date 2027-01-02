@@ -29,7 +29,8 @@ What Wanderful does in detail, where it keeps things, and what protects you. To 
   Commands that you allowed with "Always allow" run without asking in every mode, with the limits of *Auto*.
 - **One search field**, with ⌘K or Ctrl+K: finds boxes on every canvas, runs what the menus offer, and opens any page of Settings.
 - **Export** of a canvas, chosen boxes or one conversation, in the formats that plugins bring. Those that you choose are exported to the project folder automatically.
-- **Plugins** for maps, diagrams, patches, GitHub, podcasts, link cards, video transcripts and export to Markdown, a web page, PDF, a picture, Obsidian or Excalidraw. They are in `plugins/`, and off until you switch them on. When one needs a program that is not there, such as `yt-dlp`, its page in Settings can install it for Wanderful alone, and later update or remove it.
+- **Plugins** for e-books and Office files, maps, diagrams, patches, GitHub, podcasts, link cards, video transcripts and export to Markdown, a web page, PDF, a picture, Obsidian or Excalidraw. They are in `plugins/`, and off until you switch them on. When one needs a program that is not there, such as `yt-dlp`, its page in Settings can install it for Wanderful alone, and later update or remove it.
+- **The right plugin is offered in the box.** When a file or link comes that nothing reads, and there is a plugin for it, a line in the box names the plugin and what it may reach. *Turn on* does what the switch in Settings does, and the box is read right away. *Not for …* stops that for this kind, on all canvases. With several boxes of a kind, only the newest says it. Agents hear which plugin would help, and cannot turn one on.
 
 ## Where things are kept
 
@@ -57,7 +58,7 @@ See `SECURITY.md` for how to report a problem.
 ## Not on a Mac
 
 The limits around commands in *Auto* use parts of macOS. On Linux, *Auto* asks before each command, and emptying the bin deletes files, because
-there is no Trash. Plugins that read links or export work there too, with an Intel or AMD processor, Python 3 and version 6.7 of Linux or later. Only the container
+there is no Trash. Plugins that read links or files, or export, work there too, with an Intel or AMD processor, Python 3 and version 6.7 of Linux or later. Only the container
 below has been tried. Windows is not supported.
 
 ## On a server

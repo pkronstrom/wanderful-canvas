@@ -123,6 +123,7 @@ var tidy = (plan) => {
 };
 var placeOf = (plan, id) => plan.places.find((one) => one.id === id);
 var straight = (a, b) => index_default([a.lng, a.lat], [b.lng, b.lat], { units: "kilometers" });
+var grouped = (value) => String(Math.round(value)).replace(/\B(?=(\d{3})+$)/g, ",");
 var kmText = (km) => km < 1 ? `${Math.round(km * 1000)} m` : `${km.toFixed(km < 10 ? 2 : 1)} km`;
 var timeText = (seconds) => {
   const min = Math.round(seconds / 60);
@@ -421,12 +422,12 @@ function measure(lines) {
   const time = times.length ? times.reduce((sum, one) => sum + one, 0) : undefined;
   return { km, heights, climb, time, moving: time && Math.min(time, moving) };
 }
-var metres = (ele) => `${Math.round(ele).toLocaleString("en")} m`;
+var metres = (ele) => `${grouped(ele)} m`;
 var mainLines = ({ lines }) => {
   const tracks = lines.filter((one) => one.kind === "track");
   return tracks.length ? tracks : lines;
 };
-var countText = (count, one) => `${count.toLocaleString("en")} ${one}${count === 1 ? "" : "s"}`;
+var countText = (count, one) => `${grouped(count)} ${one}${count === 1 ? "" : "s"}`;
 function sumOf({ km, climb }, gpx) {
   return [...gpx.lines.length ? [kmText(km)] : [], ...climb ? [`${metres(climb.up)} up`, `${metres(climb.down)} down`] : [], ...gpx.lines.length ? [] : [countText(gpx.marks.length, "place")], ...gpx.cut ? ["ends in the middle"] : []].join(" \xB7 ");
 }
@@ -434,7 +435,6 @@ function sumOf({ km, climb }, gpx) {
 // src/read.ts
 var MOST = 300;
 var plain2 = (text) => text.replace(/\s+/g, " ").trim().replace(/([\\`*_[\]<>#|~])/g, "\\$1");
-var count = (many, one) => `${many.toLocaleString("en")} ${one}${many === 1 ? "" : "s"}`;
 var list = (all, mark) => [...all.slice(0, MOST).map((one, at) => `${mark(at)} ${one}`), ...all.length > MOST ? [`
 ${all.length - MOST} more.`] : []].join(`
 `);
@@ -457,7 +457,7 @@ function wordsOfPlan(plan, title) {
   }
   return [
     `# ${plain2(title)}`,
-    plan.places.length || plan.rest.length ? `A map with ${[plan.order.length && count(plan.order.length, "stop"), aside.length && count(aside.length, plan.order.length ? "other place" : "place"), ...[...other].map(([kind, many]) => count(many, kind))].filter(Boolean).join(", ")}.${total ? ` The route: ${plain2(total)}.` : ""}` : "An empty map.",
+    plan.places.length || plan.rest.length ? `A map with ${[plan.order.length && countText(plan.order.length, "stop"), aside.length && countText(aside.length, plan.order.length ? "other place" : "place"), ...[...other].map(([kind, many]) => countText(many, kind))].filter(Boolean).join(", ")}.${total ? ` The route: ${plain2(total)}.` : ""}` : "An empty map.",
     section("Stops in their order", list(plan.order.map((id, at) => `${plain2(placeOf(plan, id).name)}${way(at)}`), (at) => `${at + 1}.`)),
     section(plan.order.length ? "Not on the route" : "Places", bullets(aside.map((one) => plain2(one.name)))),
     section("Lines and areas", bullets(plan.rest.flatMap((one) => {

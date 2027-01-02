@@ -57,6 +57,8 @@ const tidy = (plan: Plan): Plan => {
 export const placeOf = (plan: Plan, id: string) => plan.places.find((one) => one.id === id)!;
 /** Great-circle distance. Nobody can walk it, so it is always called an estimate. */
 export const straight = (a: Pick<Place, "lat" | "lng">, b: Pick<Place, "lat" | "lng">) => distance([a.lng, a.lat], [b.lng, b.lat], { units: "kilometers" });
+/** With a comma for each thousand. By hand, because the sealed process that reads files for agents has no words of any language. */
+export const grouped = (value: number) => String(Math.round(value)).replace(/\B(?=(\d{3})+$)/g, ",");
 export const kmText = (km: number) => (km < 1 ? `${Math.round(km * 1000)} m` : `${km.toFixed(km < 10 ? 2 : 1)} km`);
 export const timeText = (seconds: number) => { const min = Math.round(seconds / 60); return min < 60 ? `${min}min` : `${Math.floor(min / 60)}h ${min % 60}min`; };
 

@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import read from "./src/read.ts";
 
 const words = (name: string, text: string) => read({ name, bytes: new TextEncoder().encode(text) }).text;
@@ -33,4 +35,9 @@ test("a recording says when, how far, how long and how high", () => {
   for (const part of ["30min from start to end", "Its name: Morning.", "## Places\n\n- Hut"]) expect(text).toContain(part);
   expect(text).not.toContain("111");
   expect(words("x.gpx", "<gpx></gpx>")).toBe("# x\n\nThere is no way and no place in it.");
+});
+
+test("the built script needs nothing that the sealed process does not have", () => {
+  // Numbers and dates in the form of a language throw there, and work here.
+  expect(readFileSync(join(import.meta.dir, "dist/read.js"), "utf8")).not.toMatch(/toLocale(String|DateString|TimeString)|Intl\./);
 });

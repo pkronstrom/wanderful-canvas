@@ -13,7 +13,7 @@ Wanderful is a small core with general places to attach, and plugins that fill t
 service, the format or the company. If a plugin is deleted, nothing of it is left in the core, and nothing there breaks.
 
 **Seams and hooks**
-- A seam is named for the job (`file.view`, `link.read`, `export`, `provider`), never for who uses it first. It has to make sense for a second plugin
+- A seam is named for the job (`file.view`, `file.read`, `link.read`, `export`, `provider`), never for who uses it first. It has to make sense for a second plugin
   that has nothing in common with the first.
 - Say it in `plugin.json` where that is enough. Code is for what cannot be said there. A seam does one thing, and has the smallest interface
   that works: plain data in, plain data out, no view into the core.

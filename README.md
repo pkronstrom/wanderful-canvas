@@ -40,6 +40,7 @@ They start switched off. Turn them on in Settings, or [write your own](plugins/R
 
 | Plugin | Adds |
 |---|---|
+| Documents | The text of e-books and Word, PowerPoint and Excel files, for you and agents |
 | Map | Places and routes, also GPX files from a watch or a hiking app |
 | Diagram | Mermaid flowcharts and sequences, with the source beside them |
 | Changes | A patch, file by file |

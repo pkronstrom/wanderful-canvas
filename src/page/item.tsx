@@ -26,7 +26,7 @@ import { TallHandle, whole } from "./tall.tsx";
 import { AskButton, freshen, useAsking, useDraft } from "./exchange.tsx";
 import { Sound } from "./sound.tsx";
 import { bring, heightInField, heightOf, letterAt, sameSpot } from "./spot.ts";
-import { canOpen, Found, LinkState, Offered, textRef, WholeText } from "./found.tsx";
+import { canOpen, Found, LinkState, Offered, Reading, textRef, WholeText } from "./found.tsx";
 import { PdfCard, PdfPages } from "./pdf.tsx";
 import { videoOf } from "../video.ts";
 import { TOUCH } from "./look.ts";
@@ -530,6 +530,7 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, z, hidden, 
           <Offered id={id} />
           {!slim && <div className="ibody" {...(plugin || isSketch(item) || isPage(item) || item.kind === "image" ? {} : whole())}>
             <UsedOn id={id} uses={uses} />
+            {plugin && item.kind === "file" && item.reading?.problem && <Reading item={item} />}
             {item.problem ? <Trouble item={item} /> : item.kind === "note" && !plugin ? (reading ? <div className="nv" {...whole()} data-passage={item.id}><Markdown text={item.text} breaks /></div> : <NoteBody item={item} active={active} focus={focus && !hidden && !item.text} />) : isSketch(item) && !reading ? <Sketch item={item} active={active} /> : item.kind === "image" ? <Picture item={item} /> : item.kind === "link" ? <LinkBody item={item} /> : item.kind === "ref" ? <RefBody item={item} /> : isPage(item) ? <WebPage item={item} /> : plugin ? <PluginCard key={plugin.id} item={item} plugin={plugin} active={active} covered={reading} /> : <FileBody item={item} />}
           </div>}
           {open && !slim && <TallHandle id={id} title={title} layout={layout} />}

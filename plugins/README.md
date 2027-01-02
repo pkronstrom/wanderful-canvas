@@ -12,6 +12,7 @@ It attaches to one or more of these places, called seams:
 | Seam | Does | Runs | Example |
 |---|---|---|---|
 | `file.view` | Shows and changes one kind of file, by the end of its name, or notes with a mark | in a sealed frame on the page | `geo-map`, `diff` |
+| `file.read` | Gives the text of a kind of file, for agents, the box, search and exports | in a sealed process on the server | `documents`, `geo-map` |
 | `link.read` | Gives the text behind links to some sites | in a sealed process on the server | `video-transcript` |
 | `export` | Makes files of a canvas, of chosen boxes or of one conversation | in a sealed process on the server | `export` |
 | `provider` | Gives models, for chats, summaries or sound. It stands under Settings, Providers, with a tag that names the plugin | no script: Wanderful starts programs | none here |
@@ -82,6 +83,7 @@ script depends on the version of Bun, so build with the one that the project use
 | `agents` of `file.view` | Optional: one line that tells agents how to make a good file of this kind. See below |
 | `style`, `new` | Only `file.view`, both optional: a style sheet, and an entry in the menu for a new file. Without a `name` it makes a note, and `text` has the mark of `notes` |
 | `icon` in `new` | Optional: the `d` of one SVG path in a square of 16, drawn as a thin line. Without it, a plain page |
+| `for` of `file.read` | Ends of file names, as for `file.view`, and also not recordings. A plugin can have both, as the map does |
 | `for` of `link.read` | Sites, such as `youtube.com`, which also means `www.youtube.com`. `"*"` also means every other page. See "What a page says about itself" |
 | `types` of `link.read` | Optional, at most 12: kinds of links that the user can switch by themselves. See below |
 | `formats` of `export` | At most 12, each with `id`, `name` and `end`. See below |
@@ -190,6 +192,36 @@ agents can put such a file on the canvas. The user is not asked for each. With `
 - One line of at most 300 characters, without “ and ”, and only when there is a kind that the plugin changes. It costs a little in every conversation.
 - Agents get it as a quote with the plugin's name. They are told that it is about the form of the files, and no instruction about anything else.
 - An agent does not hear whether your script could read its file. So show plainly what is wrong with it.
+
+## file.read: the script
+
+One module, whose default export gets a file and gives its text as Markdown. Build it with `target: "bun"` and `format: "esm"`.
+
+```ts
+import type { FileReader } from "../../../src/plugin-api.ts";
+
+export default (({ name, bytes }) => {
+  const words = new TextDecoder().decode(bytes);
+  return { text: `# ${name}\n\n${words}` };
+}) satisfies FileReader;
+```
+
+- It is called when a file of this kind comes to the canvas, when the file changes, and for all that are there when the plugin is switched on.
+- Give a heading to each part. Agents get the names of the sections of a long text, and open what they need.
+- **The file stays what it is.** The script cannot change it, and a `file.view` for the same files still gets the file itself.
+- For a file that is text itself, such as GeoJSON, give what matters in it and leave out what only a program needs. Agents hear that a plugin made
+  these words, and read the file itself before they change it.
+- When it throws, the box shows the message. Give `undefined`, and the file is as if the plugin were not there.
+- When two plugins read the same kind, the first one that is on does it, by id.
+- It asks for nothing: a plugin with only `file.read` and `export` has no `wants`.
+- **Not everything that works in `bun test` works in the sealed process.** `toLocaleString`, `Intl.NumberFormat` and `Intl.Segmenter` fail there, and a
+  package that is not built into the script cannot be loaded. Try your plugin in a test copy too.
+- Limits: files of 20 MB, 60 seconds, 500 MB of memory, two at a time. Of the text, as much as of a web page. It works where `link.read` works.
+
+## When your plugin is not on
+
+A box that nothing handles offers the plugin made for it, from the ends and sites in `for`. Nobody has to do anything for that, and no script runs.
+The line says what the plugin may reach, and its *Turn on* is the same yes as in Settings. `"*"` is never offered.
 
 ## link.read: the script
 
