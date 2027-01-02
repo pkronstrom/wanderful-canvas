@@ -18,7 +18,7 @@ export type Manifest = {
   wants?: Record<string, Want>;
 };
 
-export type Attach = FileView | LinkRead | Export | ProviderFile;
+export type Attach = FileView | FileRead | LinkRead | Export | ProviderFile;
 
 /** Shows and changes a kind of file, or notes with a mark, in a sealed frame on the page. */
 export type FileView = {
@@ -45,6 +45,12 @@ export type FileView = {
   /** An entry in the menu for a new file. Without a name it is a note, and `text` has the mark. */
   new?: { label: string; name?: string; text: string; /** The `d` of one SVG path, drawn as a line of 1.3 in a square of 16. */ icon?: string };
 };
+
+/**
+ * Gives the text of a kind of file, for agents, searching, exports and the box itself, in a sealed process on the server. The script's
+ * default export is a `FileReader`. `for`: as in `file.view`. It asks for nothing, and never changes the file.
+ */
+export type FileRead = { to: "file.read"; run: string; for: string[] };
 
 /** Gives the text behind a link, in a sealed process on the server. The script's default export is a `LinkReader`. */
 export type LinkRead = {
@@ -104,6 +110,16 @@ export type SoundWant = { gives: "sound"; web: "any"; why: string; learns: strin
 export type ProgramWant = { program: string; words: string[]; why: string; learns: string; gives?: "sound"; from?: FromPyPI };
 /** Where the user can get a program that is not there, with one click in Settings: a `package` on PyPI, also with extras as in `name[one,two]`, and about how large it is. */
 export type FromPyPI = { package: string; megabytes: number };
+
+// ---- file.read
+
+/** `name`: of the file. It can be up to 20 MB. */
+export type FileReader = (file: { name: string; bytes: Uint8Array }) => Promise<FileText | undefined> | FileText | undefined;
+/**
+ * `text` is Markdown, best with a heading for each part: agents find their way in a long text by them. Nothing: the file is as if the
+ * plugin were not there. An error is shown in the box. Of a file that is text itself, say what matters in it: agents can still read the file.
+ */
+export type FileText = { text: string };
 
 // ---- link.read
 

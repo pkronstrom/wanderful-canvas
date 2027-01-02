@@ -12,10 +12,12 @@ import { FewRows, useTable, WholeTable } from "./table.tsx";
 
 /** Larger ones would make the page slow. */
 const MAX_SHOWN = 2_000_000;
+/** What is shown is the file itself, and not what somebody took from it. */
+const isItself = (item: Item) => isTextFile(item) && wordsRef(item) === item.file;
 /** A file that is text itself, as the app saw when it was added. */
-const isText = (item: Item) => isTextFile(item) && item.file!.size <= MAX_SHOWN;
+const isText = (item: Item) => isItself(item) && item.file!.size <= MAX_SHOWN;
 /** The text of a link, a PDF, a recording or a text file. */
-export const textRef = (item: Item) => (isTextFile(item) && !isText(item) ? undefined : wordsRef(item));
+export const textRef = (item: Item) => (isItself(item) && !isText(item) ? undefined : wordsRef(item));
 /** Code, tables of data and the like are shown letter by letter. */
 const isPlain = (item: Item) => isText(item) && !/\.(md|markdown)$/i.test(item.title) && !/markdown/i.test(item.file!.mime);
 const Words = ({ item, text }: { item: Item; text: string }) => <div className="nv still" data-passage={item.id}>{isPlain(item) ? <pre className="ft">{text}</pre> : <Markdown text={item.kind === "link" ? factsInLines(text) : text} />}</div>;

@@ -4,20 +4,21 @@ import { UserError } from "./errors.ts";
 import { type CheckedCard, readCard } from "./cards.ts";
 import { hostOf, previewsBy, usedOf } from "./plugin-state.ts";
 import { imageType } from "./items.ts";
+import { limited } from "./parse.ts";
 import type { Drawn } from "./drawn.ts";
 import { changesOf, type Checked, checkAddress, doesOf, filesOf, PLUGIN_ID as ID, readManifest, readsAny, seam, startName, typesOf } from "./manifest.ts";
 import type { Answer, Board, Format, Want, WebAnswer } from "./plugin-api.ts";
 import { canInstall, installOwn, ownProgram, removeOwn } from "./own-programs.ts";
 import { fillWords, findProgram, runForSound, runProgram } from "./programs.ts";
 import type { LinkFound, PageOf, Reader } from "./readable.ts";
-import { runExport, runSealed } from "./sealed.ts";
+import { runExport, runFile, runSealed } from "./sealed.ts";
 import { soundFromWeb } from "./services/fetch.ts";
 import type { Place, Source } from "./services/jobs.ts";
 import type { Served } from "./services/model-servers.ts";
 import { lineFor, listenersOf, wordOf } from "./services/provider.ts";
 import type { FolderSound } from "./services/services.ts";
 import { fileName } from "./canvas/names.ts";
-import { isMarked, type PluginInfo, type PluginOffer, type PluginShelf, type PluginWant, type SoundOffer, viewOf } from "./shared.ts";
+import { isMarked, type PluginInfo, type PluginOffer, type PluginShelf, type PluginWant, type SoundOffer, endsIn, viewOf } from "./shared.ts";
 import { type ContentOf, madeBy, type TextFile, zippedBy } from "./made.ts";
 import { videoOf } from "./video.ts";
 import { appDir, privateDir } from "./store/paths.ts";
@@ -70,6 +71,8 @@ function readPackage(dir: string, installed = false): Package {
 }
 /** A format, and what makes its files. */
 export type Exporting = { format: Format; make(board: Board, contentOf?: ContentOf): Promise<TextFile[]> };
+/** Gives the text of a file, or nothing when the plugin knows none. */
+export type FileTextOf = (bytes: Uint8Array) => Promise<string | undefined>;
 /** `id`: of the plugin and the format. */
 export type Keeping = Exporting & { id: string; version: string; /** The user wants it. Otherwise its files go away. */ on: boolean };
 /** The folder that comes with Wanderful. Beside the program when it is one file. */
@@ -140,7 +143,7 @@ export class Plugins {
     const { id, name, version, description } = manifest;
     const view = seam(manifest, "file.view");
     return {
-      id, name, version, description, enabled: choice?.enabled === true, opens: view?.for ?? [], readOnly: onlyReads(manifest), ...(view?.notes && { notes: view.notes }), ...(view?.small && { small: view.small }), create: view?.new, serves: !!seam(manifest, "provider"), does: doesOf(manifest),
+      id, name, version, description, enabled: choice?.enabled === true, opens: view?.for ?? [], reads: seam(manifest, "file.read")?.for ?? [], readOnly: onlyReads(manifest), ...(view?.notes && { notes: view.notes }), ...(view?.small && { small: view.small }), create: view?.new, serves: !!seam(manifest, "provider"), does: doesOf(manifest),
       readme: readme.slice(0, 20_000),
       types: typesOf(manifest).map((one) => ({ ...one, on: isTypeOn(choice, one.id) })),
       wants: this.wants(manifest, choice),
@@ -198,6 +201,21 @@ export class Plugins {
       make: (board, contentOf = none) => run(board, (made) => madeBy(made, wanted, board, contentOf)),
       zip: (board, contentOf) => run(board, async (made) => ({ name: fileName(board.part && board.boxes.length === 1 ? board.boxes[0]!.title : board.name, ".zip"), bytes: await zippedBy(made, board, contentOf) })),
     };
+  }
+
+  /** Who gives the text of a file with this name: the first plugin that is on and reads such files. */
+  fileReader(name: string): FileTextOf | undefined {
+    const one = this.list().find(({ enabled, reads }) => enabled && endsIn(reads, name));
+    return one && (async (bytes) => {
+      const code = readPart(join(this.dir, one.id), seam(this.manifest(one.id), "file.read")!.run);
+      if (!code) throw new UserError("Its script is not there any more.");
+      try {
+        const text = await runFile({ code, name, bytes: Buffer.from(bytes).toString("base64") });
+        return text === undefined ? undefined : limited({ title: "", text }).text;
+      } catch (error) {
+        throw new UserError(`${one.name} could not read this file. ${whyOf(error)}`);
+      }
+    });
   }
 
   /** The formats that plugins which are on can keep up to date, also those that the user does not want. */

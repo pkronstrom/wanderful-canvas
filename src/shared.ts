@@ -89,7 +89,7 @@ export type Item = {
   text: string;
   /** What was dropped. For a link: the text that was found there. */
   file?: FileRef;
-  /** What agents are sent instead: a smaller copy of a picture, or the text of a PDF. For a video: its still, which only the page shows. */
+  /** What agents are sent instead: a smaller copy of a picture, or the text of a PDF, or what a plugin says of a file. For a video: its still, which only the page shows. */
   small?: FileRef;
   /** What a plugin found behind a link, for the page only. Agents get the text. */
   card?: LinkCard;
@@ -139,20 +139,22 @@ export type Hearing = { state: "waiting" | "getting" | "preparing" | "listening"
 /** A file with sound, such as a recording or a video. */
 export const isSound = ({ kind, file, title }: Pick<Item, "kind" | "file" | "title">) => kind === "file" && (/^(audio|video)\//i.test(file!.mime) || /\.(mp3|m4a|m4b|aac|wav|flac|ogg|oga|opus|aiff?|caf|amr|mp4|m4v|mov|mkv|webm|avi)$/i.test(title));
 export const isPdf = ({ kind, file, title }: Pick<Item, "kind" | "file" | "title">) => kind === "file" && (/pdf$/i.test(file!.mime) || /\.pdf$/i.test(title));
-/** Where the text of a box is: what was found behind a link, taken from a PDF or heard in a recording, or the file itself. A note has its own. */
+/** Where the text of a box is: what was found behind a link, taken from a PDF, made by a plugin or heard in a recording, or the file itself. A note has its own. */
 export function wordsRef(item: Pick<Item, "kind" | "file" | "small" | "title" | "gives">): FileRef | undefined {
   if (item.kind === "link") return item.file;
   if (item.kind !== "file") return undefined;
-  if (isPdf(item) || (isSound(item) && item.small)) return item.small;
+  if (isPdf(item) || item.small) return item.small;
   return item.gives === "name" ? undefined : item.file;
 }
 /** A file that is text itself, so a plugin can show it and save other words in it. */
-export const isTextFile = (item: Pick<Item, "kind" | "file" | "small" | "title" | "gives">) => item.kind === "file" && wordsRef(item) === item.file;
+export const isTextFile = (item: Pick<Item, "kind" | "file" | "small" | "title" | "gives">) => item.kind === "file" && item.gives !== "name" && !isPdf(item) && !(isSound(item) && item.small);
 
 /** Bytes of a file that a plugin can change. */
 export const MAX_DATA = 1_500_000;
 /** Bytes of a file that a plugin only reads. */
 export const MAX_READ_ONLY = 20_000_000;
+/** Whether the name of a file has one of these ends. */
+export const endsIn = (ends: readonly string[], name: string) => ends.some((end) => name.toLowerCase().endsWith(end));
 /**
  * Whether a plugin shows a file of this name, whether it only reads it, and how large the file may be. Used by the page and the server,
  * so both say the same. A name can have several ends that fit. Only reading is the safer of the two, so it wins.
@@ -200,6 +202,8 @@ export type PluginInfo = {
   does: string[];
   /** Ends of file names. */
   opens: string[];
+  /** Ends of the names of files that it gives the text of. */
+  reads: string[];
   /** Those of them that it only reads. */
   readOnly: string[];
   /** The notes that it shows. */

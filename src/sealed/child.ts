@@ -5,8 +5,8 @@ import type { Answer, Board } from "../plugin-api.ts";
  * file is the only one that the process may look into. Outside, `src/sealed.ts` starts it and answers what it asks.
  * One JSON object per line: in come the script and answers, out go questions and the end.
  */
-/** `code`, and what the script is given: a link, or a canvas. */
-export type Start = { code: string } & ({ address: string; may: string[]; types: string[] } | { format: string; board: Board });
+/** `code`, and what the script is given: a link, a canvas, or a file. */
+export type Start = { code: string } & ({ address: string; may: string[]; types: string[] } | { format: string; board: Board } | { name: string; /** In base64. */ bytes: string });
 export type FromSealed = { ask: number; what: string; values: Record<string, unknown> } | { done?: unknown } | { problem: string };
 export type ToSealed = { answer: number; got?: Answer; error?: string };
 /** The word that makes the finished app run one script instead of starting. */
@@ -21,14 +21,18 @@ export async function sealed(): Promise<void> {
   const run = async ({ code, ...given }: Start) => {
     const from = URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
     const work = ((await import(from)) as { default: (given: object) => unknown }).default;
-    return work({ ...given, ask: (what: string, values: Record<string, unknown> = {}) => new Promise<Answer>((done, fail) => { waiting.set(++asked, { done, fail }); void say({ ask: asked, what, values }); }) });
+    return work({ ...given, ...("bytes" in given && { bytes: new Uint8Array(Buffer.from(given.bytes, "base64")) }), ask: (what: string, values: Record<string, unknown> = {}) => new Promise<Answer>((done, fail) => { waiting.set(++asked, { done, fail }); void say({ ask: asked, what, values }); }) });
   };
-  let rest = "";
+  /** The start of a line whose end has not come. In pieces, because a file comes as one long line. */
+  let rest: string[] = [];
   let started = false;
   const words = new TextDecoder();
   for await (const part of Bun.stdin.stream()) {
-    const lines = (rest + words.decode(part, { stream: true })).split("\n");
-    rest = lines.pop()!;
+    const [first, ...more] = words.decode(part, { stream: true }).split("\n");
+    rest.push(first!);
+    if (!more.length) continue;
+    const lines = [rest.join(""), ...more];
+    rest = [lines.pop()!];
     for (const line of lines) {
       if (!started) {
         started = true;

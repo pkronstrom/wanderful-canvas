@@ -47,7 +47,8 @@ export const closedWords = (program: string, read: string[] = [], write?: string
 /** The words that start `program` with everything closed. */
 function sealedWords(program: string, source?: string): string[] {
   const start = closedWords(program, source ? [dirname(source)] : []) ?? [TOOL, "-p", profile(program, source), program];
-  return [...start, source ?? SEALED];
+  // Without this, Bun looks on the web for a package that a script names and that is not there, and the closed process ends without a word.
+  return [...start, ...(source ? ["--no-install", source] : [SEALED])];
 }
 
 /** Runs the script of a plugin for one link, in a process of its own that reaches nothing. What it needs, it asks for with `answer`. */
@@ -55,8 +56,16 @@ export const runSealed = (start: Start, answer: Answers): Promise<Said | undefin
 /** The same for an export. It asks for nothing, and what it gives can be anything. */
 export const runExport = (start: Start, seconds = 30): Promise<unknown> => inTurn(start, async () => { throw new UserError("An export asks for nothing."); }, seconds, (done) => done);
 
+/** The same for a file. It asks for nothing either. Gives its text, or nothing when the script knows none. */
+export const runFile = (start: Start): Promise<string | undefined> => inTurn(start, async () => { throw new UserError("Reading a file asks for nothing."); }, 60, (done) => {
+  if (done === undefined || done === null) return undefined;
+  const { text } = done as { text?: unknown };
+  if (typeof text !== "string" || !text.trim()) throw new UserError("It found no text.");
+  return text;
+});
+
 async function inTurn<T>(start: Start, answer: Answers, seconds: number, read: (done: unknown) => T): Promise<T | undefined> {
-  if (!canSeal()) throw new UserError("Plugins that read links or export work only on a Mac, and on Linux with an Intel or AMD processor and Python.");
+  if (!canSeal()) throw new UserError("Plugins that read links or files, or export, work only on a Mac, and on Linux with an Intel or AMD processor and Python.");
   if (running >= 2) await new Promise<void>((go) => waiting.push(go));
   else running++;
   try {

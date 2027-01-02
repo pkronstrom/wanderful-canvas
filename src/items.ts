@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { frontOf, isPdf, isSound, type Item, type ItemKind, type UsedItem } from "./shared.ts";
+import { frontOf, isPdf, isSound, isTextFile, type Item, type ItemKind, type UsedItem, wordsRef } from "./shared.ts";
 import { MAX_SENT, SHORT } from "./amount.ts";
 import { ASK_TO_HEAR, nameFor, NOT_HEARD, NOT_READ } from "./names.ts";
 import { between, count, outlineOf, sectionsOf } from "./sections.ts";
@@ -101,7 +101,13 @@ const whatOf = (item: Item) => (item.kind === "note" ? "note" : item.kind === "l
 const upper = (text: string) => text[0]!.toUpperCase() + text.slice(1);
 /** What an agent has to know of words whose file is not there any more. */
 export const GONE = "its file is gone or cannot be read, so these are the last words known of it";
-const nameOf = (item: Item, { changed, path }: About) => `${changed ? `Changed since you were given it: ${whatOf(item)}` : upper(whatOf(item))} "${nameFor(item.title)}", ${shortId(item.id)}${path ? `, the file ${path}, changed with edit` : ""}${item.problem ? `, ${GONE}` : ""}`;
+/** What an agent has to know of the file behind a text. `short`: in a list, after a comma. */
+export function fileNote(item: Item, path: string, short = false): string {
+  if (wordsRef(item) === item.file || item.kind === "note") return short ? `the file ${path}, changed with edit` : `The file ${path}. Change it with edit.`;
+  if (isTextFile(item)) return short ? `what a plugin says of the file ${path}, which has to be read itself before it is changed` : `This is what a plugin says of the file ${path}, and not what stands in it. Read the file itself before you change it.`;
+  return short ? `taken by a plugin from the file ${path}` : `A plugin took this text from the file ${path}.`;
+}
+const nameOf = (item: Item, { changed, path }: About) => `${changed ? `Changed since you were given it: ${whatOf(item)}` : upper(whatOf(item))} "${nameFor(item.title)}", ${shortId(item.id)}${path ? `, ${fileNote(item, path, true)}` : ""}${item.problem ? `, ${GONE}` : ""}`;
 const baseOf = ({ id, kind, title, version }: Item) => ({ id, kind, title, version });
 // Nobody who wrote the text can know its mark, so it cannot pretend to end early.
 const markOf = () => crypto.randomUUID().slice(0, 8);

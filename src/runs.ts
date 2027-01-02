@@ -31,7 +31,7 @@ import { markOf, MAX_GONE, MAX_MARKS } from "./marks.ts";
 import { AGENTS, BESIDE, noteId, type NotesChange, type PdfNotes, readNotes, withNotes } from "./pdf-notes.ts";
 import { compose, Files, fit, formsOf, give, giveLines, giveName, type Given, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf, isHtml, pageWidth, shortId } from "./items.ts";
 import { lockedSays, withLock } from "./lock.ts";
-import { type AgentStep, type Change, type UserAnswer, inTheOpen, isPdf, isTextFile, MAX_DATA, wordsRef, type ConversationInfo, type Exchange, type FileRef, type Frame, type Item, type LiveEvent, type MapState, type Mark, type Mode, type ModelRef, type NewItem, type NodeLayout, type Place, type ProjectInfo, type Relation, type RunningCommand, type SeenItem, type Helpers, type Tab, type SkillsState, type Hearing, isSound, type Tint, TINTS } from "./shared.ts";
+import { type AgentStep, type Change, type UserAnswer, inTheOpen, isPdf, isTextFile, MAX_DATA, MAX_READ_ONLY, wordsRef, type ConversationInfo, type Exchange, type FileRef, type Frame, type Item, type LiveEvent, type MapState, type Mark, type Mode, type ModelRef, type NewItem, type NodeLayout, type Place, type ProjectInfo, type Relation, type RunningCommand, type SeenItem, type Helpers, type Tab, type SkillsState, type Hearing, isSound, type Tint, TINTS } from "./shared.ts";
 import { amountOf } from "./amount.ts";
 import { type Canvas, type Doc, followed, type How, open as openBox, originalOf, overview, search, type Seen, titleNow } from "./overview.ts";
 import { targetOf, targetText } from "./ref-link.ts";
@@ -42,7 +42,7 @@ import { sectionsOf } from "./sections.ts";
 import { plain, readApart } from "./parse.ts";
 import { isPlainPath } from "./names.ts";
 import { drawnFor, madeName } from "./drawn.ts";
-import { type Keeping, Plugins } from "./plugins.ts";
+import { type FileTextOf, type Keeping, Plugins } from "./plugins.ts";
 import { type LinkFound, readLink } from "./readable.ts";
 import { pinsFor, pinText } from "./pins.ts";
 import type { Source } from "./services/jobs.ts";
@@ -105,7 +105,9 @@ const GROUPED = "grouped";
 const BADGES = "badges";
 const MAX_BADGE = 24;
 /** Whether there may be text to fetch for a box. */
-const canRead = (item: Item) => item.kind === "link" || isPdf(item);
+const canRead = (item: Item) => item.kind === "link" || isPdf(item) || !!readerOf(item);
+/** The plugin that knows what stands in a file. */
+const readerOf = (item: Item): FileTextOf | undefined => (item.kind === "file" && !isPdf(item) && !isSound(item) ? Project.fileReader(item.title) : undefined);
 /** What only Wanderful itself says about a new box. */
 type More = Partial<Pick<Item, "tab" | "private" | "pinned" | "madeBy" | "suggested">>;
 const MAX_PICTURE = 20_000_000;
@@ -388,6 +390,7 @@ export class Project {
       const before = this.trouble;
       await this.boxes.check();
       if (++this.looks % 3 === 0) await this.takeIn();
+      this.readFiles();
       await this.writeConversations();
       if (this.trouble !== before) this.tell({ type: "snapshot", ...this.snapshot() });
       await this.writeIndex();
@@ -1428,6 +1431,8 @@ export class Project {
   static known = (address: string) => !!new Plugins().reader(address);
   /** What the plugins would do with an address. Tests put their own here. */
   static previewed = (address: string) => new Plugins().previewed(address);
+  /** Who gives the text of a file with this name. Tests put their own here. */
+  static fileReader = (name: string): FileTextOf | undefined => new Plugins().fileReader(name);
   private reader = Project.reader;
   /** Searches the web for agents. Tests put their own here. */
   static web = { through: searchesThrough, search: searchWeb };
@@ -1489,8 +1494,11 @@ export class Project {
     });
   }
   private async fetchWords(item: Item, added: boolean): Promise<void> {
+    if (item.kind === "file" && !isPdf(item) && item.file!.size > MAX_READ_ONLY) throw new UserError(`Plugins read files of up to ${MAX_READ_ONLY / 1e6} MB, and this one is larger.`);
     const bytes = item.kind === "file" ? await this.files.read(item.file!.hash) : undefined;
     if (item.kind === "file" && !bytes) throw new UserError("The file is not there any more.");
+    const made = readerOf(item);
+    if (made && bytes) return this.keepMade(item, await made(bytes));
     const { title, text, problem, card, sound, plain }: LinkFound = bytes ? await readApart({ kind: "pdf", name: item.title }, bytes) : await this.reader(item.text, added && item.madeBy !== undefined && !Project.previewed(item.text)?.agents);
     if (this.closing) return;
     // What a plugin got before is better than what is found without it.
@@ -1507,6 +1515,28 @@ export class Project {
       await this.db.setItem(next);
       this.setItem(next);
     });
+  }
+  /** What a plugin says of a file. The file stays as it is, and so does what is known of it. */
+  private async keepMade(item: Item, text: string | undefined): Promise<void> {
+    await this.inLine(async () => {
+      const now = this.items.get(item.id);
+      if (this.closing || !now || now.removed || now.file!.hash !== item.file!.hash) return;
+      const small = text === undefined ? undefined : this.markdown(text);
+      if (small?.hash === now.small?.hash) return;
+      const next: Item = { ...now, small, version: now.version + (this.isKnown(now) ? 1 : 0) };
+      await this.db.setItem(next);
+      this.setItem(next);
+    });
+  }
+  /** Files that a plugin was asked about, with the content they had then. */
+  private asked = new Map<string, string>();
+  /** Reads files that a plugin knows and that nobody read yet: after a change, or because the plugin is new. */
+  private readFiles(): void {
+    for (const item of this.items.values()) {
+      if (item.kind !== "file" || item.removed || item.small || item.problem || this.asked.get(item.id) === item.file!.hash || this.readings.has(item.id)) continue;
+      this.asked.set(item.id, item.file!.hash);
+      if (readerOf(item)) this.readItem(item.id, true);
+    }
   }
   private async keepWords(item: Item, title: string, facts: string, { card: found, sound: offer, plain }: Pick<LinkFound, "card" | "sound" | "plain">): Promise<void> {
     await this.inLine(async () => {
@@ -1728,7 +1758,7 @@ export class Project {
       const known = this.isKnown(item);
       const used = (one: string) => [...this.items.values()].some((item) => item.file?.hash === one || item.small?.hash === one || item.card?.picture?.hash === one) || all.some((exchange) => exchange.used.some(({ image }) => image?.hash === one));
       try {
-        await this.boxes.redraw({ ...item, file: { ...item.file!, hash, size: bytes.length, chars: words.length }, gives: words.length > MAX_SENT ? "part" : "all", version: item.version + (known ? 1 : 0) }, bytes, based, "file");
+        await this.boxes.redraw({ ...item, file: { ...item.file!, hash, size: bytes.length, chars: words.length }, small: undefined, gives: words.length > MAX_SENT ? "part" : "all", version: item.version + (known ? 1 : 0) }, bytes, based, "file");
       } catch (error) {
         if (!used(hash)) this.files.drop(hash);
         throw error;
@@ -3092,6 +3122,7 @@ export class Project {
   /** Skills or plugins were switched on or off, so conversations may have started with others. */
   skillsChanged(): void {
     this.fallBehind(); // a plugin can be a new one
+    this.asked.clear();
     const { hash } = this.instructions();
     for (const row of this.conversations.values()) this.tellInfo(row, hash);
   }

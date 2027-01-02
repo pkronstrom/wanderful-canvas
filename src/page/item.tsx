@@ -557,7 +557,7 @@ const cost = (chars: number) => `about ${Math.max(100, Math.round(Math.min(chars
 export function givesOf(item: Item, changed = false, had = false): { say: string; more: string; all?: string; /** There is nothing to leave out. */ least?: boolean } {
   if (item.kind === "image") return item.gives === "name" ? { say: "only the name", more: "This picture is too big for agents", least: true } : { say: "picture", more: "The agent sees the picture" };
   if (item.kind === "link" && !item.file) return item.reading && !item.reading.problem ? { say: "reading…", more: "The text of the page goes along once it is here" } : { say: "only the address", more: "The page was not read", least: true };
-  if (item.kind === "file" && (item.gives === "name" || (isPdf(item) && !item.small))) return item.reading && !item.reading.problem ? { say: "reading…", more: "Its text goes along once it is here" } : { say: "only the name", more: "Its content cannot be read", least: true };
+  if (item.kind === "file" && !wordsRef(item)) return item.reading && !item.reading.problem ? { say: "reading…", more: "Its text goes along once it is here" } : { say: "only the name", more: "Its content cannot be read", least: true };
   const chars = charsOf(item);
   const all = `${chars > MAX_SENT ? `the first ${MAX_SENT.toLocaleString("en-US")} characters, ` : ""}${cost(chars)}`;
   if (had) return { say: "had a preview", more: "The agent has a preview of it and opens what it needs. Nothing more goes along", all };

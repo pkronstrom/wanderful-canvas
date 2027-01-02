@@ -1,6 +1,6 @@
 import { UserError } from "./errors.ts";
-import { isMarked, type Marker, MAX_READ_ONLY } from "./shared.ts";
-import type { Attach, Export, FileView, Format, FromPyPI, LinkRead, LinkType, Manifest, ProgramWant, ProviderFile, Want } from "./plugin-api.ts";
+import { isMarked, isSound, type Marker, MAX_READ_ONLY } from "./shared.ts";
+import type { Attach, Export, FileRead, FileView, Format, FromPyPI, LinkRead, LinkType, Manifest, ProgramWant, ProviderFile, Want } from "./plugin-api.ts";
 import { checkProvider, lineFor, type Provider, type ProviderModel, type ProviderServer, readProvider } from "./services/provider.ts";
 
 /** One that was read and checked. */
@@ -14,6 +14,8 @@ export const PLUGIN_ID = /^[a-z][a-z0-9-]{1,40}$/;
 const NEWER = "Needs a newer Wanderful.";
 /** Steps of a path that stay in the folder: none is empty, or starts with a dot. */
 const PATH = /^(?:[A-Za-z0-9_-][A-Za-z0-9._-]*\/){0,4}[A-Za-z0-9_-][A-Za-z0-9._-]*$/;
+/** How the name of a file ends. */
+const END = /^(\.[a-z0-9-]{1,20}){1,3}$/;
 /** Those have a meaning of their own here. */
 const OURS = /\.(md|markdown|html?|svg|pdf|png|jpe?g|gif|webp|csv|tsv|tab|txt)$|\.env(\.|$)/;
 /**
@@ -69,7 +71,7 @@ function marker(raw: unknown): Marker {
 export const marksOf = ({ key, values }: Marker) => values.map((value) => `“${key}: ${value}”`).join(" or ");
 function fileView(raw: Raw): FileView {
   const notes = raw.notes === undefined ? undefined : marker(raw.notes);
-  const ends = notes && raw.for === undefined ? [] : names(raw.for, /^(\.[a-z0-9-]{1,20}){1,3}$/, 20, "This plugin does not say which files it opens.");
+  const ends = notes && raw.for === undefined ? [] : names(raw.for, END, 20, "This plugin does not say which files it opens.");
   if (ends.some((one) => OURS.test(one))) throw new UserError("This plugin takes files that Wanderful opens itself.");
   const readOnly = raw.readOnly === undefined ? [] : names(raw.readOnly, /^\./, 20, "This plugin does not say properly which files it only reads.");
   if (readOnly.some((one) => !ends.includes(one))) throw new UserError("This plugin says that it only reads files that it does not open.");
@@ -94,6 +96,11 @@ function fileView(raw: Raw): FileView {
     ...(raw.style !== undefined && { style: pathIn(raw.style, ".css") }),
     ...(fresh && { new: { label: words(fresh.label, "label", 40), ...(!isNote && { name: words(fresh.name, "file name", 80) }), text: fresh.text as string, ...(fresh.icon !== undefined && { icon: fresh.icon as string }) } }),
   };
+}
+function fileRead(raw: Raw): FileRead {
+  const ends = names(raw.for, END, 20, "This plugin does not say which files it reads.");
+  if (ends.some((one) => OURS.test(one) || isSound({ kind: "file", title: `x${one}`, file: { hash: "", mime: "", size: 0 } }))) throw new UserError("This plugin takes files that Wanderful reads itself.");
+  return { to: "file.read", run: pathIn(raw.run, ".js"), for: ends };
 }
 function linkTypes(raw: unknown): LinkType[] {
   if (!Array.isArray(raw) || !raw.length || raw.length > 12 || !raw.every(isObject)) throw new UserError("The types of links of this plugin could not be read, or are too many.");
@@ -131,7 +138,7 @@ function exports(raw: Raw): Export {
   return { to: "export", run: pathIn(raw.run, ".js"), formats };
 }
 /** The places where a plugin can attach. A new one is one entry here, its types in plugin-api.ts, and where it is called. */
-const SEAMS: Record<string, (raw: Raw) => Place> = { "file.view": fileView, "link.read": linkRead, export: exports };
+const SEAMS: Record<string, (raw: Raw) => Place> = { "file.view": fileView, "file.read": fileRead, "link.read": linkRead, export: exports };
 
 function attaches(raw: unknown): Place[] {
   if (!Array.isArray(raw) || !raw.length || !raw.every(isObject)) throw new UserError("This plugin does not say where it attaches.");
@@ -243,7 +250,7 @@ export function readManifest(text: string, installed = false, read: (name: strin
   if (given) return { ...about, attaches: [given], wants: linesOf(given.provider) };
   const made: Checked = { ...about, attaches: attaches(from.attaches), wants: wants(from.wants) };
   if (Object.values(made.wants).some((want) => "program" in want || want.gives) && !seam(made, "link.read")) throw new UserError("Only a plugin that reads links can ask for a program or for sound.");
-  if (Object.keys(made.wants).length && made.attaches.every(({ to }) => to === "export")) throw new UserError("A plugin that only exports asks for nothing.");
+  if (Object.keys(made.wants).length && made.attaches.every(({ to }) => to === "export" || to === "file.read")) throw new UserError("A plugin that only exports or reads files asks for nothing.");
   if (readsAny(made) && !Object.values(made.wants).some(({ gives }) => gives === "page-data")) throw new UserError("Only a plugin that asks for what a page says about itself can read links to any site.");
   if (typesOf(made).some(({ uses }) => uses.some((name) => !Object.hasOwn(made.wants, name)))) throw new UserError("A type of link of this plugin uses something that the plugin does not ask for.");
   return made;
@@ -260,5 +267,6 @@ export const filesOf = ({ attaches }: Checked): string[] => [...new Set(attaches
 /** Where it attaches, in plain words. */
 export const doesOf = ({ attaches }: Checked): string[] => attaches.flatMap((one) => (one.to === "file.view"
   ? [...(one.for.length ? [`Opens every box whose name ends in ${one.for.join(", ")}`] : []), ...(one.notes ? [`Shows and changes notes that have ${marksOf(one.notes)} at the top`] : []), ...(one.small ? ["Can be changed right on the canvas, without opening it"] : []), ...(one.readOnly ? [`Only reads ${one.readOnly.join(", ")}, and never changes these files. Gets them up to ${MAX_READ_ONLY / 1e6} MB`] : [])]
+  : one.to === "file.read" ? [`Gives you and agents the text of files whose name ends in ${one.for.join(", ")}`]
   : one.to === "link.read" ? [`Reads links to ${sitesOf(one.for)}`]
   : one.to === "export" ? [`Exports canvases and boxes as ${one.formats.map(({ name, end, png }) => `${name} (${png ? ".png" : end})`).join(", ")}`, ...(one.formats.some(({ updates }) => updates) ? [`Can write to the project folder automatically: ${one.formats.filter(({ updates }) => updates).map(({ name }) => name).join(", ")}`] : [])] : [`Gives models: ${one.provider.servers.flatMap(({ models }) => models.map(({ name }) => name)).join(", ")}`]));
