@@ -8,7 +8,7 @@ export const briefOf = (tab: string) => `${tab}-brief`;
 
 /** Who a box is from. It decides whether its words count as the user's. */
 export const byWhom = (item: Item) =>
-  item.outside === "added" ? "added by an agent in another program" : `${item.madeBy ? "made by an agent" : "added by the user"}${item.outside ? ", changed by an agent in another program" : ""}`;
+  item.outside === "added" ? "added by an agent in another program" : item.outside === "folder" ? "from a file that appeared in the folder, by the user or another program" : `${item.madeBy ? "made by an agent" : "added by the user"}${item.outside ? ", changed by an agent in another program" : ""}`;
 
 const line = (text: string, length: number) => {
   const one = text.replace(/\s+/g, " ").trim();

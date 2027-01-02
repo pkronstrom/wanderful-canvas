@@ -77,6 +77,8 @@ export const TINTS = ["yellow", "red", "green", "blue", "violet", "grey"] as con
 export type Tint = (typeof TINTS)[number];
 
 /** A box on the canvas that is not a conversation. */
+/** "folder": its file appeared in the canvas folder, and nobody here put it on the canvas. */
+export type Outside = "added" | "changed" | "folder";
 export type Item = {
   id: string;
   /** The canvas it is on. */
@@ -123,7 +125,7 @@ export type Item = {
   /** The question whose answer made it, for a box that an agent made. */
   madeBy?: string;
   /** An agent in another program added it, or changed the words of it. */
-  outside?: "added" | "changed";
+  outside?: Outside;
   /** The agent that made it suggests a pin, and the user has not said yes or no. */
   suggested?: boolean;
   /** Of a note. It is no part of its words, so no version and no file changes with it. */
@@ -409,7 +411,7 @@ export type ProjectListItem = ProjectInfo & { missing: boolean; status?: "workin
 export type MapState = {
   project: ProjectInfo;
   /** Where the canvas's files are. `trash`: the computer has a Trash. Without one, what leaves the bin is deleted. `git`: the project is in a repository. `became`: it was not at first, and the user was not told yet. */
-  folder: { path: string; /** Why some boxes have no file. */ problem?: string; git: boolean; became: boolean; trash: boolean; /** Conversations are kept there as text too. */ conversations: boolean; /** What plugins make of each canvas is kept up to date there. `problem`: why the last time did not work. */ exports: { on: boolean; problem?: string } };
+  folder: { path: string; /** Why some boxes have no file. */ problem?: string; git: boolean; became: boolean; trash: boolean; /** Conversations are kept there as text too. */ conversations: boolean; /** What plugins make of each canvas is kept up to date there. `problem`: why the last time did not work. */ exports: { on: boolean; problem?: string }; /** New files there get a box by themselves. None: not offered, because other programs do not see the folder. `left`: so many came at once that they got none. */ arrivals?: { on: boolean; left: number } };
   /** In the order the user gave them. */
   tabs: Tab[];
   /** Oldest first, so a branch always comes after what it branched from. */

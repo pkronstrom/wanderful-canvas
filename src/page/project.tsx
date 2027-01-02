@@ -854,6 +854,13 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
             <button className="chip" onClick={() => { setToldGit(true); post(`projects/${id}/git-known`).catch(fail); }}>Leave it</button>
           </div>
         )}
+        {!!state.folder.arrivals?.left && !viewing && (
+          <div className="note" role="status">
+            <span>{state.folder.arrivals.left} new files are in the folder. They were too many to put them all on the canvas.</span>
+            <button className="chip" onClick={() => { document.dispatchEvent(new CustomEvent("wanderful:from-folder")); post(`projects/${id}/arrivals`, { seen: true }).catch(fail); }}>Choose…</button>
+            <button className="chip" onClick={() => { post(`projects/${id}/arrivals`, { seen: true }).catch(fail); }}>Leave them</button>
+          </div>
+        )}
         {state.folder.problem && <p className="note" role="status">Some boxes have no file yet. {state.folder.problem}</p>}
         {link === "lost" && <p className="note" role="status">Not connected. Trying again…</p>}
         {models?.models.length === 0 && <section className="signs plugins" aria-label="Connect a provider"><Connect state={models} setState={setModels} /></section>}

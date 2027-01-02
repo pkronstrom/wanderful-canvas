@@ -406,7 +406,7 @@ function Trouble({ item }: { item: Item }) {
 }
 
 /** Not the user's own words, or not any more. */
-export const Outside = ({ how }: { how: "added" | "changed" }) => { const say = `${how === "added" ? "Added" : "Changed"} by an agent in another program`; return <span className="pv outside" role="img" title={say} aria-label={say}><Icon name="agent" /></span>; };
+export const Outside = ({ how }: { how: NonNullable<Item["outside"]> }) => { const say = how === "folder" ? "From a file that appeared in the folder" : `${how === "added" ? "Added" : "Changed"} by an agent in another program`; return <span className="pv outside" role="img" title={say} aria-label={say}><Icon name="agent" /></span>; };
 
 export const Private = () => <span className="pv" title="Agents do not see this when they look over the canvas" aria-label="Private"><Icon name="hidden" /></span>;
 

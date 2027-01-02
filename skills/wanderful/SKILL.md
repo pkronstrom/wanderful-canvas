@@ -84,14 +84,14 @@ A note is plain Markdown, and the file holds exactly its words. Its first line t
 | You do this to a file | The canvas |
 |---|---|
 | change a note or another text file, under the same name | shows the new words in its box, soon or when the project is opened |
-| add a file | does not show it yet. The user takes it in with “Add from the folder…” in the menu of the canvas |
-| rename or move it | follows on the same computer. Through a sync it often looks like a deleted file and a new one, so leave the names as they are |
+| add a file | gives it a box by itself after some seconds, on the canvas whose folder it is in, where the user keeps that on. It is on by default in a folder of the canvas's own such as `Canvases`, off when the files lie in the project's folder itself, and not possible in `.wanderful`. Otherwise the user takes the file in with “Add from the folder…” in the menu of the canvas. Of more than 20 new files in ten minutes, the rest get no box |
+| rename or move it | follows, also through a sync as long as the words stay the same. Do not rename and change a file at once |
 | delete it | keeps the box and says that its file is missing. Leave removing to the user |
 
 - Read the whole file just before you change it, and keep what you were not asked to change. There is no stamp here that stops you.
 - Where boxes stand, groups, columns, lines, colours, marks and which box goes with a conversation are not in any file. Do not invent a file for them. Say what you suggest in a note, and let the user or an agent on the canvas arrange it.
 - Leave `.notes.json` files alone: they hold what the user marked in a PDF.
-- Say which files you added, so that the user can take them in.
+- Write a new file whole, in one go. Say which files you added, so that the user can find them or take them in.
 
 ## What counts as decided
 

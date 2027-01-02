@@ -90,6 +90,10 @@ const GIT = "git";
 const TALKS = "conversations";
 /** Whether what plugins export stays up to date, once the user chose. */
 const EXPORTS = "exports";
+/** Whether new files get a box by themselves, once the user chose. */
+const ARRIVALS = "arrivals";
+/** So many boxes come by themselves in so much time, in milliseconds. A sync can bring hundreds of files. */
+const [MOST_ARRIVALS, ARRIVING] = [20, 600_000];
 /** Exports are written when nothing changed for so long, and at least so often while things change. In milliseconds. */
 const [QUIET, AT_LEAST] = [10_000, 60_000];
 /** A canvas that closes waits no longer for them. The next start goes on. */
@@ -198,7 +202,7 @@ export class Project {
   /** Whether the index may say something else now. */
   private changed = true;
   /** What agents in other programs added or changed, by box. */
-  private outside = new Map<string, "added" | "changed">();
+  private outside = new Map<string, NonNullable<Item["outside"]>>();
   private boxes!: Boxes;
   /** Whether the user knows that this canvas is in a repository, or chose it that way. */
   private knowsGit = true;
@@ -334,6 +338,8 @@ export class Project {
     this.keepsTalks = keeps === undefined ? undefined : keeps === "yes";
     const exported = await this.db.note(EXPORTS);
     this.keepsExported = exported === undefined ? undefined : exported === "yes";
+    const takes = await this.db.note(ARRIVALS);
+    this.takes = takes === undefined ? undefined : takes === "yes";
     this.boxes = await Boxes.open(this.info.path, dir, this.info.place, this.db, this.files, {
       items: this.items,
       put: async (item, store) => {
@@ -381,6 +387,7 @@ export class Project {
       if (this.closing) return;
       const before = this.trouble;
       await this.boxes.check();
+      if (++this.looks % 3 === 0) await this.takeIn();
       await this.writeConversations();
       if (this.trouble !== before) this.tell({ type: "snapshot", ...this.snapshot() });
       await this.writeIndex();
@@ -406,6 +413,53 @@ export class Project {
       this.tell({ type: "snapshot", ...this.snapshot() });
       await this.writeConversations();
     });
+  }
+  private takes?: boolean;
+  private looks = 0;
+  /** When boxes came by themselves, and how many files got none because there were too many. */
+  private came: number[] = [];
+  private leftOut = 0;
+  /** At first only where the folder is for the canvas alone. In a folder with other things, any new file would become a box. */
+  private get takesArrivals(): boolean {
+    return inTheOpen(this.info.place) && (this.takes ?? this.info.place !== "expanded");
+  }
+  async takeArrivals(on: boolean): Promise<void> {
+    await this.inLine(async () => {
+      await this.db.setNote(ARRIVALS, on ? "yes" : "no");
+      this.takes = on;
+      this.leftOut = 0;
+      await this.takeIn(); // what is there now is not new
+      this.tell({ type: "snapshot", ...this.snapshot() });
+    });
+  }
+  /** The user knows that some files got no box. */
+  arrivalsSeen(): void {
+    this.leftOut = 0;
+    this.tell({ type: "snapshot", ...this.snapshot() });
+  }
+  /** Gives new files in the canvas folder a box. In the project's line. */
+  private async takeIn(): Promise<void> {
+    const news = await this.boxes.arrived(!this.takesArrivals);
+    if (!news.length) return;
+    const now = Date.now();
+    this.came = this.came.filter((at) => now - at < ARRIVING);
+    const many = this.came.length + news.length > MOST_ARRIVALS;
+    if (many) this.leftOut += news.length;
+    for (const { path, tab } of many ? [] : news) {
+      // On a canvas that the user removed, nobody would see it.
+      if (!this.tabs.some((one) => one.id === tab && !one.removed)) continue;
+      const id = crypto.randomUUID();
+      try {
+        await this.fromOutside(id, "folder", () => this.addExisting(id, path, { tab: tab! }));
+        this.came.push(now);
+      } catch (error) {
+        if (!(error instanceof UserError)) throw error;
+        continue;
+      }
+      this.readItem(id, true);
+    }
+    await this.boxes.leave(news.map(({ path }) => path));
+    if (many) this.tell({ type: "snapshot", ...this.snapshot() });
   }
   private keepsExported?: boolean;
   /** Where the files are kept apart it is off at first: other programs seldom look there. */
@@ -585,6 +639,13 @@ export class Project {
   checkFiles(): Promise<void> {
     return this.inLine(() => this.boxes.check(true));
   }
+  /** Looks for new files now. One counts at the second look. */
+  lookForNew(): Promise<void> {
+    return this.inLine(async () => {
+      await this.boxes.check(true);
+      await this.takeIn();
+    });
+  }
 
   /** Reads what is stored and picks up every run that had not ended. */
   private async recover(onProblem: (message: string) => void): Promise<void> {
@@ -726,7 +787,7 @@ export class Project {
     return item;
   }
   /** Does something for an agent in another program, and remembers that it was not the user. */
-  async fromOutside(id: string, how: "added" | "changed", run: () => Promise<unknown>): Promise<void> {
+  async fromOutside(id: string, how: NonNullable<Item["outside"]>, run: () => Promise<unknown>): Promise<void> {
     const before = this.outside.get(id);
     const keep = (now: typeof before) => {
       if (now) this.outside.set(id, now);
@@ -3122,7 +3183,7 @@ export class Project {
     const git = inGit(this.info.path);
     return {
       project: this.info,
-      folder: { path: this.boxes.dir, problem: this.trouble, git, became: git && !this.knowsGit && inTheOpen(this.info.place), trash: Project.hasTrash, conversations: this.keeps, exports: { on: this.keepsExports, problem: this.exportProblem } },
+      folder: { path: this.boxes.dir, problem: this.trouble, git, became: git && !this.knowsGit && inTheOpen(this.info.place), trash: Project.hasTrash, conversations: this.keeps, exports: { on: this.keepsExports, problem: this.exportProblem }, ...(inTheOpen(this.info.place) && { arrivals: { on: this.takesArrivals, left: this.leftOut } }) },
       tabs: this.tabs,
       conversations: [...this.conversations.values()].map((row) => this.describe(row, hash)),
       exchanges: [...this.exchanges.values()].flat().map(toExchange),

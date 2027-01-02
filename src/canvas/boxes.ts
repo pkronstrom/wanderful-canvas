@@ -5,6 +5,7 @@ import { BESIDE, isBeside, type NotesChange, writeNotes } from "../pdf-notes.ts"
 import { folderIn, isPdf, type Item, type Place } from "../shared.ts";
 import type { BoxFile, KeptFile, ProjectDb, TabFolder } from "../store/project-db.ts";
 import { isInside, sameFile as sameName } from "../tools/rules.ts";
+import { Arrivals } from "./arrivals.ts";
 import { CONVERSATIONS, KeptFiles, goesBy } from "./kept-files.ts";
 import { CanvasFolder, hashOf, type Stamp } from "./folder.ts";
 import { MARK } from "./index-file.ts";
@@ -68,7 +69,9 @@ export class Boxes {
   private index?: string;
   private indexed?: string;
 
-  private constructor(private root: string, private bin: string, private place: Place, private db: ProjectDb, private files: Files, private host: Host, private folder: CanvasFolder, private project: CanvasFolder, readonly talks: KeptFiles, readonly exports: KeptFiles) {}
+  private constructor(private root: string, private bin: string, private place: Place, private db: ProjectDb, private files: Files, private host: Host, private folder: CanvasFolder, private project: CanvasFolder, readonly talks: KeptFiles, readonly exports: KeptFiles) {
+    this.arrivals = new Arrivals(db);
+  }
 
   static async open(root: string, dir: string, place: Place, db: ProjectDb, files: Files, host: Host): Promise<Boxes> {
     const bin = join(dir, "bin");
@@ -341,6 +344,37 @@ export class Boxes {
   /** Files in the project that no box shows. */
   others = () => this.project.others(this.inUse()).filter((path) => !isBeside(path));
 
+  private arrivals: Arrivals;
+  private filesHere(): ReturnType<CanvasFolder["files"]> {
+    if (!this.walked.has(this.folder)) this.walked.set(this.folder, this.folder.files());
+    return this.walked.get(this.folder)!;
+  }
+  /** A file of the canvas folder, as a path in the project. */
+  private inRoot = (path: string) => relative(this.project.dir, join(this.folder.dir, path)).replaceAll("\\", "/");
+  /**
+   * New files in the canvas folder that should get a box, as paths in the project, each with the tab whose folder it is in. `off`: the
+   * user does not want that. A file that went away here and is there again under another name, as after a sync, is followed by its box.
+   */
+  async arrived(off = false): Promise<{ path: string; tab?: string }[]> {
+    if (off) await this.arrivals.forget();
+    if (off || this.old) return []; // or files are on their way from another folder
+    this.walked.delete(this.folder);
+    const used = new Set(this.inUse().map(sameName));
+    const ready = await this.arrivals.look(this.folder, this.filesHere(), (path) => used.has(sameName(this.inRoot(path))), (path) => this.folder.starts(path, MARK));
+    const tabs = (await this.db.tabFolders()).filter((one) => one.path !== undefined || one.first).sort((a, b) => (b.path?.length ?? 0) - (a.path?.length ?? 0));
+    const news: { path: string; tab?: string }[] = [];
+    for (const { path, hash } of ready) {
+      const same = this.live().filter((row) => row.stamp?.hash === hash);
+      const gone = same.find((row) => !this.at(row).exists(row.path));
+      if (gone) await this.goTo(gone, gone.mine ? path : this.inRoot(path));
+      // Two boxes with the same words help nobody. It gets its own when it says something else, or follows when the other file goes.
+      else if (!same.length) news.push({ path: this.inRoot(path), tab: tabs.find((one) => one.path === undefined || path.startsWith(`${one.path}/`))?.tab });
+    }
+    return news;
+  }
+  /** These paths of `arrived` have a box now, or stay without one. */
+  leave = (paths: readonly string[]) => this.arrivals.leave(paths.map((path) => relative(this.folder.dir, join(this.project.dir, path)).replaceAll("\\", "/")), this.filesHere());
+
   /** Drops our own copy of a large file, once the one in the folder is certain. */
   private keepOnce(item: Item): void {
     const row = this.rows.get(item.id);
@@ -555,11 +589,7 @@ export class Boxes {
       if (again && (!item.problem || this.rounds % 15 === 0)) {
         const path = await this.find(row);
         if (path) {
-          this.seen.delete(row.itemId);
-          this.at(row).bringNotes(row.path, path);
-          const title = item.kind === "note" || basename(path) === basename(row.path) ? item.title : basename(path);
-          await this.set({ ...row, path, ownName: row.ownName || (basename(path) !== basename(row.path) && !goesBy(path, item.title)) });
-          await this.show({ ...item, title, version: item.version + (title === item.title ? 0 : 1) }, title !== item.title);
+          await this.goTo(row, path);
           return false;
         }
       }
@@ -574,6 +604,16 @@ export class Boxes {
     const stamp = found?.stamp ?? (await folder.stamp(row.path));
     if (stamp) await this.adopt(row, found?.bytes, stamp);
     return false;
+  }
+
+  /** The file of a box is somewhere else now, or has another name. */
+  private async goTo(row: BoxFile, path: string): Promise<void> {
+    const item = this.item(row);
+    this.seen.delete(row.itemId);
+    this.at(row).bringNotes(row.path, path);
+    const title = item.kind === "note" || basename(path) === basename(row.path) ? item.title : basename(path);
+    await this.set({ ...row, path, ownName: row.ownName || (basename(path) !== basename(row.path) && !goesBy(path, item.title)) });
+    await this.show({ ...item, title, version: item.version + (title === item.title ? 0 : 1) }, title !== item.title);
   }
 
   /** A note's file goes by its first line, once the user has stopped typing. */

@@ -660,12 +660,14 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
       const box = near && stage.current!.querySelector(`[data-node="${near}"]`)?.getBoundingClientRect();
       void latestTake.current.take(pieces, to, box ? { clientX: box.right + 40, clientY: box.top } : undefined, !!near);
     };
+    const choose = () => setFolder({});
     // Without this, a file that misses the map would replace the app in this tab.
     const stop = (event: DragEvent) => { if (event.dataTransfer?.types.includes("Files")) event.preventDefault(); };
     document.addEventListener("keydown", key, true);
     document.addEventListener("keyup", key, true);
     document.addEventListener("paste", paste);
     document.addEventListener("wanderful:add", add);
+    document.addEventListener("wanderful:from-folder", choose);
     document.addEventListener("dragover", stop);
     document.addEventListener("drop", stop);
     return () => {
@@ -673,6 +675,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
       document.removeEventListener("keyup", key, true);
       document.removeEventListener("paste", paste);
       document.removeEventListener("wanderful:add", add);
+      document.removeEventListener("wanderful:from-folder", choose);
       document.removeEventListener("dragover", stop);
       document.removeEventListener("drop", stop);
     };
@@ -797,7 +800,7 @@ export function MapView({ tab, first, state, whole, active, setActive, fail, goa
   };
   // ---- the menu of a right click or a long press
   const [menu, setMenu] = useState<MenuAt>();
-  const [folder, setFolder] = useState<{ from: { clientX: number; clientY: number } }>();
+  const [folder, setFolder] = useState<{ from?: { clientX: number; clientY: number } }>();
   const closeMenu = useCallback(() => setMenu(undefined), []);
   const picker = useRef<HTMLInputElement>(null);
   const pickFor = useRef<{ to?: string; from?: { clientX: number; clientY: number } }>({});
