@@ -245,3 +245,32 @@ test("the folder for the canvases takes a plain name only", () => {
   expect(["Canvases", "My boards", ".wanderful", ".boards", "Ääni"].filter((name) => !isFolderName(name))).toEqual([]);
   expect(["", "..", "a/b", "a:b", ".git", "files", "node_modules", " x", "x."].filter(isFolderName)).toEqual([]);
 });
+
+test("the way back from a sign-in needs no key, only a state that is open, and shows nothing of what came with it", async () => {
+  const { fakeOnline } = await import("./fake-mcp-online.ts");
+  const fake = fakeOnline({ closed: true });
+  type State = import("../src/shared.ts").ConnectionsState;
+  const send = (what: string, body: unknown, headers = {}) => call(`connections/${what}`, body, headers).then((answer) => answer.json());
+  try {
+    await send("add", { name: "<b>Fake", line: fake.address, shown: [fake.address], keys: {} });
+    let one: State["connections"][number];
+    do { await Bun.sleep(20); one = ((await (await call("connections")).json()) as State).connections[0]!; } while (one.signIn !== "needed");
+    const nobody = await fetch(`${origin}/signed-in?state=%3Cscript%3E&code=x&error=%3Cscript%3E`);
+    expect(nobody.status).toBe(400);
+    expect(nobody.headers.get("content-security-policy")).toContain("default-src 'none'");
+    expect(await nobody.text()).not.toContain("<script>");
+    expect((await fetch(`${origin}/signed-in?state=x`, { headers: { host: "evil.example" } })).status).toBe(403);
+    // Behind a server that does HTTPS, it leads back there.
+    const away = (await send("sign-in", { id: one.id }, { host: "mac.example:8447" })) as { url: string };
+    expect(new URL(away.url).searchParams.get("redirect_uri")).toBe("https://mac.example:8447/signed-in");
+    const { url } = (await send("sign-in", { id: one.id })) as { url: string };
+    expect(new URL(url).searchParams.get("redirect_uri")).toBe(`${origin}/signed-in`);
+    const back = await fetch(url);
+    expect([back.status, back.url.startsWith(`${origin}/signed-in`)]).toEqual([200, true]);
+    expect(await back.text()).toContain("You are signed in to &lt;b&gt;Fake");
+    expect((await fetch(back.url)).status).toBe(400);
+    await send("remove", { id: one.id });
+  } finally {
+    await fake.stop();
+  }
+});

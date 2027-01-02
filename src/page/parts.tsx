@@ -2,7 +2,7 @@ import DOMPurify from "dompurify";
 import { Marked, marked } from "marked";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useCommands, useViewing } from "./commands.ts";
-import { type AlwaysOffer, BY_RULE, type Part } from "../shared.ts";
+import { type AlwaysOffer, BY_CHAT, BY_RULE, type Part } from "../shared.ts";
 import { Answered, AskUser, type Reply } from "./question.tsx";
 import { linksOf } from "../note-links.ts";
 import { meant, useLinked } from "./refs.ts";
@@ -188,7 +188,9 @@ export const Markdown = memo(({ text, marks = NO_MARKS, breaks = false, known, n
 type Tool = Extract<Part, { type: "tool" }>;
 export type Decide = (tool: Tool, allow: boolean, forConversation: boolean, always?: AlwaysOffer["id"]) => void;
 
-const VERBS: Record<string, string> = { bash: "Run", read: "Read", find: "Find", grep: "Search", web_search: "Search the web:", ask_user: "Ask you:", canvas: "Look at", canvas_open: "Read", skill: "Read the skill", canvas_new: "New canvas:", canvas_put: "Put on the canvas", canvas_remove: "Take off the canvas", canvas_move: "Move", canvas_group: "Group:", canvas_place: "Place:", canvas_colour: "Colour:", canvas_badge: "Mark with", canvas_show: "Show you:", canvas_line: "Lines:", canvas_mark: "Mark in", write: "Write", edit: "Edit" };
+const VERBS: Record<string, string> = { bash: "Run", read: "Read", find: "Find", grep: "Search", web_search: "Search the web:", ask_user: "Ask you:", canvas: "Look at", canvas_open: "Read", skill: "Read the skill", canvas_new: "New canvas:", canvas_put: "Put on the canvas", canvas_remove: "Take off the canvas", canvas_move: "Move", canvas_group: "Group:", canvas_place: "Place:", canvas_colour: "Colour:", canvas_badge: "Mark with", canvas_show: "Show you:", canvas_line: "Lines:", canvas_mark: "Mark in", tool_search: "Look for tools", write: "Write", edit: "Edit" };
+/** A tool of a connected server is called by both names. */
+const verbOf = (name: string) => VERBS[name] ?? name.replace(/^mcp__(.+?)__/, "$1: ");
 const STATES: Record<Tool["state"], string> = {
   waiting: "Waiting", running: "Working", done: "Done", failed: "Failed", refused: "Not done", interrupted: "Cut off", stopped: "Stopped",
 };
@@ -198,7 +200,7 @@ export function ToolCall({ tool, decide, reply, busy }: { tool: Tool; decide: De
   const viewing = useViewing();
   const [choosing, setChoosing] = useState(false);
   const { box } = tool;
-  const label = <><b>{VERBS[tool.name] ?? tool.name}</b> {box ? <><button className="lk" title="Show it on the canvas" onClick={(event) => { event.preventDefault(); act.select(box.id); }}>{box.title}</button>{tool.name === "canvas_open" && tool.subject.includes(" · ") && <span>{tool.subject.slice(tool.subject.indexOf(" · "))}</span>}</> : <code>{tool.subject.split("\n")[0]}</code>}</>;
+  const label = <><b>{verbOf(tool.name)}</b> {box ? <><button className="lk" title="Show it on the canvas" onClick={(event) => { event.preventDefault(); act.select(box.id); }}>{box.title}</button>{tool.name === "canvas_open" && tool.subject.includes(" · ") && <span>{tool.subject.slice(tool.subject.indexOf(" · "))}</span>}</> : <code>{tool.subject.split("\n")[0]}</code>}</>;
   if (tool.question?.key) return <AskUser id={`${tool.question.action}:${tool.id}`} question={tool.question} send={(answer) => reply(tool, answer)} />;
   if (tool.question?.answer !== undefined) return <Answered question={tool.question} />;
   if (tool.ask)
@@ -221,8 +223,9 @@ export function ToolCall({ tool, decide, reply, busy }: { tool: Tool; decide: De
         {tool.ask.always && !viewing && choosing && <Always offers={tool.ask.always} busy={busy} pick={(id) => decide(tool, true, false, id)} />}
       </section>
     );
-  const state = <span className={`ts ${tool.state}`}>{tool.state === "running" && <i className="spin" />}{tool.note ?? `${tool.auto === BY_RULE ? "Always allowed · " : tool.auto ? "Auto · " : ""}${STATES[tool.state]}`}{tool.hears && !viewing && <button className="lk" title="The agent then goes on without the text" onClick={() => act.stopHearing(tool.hears!)}>Stop</button>}</span>;
-  const auto = tool.auto && <p className="auto">{tool.auto === BY_RULE ? tool.auto : `Allowed by Auto: ${tool.auto}`}</p>;
+  const byUser = tool.auto === BY_RULE || tool.auto === BY_CHAT;
+  const state = <span className={`ts ${tool.state}`}>{tool.state === "running" && <i className="spin" />}{tool.note ?? `${byUser ? (tool.auto === BY_RULE ? "Always allowed · " : "") : tool.auto ? "Auto · " : ""}${STATES[tool.state]}`}{tool.hears && !viewing && <button className="lk" title="The agent then goes on without the text" onClick={() => act.stopHearing(tool.hears!)}>Stop</button>}</span>;
+  const auto = tool.auto && <p className="auto">{byUser ? tool.auto : `Allowed by Auto: ${tool.auto}`}</p>;
   if (!tool.output && !tool.change && !tool.subject.includes("\n")) return <div className="tool"><div className="tl">{label}{state}</div>{auto}</div>;
   return (
     <details className="tool">
@@ -238,7 +241,7 @@ export function ToolCall({ tool, decide, reply, busy }: { tool: Tool; decide: De
 /** What "Always allow" can cover. The server worked these out, and gets back only which one was taken. */
 export const Always = ({ offers, busy, pick }: { offers: AlwaysOffer[]; busy: boolean; pick(id: AlwaysOffer["id"]): void }) => (
   <div className="always" role="group" aria-label="Always allow">
-    <p>It then runs without a question in this project, in every conversation, and can change files only in the project folder, among temporary files and in the caches of build tools. You can take it back in Settings, under Commands. Options after it that are not known to be harmless still ask.</p>
+    <p>{offers.some(({ id }) => id === "here") ? "It then runs without a question, whatever the agent gives it. You can take back what you allow for the project in Settings, under Commands. When the tool changes, you are asked again." : "It then runs without a question in this project, in every conversation, and can change files only in the project folder, among temporary files and in the caches of build tools. You can take it back in Settings, under Commands. Options after it that are not known to be harmless still ask."}</p>
     {offers.map((offer) => (
       <button className="chip" key={offer.id} disabled={busy} onClick={() => pick(offer.id)}><span>{offer.says}</span>{offer.covers.map((one, at) => <code key={at}>{one}</code>)}</button>
     ))}
@@ -263,7 +266,7 @@ function Steps({ parts, children }: { parts: Exclude<Part, { type: "text" }>[]; 
   const count = [tools.length ? `${tools.length} ${tools.length === 1 ? "step" : "steps"}` : "Thinking", files && `${files} ${files === 1 ? "file" : "files"} changed`, failed && `${failed} failed`].filter(Boolean).join(" · ");
   return (
     <details className="tool steps">
-      <summary className="tl"><Icon name="chev" /><span>{count}</span>{now && <code>{VERBS[now.name] ?? now.name} {now.subject.split("\n")[0]}</code>}</summary>
+      <summary className="tl"><Icon name="chev" /><span>{count}</span>{now && <code>{verbOf(now.name)} {now.subject.split("\n")[0]}</code>}</summary>
       {children}
     </details>
   );

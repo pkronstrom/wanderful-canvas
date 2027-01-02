@@ -1,6 +1,7 @@
 import { homedir } from "node:os";
 import { extname, resolve } from "node:path";
 import { createHash, timingSafeEqual } from "node:crypto";
+import { type Connections, found } from "./connections/connections.ts";
 import type { ModelAccess } from "./engine/models.ts";
 import { providerOf } from "./engine/providers.ts";
 import { Plugins } from "./plugins.ts";
@@ -18,7 +19,7 @@ import type { AppDb } from "./store/app-db.ts";
 import { allowByHand, listAllowed, offersByHand, removeAllowed } from "./tools/allowed.ts";
 
 export type Page = { html: string; js: string; /** What reads PDFs in the page. */ pdf: string; css: string };
-type Options = { port: number; secret: string; page: Page; projects: Projects; access: ModelAccess; db: AppDb; services: Services; jobs: Jobs; served: ModelServers; also?: string; /** The address of this computer to listen at. */ at?: string; door?: Door };
+type Options = { port: number; secret: string; page: Page; projects: Projects; access: ModelAccess; db: AppDb; services: Services; jobs: Jobs; served: ModelServers; connections?: Connections; also?: string; /** The address of this computer to listen at. */ at?: string; door?: Door };
 type Body = Record<string, unknown>;
 
 const SAFE = {
@@ -71,6 +72,12 @@ const optional = (body: Body, key: string) => (body[key] === undefined ? undefin
 const colourOf = (body: Body) => (body.colour === null ? null : optional(body, "colour"));
 /** Without leaving any out: the project says when these are too many. */
 const all = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : []);
+/** Words by their name. */
+const words = (value: unknown): Record<string, string> => {
+  const all = Object.entries((value ?? {}) as Body);
+  if (all.length > 1000 || all.some(([, one]) => typeof one !== "string")) throw new UserError("This does not fit.");
+  return Object.fromEntries(all) as Record<string, string>;
+};
 const pairs = (value: unknown): [string, string][] => (Array.isArray(value) ? value : []).map((one) => {
   if (!Array.isArray(one) || one.length !== 2 || one.some((id) => typeof id !== "string" || !id || id.length > 100)) throw new UserError("These are not pairs of boxes.");
   return one as [string, string];
@@ -113,7 +120,7 @@ const provider = (value: string) => {
  * `also`: one more address that is let in, for a private HTTPS proxy on this computer such as Tailscale Serve.
  * Listens on this computer only. Every call needs the secret of this copy, and other websites are refused.
  */
-export function serve({ port, secret, page, projects, access, db, services, jobs, served, also, at = "127.0.0.1", door }: Options) {
+export function serve({ port, secret, page, projects, access, db, services, jobs, served, connections, also, at = "127.0.0.1", door }: Options) {
   const fileOf = (text: string, type: string) => ({ text, type, zipped: Bun.gzipSync(text), version: createHash("sha256").update(text).digest("hex").slice(0, 16) });
   const [js, pdf, css] = [fileOf(page.js, "text/javascript; charset=utf-8"), fileOf(page.pdf, "text/javascript; charset=utf-8"), fileOf(page.css, "text/css; charset=utf-8")];
   // The page names the exact version of its large files, so a phone loads each of them only once.
@@ -130,7 +137,8 @@ export function serve({ port, secret, page, projects, access, db, services, jobs
     return model;
   };
 
-  async function call(method: string, path: string[], body: Body): Promise<unknown> {
+  /** `from`: our own address, as the browser knows it. */
+  async function call(method: string, path: string[], body: Body, from: string): Promise<unknown> {
     const [area, id, what, item] = path;
     if (area === "projects" && !id) {
       if (method === "GET") return projects.list();
@@ -226,6 +234,19 @@ export function serve({ port, secret, page, projects, access, db, services, jobs
       else if (id === "remove") await services.remove(which);
       else return NOT_FOUND;
       return services.state(true);
+    }
+    if (area === "connections" && connections) {
+      if (method === "POST") {
+        if (id === "find") return found(text(body, "line"));
+        if (id === "add") await connections.add({ name: text(body, "name"), line: text(body, "line"), shown: all(body.shown), keys: words(body.keys) });
+        else if (id === "keys") await connections.setKeys(text(body, "id"), words(body.keys));
+        else if (id === "switch") connections.switch(text(body, "id"), words(body.tools), body.on === true);
+        else if (id === "sign-in") return { url: await connections.signIn(text(body, "id"), from) };
+        else if (id === "look") connections.look(text(body, "id"));
+        else if (id === "remove") await connections.remove(text(body, "id"));
+        else return NOT_FOUND;
+      }
+      return connections.state();
     }
     if (area === "served") {
       if (method === "POST" && id === "start") served.startNow(text(body, "key"));
@@ -397,7 +418,8 @@ export function serve({ port, secret, page, projects, access, db, services, jobs
       const host = request.headers.get("host");
       if (host !== `127.0.0.1:${server.port}` && host !== `localhost:${server.port}` && (!also || host !== also)) return json({ error: "Wrong address" }, 403);
       const origin = request.headers.get("origin");
-      if (origin !== null && origin !== `${host === also ? "https" : "http"}://${host}`) return json({ error: "Other websites are not allowed" }, 403);
+      const own = `${host === also ? "https" : "http"}://${host}`;
+      if (origin !== null && origin !== own) return json({ error: "Other websites are not allowed" }, 403);
 
       const file = request.method === "GET" ? files[url.pathname] : undefined;
       if (file) {
@@ -409,6 +431,16 @@ export function serve({ port, secret, page, projects, access, db, services, jobs
       }
       if (request.method === "GET" && url.pathname === "/video") return new Response(VIDEO, { headers: VIDEOS });
       if (request.method === "GET" && url.pathname === "/frame") return new Response(FRAME, { headers: FRAMED });
+      // Back from a sign-in. The browser comes from elsewhere, without our key. The secret in `state` says which one it is, and works once.
+      if (request.method === "GET" && url.pathname === "/signed-in" && connections) {
+        const page = (title: string, words: string, status = 200) => new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Wanderful</title><body style="font:16px/1.5 system-ui;max-width:32em;margin:15vh auto;padding:0 20px"><h1 style="font-size:20px">${Bun.escapeHTML(title)}</h1><p>${Bun.escapeHTML(words)}`, { status, headers: { ...SAFE, "content-type": "text/html; charset=utf-8" } });
+        try {
+          return page(`You are signed in to ${await connections.signedIn(url.searchParams)}`, "You can close this page and go back to Wanderful. There, switch on the tools that agents may use.");
+        } catch (error) {
+          if (!(error instanceof UserError)) console.error("sign-in", error);
+          return page("This did not work", error instanceof UserError ? error.message : "Something went wrong.", 400);
+        }
+      }
       if (!url.pathname.startsWith("/api/")) return json({ error: "Not found" }, 404);
       // The only thing that somebody without the key may ask.
       if (url.pathname === "/api/enter") {
@@ -458,7 +490,7 @@ export function serve({ port, secret, page, projects, access, db, services, jobs
         try {
           if (raw) body = JSON.parse(raw);
         } catch {}
-        const result = await call(request.method, path, body ?? {});
+        const result = await call(request.method, path, body ?? {}, own);
         return result === NOT_FOUND ? json({ error: "Not found" }, 404) : result instanceof Response ? result : json(result);
       } catch (error) {
         if (error instanceof URIError) return json({ error: "Wrong address" }, 400);

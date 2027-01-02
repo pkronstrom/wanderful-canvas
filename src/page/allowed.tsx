@@ -16,7 +16,7 @@ export function AllowedList() {
   return (
     <>
       <h2>Allowed commands</h2>
-      <p>These run without a question, in their own project only. They can change files only in its folder, among temporary files and in the caches of build tools. “…” stands for more after it, such as names of files. Options that are not known to be harmless still ask.</p>
+      <p>These run without a question, in their own project only. They can change files only in its folder, among temporary files and in the caches of build tools. “…” stands for more after it, such as names of files. Options that are not known to be harmless still ask. A name with “:” after it is a server under Connections, with the tool that you allowed.</p>
       {(error ?? known?.trouble) && <p className="err" role="alert">{error ?? known?.trouble}</p>}
       <div className="binned">
         {projects.map((project) => (

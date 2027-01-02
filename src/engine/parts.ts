@@ -3,6 +3,8 @@ import { AssistantEntry, type EntryRecord, type LiveState, ToolResultEntry } fro
 import { createEditTool } from "@earendil-works/pi-durable/tools";
 import type { ModelRef, Part, Question, Tokens, ToolState } from "../shared.ts";
 import type { Waiting } from "./tools.ts";
+import { saysArguments } from "./connected.ts";
+import { isConnected } from "../connections/tools.ts";
 
 /** Where a result says which box it read. */
 export const BOX = "wanderful.box";
@@ -16,9 +18,11 @@ const text = (value: unknown) => (typeof value === "string" ? value : value === 
 const { prepareArguments } = createEditTool();
 
 export function subject(name: string, args: Record<string, unknown>): string {
+  if (isConnected(name)) return saysArguments(args);
   if (name === "bash") return text(args.command);
   if (name === "find") return text(args.glob) || text(args.path) || "all files";
   if (name === "web_search" || name === "ask_user") return text(args.question);
+  if (name === "tool_search") return text(args.query);
   if (name === "canvas") return args.search ? `“${text(args.search)}”` : "the whole canvas";
   if (name === "canvas_put") return text(args.path) || text(args.link) || text(((args.page ?? args.file) as { name?: unknown } | undefined)?.name) || text(args.text).trim().split("\n")[0]!.replace(/^#+\s*/, "").slice(0, 120) || (args.pictures ? "Pictures" : "");
   if (name === "canvas_new") return Array.isArray(args.names) ? args.names.map(text).join(", ") : "";

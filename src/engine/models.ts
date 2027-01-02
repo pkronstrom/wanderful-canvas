@@ -259,6 +259,16 @@ export class ModelAccess {
     this.failed = undefined;
   }
 
+  /** What a server that the user connected needs, such as keys. Each of them gets only its own. */
+  async connectionKeys(id: string): Promise<Record<string, string> | undefined> {
+    const one = await this.credentials.read(`connection:${id}`);
+    return one?.type === "api_key" && one.key ? (JSON.parse(one.key) as Record<string, string>) : undefined;
+  }
+  async setConnectionKeys(id: string, keys: Record<string, string> | undefined): Promise<void> {
+    if (!keys) return this.credentials.delete(`connection:${id}`);
+    await this.credentials.modify(`connection:${id}`, async () => ({ type: "api_key", key: JSON.stringify(keys) }));
+  }
+
   /** The key for a service at one host, such as one that turns sound into text. The key of an account counts too, but only at the host that it is for. */
   async serviceKey(host: string): Promise<string | undefined> {
     const known = PROVIDERS.find((one) => hostFor(one) === host);

@@ -28,6 +28,7 @@ Questions, ideas and sources easily get lost in a long AI chat. On a canvas, eac
 - **Bring your own model.** Sign in with ChatGPT or OpenRouter, use an API key, or connect your own model server.
 - **Your files stay yours.** Wanderful runs on your computer and opens a folder there. Your notes are plain Markdown files.
 - **Agents that work in the folder.** They can change files, run commands, and sort what they make into groups. You choose for each conversation how much they ask first.
+- **Tools from other programs.** Connect servers that speak MCP, on your computer or online, and choose which of their tools agents may use. Each use asks first.
 - **PDFs to mark up.** Highlight, comment and draw on the pages, and ask about a passage. The original file is never changed.
 - **Ways to keep order.** Frames, columns, colours, lines with labels, `[[links]]` between notes, and canvases inside canvases.
 - **A skill for other agents.** With the [Wanderful skill](skills/wanderful/SKILL.md), agents in other programs, such as Claude Code, can start a canvas, read it and add to it.
