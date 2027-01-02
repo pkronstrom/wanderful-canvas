@@ -3,7 +3,7 @@ import { existsSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { frontOf, isPdf, isSound, isTextFile, type Item, type ItemKind, type UsedItem, wordsRef } from "./shared.ts";
 import { MAX_SENT, SHORT } from "./amount.ts";
-import { ASK_TO_HEAR, nameFor, NOT_HEARD, NOT_READ } from "./names.ts";
+import { ASK_TO_HEAR, couldRead, nameFor, NOT_HEARD, NOT_READ } from "./names.ts";
 import { between, count, outlineOf, sectionsOf } from "./sections.ts";
 import { privateDir } from "./store/paths.ts";
 
@@ -95,8 +95,8 @@ const size = (bytes: number) => (bytes < 1000 ? `${bytes} bytes` : bytes < 1e6 ?
 /** How agents name something on the canvas. */
 export const shortId = (id: string) => id.slice(0, 8);
 
-/** What else is known of a box that goes along. `changed`: the agent had an earlier version. `path`: of a file that it can change with edit. */
-export type About = { changed?: boolean; path?: string };
+/** What else is known of a box that goes along. `changed`: the agent had an earlier version. `path`: of a file that it can change with edit. `help`: the plugin that could read it. */
+export type About = { changed?: boolean; path?: string; help?: string };
 const whatOf = (item: Item) => (item.kind === "note" ? "note" : item.kind === "link" ? "text from the web page" : isPdf(item) ? "PDF" : "file");
 const upper = (text: string) => text[0]!.toUpperCase() + text.slice(1);
 /** What an agent has to know of words whose file is not there any more. */
@@ -121,13 +121,13 @@ export function give(item: Item, text = item.kind === "note" ? item.text : undef
     const cut = end < text.length ? `, only the first ${end} of ${text.length} characters, canvas_open goes on with from: ${end}` : "";
     return { ...base, sent: `[${nameOf(item, about)}, up to the line with ${mark}${cut}]\n${item.kind === "link" ? `${item.text}\n\n` : ""}${text.slice(0, end)}\n[End of "${nameFor(item.title)}" ${mark}]` };
   }
-  if (item.kind === "link") return { ...base, sent: `[Link "${nameFor(item.title)}", ${shortId(item.id)}]\n${item.text}\n(${NOT_READ})` };
+  if (item.kind === "link") return { ...base, sent: `[Link "${nameFor(item.title)}", ${shortId(item.id)}]\n${item.text}\n(${NOT_READ}${about.help ? couldRead(about.help) : ""})` };
   if (item.kind === "image" && item.gives !== "name") {
     const { hash, mime } = item.small ?? item.file!;
     return { ...base, sent: `[Picture "${nameFor(item.title)}", below]`, image: { hash, mime } };
   }
   if (isSound(item)) return { ...base, sent: `[Recording "${nameFor(item.title)}", ${shortId(item.id)}, ${size(item.file!.size)}]\n(${NOT_HEARD}${ASK_TO_HEAR})` };
-  return { ...base, sent: `[File "${nameFor(item.title)}", ${item.file!.mime}, ${size(item.file!.size)}]\n(Only the name. Its content cannot be read yet.)` };
+  return { ...base, sent: `[File "${nameFor(item.title)}", ${item.file!.mime}, ${size(item.file!.size)}]\n(Only the name. Its content cannot be read yet.${about.help ? couldRead(about.help) : ""})` };
 }
 
 /** Only what changed, for an agent that has all of the text before. */

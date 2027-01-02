@@ -1,7 +1,7 @@
 import { fileNote, GONE, shortId } from "./items.ts";
 import { targetOf, type Target } from "./ref-link.ts";
 import { leadsTo as leadsByName, linksOf } from "./note-links.ts";
-import { ASK_TO_HEAR, nameFor, NOT_HEARD, NOT_READ, NOT_READ_THERE } from "./names.ts";
+import { ASK_TO_HEAR, couldRead, nameFor, NOT_HEARD, NOT_READ, NOT_READ_THERE } from "./names.ts";
 import { type Range, readLine } from "./reading.ts";
 import { between, numbersOf, oneLine, outlineOf, PAGE, pageEnd, type Section, sectionsOf } from "./sections.ts";
 import { type Exchange, isPdf, isSound, type Item, type Part, type Relation, type Tint } from "./shared.ts";
@@ -27,6 +27,8 @@ export type Canvas = {
   textOf(item: Item): Promise<string | undefined>;
   /** The path of a box that is a file, for the tools that change files. */
   pathOf?(item: Item): string | undefined;
+  /** The plugin that could read a box of which nothing is known. */
+  helpFor?(item: Item): string | undefined;
   /** The one that looks can ask the user for a text that is not here. */
   asks?: boolean;
   /** Whether something that is not listed here is hidden from the one that looks. Otherwise it was removed. */
@@ -264,7 +266,8 @@ async function itemDoc(canvas: Canvas, item: Item): Promise<Doc> {
   const words = await canvas.textOf(item);
   const path = words === undefined ? undefined : canvas.pathOf?.(item);
   const about = [item.kind === "link" && item.text, path && `(${fileNote(item, path)})`, item.problem && words !== undefined && `(${GONE[0]!.toUpperCase()}${GONE.slice(1)}.)`].filter((one) => one !== false && one !== undefined && one !== "") as string[];
-  const text = words ?? (item.kind === "link" ? `(${canvas.asks ? NOT_READ : NOT_READ_THERE})` : isSound(item) ? `(${NOT_HEARD}${canvas.asks ? ASK_TO_HEAR : ""})` : `(${isPdf(item) ? "A PDF" : `A ${item.kind}`}. Its content cannot be read here. The user can attach it to this conversation.)`);
+  const help = words === undefined ? canvas.helpFor?.(item) : undefined;
+  const text = words ?? (item.kind === "link" ? `(${canvas.asks ? NOT_READ : NOT_READ_THERE}${help ? couldRead(help) : ""})` : isSound(item) ? `(${NOT_HEARD}${canvas.asks ? ASK_TO_HEAR : ""})` : `(${isPdf(item) ? "A PDF" : `A ${item.kind}`}. Its content cannot be read here. ${help ? couldRead(help).trim() : "The user can attach it to this conversation."})`);
   return { id: item.id, kind: item.kind, title: item.title, text, readable: words !== undefined, outside: item.kind !== "note" && words !== undefined, about, sections: words === undefined ? [] : sectionsOf(text), version: item.version, stable: text.length };
 }
 const docOf = (canvas: Canvas, found: Item | Canvas["conversations"][number]) => ("kind" in found ? itemDoc(canvas, found) : conversationDoc(canvas, found));

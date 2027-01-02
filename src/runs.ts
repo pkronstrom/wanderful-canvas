@@ -31,7 +31,7 @@ import { markOf, MAX_GONE, MAX_MARKS } from "./marks.ts";
 import { AGENTS, BESIDE, noteId, type NotesChange, type PdfNotes, readNotes, withNotes } from "./pdf-notes.ts";
 import { compose, Files, fit, formsOf, give, giveLines, giveName, type Given, imageType, MAX_IMAGE, MAX_NOTE, MAX_SENT, textOf, titleOf, isHtml, pageWidth, shortId } from "./items.ts";
 import { lockedSays, withLock } from "./lock.ts";
-import { type AgentStep, type Change, type UserAnswer, inTheOpen, isPdf, isTextFile, MAX_DATA, MAX_READ_ONLY, wordsRef, type ConversationInfo, type Exchange, type FileRef, type Frame, type Item, type LiveEvent, type MapState, type Mark, type Mode, type ModelRef, type NewItem, type NodeLayout, type Place, type ProjectInfo, type Relation, type RunningCommand, type SeenItem, type Helpers, type Tab, type SkillsState, type Hearing, isSound, type Tint, TINTS } from "./shared.ts";
+import { type AgentStep, type Change, type UserAnswer, inTheOpen, isPdf, isTextFile, type PluginHelp, type PluginInfo, MAX_DATA, MAX_READ_ONLY, wordsRef, type ConversationInfo, type Exchange, type FileRef, type Frame, type Item, type LiveEvent, type MapState, type Mark, type Mode, type ModelRef, type NewItem, type NodeLayout, type Place, type ProjectInfo, type Relation, type RunningCommand, type SeenItem, type Helpers, type Tab, type SkillsState, type Hearing, isSound, type Tint, TINTS } from "./shared.ts";
 import { amountOf } from "./amount.ts";
 import { type Canvas, type Doc, followed, type How, open as openBox, originalOf, overview, search, type Seen, titleNow } from "./overview.ts";
 import { targetOf, targetText } from "./ref-link.ts";
@@ -42,6 +42,7 @@ import { sectionsOf } from "./sections.ts";
 import { plain, readApart } from "./parse.ts";
 import { isPlainPath } from "./names.ts";
 import { drawnFor, madeName } from "./drawn.ts";
+import { helpFor } from "./plugin-state.ts";
 import { type FileTextOf, type Keeping, Plugins } from "./plugins.ts";
 import { type LinkFound, readLink } from "./readable.ts";
 import { pinsFor, pinText } from "./pins.ts";
@@ -1433,6 +1434,15 @@ export class Project {
   static previewed = (address: string) => new Plugins().previewed(address);
   /** Who gives the text of a file with this name. Tests put their own here. */
   static fileReader = (name: string): FileTextOf | undefined => new Plugins().fileReader(name);
+  /** What could read boxes, when it were on. */
+  static help = (): { on: PluginInfo[]; help: PluginHelp } => { const plugins = new Plugins(); return { on: plugins.list(), help: plugins.help() }; };
+  /** The plugin that could read a box whose content nobody knows, for agents. */
+  private helpFor(item: Item): string | undefined {
+    if (item.kind !== "file" && item.kind !== "link") return undefined;
+    const { on, help } = Project.help();
+    const found = helpFor(item, on, help);
+    return found?.reads ? found.plugin.name : undefined;
+  }
   private reader = Project.reader;
   /** Searches the web for agents. Tests put their own here. */
   static web = { through: searchesThrough, search: searchWeb };
@@ -2104,6 +2114,7 @@ export class Project {
       },
       pathOf: (item) => this.pathFor(item),
       asks: true,
+      helpFor: (item) => this.helpFor(item),
       hides: (to) => {
         if (!("box" in to)) return false;
         const id = to.answer === undefined ? to.box : (this.find(to.answer)?.conversationId ?? to.box);
@@ -2796,7 +2807,7 @@ export class Project {
           const { item: there } = original;
           const text = there.kind === "note" ? there.text : await this.givenOf(there);
           const about = { changed, path: this.pathFor(there) };
-          const forms = text === undefined ? [give(there)] : whole(id) ? [{ ...give(there, text, about), whole: true }] : formsOf(there, text, about);
+          const forms = text === undefined ? [give(there, undefined, { help: this.helpFor(there) })] : whole(id) ? [{ ...give(there, text, about), whole: true }] : formsOf(there, text, about);
           plans.push({ item: there, text, forms: forms.map((one): Given => ({ ...one, id, kind: "ref", title, version, sent: fromPlace(canvas, there) + one.sent })), free: text === undefined || whole(id) });
         }
         continue;
@@ -2807,7 +2818,7 @@ export class Project {
       }
       const text = item.kind === "note" ? item.text : await this.givenOf(item);
       if (text === undefined) {
-        plans.push({ item, forms: [give(item)], free: true });
+        plans.push({ item, forms: [give(item, undefined, { help: this.helpFor(item) })], free: true });
         continue;
       }
       const had = changed && item.kind === "note" ? this.lastSeen(conversationId!, id) : undefined;

@@ -9,7 +9,7 @@ import { bytesOf, Conflict, follow, messageOf, post, postAgain, postFor, SignedO
 import { type Commands, CommandsContext, onlyViewing, ViewingContext } from "./commands.ts";
 import { copy, referenceTo } from "./copy.ts";
 import { dueOf, newsOf } from "../path.ts";
-import { canOpen } from "./found.tsx";
+import { canOpen, HelpContext, useHelp } from "./found.tsx";
 import { DueContext, ItemsContext, NoteReader, ReaderContext } from "./item.tsx";
 import type { Command } from "./find.ts";
 import { Jump } from "./jump.tsx";
@@ -195,6 +195,8 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
   const due = useStable(new Map(waiting), JSON.stringify(waiting));
   const infos = state?.items.flatMap((item) => (item.kind === "ref" && !item.removed ? [[item.id, refInfo(whole!, item)!] as const] : [])).filter(([, info]) => info) ?? [];
   const refs = useStable(new Map(infos), JSON.stringify(infos));
+  const readLink = useCallback((item: string) => void post(`projects/${id}/item/${item}/read`).catch(fail), [id, fail]);
+  const help = useHelp(state?.items, plugins, preferences.setPlugins, readLink, fail);
   const used = whole ? usedOn(whole, tab) : [];
   const uses = useStable(new Map(used), JSON.stringify(used));
   // A note is saved while it is written, and only new names and links matter here.
@@ -819,7 +821,7 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
   return (
     <CommandsContext value={allowed}><ViewingContext value={viewing}><ModelsContext value={firstModels}>
       <ItemsContext value={items}><RefsContext value={refs}><UsesContext value={uses}><LinkedContext value={linked}>
-      <PluginsContext value={plugins ?? []}><ServicesContext value={sound}><DueContext value={due}><ReaderContext value={shownNote?.id}>
+      <HelpContext value={help}><PluginsContext value={plugins ?? []}><ServicesContext value={sound}><DueContext value={due}><ReaderContext value={shownNote?.id}>
       <div className={`page ${viewing ? "viewing" : ""}`}>
         <header id="bar">
           <a href="#">Projects</a><Icon name="chev" /><ProjectName name={state.project.name} path={state.project.path} rename={viewing ? undefined : (name) => void post(`projects/${id}/name`, { name }).catch(fail)} />
@@ -890,7 +892,7 @@ export function ProjectView({ id, to }: { id: string; /** What a link points to 
         {!viewing && <PassageAsk conversations={visible} current={current?.id} conversationOf={(exchange) => state.exchanges.find((one) => one.id === exchange)?.conversationId} />}
         <GoTo select={act.select} />
       </div>
-      </ReaderContext></DueContext></ServicesContext></PluginsContext>
+      </ReaderContext></DueContext></ServicesContext></PluginsContext></HelpContext>
       </LinkedContext></UsesContext></RefsContext></ItemsContext>
     </ModelsContext></ViewingContext></CommandsContext>
   );

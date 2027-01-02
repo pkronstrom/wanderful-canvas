@@ -236,6 +236,7 @@ export function serve({ port, secret, page, projects, access, db, services, jobs
       const heard = <T>(done: T): T => (projects.instructionsChanged(), services.settle(), served.changed(), done);
       if (!id) return plugins.list();
       if (id === "add" && method === "POST") return heard(plugins.add(resolve(text(body, "folder").trim().replace(/^~(?=\/)/, homedir()))));
+      if (id === "help" && !what) return method === "POST" ? plugins.notFor(text(body, "kind")) : plugins.help();
       if (id === "shelf" && !what && method === "GET") return plugins.shelf();
       if (what === "install" && method === "POST") return heard(plugins.install(id));
       if (what === "page" && method === "GET") return { html: plugins.page(id) };

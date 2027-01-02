@@ -1,8 +1,9 @@
 import { isSketch } from "./sketch.tsx";
 import { isPage } from "./web.tsx";
-import { useEffect, useState } from "react";
-import { type FileRef, isPdf, isTextFile, type Item, type PluginInfo, wordsRef } from "../shared.ts";
-import { bytesOf } from "./api.ts";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { allowsOf, type Help, helpFor } from "../plugin-state.ts";
+import { type FileRef, isPdf, isTextFile, type Item, type PluginHelp, type PluginInfo, wordsRef } from "../shared.ts";
+import { bytesOf, get, post } from "./api.ts";
 import { useCommands, useViewing } from "./commands.ts";
 import { Markdown } from "./parts.tsx";
 import { pluginFor } from "./plugin.tsx";
@@ -49,6 +50,48 @@ export function Reading({ item }: { item: Item }) {
   if (!item.reading) return null;
   if (!item.reading.problem) return <p className="what" role="status">Getting the text…</p>;
   return <p className="what" role="alert">{item.reading.problem} {!viewing && <button className="lk" onClick={() => act.readItem(item.id)}>Try again</button>}</p>;
+}
+
+type Helping = { at: ReadonlyMap<string, Help>; take(help: Help, item: string): Promise<void>; never(kind: string): void };
+/** `items`: of the canvas that is shown. */
+export function useHelp(items: readonly Item[] | undefined, plugins: readonly PluginInfo[] | undefined, set: (all: PluginInfo[]) => void, readLink: (id: string) => void, fail: (error: unknown) => void): Helping {
+  const [help, setHelp] = useState<PluginHelp>();
+  // What is on and what is on the shelf change together.
+  useEffect(() => { if (plugins) get<PluginHelp>("plugins/help").then(setHelp, () => {}); }, [plugins]);
+  const at = useMemo(() => {
+    const newest = new Map<string, [string, Help]>();
+    if (help && plugins) for (const item of items ?? []) { const found = helpFor(item, plugins, help); if (found) newest.set(`${found.plugin.id} ${found.kind}`, [item.id, found]); }
+    return new Map(newest.values());
+  }, [items, plugins, help]);
+  const take = useCallback(async ({ plugin }: Help, item: string) => {
+    try {
+      await (plugin.installed ? post(`plugins/${plugin.id}/set`, { enabled: true }) : post(`plugins/${plugin.id}/install`));
+      set(await get<PluginInfo[]>("plugins"));
+      if (plugin.sites.length) readLink(item); // files are read by themselves
+    } catch (error) {
+      fail(error);
+    }
+  }, [set, readLink, fail]);
+  const never = useCallback((kind: string) => void post<PluginHelp>("plugins/help", { kind }).then(setHelp, fail), [fail]);
+  return useMemo(() => ({ at, take, never }), [at, take, never]);
+}
+/** The plugins that could help, each at one box: a canvas with forty links of one kind does not say it forty times. */
+export const HelpContext = createContext<Helping>({ at: new Map(), take: async () => {}, never: () => {} });
+/** A line that offers one. The click is the same yes as in Settings, so what it reaches stands beside it. */
+export function Offered({ id }: { id: string }) {
+  const { at, take, never } = useContext(HelpContext);
+  const [busy, setBusy] = useState(false);
+  const viewing = useViewing();
+  const help = at.get(id);
+  if (!help || viewing) return null;
+  const { plugin, kind } = help;
+  const [link, shows] = [plugin.sites.includes(kind), plugin.opens.includes(kind)];
+  const allows = allowsOf(plugin);
+  return (
+    <div className="what sug">{link ? `The plugin ${plugin.name} is made for links like this. ` : `The plugin ${plugin.name} can ${shows ? "show" : "read"} this. `}{allows.length > 110 ? <details><summary>What it may do</summary>{allows}</details> : allows}{" "}
+      <button className="lk" disabled={busy} onClick={() => { setBusy(true); void take(help, id).finally(() => setBusy(false)); }}>Turn on</button>{" "}
+      <button className="lk" onClick={() => never(kind)}>Not for {kind}</button></div>
+  );
 }
 
 /** What was found behind a link, in a PDF or in a text file: its beginning, and what can be done when there is nothing. */

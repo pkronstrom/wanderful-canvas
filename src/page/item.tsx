@@ -26,7 +26,7 @@ import { TallHandle, whole } from "./tall.tsx";
 import { AskButton, freshen, useAsking, useDraft } from "./exchange.tsx";
 import { Sound } from "./sound.tsx";
 import { bring, heightInField, heightOf, letterAt, sameSpot } from "./spot.ts";
-import { canOpen, Found, LinkState, textRef, WholeText } from "./found.tsx";
+import { canOpen, Found, LinkState, Offered, textRef, WholeText } from "./found.tsx";
 import { PdfCard, PdfPages } from "./pdf.tsx";
 import { videoOf } from "../video.ts";
 import { TOUCH } from "./look.ts";
@@ -45,7 +45,8 @@ export const useDue = (conversation: string) => useContext(DueContext).get(conve
 const ICON = { note: "md", link: "link", image: "image", file: "clip", ref: "ref" } as const;
 const sizeOf = (bytes: number) => (bytes < 1e6 ? `${Math.max(1, Math.round(bytes / 1000))} kB` : `${(bytes / 1e6).toFixed(1)} MB`);
 
-const kindOf = (mime: string) => (/csv|tab-separated/.test(mime) ? "Table" : mime.startsWith("text/") ? "Text" : mime);
+/** By the end of its name when that says more than the type does, which is long or unknown for most. */
+const kindOf = (mime: string, name: string) => (/csv|tab-separated/.test(mime) ? "Table" : mime.startsWith("text/") ? "Text" : (/[^.]\.([a-z0-9]{1,10})$/i.exec(name)?.[1]!.toUpperCase() ?? mime));
 
 function Picture({ item }: { item: Item }) {
   const act = useCommands();
@@ -104,7 +105,7 @@ function FileBody({ item }: { item: Item }) {
   if (isPdf(item)) return <PdfCard item={item} />;
   return (
     <><p className="what">
-      {kindOf(item.file!.mime)} · {sizeOf(item.file!.size)} <button className="lk" onClick={() => act.saveFile(item)}>Save a copy</button>
+      {kindOf(item.file!.mime, item.title)} · {sizeOf(item.file!.size)} <button className="lk" onClick={() => act.saveFile(item)}>Save a copy</button>
     </p>
     <Sound item={item} />
     {textRef(item) && <Found item={item} />}</>
@@ -526,6 +527,7 @@ export const ItemNode = memo(function ItemNode({ item, layout, x, y, z, hidden, 
           {slim && look && !viewing && <PreviewLook ids={look} close={() => setLook(undefined)} />}
           {slim && active && item.reading?.problem && <p className="what" role="alert">{item.reading.problem}</p>}
           {item.suggested && !viewing && <p className="what sug">Every conversation should know this? <button className="lk" onClick={() => act.setPinned(id, true)}>Pin</button> <button className="lk" onClick={() => act.setPinned(id, false)}>No</button></p>}
+          <Offered id={id} />
           {!slim && <div className="ibody" {...(plugin || isSketch(item) || isPage(item) || item.kind === "image" ? {} : whole())}>
             <UsedOn id={id} uses={uses} />
             {item.problem ? <Trouble item={item} /> : item.kind === "note" && !plugin ? (reading ? <div className="nv" {...whole()} data-passage={item.id}><Markdown text={item.text} breaks /></div> : <NoteBody item={item} active={active} focus={focus && !hidden && !item.text} />) : isSketch(item) && !reading ? <Sketch item={item} active={active} /> : item.kind === "image" ? <Picture item={item} /> : item.kind === "link" ? <LinkBody item={item} /> : item.kind === "ref" ? <RefBody item={item} /> : isPage(item) ? <WebPage item={item} /> : plugin ? <PluginCard key={plugin.id} item={item} plugin={plugin} active={active} covered={reading} /> : <FileBody item={item} />}

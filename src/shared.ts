@@ -153,6 +153,8 @@ export const isTextFile = (item: Pick<Item, "kind" | "file" | "small" | "title" 
 export const MAX_DATA = 1_500_000;
 /** Bytes of a file that a plugin only reads. */
 export const MAX_READ_ONLY = 20_000_000;
+/** Whether a host is one of these sites, or a part of one. */
+export const siteOf = (sites: readonly string[], host: string) => sites.find((site) => host === site || host.endsWith(`.${site}`));
 /** Whether the name of a file has one of these ends. */
 export const endsIn = (ends: readonly string[], name: string) => ends.some((end) => name.toLowerCase().endsWith(end));
 /**
@@ -204,8 +206,10 @@ export type PluginInfo = {
   opens: string[];
   /** Ends of the names of files that it gives the text of. */
   reads: string[];
-  /** Those of them that it only reads. */
+  /** Those that it opens and only reads. */
   readOnly: string[];
+  /** The sites whose links it reads. Not said of one that reads links to any site. */
+  sites: string[];
   /** The notes that it shows. */
   notes?: Marker;
   /** It can also change what it shows in the small box. */
@@ -228,6 +232,8 @@ export type PluginInfo = {
 export type ServedModelState = { key: string; plugin: string; name: string; now: "off" | "starting" | "running" | "other"; answering: boolean; problem?: string; small?: boolean; sound?: true; swaps?: true };
 /** One that can be installed, or that is newer than the installed one: as it would be then. */
 export type PluginOffer = PluginInfo & { installed: boolean };
+/** Plugins that are not on, and could do something with a box. `never`: the kinds of boxes for which the user does not want to hear of them. */
+export type PluginHelp = { offers: (Pick<PluginOffer, "id" | "name" | "opens" | "reads" | "sites" | "wants" | "installed">)[]; never: string[] };
 export type PluginShelf = { folder: string; offers: PluginOffer[]; broken: { id: string; why: string; installed: boolean }[] };
 
 /** Where sound goes to become text: it stays on this Mac, goes to a computer in the house, or leaves it. */

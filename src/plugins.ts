@@ -18,7 +18,7 @@ import type { Served } from "./services/model-servers.ts";
 import { lineFor, listenersOf, wordOf } from "./services/provider.ts";
 import type { FolderSound } from "./services/services.ts";
 import { fileName } from "./canvas/names.ts";
-import { isMarked, type PluginInfo, type PluginOffer, type PluginShelf, type PluginWant, type SoundOffer, endsIn, viewOf } from "./shared.ts";
+import { isMarked, type PluginInfo, type PluginOffer, type PluginShelf, type PluginWant, type SoundOffer, endsIn, type PluginHelp, siteOf, viewOf } from "./shared.ts";
 import { type ContentOf, madeBy, type TextFile, zippedBy } from "./made.ts";
 import { videoOf } from "./video.ts";
 import { appDir, privateDir } from "./store/paths.ts";
@@ -95,7 +95,6 @@ const pageAt = (address: string): URL | undefined => {
   const url = URL.parse(address);
   return url && /^https?:$/.test(url.protocol) && !url.port && !url.username && !url.password ? url : undefined;
 };
-const siteIs = (host: string, sites: string[]) => sites.some((site) => host === site || host.endsWith(`.${site}`));
 
 export type Load = (url: string, stop: AbortSignal) => Promise<Response>;
 const load: Load = (url, signal) => fetch(url, { signal, redirect: "error", headers: { "user-agent": "Wanderful", accept: "application/json, image/*" } });
@@ -107,6 +106,8 @@ export class Plugins {
   static shelf = ownShelf();
   private dir = join(appDir(), "plugins");
   private file = join(appDir(), "plugins.json");
+  /** The kinds of boxes for which no plugin is offered any more. */
+  private nos = join(appDir(), "plugins-not-for.json");
   private kept = new Map<string, WebAnswer>();
   /** For all copies of this class, so the pause that a provider asks for is kept. */
   private static queues = new Map<string, { last: Promise<void>; waiting: number }>();
@@ -143,7 +144,7 @@ export class Plugins {
     const { id, name, version, description } = manifest;
     const view = seam(manifest, "file.view");
     return {
-      id, name, version, description, enabled: choice?.enabled === true, opens: view?.for ?? [], reads: seam(manifest, "file.read")?.for ?? [], readOnly: onlyReads(manifest), ...(view?.notes && { notes: view.notes }), ...(view?.small && { small: view.small }), create: view?.new, serves: !!seam(manifest, "provider"), does: doesOf(manifest),
+      id, name, version, description, enabled: choice?.enabled === true, opens: view?.for ?? [], reads: seam(manifest, "file.read")?.for ?? [], readOnly: onlyReads(manifest), sites: (seam(manifest, "link.read")?.for ?? []).filter((site) => site !== "*"), ...(view?.notes && { notes: view.notes }), ...(view?.small && { small: view.small }), create: view?.new, serves: !!seam(manifest, "provider"), does: doesOf(manifest),
       readme: readme.slice(0, 20_000),
       types: typesOf(manifest).map((one) => ({ ...one, on: isTypeOn(choice, one.id) })),
       wants: this.wants(manifest, choice),
@@ -287,6 +288,36 @@ export class Plugins {
       }
     });
     return { folder: Plugins.shelf, offers, broken };
+  }
+  /** What could help with boxes that nothing takes. Only from the manifests: nothing of these plugins runs, and none is checked any further before the user wants it. */
+  help(): PluginHelp {
+    const here = this.list();
+    const installed = new Set(idsIn(this.dir));
+    const fresh = idsIn(Plugins.shelf).filter((id) => !installed.has(id)).flatMap((id): PluginInfo[] => {
+      try {
+        const dir = join(Plugins.shelf, id);
+        const manifest = readManifest(readPart(dir, "plugin.json") ?? "", false, (name) => readPart(dir, name));
+        return manifest.id === id ? [this.describe(manifest, undefined)] : [];
+      } catch (error) {
+        return whyOf(error), [];
+      }
+    });
+    const offer = (installed: boolean) => ({ id, name, opens, reads, sites, wants }: PluginInfo) => ({ id, name, opens, reads, sites, wants, installed });
+    return { offers: [...here.filter(({ enabled }) => !enabled).map(offer(true)), ...fresh.map(offer(false))].filter(({ opens, reads, sites }) => opens.length + reads.length + sites.length), never: this.never() };
+  }
+  private never(): string[] {
+    try {
+      const all: unknown = JSON.parse(readFileSync(this.nos, "utf8"));
+      return Array.isArray(all) ? all.filter((one) => typeof one === "string") : [];
+    } catch {
+      return [];
+    }
+  }
+  /** The user does not want to hear of plugins for this kind of box. */
+  notFor(kind: string): PluginHelp {
+    writeFileSync(`${this.nos}.new`, JSON.stringify([...new Set([...this.never(), kind.slice(0, 200)])].slice(-500)), { mode: 0o600 });
+    renameSync(`${this.nos}.new`, this.nos);
+    return this.help();
   }
   /** Installs one from the shelf and switches it on, or puts it in the place of an older one, which stays on or off. */
   install(id: string): PluginInfo {
@@ -433,7 +464,7 @@ export class Plugins {
     if (!url) return undefined;
     const one = this.list().find((one) => {
       const types = one.types.filter(({ on }) => on);
-      if (!one.enabled || !siteIs(url.hostname, seam(this.manifest(one.id), "link.read")?.for ?? []) || (one.types.length && !types.length)) return false;
+      if (!one.enabled || !siteOf(seam(this.manifest(one.id), "link.read")?.for ?? [], url.hostname) || (one.types.length && !types.length)) return false;
       return !one.wants.length || types.some(({ uses }) => !uses.length)  || usedOf(one).some(({ on }) => on);
     });
     return one && this.readerOf(one, url);
@@ -490,7 +521,7 @@ export class Plugins {
     const { wants } = this.manifest(id);
     const want = Object.hasOwn(wants, name) ? wants[name]! : undefined;
     const url = URL.parse(address);
-    if (want?.gives !== "sound" || !url || url.port || url.username || url.password || !siteIs(url.hostname, seam(this.manifest(id), "link.read")?.for ?? [])) throw new UserError(`${one.name} cannot get this sound. Read the link again.`);
+    if (want?.gives !== "sound" || !url || url.port || url.username || url.password || !siteOf(seam(this.manifest(id), "link.read")?.for ?? [], url.hostname)) throw new UserError(`${one.name} cannot get this sound. Read the link again.`);
     const mine = one.wants.find((one) => one.name === name)!;
     if (mine.program && !mine.program.found) throw new UserError(`${mine.program.name} is not installed on this computer. ${one.name} needs it to get the sound.`);
     if (!isUsed(this.manifest(id), this.choices()[id], name)) throw new UserError("This type of link is switched off. See Settings, Plugins.");
