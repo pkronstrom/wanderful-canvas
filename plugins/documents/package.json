@@ -1,0 +1,8 @@
+{
+  "name": "wanderful-documents",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "bun build.ts" },
+  "dependencies": { "officeparser": "8.9.1" }
+}

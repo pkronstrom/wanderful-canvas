@@ -1,0 +1,10 @@
+{
+  "api": 2,
+  "id": "documents",
+  "name": "Documents",
+  "version": "0.1.0",
+  "description": "Reads e-books and Office files, such as EPUB, Word, PowerPoint and Excel, so that you and agents have their text on the canvas.",
+  "attaches": [
+    { "to": "file.read", "run": "dist/read.js", "for": [".epub", ".docx", ".odt", ".rtf", ".pptx", ".odp", ".xlsx", ".ods"] }
+  ]
+}
