@@ -488,8 +488,8 @@ export type ModelsState = { helpers: Helpers; words: string; small: Record<strin
 /** A tool of a server that the user connected. `hash`: of all that it says. `changed`: it says something else than when it was switched on. `claims`: what the server says it does, which nobody checks. */
 export type ConnectedTool = { name: string; hash: string; on: boolean; changed?: true; title?: string; about: string; claims?: "reads" | "destroys"; takes: { name: string; about?: string; needed: boolean }[] };
 /** A server with tools for agents. `says`: what runs. `keys`: only their names. `left`: how many of its tools cannot be used. */
-export type Connection = { id: string; name: string; says: string; keys: string[]; now: "off" | "starting" | "running"; problem?: string; tools: ConnectedTool[]; left: number };
+export type Connection = { id: string; name: string; says: string; online: boolean; /** Of one that is online. */ signIn?: "needed" | "done"; keys: string[]; now: "off" | "starting" | "running"; problem?: string; tools: ConnectedTool[]; left: number };
 /** `trouble`: why none of them counts. */
 export type ConnectionsState = { trouble?: string; connections: Connection[] };
-/** What would run, with the whole path of the program first. `says`: the same in one line. */
-export type FoundProgram = { words: string[]; says: string };
+/** What would run, with the whole path of the program first. `says`: the same in one line. `online`: it is no program, but the address of a server. */
+export type FoundProgram = { words: string[]; says: string; online?: true };

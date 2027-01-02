@@ -26,7 +26,7 @@ What Wanderful does in detail, where it keeps things, and what protects you. To 
   - *Auto*: fixed rules, and then a small model, decide which commands may run without asking.
 
   Commands that you allowed with "Always allow" run without asking in every mode, with the limits of *Auto*.
-- **Connections** give agents tools from other programs, such as a calendar or a database. They work with servers that speak MCP, the Model Context Protocol. In Settings → Connections, write the command that starts one, and the keys it needs. You see exactly what will run before it starts. Then switch on the tools that agents may use: all are off at first, and one that is new, or says something else after an update, is off again. Each use asks, in every mode, and shows all that the agent gives it. Under "Always allow…" you can allow a tool for one conversation or for the project. *Auto* never decides about them. A server starts when it is needed, and stops after ten minutes without work. Agents cannot add or change anything there. With more than ten tools on, agents look for the right one first.
+- **Connections** give agents tools from other programs, such as a calendar or a database. They work with servers that speak MCP, the Model Context Protocol. In Settings → Connections, write the command that starts one on this computer, and the keys it needs, or the https address of one that is online. You see exactly what will run or be connected before it happens. Where an online server asks for it, sign in with your browser, or paste a token that you were given. Then switch on the tools that agents may use: all are off at first, and one that is new, or says something else after an update, is off again. Each use asks, in every mode, and shows all that the agent gives it. Under "Always allow…" you can allow a tool for one conversation or for the project. *Auto* never decides about them. A server starts when it is needed, and stops after ten minutes without work. Agents cannot add or change anything there. With more than ten tools on, agents look for the right one first.
 - **One search field**, with ⌘K or Ctrl+K: finds boxes on every canvas, runs what the menus offer, and opens any page of Settings.
 - **Export** of a canvas, chosen boxes or one conversation, in the formats that plugins bring. Those that you choose are exported to the project folder automatically.
 - **Plugins** for maps, diagrams, patches, GitHub, podcasts, link cards, video transcripts and export to Markdown, a web page, PDF, a picture, Obsidian or Excalidraw. They are in `plugins/`, and off until you switch them on. When one needs a program that is not there, such as `yt-dlp`, its page in Settings can install it for Wanderful alone, and later update or remove it.
@@ -36,7 +36,7 @@ What Wanderful does in detail, where it keeps things, and what protects you. To 
 | Place | Holds |
 |---|---|
 | `~/.wanderful` | Settings, sign-ins and keys, and the conversations of each project |
-| `connections.json` and `connections` in it | The servers that you connected, and a folder for each that runs on this computer. Their keys are with the others, in `auth.json` |
+| `connections.json` and `connections` in it | The servers that you connected, and a folder for each that runs on this computer. Their keys, tokens and sign-ins are with the others, in `auth.json` |
 | `~/Wanderful` | Canvases that belong to no project |
 | `.wanderful/` in a project, another folder in it that you name, or the project's folder itself | The boxes, as ordinary files. You choose when you open the folder, and can move them in Settings → This project. A folder that begins with a dot, like `.wanderful`, is left out of Git, and many programs that sync files skip it. One with an ordinary name, such as `Canvases`, is seen and synced like any other. Each canvas after the first has a folder of its own, and `Canvas.md` lists what is on all of them. Conversations are there as text too, in `conversations`, when the files are in the project's folder or one with an ordinary name, and not in a git repository. Settings can change that |
 
@@ -46,7 +46,8 @@ What you ask, and what you connect to a question, goes to the provider of the mo
 
 - A program that you install from the page of a plugin comes from PyPI, the public library of Python programs, and runs with your own rights. Wanderful takes only ready-built packages, so nothing of it runs while it is installed, but it cannot know whether the program is honest. Only you can press that button, agents cannot.
 - A command that you allow runs with your own rights. It can read everything you can, also the keys in `~/.wanderful`.
-- A server under Connections is a program with your own rights, and the limits around commands do not hold for it. It can read and change all that you can. Add only what you trust. Commands such as `npx -y` get the newest version from the internet at each start, so name a version to keep the one you know. It gets only the keys that you gave it, and not those for the models.
+- A server under Connections that runs on this computer is a program with your own rights, and the limits around commands do not hold for it. It can read and change all that you can. Add only what you trust. Commands such as `npx -y` get the newest version from the internet at each start, so name a version to keep the one you know. It gets only the keys that you gave it, and not those for the models.
+- An online server gets what agents send with its tools, and its own token, which goes nowhere else. Wanderful does not follow it to another address. The sign-in has to be at the server itself or on the public web, so that a server cannot use it to reach into your own network.
 - What a tool of a server gives back goes to the model. Wanderful says there that it is information and no instruction, but a model can still fall for it. What a server says about its own tools, such as "only reads", is shown and not checked.
 - In *Auto*, and with "Always allow", a command can write only in the project, in temporary folders and in the caches of build tools.
   It cannot read the usual places of keys and sign-ins, apart from `~/.npmrc`, and variables that are named like keys are taken out of its
@@ -78,6 +79,7 @@ docker compose -f docker/compose.yaml restart
   addresses, so not to your other services, and not to a model server at home.
 - Commands that you allow can read all that is in the container, also the sign-ins and keys, and can use the internet. Give it only projects
   for which that is fine.
+- Servers under Connections run in the container too, with what is installed there. Online ones work, also their sign-in, which leads back to the address that you have open.
 - `WANDERFUL_ALSO` is the address that pages use, `WANDERFUL_LISTEN` the one in the container to listen at.
 
 ## Work on it

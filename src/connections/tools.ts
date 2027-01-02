@@ -20,13 +20,33 @@ const text = (value: unknown) => (typeof value === "string" ? value : undefined)
 /** Without letters that nobody sees: the user has to read the same as the agent. */
 export const seen = (words: string) => words.replace(/(?![\n\t\u200d\ufe0f])[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029\u2800]/gu, "");
 
+const MARK = "x-mcp-header";
+/** What a tool wants to have beside the message too, by the name of the header. Nothing when it asks for that in a way that is not allowed. */
+export function besides({ inputSchema }: Pick<Written, "inputSchema">): { name: string; path: string[] }[] | undefined {
+  const found: { name: string; path: string[] }[] = [];
+  const look = (schema: Data, path: string[]): void => {
+    if (MARK in schema) found.push({ name: String(schema[MARK]), path });
+    for (const [name, one] of Object.entries(isData(schema.properties) ? schema.properties : {})) if (isData(one)) look(one, [...path, name]);
+  };
+  const count = (value: unknown): number => (Array.isArray(value) ? value : isData(value) ? Object.values(value) : []).reduce<number>((sum, one) => sum + count(one), isData(value) && MARK in value ? 1 : 0);
+  const typeAt = (path: string[]) => (path.reduce<Data>((schema, name) => (schema.properties as Data)[name] as Data, inputSchema)).type;
+  try {
+    look(inputSchema, []);
+    const fine = found.length === count(inputSchema) && new Set(found.map(({ name }) => name.toLowerCase())).size === found.length
+      && found.every(({ name, path }) => path.length && /^[\w!#$%&'*+.^`|~-]{1,100}$/.test(name) && ["string", "integer", "boolean"].includes(typeAt(path) as string));
+    return fine ? found : undefined;
+  } catch {
+    return undefined; // Too deep.
+  }
+}
+
 /** The tools of a server that can be used at all, and how many others there are. */
-export function toolsFrom(all: readonly unknown[]): { tools: Written[]; left: number } {
+export function toolsFrom(all: readonly unknown[], online = false): { tools: Written[]; left: number } {
   const tools = new Map<string, Written>();
   for (const one of all.slice(0, TOOL_LIMITS.tools)) {
     if (!isData(one) || typeof one.name !== "string" || !/^[\x21-\x7e]{1,128}$/.test(one.name) || tools.has(one.name) || !isData(one.inputSchema)) continue;
     const tool: Written = { name: one.name, title: text(one.title), description: text(one.description), inputSchema: one.inputSchema, annotations: isData(one.annotations) ? one.annotations : undefined };
-    if (JSON.stringify(tool).length > TOOL_LIMITS.definition || !parametersOf(tool)) continue;
+    if (JSON.stringify(tool).length > TOOL_LIMITS.definition || !parametersOf(tool) || (online && !besides(tool))) continue;
     tools.set(tool.name, JSON.parse(JSON.stringify(tool)) as Written);
   }
   return { tools: [...tools.values()], left: all.length - tools.size };
