@@ -115,7 +115,7 @@ test("OpenStreetMap is named when directions made from it are drawn, and only th
 });
 
 test("a file in the form that agents are told has its places and its route", () => {
-  const order = /"wanderful": \{"order": \[(.*?)\]\}/.exec(manifest.attaches[0]!.agents)![0].replace("ids of the stops", '"b", "a"');
+  const order = /"wanderful": \{"order": \[(.*?)\]\}/.exec(manifest.attaches[0]!.agents!)![0].replace("ids of the stops", '"b", "a"');
   const spot = (id: string, name: string, at: number[]) => ({ type: "Feature", id, geometry: { type: "Point", coordinates: at }, properties: { name } });
   const plan = readPlan(`{"type": "FeatureCollection", ${order}, "features": ${JSON.stringify([spot("a", "Oodi", [24.938, 60.174]), spot("b", "Kiasma", [24.936, 60.172])])}}`);
   expect(plan.order.map((id) => plan.places.find((one) => one.id === id)!.name)).toEqual(["Kiasma", "Oodi"]);
